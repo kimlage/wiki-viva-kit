@@ -78,6 +78,14 @@ def test_the_lines_are_the_documented_ones() -> None:
     assert read_answer(written) == later and later.leaves_until and not chosen.leaves_until
 
 
+def test_the_signs_of_a_text_are_written_as_documented() -> None:
+    text = "[a](b.md) f(x) *b* _c_ `d` ~e~ | \\ & <i>\ntyped ↵, see https://example.org/a_b?c=1&d=2."
+    assert write_answer(Answered(at=AT, text=text), "en") == (
+        r"**Answered:** «\[a\]\(b.md) f(x) \*b\* \_c\_ \`d\` \~e\~ \| \\ &amp; &lt;i&gt; ↵ typed \↵, "
+        "see <https://example.org/a_b?c=1&d=2>.» (2026-03-17, 07:12, on the desk)"
+    )
+
+
 def test_nothing_hidden_enters_a_line() -> None:
     assert clean_text(" a\u202eb\u200f\x00\x1b[31m\td\ud800 e\u0301 ") == "ab[31m d é"
     with pytest.raises(ValueError, match="needs a name or a text"):
@@ -179,6 +187,15 @@ def test_an_answered_item_leaves_the_front_and_returns(wiki: Wiki) -> None:
     assert front(19) == {"rug", "hose"}
     assert front(20) == {"rug", "hose", "paint"}
     assert front(25) == {"rug", "hose", "paint", "lamp"}
+
+
+def test_to_put_an_item_off_waits_for_nobody(wiki: Wiki) -> None:
+    later = said(label="Leave until", day="2026-03-25")
+    wiki.requests(line("Lamp", "lamp"), later, said("sell it"), line("Rug", "rug"), said("sell it"), later)
+    items = by_code(wiki.today())
+    # The last word counts: what was said before the owner put it off is not done meanwhile.
+    assert [row["pending"] for row in items["lamp"]["history"]] == [False, True]
+    assert [row["pending"] for row in items["rug"]["history"]] == [False, False]
 
 
 def test_the_history_has_every_fact_in_the_order_it_came(wiki: Wiki) -> None:

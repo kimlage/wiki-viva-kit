@@ -264,8 +264,8 @@ python3 scripts/wiki_today.py --only-answers A..B
 ```
 
 `--answers` lists each answer with what was agreed about it, and the line to
-propose when it is handled. An item that was only left until a day waits for
-nobody, and is not there.
+propose when it is handled. The last word counts: an item that was left until a
+day waits for nobody, and is not there.
 
 `--only-answers` says whether the approved branch moved only because of answers:
 from `A` to `B`, which comes after it, only whole lines of the owner came into the
