@@ -13,7 +13,7 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
-from wiki_core.config import load_config
+from wiki_core.config import WikiConfig, load_config
 from wiki_core.operational_pass import (
     build_operational_pass_page,
     build_operational_pass_report,
@@ -29,6 +29,20 @@ def _recorded_date(path: Path, fallback: str) -> str:
         return fallback
     page = read_markdown_page(path, ROOT, "system")
     return page.updated_at or fallback
+
+
+def page_problem(root: Path, config: WikiConfig, *, date: str, contexts: tuple[str, ...] = (),
+                 target_path: Path | None = None) -> str | None:
+    """Why the committed page is not the one of these sources, or ``None`` when it is."""
+    paths = WikiPaths(root, config)
+    target = root / target_path if target_path is not None else paths.operational_pass_page
+    if not target.exists():
+        return f"{paths.rel(target)}: missing (run wiki_operational_pass.py --write)"
+    expected = build_operational_pass_page(root, config, updated_at=_recorded_date(target, date),
+                                           contexts=contexts, target_path=target_path)
+    if expected != read_page_text(target):
+        return f"{paths.rel(target)}: operational pass out of date; run wiki_operational_pass.py --write"
+    return None
 
 
 def main() -> int:
@@ -66,19 +80,9 @@ def main() -> int:
         return 0
 
     if args.check:
-        if not target.exists():
-            print(f"{paths.rel(target)}: missing (run wiki_operational_pass.py --write)", file=sys.stderr)
-            return 1
-        expected = build_operational_pass_page(
-            ROOT,
-            config,
-            updated_at=_recorded_date(target, args.date),
-            contexts=contexts,
-            target_path=target_path,
-        )
-        actual = read_page_text(target)
-        if expected != actual:
-            print(f"{paths.rel(target)}: operational pass out of date; run wiki_operational_pass.py --write", file=sys.stderr)
+        problem = page_problem(ROOT, config, date=args.date, contexts=contexts, target_path=target_path)
+        if problem:
+            print(problem, file=sys.stderr)
             return 1
         print(f"{paths.rel(target)}: operational pass up to date.")
         return 0

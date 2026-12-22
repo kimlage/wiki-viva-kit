@@ -392,6 +392,16 @@ def _recorded_date(path: Path, fallback: str) -> str:
     return str(value) if value else fallback
 
 
+def page_problem(paths: WikiPaths, config, *, date: str) -> str | None:
+    """Why the committed registry is not the one of these sources, or ``None`` when it is."""
+    target = paths.source_registry_page
+    if not target.exists():
+        return f"ERROR: {paths.rel(target)} does not exist (run --write)"
+    if build_registry(paths, config, _recorded_date(target, date)) != read_page_text(target):
+        return f"{paths.rel(target)}: registry is out of date — run wiki_source_registry.py --write"
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--write", action="store_true", help="write the registry page")
@@ -404,13 +414,9 @@ def main() -> int:
     target = paths.source_registry_page
 
     if args.check:
-        if not target.exists():
-            print(f"ERROR: {paths.rel(target)} does not exist (run --write)", file=sys.stderr)
-            return 1
-        expected = build_registry(paths, config, _recorded_date(target, args.date))
-        actual = read_page_text(target)
-        if expected != actual:
-            print(f"{paths.rel(target)}: registry is out of date — run wiki_source_registry.py --write", file=sys.stderr)
+        problem = page_problem(paths, config, date=args.date)
+        if problem:
+            print(problem, file=sys.stderr)
             return 1
         print(f"{paths.rel(target)}: source registry up to date.")
         return 0

@@ -858,6 +858,20 @@ def build_page(root: Path, config: WikiConfig, *, generated_at: dt.datetime | No
     return "\n".join(lines)
 
 
+def page_problem(root: Path, config: WikiConfig) -> str | None:
+    """Why the committed cockpit is not the one of these pages, or ``None`` when it is."""
+    page = build_page(root, config)
+    paths = WikiPaths(root, config)
+    target = paths.operation_page
+    if not target.exists():
+        return f"{paths.rel(target)}: missing"
+    if stable_cockpit_view(page) != stable_cockpit_view(read_page_text(target)):
+        return (f"{paths.rel(target)} out of date: recompile with "
+                "`python3 scripts/wiki_operation_compile.py --write` "
+                "(the cockpit's deterministic content diverges from a recompile at HEAD).")
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
@@ -869,25 +883,17 @@ def main() -> int:
     )
     args = parser.parse_args()
     config = load_config(ROOT)
-    page = build_page(ROOT, config)
     paths = WikiPaths(ROOT, config)
     target = paths.operation_page
     rel_target = paths.rel(target)
     if args.check:
-        if not target.exists():
-            print(f"{rel_target}: missing", file=sys.stderr)
-            return 1
-        committed = read_page_text(target)
-        if stable_cockpit_view(page) != stable_cockpit_view(committed):
-            print(
-                f"{rel_target} out of date: recompile with "
-                "`python3 scripts/wiki_operation_compile.py --write` "
-                "(the cockpit's deterministic content diverges from a recompile at HEAD).",
-                file=sys.stderr,
-            )
+        problem = page_problem(ROOT, config)
+        if problem:
+            print(problem, file=sys.stderr)
             return 1
         print(f"{rel_target}: cockpit deterministic content equal to a recompile at HEAD.")
         return 0
+    page = build_page(ROOT, config)
     if args.write:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page, encoding="utf-8")
