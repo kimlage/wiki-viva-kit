@@ -59,6 +59,12 @@ consumer's configured memory root is never hardcoded. Packs cannot execute
 code or weaken core gates. See the
 [experience-pack authoring guide](../docs/references/guides/experience-pack-authoring.md).
 
+[revision_folder.py](revision_folder.py) keeps the pages of one Git revision in a
+private folder, for readers that need a folder, and leaves the branch, the index
+and the files of the repository as they are. [web/desk.py](web/desk.py) is the
+local, read-only service of the desk and its export to one file. See
+[Desk](../docs/references/guides/desk.md).
+
 Agent-facing commands live in [scripts](../scripts/README.md). The
 [context operation runbook](../docs/references/guides/context-operation.md)
 connects restrictive policy and revision-bound packets to external task

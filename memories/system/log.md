@@ -14,6 +14,11 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-22] Index the desk
+
+The [command reference](wiki/command-reference.md) lists the local, read-only page
+for the list of the day. This change does not renew source dates.
+
 ## [2026-12-22] Index the list of the day
 
 The [command reference](wiki/command-reference.md) lists the read-only command
