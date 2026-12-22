@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -90,6 +91,26 @@ def test_a_new_commit_changes_only_what_it_touched(repository: Path) -> None:
         assert not (folder / "memories/a").exists()
         now = (folder / "wiki.config.yaml").stat()
         assert (now.st_ino, now.st_mtime_ns) == (kept.st_ino, kept.st_mtime_ns)
+
+
+@pytest.mark.parametrize("lost", ["memories/index.md", "wiki.config.yaml", "memories/a", "."])
+@pytest.mark.parametrize("new_commit", [False, True])
+def test_what_the_system_removed_from_the_folder_comes_back(repository: Path, lost: str, new_commit: bool) -> None:
+    with RevisionFolder(repository, "main") as revision:
+        folder = revision.refresh()
+        expected = _files(folder)
+        gone = folder / lost
+        shutil.rmtree(gone) if gone.is_dir() else gone.unlink()
+        if new_commit:
+            _commit(repository, {"memories/a/one.md": None, "memories/b/two.md": "two\n"})
+            expected = {**expected, "memories/b/two.md": "two\n"}
+            del expected["memories/a/one.md"]
+        folder = revision.refresh()
+        assert _files(folder) == expected
+        if os.name == "posix":
+            assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+        assert revision.refresh() == folder
+    assert not folder.exists()
 
 
 def test_a_page_and_a_folder_can_exchange_names(repository: Path) -> None:

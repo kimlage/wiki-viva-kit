@@ -31,13 +31,18 @@ class RevisionFolder:
     """Follow a branch, tag or commit; each ``refresh`` writes only what changed.
 
     ``commit`` is the revision in the folder. The folder is only for this user
-    and goes away with ``close``, or at the end of the program.
+    and goes away with ``close``, or at the end of the program. The system may
+    empty it before that, page by page: ``refresh`` then begins another one.
     """
 
     def __init__(self, root: Path | str, ref: str) -> None:
         if not ref or ref.startswith("-") or re.search(r"[\s:\x00-\x1f\x7f]", ref):
             raise RevisionError(f"not a branch, tag or commit: {ref!r}")
-        self.root, self.ref, self.commit = Path(root).resolve(), ref, ""
+        self.root, self.ref = Path(root).resolve(), ref
+        self._begin()
+
+    def _begin(self) -> None:
+        self.commit = ""
         self._blobs: dict[str, str] = {}
         self._folder = tempfile.TemporaryDirectory(prefix="wiki-revision-", ignore_cleanup_errors=True)
         self.path = Path(self._folder.name).resolve()
@@ -57,6 +62,10 @@ class RevisionFolder:
             commit = self._git("rev-parse", "--verify", "--quiet", f"{self.ref}^{{commit}}").decode().strip()
         except RevisionError:
             raise RevisionError(f"{self.ref} is not a revision of the repository in {self.root}") from None
+        if not all((self.path / path).is_file() for path in self._blobs):
+            # Temporary folders lose what nobody changed for a few days, and a missing page looks like a shorter list.
+            self.close()
+            self._begin()
         if commit != self.commit:
             pages = self._pages(commit)
             for path in self._blobs.keys() - pages.keys():

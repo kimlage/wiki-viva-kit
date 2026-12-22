@@ -59,7 +59,8 @@ prepare. The page never writes a recommendation that is not in the wiki.
 `--ref` reads a branch, tag or commit from the objects of the repository. The
 branch, the index and the files of whoever is working there stay as they are.
 The pages go to a private temporary folder, removed when the command stops, and
-only what changed is read again. Nothing is fetched: `origin/main` is as new as
+only what changed is read again. What the system cleans from that folder comes
+back at the next reading. Nothing is fetched: `origin/main` is as new as
 the last `git fetch` of this computer.
 
 The service reads the wiki again for every request. The page asks again when you
