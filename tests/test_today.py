@@ -13,6 +13,7 @@ import pytest
 
 from scripts import wiki_today
 from wiki_core.today import RepositoryFacts, build_today, repository_facts
+from wiki_core.today_answers import ANSWER_WORDS
 from wiki_core.today_dates import read_deadline
 from wiki_core.today_items import read_request_list
 from wiki_core.today_text import render_all, render_check, render_item, render_list
@@ -1198,3 +1199,13 @@ def test_the_dates_of_the_guide_can_be_read(column: int, language: str) -> None:
             assert found is not None and bool(found.moments) == ("Not known" not in row[1]), written
             assert found.approximate == ("Approximate" in row[1] or written in ("This week", "Esta semana")), written
             assert bool(found.opens) == ("Opens" in row[1]) and (len(found.moments) == 2) == ("Two dates" in row[1])
+
+
+def test_the_answers_of_the_guide_can_be_read() -> None:
+    block = re.search(r"^```markdown\n(.*?)^```", GUIDE.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
+    found = read_request_list(block[1], language="en", page_date=NOW.date())
+    assert found.problems == [] and found.items[0].card.question
+    cancel, handled, later = found.items[0].history
+    assert cancel.answered.text and handled.handled.links and later.answered.leaves_until
+    for words in ANSWER_WORDS.values():
+        assert all(f"`{word}`" in GUIDE.read_text(encoding="utf-8") for word in words)

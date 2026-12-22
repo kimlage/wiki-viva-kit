@@ -25,6 +25,9 @@ and the mark can be removed. What counts is the next reading of the wiki: the
 deadline stays in sight beside the mark, and an item that comes back with another
 one, or that was put aside, loses it and is open again.
 
+When the wiki already has an [answer](today.md#what-was-answered), the item shows
+it, with what an agent did about it and the day the item comes back.
+
 An item without a complete card shows its whole text and what is still to
 prepare. The page never writes a recommendation that is not in the wiki.
 
@@ -36,12 +39,13 @@ prepare. The page never writes a recommendation that is not in the wiki.
   often about how it went; after that hour the question leads.
 - **The queue**, with everything overdue or due today, and one square for each of
   the others. An item due now that did not fit in the short list is announced.
-  So are a snoozed item whose deadline has come, and a part of the wiki that
-  could not be read, because it may hide an item. The page says above the queue
-  how many are due. The phone adds the next hour of today, and so does a wider
-  window when its item is not in the queue.
+  So are an item that was put off and whose deadline has come, and a part of the
+  wiki that could not be read, because it may hide an item. The page says above
+  the queue how many are due. The phone adds the next hour of today, and so does a
+  wider window when its item is not in the queue.
 - **All of them**, with a search and filters by date and by area.
-- **With others, snoozed and resolved**, and two sections: **Work**, with the day
+- **With others, snoozed, answered and resolved**, with how many of the answered
+  ones wait for an agent, and two sections: **Work**, with the day
   each one was updated, and **Sources**, with the day each one was last read.
 - **The date of the content**, always. It stands out when it is not today's, and
   also when approved changes on this disk are missing from what is shown. When

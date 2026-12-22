@@ -11,12 +11,15 @@ python3 scripts/wiki_today.py --all         # everything open, by date, and the 
 python3 scripts/wiki_today.py --item CODE   # one item in full, by its code or the page_id of its action
 python3 scripts/wiki_today.py --json        # the wiki_today.v1 payload
 python3 scripts/wiki_today.py --check       # reading errors, and what is still to prepare
+python3 scripts/wiki_today.py --answers     # what the owner answered and waits for an agent
+python3 scripts/wiki_today.py --only-answers A..B   # whether nothing but answers changed between two commits
 ```
 
 Each one accepts `--ref origin/main`, `--now 2026-03-18T07:00`, `--max-items 5`,
 `--root FOLDER` and `--links web|local|raw`. The exit code is 1 when `--check`
-finds an error and 2 for a wrong option, a folder without a wiki, a revision
-that does not exist, a broken configuration or an unknown code.
+finds an error or `--only-answers` finds another change, and 2 for a wrong
+option, a folder without a wiki, a revision that does not exist, a broken
+configuration or an unknown code.
 
 `--ref` reads a branch, tag or commit from the objects of the repository, and
 leaves its branch and files as they are. Use it when the folder may be on another
@@ -45,6 +48,8 @@ An unknown key is an error. The output is in the `language` of the wiki.
 - **Waits for someone else:** `waiting_on` names another person. It comes to the
   front only on its date, which is the day to chase the answer.
 - **Snoozed:** `snoozed_until` is after today.
+- **Answered:** the owner [answered](#what-was-answered), and the day to come
+  back is still ahead.
 - **Work in progress:** every other active action, with its next step. The last
   line of the short list links what is overdue or due today.
 
@@ -193,15 +198,95 @@ Without them it still appears: its title is the question, its first sentences
 are the reason, and `missing` says what to prepare. An action page has the same
 bullets in a `## Card` section (`## Tarjeta`, `## Cartão`).
 
+### What was answered
+
+An item keeps what the owner answered and what was done about it, in the order it
+came, between its text and its card:
+
+```markdown
+- **2026-03-20 · Paid plan.** It renews by itself. `paid-plan`, since 2026-03-10
+  - **Answered:** **Cancel.** «export the files first» (2026-03-18, 07:12, on the desk)
+  - **Handled:** The files are exported, and the plan ends on March 20. (2026-03-18, 09:40, [mail](https://example.org/mail))
+  - **Answered:** **Leave until.** 2026-04-02 (2026-03-18, 10:05, on the desk)
+  - **Question:** Is there anything left to export?
+```
+
+| Line | English | Spanish | Portuguese |
+|---|---|---|---|
+| Of the owner | `Answered`, `on the desk` | `Respondido`, `en la pantalla` | `Respondido`, `na tela` |
+| Of the agent | `Handled` | `Atendido` | `Tratado` |
+| To put it off | `Leave until` | `Dejar para` | `Deixar para` |
+
+An answer has the name of the one that was chosen, the day or the hour that it
+asked for and the owner's own words between `«` and `»`. The name or the words
+are enough. **It records a choice. It does not authorize paying, sending, deleting
+or publishing.**
+
+The line of the owner is never edited. An agent adds its own line below, in a
+proposal, with the proof, and then closes the item or writes its question again.
+When the owner says that it is done and nothing proves it, the question becomes
+what is still to check, and the same answer again closes the item. Neither line
+changes `updated_at`, because `Today` is counted from it. The kit reads these
+lines, and no command writes them yet. The page of an action has no such lines:
+what is only there is answered in the conversation.
+
+An answered item leaves the front and returns:
+
+- with a day, on that day, and the list says when it is after the deadline;
+- without a day, on its deadline, or on the day after the answer when the
+  deadline had already come;
+- without a day or a deadline, when an agent handles it;
+- once handled, at once, if it is still open and has no day ahead.
+
+The words of the owner stay in one line of plain text and come back as they were
+written. `write_answer` and `read_answer`, in
+[today_answers.py](../../../wiki_core/today_answers.py), are the only ones that
+know how:
+
+- the text is in the NFC form, without control characters or marks that turn its
+  direction, and a line break is ` ↵ `;
+- `&`, `<` and `>` are `&amp;`, `&lt;` and `&gt;`;
+- a backslash goes before `` \ ` * _ [ ] ~ | ``, before a `(` that follows a `]`
+  and before a `↵` that was typed;
+- an `http` or `https` address goes between `<` and `>`.
+
+A line that is not exactly what `write_answer` writes is no answer. `--check`
+reports it, and the item stays in front. The audit asks for no links in an answer,
+neither for a path nor for a known name, because nobody may edit it. It still
+looks for secrets there.
+
+### For whoever handles or integrates them
+
+```bash
+git fetch
+python3 scripts/wiki_today.py --answers --ref origin/main
+python3 scripts/wiki_today.py --only-answers A..B
+```
+
+`--answers` lists each answer with what was agreed about it, and the line to
+propose when it is handled. An item that was only left until a day waits for
+nobody, and is not there.
+
+`--only-answers` says whether the approved branch moved only because of answers:
+from `A` to `B`, which comes after it, only whole lines of the owner came into the
+pages of `today.lists` or went out of them. How an item was handled is not an
+answer. A wiki may use it in a rule of its own, such as not reviewing again a
+proposal that touches none of those pages.
+
 ## Check
 
 `--check` fails on anything that could hide or mix up a request: a line, a date,
-a closed row or a card line that could not be read, a date that fits two years, a
-code block that never closes, an item without a code or with a repeated one, a
-list page, a source or an action that could not be read, and text that looks
-like an access secret, which is hidden. The rest is advice: two dates that disagree, an action still active
-after its date, a second `Resolve` link or one that could not be read, or an item
-due within ten days without a complete card.
+a closed row, a card line or an answer that could not be read, a date that fits
+two years, a code block that never closes, an item without a code or with a
+repeated one, a list page, a source or an action that could not be read, and text
+that looks like an access secret, which is hidden. It also fails when an item
+that is still open had an answer in the commits of the last 90 days and has it no
+more, as when a conflict is solved with the wrong side. A commit that ends with
+`Answer-Via: desk` is the owner undoing an answer, and is no error.
+
+The rest is advice: an answer that no agent handled in two days, two dates that
+disagree, an action still active after its date, a second `Resolve` link or one
+that could not be read, or an item due within ten days without a complete card.
 In the payload each warning has a `severity`, `error` or `warning`.
 
 A request is read only from its own bullet, and one that is somewhere else is
@@ -220,7 +305,15 @@ it with `Deadline to be confirmed ·`.
 obvious from the names:
 
 - `items` has first what waits for the owner, exactly `counts.open` items in
-  order, and then what waits for others and what is snoozed.
+  order, and then what waits for others, what is snoozed and what was answered.
+- `history` has the answers of an item and how each was handled. `pending` marks
+  the ones that wait for an agent, and `to_handle` has the codes of their items.
+- `comes_back` is the day an answered item returns, while it is ahead, and
+  `after_due` says that the owner chose a day after the deadline.
+- `mark` tells whether the item on a screen is still the one in the wiki. Its
+  first half changes with the title, the text, the dates and the card, except for
+  what was checked and the links. The second half changes with the lines of
+  `history`.
 - `text`, `next_action` and `evidence` are Markdown with full links. Every other
   text is plain.
 - `due.date` is the deadline and `due.opens` the opening day. `due.label` is

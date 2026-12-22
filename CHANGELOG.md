@@ -8,6 +8,13 @@
   English, Spanish and Portuguese, puts what is due first and never drops a
   line it could not read. `--ref origin/main` reads the approved pages when the
   folder is on another branch, and `--json` prints the `wiki_today.v1` payload.
+- Read in the request lists what the owner answered and how an agent handled it, in
+  the three languages. An answered item leaves the front and returns on its day,
+  `--answers` lists what waits for an agent, `--check` reports an answer that was
+  lost or not handled in two days, and `--only-answers A..B` tells whether a range
+  has nothing but answers. The desk shows them, and the audit asks for no links in
+  the words of the owner. Nothing writes these lines yet; see
+  [What was answered](docs/references/guides/today.md#what-was-answered).
 - Let `due_at` of an action carry an hour with its offset in the page contract,
   the cockpit snapshot and the page reader, and add the optional fields
   `snoozed_until`, `waiting_on` and `resolve_ref`.

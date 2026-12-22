@@ -46,7 +46,9 @@ the [guide](../docs/references/guides/wiki-check.md).
 active actions and request lists. [today_dates.py](today_dates.py) reads and
 writes its dates, [today_items.py](today_items.py) reads the one-line requests
 and their cards, and [today_text.py](today_text.py) writes the Markdown from the
-payload alone. See [Today](../docs/references/guides/today.md).
+payload alone. [today_answers.py](today_answers.py) alone writes and reads the line
+of an answer, and [today_history.py](today_history.py) asks Git whether a range only
+has answers and whether one was lost. See [Today](../docs/references/guides/today.md).
 
 [temporal.py](temporal.py) owns the canonical semantic-time parser, explicit
 precision and conflict rules. [web/temporal.py](web/temporal.py) adapts current

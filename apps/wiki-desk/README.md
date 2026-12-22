@@ -21,7 +21,8 @@ exported file.
 
 ## Rules of the page
 
-- It never says that something was answered, recorded or done. It copies.
+- It copies, and never says that a tapped answer was recorded or done. An item is
+  answered or handled only when the wiki has that line.
 - Nothing is shown that is not in the payload: no empty box, no invented number
   and no recommendation that nobody wrote.
 - Whatever comes from the wiki is escaped in `text.js`. A link opens only with a

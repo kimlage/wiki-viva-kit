@@ -26,6 +26,11 @@ The [command reference](wiki/command-reference.md) and the
 [gates and auditing](wiki/gates-and-audit.md) page list the command that checks the
 whole wiki in one run. This change does not renew source dates.
 
+## [2026-12-22] Index the answers of the list of the day
+
+The [command reference](wiki/command-reference.md) says that the read-only list of
+the day also shows what the owner answered. This change does not renew source dates.
+
 ## [2026-12-22] Index the desk
 
 The [command reference](wiki/command-reference.md) lists the local, read-only page
