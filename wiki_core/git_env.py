@@ -1,17 +1,22 @@
 """Closed local Git process environment for revision-bound authority checks.
 
-Authority callers must also pass the Git global ``--no-lazy-fetch`` option.
-An older Git without that option fails before executing the requested command.
-The tested local implementation is Git 2.50.1; this is not a cross-version
-compatibility claim. This boundary is not a filesystem sandbox.
+Callers start every command with ``local_git_command``, so that no read can
+download an object. Git 2.45 and later receive the global ``--no-lazy-fetch``
+option. An older Git stops at an option it does not know: it is used without it
+on a complete clone, where nothing is missing, and refused on a partial one.
+Tested with Git 2.50.1 and 2.54.0, and with a wrapper that refuses the option as
+an older Git does; this is not a cross-version compatibility claim. This
+boundary is not a filesystem sandbox.
 """
 from __future__ import annotations
 
 import ntpath
+import os
 import re
 import sys
 import subprocess
 from collections.abc import Callable, Iterator, Sequence
+from functools import lru_cache
 from pathlib import Path
 
 from wiki_core.git_safety import GitSafetyError, resolved_git_executable, sanitized_git_environment
@@ -24,6 +29,13 @@ _WINDOWS_GIT_PATHS = (
 )
 GIT_TREE_OUTPUT_LIMIT = 16_000_000
 GIT_TREE_TIMEOUT_SECONDS = 30
+_GIT_USAGE_ERROR = 129
+# Any of these makes Git download the objects that a clone does not have.
+_PARTIAL_CLONE_KEYS = r'^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$'
+
+
+class PartialCloneError(GitSafetyError):
+    """This Git could download objects that the partial clone does not have."""
 
 
 def _existing_windows_git(candidate: str) -> str | None:
@@ -60,6 +72,56 @@ def local_git_environment() -> dict[str, str]:
     return env
 
 
+@lru_cache(maxsize=None)
+def _accepts_no_lazy_fetch(executable: str, _identity: tuple[int, ...]) -> bool:
+    """Ask one Git executable, once per process, whether it knows the option."""
+    try:
+        probe = subprocess.run([executable, '--no-lazy-fetch', 'version'], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               env=local_git_environment(), timeout=GIT_TREE_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise GitSafetyError('local Git did not answer') from exc
+    if probe.returncode not in (0, _GIT_USAGE_ERROR):
+        raise GitSafetyError('local Git is unavailable')
+    return probe.returncode == 0
+
+
+def _is_partial_clone(command: Sequence[str]) -> bool:
+    """Read the settings that make Git fetch a missing object on demand."""
+    try:
+        settings = subprocess.run([*command, 'config', '-z', '--get-regexp', _PARTIAL_CLONE_KEYS],
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  env=local_git_environment(), timeout=GIT_TREE_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise GitSafetyError('local Git configuration did not answer') from exc
+    if settings.returncode not in (0, 1):
+        raise GitSafetyError('local Git configuration is unavailable')
+    for entry in settings.stdout.split(b'\0')[:-1]:
+        key, has_value, value = entry.partition(b'\n')
+        disabled = has_value and value.lower() in (b'', b'0', b'false', b'no', b'off')
+        if not (key.endswith(b'.promisor') and disabled):
+            return True
+    return False
+
+
+def local_git_command(root: Path | str) -> list[str]:
+    """Start a Git command on a local repository without letting it download.
+
+    In a partial clone, Git fetches each missing object when it is read. Only Git
+    2.45 and later can be told not to. An older one is used as it is when the
+    clone is complete, and refused with a clear reason when it is partial.
+    """
+    executable = local_git_executable()
+    state = os.stat(executable)
+    if _accepts_no_lazy_fetch(executable, (state.st_dev, state.st_ino, state.st_size, state.st_mtime_ns)):
+        return [executable, '--no-lazy-fetch', '-C', str(root)]
+    command = [executable, '-C', str(root)]
+    if _is_partial_clone(command):
+        raise PartialCloneError('this Git is older than 2.45 and could download objects missing from '
+                                'this partial clone; use a complete clone or a newer Git')
+    return command
+
+
 def local_git_tree(root: Path, *args: str, input_bytes: bytes | None = None) -> bytes:
     """Read a complete recursive tree or fail; never return truncated bytes.
 
@@ -67,7 +129,7 @@ def local_git_tree(root: Path, *args: str, input_bytes: bytes | None = None) -> 
     subprocess behavior with a timeout and a post-read limit until a bounded
     native Windows process implementation is available.
     """
-    argv = [local_git_executable(), '--no-lazy-fetch', '-C', str(root), *args]
+    argv = [*local_git_command(root), *args]
     env = local_git_environment()
     if sys.platform == 'win32':
         try:

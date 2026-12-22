@@ -21,7 +21,7 @@ except ModuleNotFoundError:
     from _common import ROOT  # direct run: scripts/ on sys.path
 
 from wiki_core.config import load_config
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import PartialCloneError, local_git_command, local_git_environment
 from wiki_core.paths import WikiPaths
 
 CONFIG = load_config(ROOT)
@@ -162,9 +162,11 @@ class SummaryError(ValueError):
 def _git(args: list[str], *, missing_ref_ok: bool = False) -> bytes | None:
     try:
         result = subprocess.run(
-            [local_git_executable(), "--no-lazy-fetch", *args], cwd=ROOT,
+            [*local_git_command(ROOT), *args],
             env=local_git_environment(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
+    except PartialCloneError as exc:
+        raise SummaryError(str(exc)) from exc
     except (OSError, ValueError) as exc:
         raise SummaryError("Git is unavailable") from exc
     if result.returncode:

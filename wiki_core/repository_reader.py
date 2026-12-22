@@ -14,7 +14,7 @@ from typing import Any, Iterable
 
 from wiki_core.content_sections import select_section
 from wiki_core.frontmatter import parse_frontmatter
-from wiki_core.git_env import local_git_environment, local_git_executable, local_git_tree
+from wiki_core.git_env import local_git_command, local_git_environment, local_git_tree
 from wiki_core.git_safety import GitSafetyError
 
 
@@ -103,7 +103,7 @@ class RepositoryReader:
         return self._blob_sizes[blob]
 
     def _git(self, *args: str) -> bytes:
-        result = subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(self.root), *args], capture_output=True, env=local_git_environment())
+        result = subprocess.run([*local_git_command(self.root), *args], capture_output=True, env=local_git_environment())
         if result.returncode:
             raise RepositoryReadError('repository revision or object unavailable')
         return result.stdout

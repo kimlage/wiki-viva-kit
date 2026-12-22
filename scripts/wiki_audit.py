@@ -69,6 +69,10 @@ class AuditPathBoundaryError(ValueError):
     """An audit selection crosses a repository or symlink boundary."""
 
 
+class AuditPartialCloneError(AuditPathBoundaryError):
+    """The base cannot be read without letting the local Git download objects."""
+
+
 def _guard_audit_path(path: Path) -> Path:
     path = Path(path)
     try:
@@ -393,12 +397,14 @@ def _text_at_audit_base(rel: str) -> str | None:
 
 def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:
     """Run bounded local Git for historical inventory and blob reads."""
-    from wiki_core.git_env import local_git_tree
+    from wiki_core.git_env import PartialCloneError, local_git_tree
     try:
         return local_git_tree(ROOT, '-c', 'core.fsmonitor=false',
                               '-c', 'core.untrackedCache=false',
                               '-c', 'core.hooksPath=/dev/null',
                               '-c', 'core.useReplaceRefs=false', *args, input_bytes=input_bytes)
+    except PartialCloneError as exc:
+        raise AuditPartialCloneError(str(exc)) from exc
     except (OSError, ValueError) as exc:
         raise AuditPathBoundaryError('historical audit selection unavailable') from exc
 
@@ -438,7 +444,7 @@ def _historical_markdown_paths(base_sha: str, canonical_prefix: str) -> list[str
 
 def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set[str]:
     """Search only exact selected Git paths; never use an empty pathspec."""
-    from wiki_core.git_env import local_git_environment, local_git_executable
+    from wiki_core.git_env import local_git_command, local_git_environment
     if not paths:
         return set()
     if len(paths) != len(set(paths)) or any('\\' in rel for rel in paths):
@@ -451,12 +457,12 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
         nonlocal size
         if not batch:
             return
-        argv = [local_git_executable(), '--no-lazy-fetch', '-C', str(ROOT),
-                '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false',
-                '-c', 'core.hooksPath=/dev/null', '-c', 'core.useReplaceRefs=false',
-                'grep', '--no-textconv', '--no-recurse-submodules', '-l', '-z', '-E', pattern, base_sha, '--',
-                *(':(literal)' + item for item in batch)]
         try:
+            argv = [*local_git_command(ROOT),
+                    '-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false',
+                    '-c', 'core.hooksPath=/dev/null', '-c', 'core.useReplaceRefs=false',
+                    'grep', '--no-textconv', '--no-recurse-submodules', '-l', '-z', '-E', pattern, base_sha, '--',
+                    *(':(literal)' + item for item in batch)]
             result = subprocess.run(argv, capture_output=True, env=local_git_environment(), timeout=30)
         except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
             raise AuditPathBoundaryError('historical audit search unavailable') from exc
@@ -3531,8 +3537,9 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
     for _name, run in selected:
         try:
             run(ctx)
-        except AuditPathBoundaryError:
-            ctx.errors.append('audit selection unavailable or crosses a repository/symlink boundary')
+        except AuditPathBoundaryError as exc:
+            ctx.errors.append(str(exc) if isinstance(exc, AuditPartialCloneError)
+                              else 'audit selection unavailable or crosses a repository/symlink boundary')
             boundary_failed = True
             break
     errors = ctx.errors

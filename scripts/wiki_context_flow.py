@@ -12,7 +12,7 @@ from wiki_core.context_policy import load_policy, PolicyError
 from wiki_core.context_impact import assess_impact, report_review, ImpactError
 from wiki_core.context_integration import preflight, preflight_composite, IntegrationError
 from wiki_core.context_requirements import assess_approved_impact, requirements_from_result, revalidate_approved_queries, route_impact_to_action, RequirementError
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.cli_errors import SafeArgumentParser, report_context_error
 
 
@@ -56,7 +56,7 @@ def main():
     args=p.parse_args()
     try:
         if args.repo is None:
-            found=subprocess.run([local_git_executable(),'--no-lazy-fetch','-C',str(Path.cwd()),'rev-parse','--show-toplevel'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=local_git_environment())
+            found=subprocess.run([*local_git_command(Path.cwd()),'rev-parse','--show-toplevel'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=local_git_environment())
             if found.returncode: raise PolicyError('current Git root unavailable')
             args.repo=found.stdout.decode('utf-8').strip()
             if not args.repo: raise PolicyError('current Git root unavailable')

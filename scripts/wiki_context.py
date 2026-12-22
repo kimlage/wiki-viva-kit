@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from wiki_core.context_selection import strict_json_loads
 from wiki_core.context_policy import load_policy, PolicyError
 from wiki_core.context_packet import build_packet
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.cli_errors import SafeArgumentParser, report_context_error
 
 
@@ -28,7 +28,7 @@ def main():
     args = p.parse_args()
     try:
         if args.repo is None:
-            result = subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(Path.cwd()),
+            result = subprocess.run([*local_git_command(Path.cwd()),
                                      'rev-parse', '--show-toplevel'], stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, env=local_git_environment())
             if result.returncode: raise PolicyError('current Git root unavailable')

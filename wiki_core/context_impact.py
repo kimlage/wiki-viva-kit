@@ -17,7 +17,7 @@ from wiki_core.content_sections import SectionError
 from wiki_core.detectors import scan_text
 from wiki_core.context_selection import select_query, requirement_query, reproduce_query
 from wiki_core.context_normative import normative_history, folder_normative_changed
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 
 
 class ImpactError(ValueError): pass
@@ -134,7 +134,7 @@ def assess_impact(root, policy, graph, *, before, after, destination_context, ma
     def require_ancestor(older, newer):
         if older == newer or (older, newer) in approved_pairs:
             return
-        if subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(root),
+        if subprocess.run([*local_git_command(root),
                 'merge-base', '--is-ancestor', older, newer], stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, env=local_git_environment()).returncode:
             raise ImpactError('impact revisions are not approved ancestors')
@@ -292,7 +292,7 @@ def report_review(root, policy, candidate, *, disposition, reason, evidence_revi
         if 'query' in candidate and candidate.get('query_policy_revision') != revisions[1]:
             raise ImpactError('query candidate policy revision differs')
         for older, newer in ((revisions[0], revisions[1]), (revisions[1], policy.policy_revision)):
-            if subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(root), 'merge-base', '--is-ancestor', older, newer],
+            if subprocess.run([*local_git_command(root), 'merge-base', '--is-ancestor', older, newer],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=local_git_environment()).returncode:
                 raise ImpactError('candidate revisions not approved ancestors')
     try:

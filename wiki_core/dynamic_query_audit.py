@@ -9,7 +9,7 @@ from wiki_core.context_policy import PolicyError, load_policy, historical_policy
 from wiki_core.context_selection import reproduce_query, select_query, requirement_query, same_selection, authority_digest
 from wiki_core.information_relations import information_requirements
 from wiki_core.repository_reader import RepositoryReader
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 
 
 def _proposed_folder_authority_equivalent(root, policy, head, context_id, req):
@@ -39,7 +39,7 @@ def revalidate_affected(root, *, base, head, context_id, affected, changed, curr
     if not all(isinstance(x, str) and re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', x) for x in (base, head)):
         raise ValueError('fixed query base and head required')
     def git(*args):
-        return subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
+        return subprocess.run([*local_git_command(root), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
     if git('rev-parse', '--verify', 'HEAD').stdout.decode().strip() != head:
         raise ValueError('query head differs from HEAD')
     if (git('diff', '--quiet', '--').returncode or git('diff', '--cached', '--quiet', '--').returncode
