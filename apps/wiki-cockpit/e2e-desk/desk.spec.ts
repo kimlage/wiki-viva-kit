@@ -613,6 +613,44 @@ for (const colorScheme of ["dark", "light"] as const) {
   });
 }
 
+test("the date of a stop can be read over the coloured ground", async ({ desk, page }) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await desk();
+    await page.locator(".stop").nth(3).click();
+    const texts = await page.locator(".stop .when:visible").evaluateAll((all) => all.filter((element) => element.getBoundingClientRect().bottom < innerHeight).map((element) => {
+      const range = document.createRange(), color = getComputedStyle(element).color, { y, height } = element.getBoundingClientRect();
+      range.selectNodeContents(element);
+      const { x, width } = range.getBoundingClientRect();
+      return { color, text: element.textContent!, x, y, width, height };
+    }));
+    await page.locator(".stop .when").evaluateAll((all) => all.forEach((element) => element.style.setProperty("color", "transparent", "important")));
+    const picture = (await page.screenshot({ scale: "css" })).toString("base64");
+    const faint = await page.evaluate(async ({ picture, texts }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${picture}`;
+      await image.decode();
+      const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      Object.assign(canvas.canvas, { width: image.width, height: image.height });
+      const light = (color: ArrayLike<number>) => [0, 1, 2].map((n) => color[n] / 255).map((n) => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, n, at) => sum + n * [0.2126, 0.7152, 0.0722][at], 0);
+      return texts.flatMap(({ color, text, x, y, width, height }) => {
+        canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1);
+        const ink = light(canvas.getImageData(0, 0, 1, 1).data);
+        canvas.drawImage(image, 0, 0);
+        const { data } = canvas.getImageData(Math.ceil(x), Math.ceil(y), Math.floor(width) - 1, Math.floor(height) - 1), ratios = [];
+        for (let at = 0; at < data.length; at += 4) {
+          const [a, b] = [ink, light(data.subarray(at, at + 3))].sort((p, q) => q - p);
+          ratios.push((a + 0.05) / (b + 0.05));
+        }
+        const worst = Math.min(...ratios);
+        return worst < 4.5 ? [`${text}: ${worst.toFixed(2)}`] : [];
+      });
+    }, { picture, texts });
+    expect(faint, colorScheme).toEqual([]);
+  }
+});
+
 // Texts with less contrast than WCAG AA asks, against the backgrounds painted behind them.
 function faintText(): string[] {
   const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
