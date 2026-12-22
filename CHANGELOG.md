@@ -2,6 +2,15 @@
 
 ## 9.2.4 — release preparation
 
+- Add `wiki_today.py`, a read-only list of what waits for the owner, for the
+  question asked almost every day: what do I have for today? It reads the
+  active actions and the one-line requests of the pages in `today.lists`, in
+  English, Spanish and Portuguese, puts what is due first and never drops a
+  line it could not read. `--ref origin/main` reads the approved pages when the
+  folder is on another branch, and `--json` prints the `wiki_today.v1` payload.
+- Let `due_at` of an action carry an hour with its offset in the page contract,
+  the cockpit snapshot and the page reader, and add the optional fields
+  `snoozed_until`, `waiting_on` and `resolve_ref`.
 - Prevent historical body text or editorial status from marking a canonical
   terminal action as needing attention in the operational pass. Canonical
   action status in the JSON report no longer falls back to body text. Preserve body
@@ -15,6 +24,14 @@
 - Document the existing parent read ceilings and exact bilateral connections:
   a broad child requires broad enough ancestors, and `read: ["."]` alone does
   not authorize foreign document bodies. No permission semantics are widened.
+- Read ordinary page headers with the C reader of PyYAML, when it is installed.
+  It gives the same values several times sooner, and a header with a rarer
+  or broken sign still goes to the Python reader.
+- Add `wiki_desk.py` and `apps/wiki-desk`, a local, read-only page for the list
+  of the day, for an owner who decides one item at a time and answers in the
+  conversation. It reads the files or a Git revision without touching the
+  branch, listens on `127.0.0.1` only and can write one HTML file. The page has
+  no build step and no library. See the [Desk guide](docs/references/guides/desk.md).
 
 ### Upgrading
 
@@ -23,6 +40,12 @@ documentary tree, review its ownership change and add the explicit option to
 the approved `wiki.config.yaml`; see the [context reader guide](docs/references/guides/context-reader.md#documentary-trees-and-context-discovery).
 Rebuild affected packets against the approved policy and an authorized content
 revision. Exclusions do not reauthorize historical evidence.
+
+To use the list of the day, add the `today` section to your `wiki.config.yaml`
+and the new action fields to your `wiki.page-types.yaml` and action template,
+which the sync does not change; see [Today](docs/references/guides/today.md#adopting-it).
+Every wiki that syncs lists `wiki_today.py` and `wiki_desk.py` in its page of
+commands, because the audit fails on a command that is not there.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

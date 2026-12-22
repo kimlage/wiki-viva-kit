@@ -20,13 +20,13 @@ def test_snapshot_parity_with_fewer_yaml_parses(tmp_path: Path, monkeypatch):
         )
     config = load_config(tmp_path)
     calls = []
-    original = frontmatter.yaml.safe_load
+    original = frontmatter._safe_load
 
     def tracked(block):
         calls.append(block)
         return original(block)
 
-    monkeypatch.setattr(frontmatter.yaml, "safe_load", tracked)
+    monkeypatch.setattr(frontmatter, "_safe_load", tracked)
     kwargs = {"generated_at": "2026-10-14T12:00:00Z"}
     with monkeypatch.context() as disabled:
         disabled.setattr(frontmatter, "_MAX_PARSE_CACHE_ENTRIES", 0)

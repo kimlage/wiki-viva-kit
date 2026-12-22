@@ -274,9 +274,9 @@ def test_runtime_only_contract_preserves_consumer_and_second_b0_is_unchanged(tmp
 
     first = _run_default(ROOT, consumer)
     assert first.returncode == 0, first.stderr
-    for relative in ("wiki_core/config.py", "scripts/wiki_audit.py", "docs/references/freshness-impact.md", "apps/wiki-cockpit/src/App.tsx", "apps/wiki-cockpit/e2e/downstream/operator-origin.spec.ts", "apps/wiki-cockpit/e2e/fixtures.ts"):
+    for relative in ("wiki_core/config.py", "scripts/wiki_audit.py", "docs/references/freshness-impact.md", "apps/wiki-cockpit/src/App.tsx", "apps/wiki-cockpit/e2e/downstream/operator-origin.spec.ts", "apps/wiki-cockpit/e2e/fixtures.ts", "scripts/wiki_today.py", "wiki_core/today.py", "wiki_core/revision_folder.py", "scripts/wiki_desk.py", "wiki_core/web/desk.py", "apps/wiki-desk/index.html", "apps/wiki-desk/desk.js"):
         assert (consumer / relative).is_file(), relative
-    for relative in ("docs/references/fixtures/demo-wiki", "tests", "apps/wiki-cockpit/public/sample-snapshot", "scripts/wiki_build_demo.py"):
+    for relative in ("docs/references/fixtures/demo-wiki", "tests", "apps/wiki-cockpit/public/sample-snapshot", "scripts/wiki_build_demo.py", "apps/wiki-desk/example"):
         assert not (consumer / relative).exists(), relative
     assert (consumer / "README.md").read_text() == "synthetic downstream\n"
     assert not list((consumer / "apps/wiki-cockpit/src").rglob("*.test.*"))

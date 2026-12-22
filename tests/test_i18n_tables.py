@@ -7,7 +7,7 @@ silently drop data — for one language only).
 
 Covered tables: COCKPIT_STRINGS (scripts/wiki_operation_compile.py),
 PROPOSAL_STRINGS (scripts/wiki_new_ingest.py), INSIGHT_STRINGS
-(wiki_core/insight/job.py) and — when present in the tree — the karma display
+(wiki_core/insight/job.py), TODAY_STRINGS (wiki_core/today_text.py) and — when present in the tree — the karma display
 tables (BADGE_DISPLAY/LEVEL_DISPLAY in wiki_core/score/karma.py). Values may be
 nested (dicts/tuples); they are flattened to {path: string} before comparing.
 
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -33,6 +34,7 @@ import wiki_core.score.karma as karma_module
 from wiki_core.consolidate import CONSOLIDATE_STRINGS
 from wiki_core.insight.job import INSIGHT_STRINGS, _proposal_markdown
 from wiki_core.operational_pass import _strings as operational_pass_strings
+from wiki_core.today_text import TODAY_STRINGS
 
 PLACEHOLDER_RE = re.compile(r"\{[a-z_]+\}")
 
@@ -62,6 +64,7 @@ TABLES: dict[str, dict[str, object]] = {
     "OPERATIONAL_PASS_STRINGS": {
         language: operational_pass_strings(language) for language in ("en", "es", "pt")
     },
+    "TODAY_STRINGS": TODAY_STRINGS,
 }
 # Karma display tables: registered only if present in the tree (they may not
 # exist on older checkouts; when they do, they obey the same en/es/pt contract).
@@ -69,6 +72,12 @@ for _karma_table in ("BADGE_DISPLAY", "LEVEL_DISPLAY"):
     _table = getattr(karma_module, _karma_table, None)
     if isinstance(_table, dict) and all(language in _table for language in ("en", "es", "pt")):
         TABLES[f"karma.{_karma_table}"] = _table
+
+# The desk keeps its languages side by side, as JSON, in one script of the page.
+_desk = json.loads((ROOT / "apps/wiki-desk/strings.js").read_text(encoding="utf-8").split("=", 1)[1].rstrip().removesuffix(";"))
+TABLES["DESK_STRINGS"] = {
+    language: {key: texts[at] for key, texts in _desk.items()} for at, language in enumerate(("en", "es", "pt"))
+}
 
 
 def _flatten(value: object, prefix: str = "") -> dict[str, str]:

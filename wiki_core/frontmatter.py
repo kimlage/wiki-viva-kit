@@ -45,6 +45,10 @@ The canonical :func:`list_values` returns a ``list[str]``, strips each item, and
 drops empties -- the behaviour the overwhelming majority of call sites relied on.
 Call sites that needed a ``tuple`` wrap the result; ``page_types`` keeps its own
 non-stripping helper for the shape validator (documented at that call site).
+
+``yaml.safe_load`` is the reference for every value and error above. When PyYAML
+was built with libyaml, headers that both readers are known to read alike go
+through that faster reader (see ``_safe_load``).
 """
 
 from __future__ import annotations
@@ -109,11 +113,46 @@ def frontmatter_parsing_cache() -> Iterator[None]:
         _parse_cache.reset(token)
 
 
+# What libyaml reads differently from PyYAML's own scanner, or might: tags, tabs,
+# characters outside plain printable text, a comment joined to a block scalar
+# header, directives, and block nesting deep enough to exhaust a recursive reader.
+_REFERENCE_READER_ONLY_RE = re.compile(
+    "[^\n\r -~\u00a0-\u2027\u202a-\ud7ff\ue000-\ufefe\uff00-\ufffd\U00010000-\U0010ffff]"
+    r"|!|[|>][-+0-9]*#|(?:\A|[\r\n])(?:%|[ ?:-]{65})"
+)
+_MAX_FAST_FLOW_COLLECTIONS = 64
+
+
+def _readers_agree(text: str) -> bool:
+    """Whether libyaml is known to give ``text`` the reference value, if any."""
+    collections = text.count("[") + text.count("{")
+    if collections > _MAX_FAST_FLOW_COLLECTIONS or (collections and "?" in text):
+        return False
+    return _REFERENCE_READER_ONLY_RE.search(text) is None
+
+
+def _safe_load(text: str) -> Any:
+    """``yaml.safe_load``, several times faster for ordinary headers.
+
+    The audit of a large wiki spent more time in the pure Python scanner than in
+    any of its checks. The reference reader still reads every text on which the
+    two may differ, and reports every error, so no value, exception or message
+    depends on how PyYAML was built.
+    """
+    loader = getattr(yaml, "CSafeLoader", None)
+    if loader is not None and _readers_agree(text):
+        try:
+            return yaml.load(text, Loader=loader)
+        except Exception:
+            pass  # The reference reader decides, and reports, every error.
+    return yaml.safe_load(text)
+
+
 def _parse_yaml_block(block: str) -> Any:
     cache = _parse_cache.get()
     if cache is not None and block in cache.values:
         return deepcopy(cache.values[block])
-    data = yaml.safe_load(block)
+    data = _safe_load(block)
     if cache is not None and isinstance(data, dict):
         size = len(block.encode("utf-8"))
         if (
@@ -142,7 +181,7 @@ def unquote(value: str) -> str:
         # Preserve the flat string contract, while decoding YAML quoting used
         # by canonical page writers (escaped quotes and doubled apostrophes).
         try:
-            decoded = yaml.safe_load(value)
+            decoded = _safe_load(value)
         except yaml.YAMLError:
             decoded = None
         return decoded if isinstance(decoded, str) else value[1:-1]
@@ -208,7 +247,7 @@ def split_frontmatter(source: str | Path) -> tuple[dict[str, Any] | None, str]:
     match = FRONTMATTER_RE.match(text)
     if not match:
         return None, text
-    data = yaml.safe_load(match.group(1)) or {}
+    data = _safe_load(match.group(1)) or {}
     values = data if isinstance(data, dict) else {}
     return values, text[match.end():]
 

@@ -20,6 +20,10 @@ owner_kind: unassigned
 owner_ref: ""
 created_at: YYYY-MM-DD
 due_at: YYYY-MM-DD
+# Optional. Uncomment only what is true for this action:
+# snoozed_until: YYYY-MM-DD
+# waiting_on: person-example
+# resolve_ref: https://example.org/form
 blocked_by: []
 context: system
 visibility: private_self
@@ -56,6 +60,15 @@ migrated historical pages may retain an honest day-precision ISO date when no
 finer clock is known. `due_at` remains optional. `completion_receipt` belongs
 only to `done`, while `cancellation_receipt` belongs only to `cancelled`; neither
 may be pre-recorded.
+
+What the owner sees first comes from four optional fields. `due_at` is an ISO
+date, or an instant with seconds and offset when the hour matters.
+`snoozed_until` is the day a snoozed action comes back. `waiting_on` is who has
+to act now, as a page reference or a name, while `owner_ref` keeps answering for
+the action. `resolve_ref` is where it is resolved: a link, a phone number, a
+conversation or a short text. An action that waits for a person may also carry a
+`## Card` section with the question and its answers, in the format of the
+[Today guide](../../guides/today.md).
 
 Lifecycle writes use the shared `wiki_core.action_transition` boundary or the
 local operator endpoint `/api/actions/transition`. The operator request is

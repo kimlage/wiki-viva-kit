@@ -197,6 +197,10 @@ jobs:
         run: |
           npm run build
           npx playwright test --config=playwright.ci.config.ts --retries=0
+      - name: Desk at three window sizes
+        if: ${{ !cancelled() && matrix.group == 'cross-browser' }}
+        working-directory: apps/wiki-cockpit
+        run: npx playwright test --config=playwright.desk.config.ts
       - name: Verify built UI against the native operator
         if: ${{ !cancelled() && matrix.group == 'cross-browser' }}
         env:

@@ -22,6 +22,7 @@ portable:
     - apps/wiki-cockpit/playwright.downstream.config.ts
     - apps/wiki-cockpit/README.md
     - apps/wiki-cockpit/SOURCE_BRAND_NOTICES.md
+    - apps/wiki-desk/**
     - .skills/wiki-*/**
     - packs/**
     - docs/references/guides/**
@@ -45,6 +46,7 @@ portable:
     - apps/wiki-cockpit/src/data/fixtures/**
     - apps/wiki-cockpit/scripts/*.test.mjs
     - apps/wiki-cockpit/public/sample-snapshot/**
+    - apps/wiki-desk/example/**
     - scripts/wiki_build_demo.py
     - apps/wiki-cockpit/node_modules/**
     - data/**

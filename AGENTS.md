@@ -125,6 +125,7 @@ consumer migrations. No capsule or certification ceremony is required.
 - [wiki_core/](wiki_core/README.md): deterministic contracts.
 - [scripts/](scripts/README.md): `wiki_*` command-line tools.
 - [apps/wiki-cockpit/](apps/wiki-cockpit/README.md): web cockpit.
+- [apps/wiki-desk/](apps/wiki-desk/README.md): local page for the list of the day.
 - [packs/](packs/registry.yaml): versioned public synthetic experience packs.
 - [.skills/](.skills/README.md): portable agent skills.
 - [docs/references/templates/wiki/](docs/references/templates/wiki/README.md):

@@ -185,6 +185,7 @@ private keys, cookies and equivalent credentials—are blocked everywhere.
 | `wiki_core/` | Deterministic core and contracts |
 | `scripts/` | `wiki_*` command-line operations |
 | `apps/wiki-cockpit/` | Visual cockpit and local operator |
+| `apps/wiki-desk/` | Local, read-only page for the list of the day |
 | `memories/` | Public synthetic canonical wiki |
 | `docs/` | Guides, templates and references |
 | `packs/` | Declarative experience packs |

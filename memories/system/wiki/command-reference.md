@@ -38,6 +38,7 @@ exact options; only use preview/apply modes actually exposed by that command.
 | [wiki_context.py](../../../scripts/wiki_context.py) | Resolve the approved folder context or build an explicit or anchored-query task packet |
 | [wiki_context_flow.py](../../../scripts/wiki_context_flow.py) | Assess selective context impact, revalidate dynamic sets, derive canonical requirements and preflight proposals without approving or merging |
 | [wiki_context_schedule.py](../../../scripts/wiki_context_schedule.py) | Read-only schedule advice; folder requests currently block before opening pending host binding and requalification |
+| [wiki_desk.py](../../../scripts/wiki_desk.py) | Open the list of the day as a local, read-only page, or export it to one HTML file |
 | [wiki_drive_publish.py](../../../scripts/wiki_drive_publish.py) | Publish authorized artifacts to the authorized Drive destination with privacy and secret safeguards; dry-run stays local. See [publisher limits](../../../scripts/README.md#task-entry-points). |
 | [wiki_export_batch.py](../../../scripts/wiki_export_batch.py) | Export context requests in batch format |
 | [wiki_extract_source_manifest.py](../../../scripts/wiki_extract_source_manifest.py) | Build a deterministic source manifest |
@@ -77,6 +78,7 @@ exact options; only use preview/apply modes actually exposed by that command.
 | [wiki_sync_from_kit.py](../../../scripts/wiki_sync_from_kit.py) | Dry-run/apply B0/C1/C2/C3 kit adoption |
 | [wiki_sync_guarded.py](../../../scripts/wiki_sync_guarded.py) | Prepare and apply an externally admitted, plan-bound C1 sync |
 | [wiki_template_sections.py](../../../scripts/wiki_template_sections.py) | Preview modular section structure or filling on a trusted working tree |
+| [wiki_today.py](../../../scripts/wiki_today.py) | List what waits for the owner today, from actions and request lists, without writes |
 | [wiki_vercel_preview.py](../../../scripts/wiki_vercel_preview.py) | Prepare a synthetic-only Vercel function preview without deploying |
 | [wiki_web_deploy_bundle.py](../../../scripts/wiki_web_deploy_bundle.py) | Prepare deployment inputs |
 | [wiki_integration_check.py](../../../scripts/wiki_integration_check.py) | Observe integration readiness and Git lifecycle hygiene without writes |
