@@ -31,7 +31,7 @@ from wiki_core.semantic_inventory import (
 
 from wiki_core.information_relations import (
     STRUCTURAL, ASSOCIATION, REFERENCE, NAVIGATION_HEADINGS,
-    _path_from_link, _body_occurrences, authored_graph, dependency_edges,
+    _path_from_link, _body_occurrences, authored_graph, body_link_cache, dependency_edges,
 )
 
 
@@ -233,6 +233,7 @@ def _merge_pending_fields(included, pending_fields):
 
 
 @policy_stage_cache()
+@body_link_cache()
 def repository_report(root: Path, config: WikiConfig, base_ref: str, *,
                       today: dt.date | None = None,
                       documentary_only: dict[str, str] | None = None,

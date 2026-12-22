@@ -12,9 +12,14 @@ import hashlib
 import posixpath
 from urllib.parse import unquote, urlsplit
 import re
+from bisect import bisect_left, bisect_right
 from collections import defaultdict, deque
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from wiki_core.config import WikiConfig
 from wiki_core.git_env import local_git_environment, local_git_executable
@@ -46,7 +51,78 @@ def _path_from_link(root: Path, source_rel: str, href: str) -> str | None:
     return relative if relative != ".." and not relative.startswith("../") else None
 
 
-def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[str]):
+class _InlineLink(NamedTuple):
+    """An inline link of one body, before a page resolves its destination."""
+
+    href: str
+    line: int
+    offset: int
+    section: str
+    in_navigation_item: bool
+    moc_label: str | None
+    role: dict | None
+
+
+class _ReferenceLink(NamedTuple):
+    """A link whose destination is defined elsewhere in the same body."""
+
+    href: str
+    line: int
+    offset: str
+    section: str
+    role: dict | None
+
+
+_BodyLinks = tuple[tuple[_InlineLink, ...], tuple[_ReferenceLink, ...]]
+
+# Links kept by one scope. Parser tokens are never kept: they are many times
+# larger than the text they describe.
+_MAX_CACHED_BODY_LINKS = 250_000
+
+
+class _BodyLinkCache:
+    def __init__(self) -> None:
+        self.bodies: dict[bytes, _BodyLinks] = {}
+        self.links = 0
+
+
+_body_link_scope: ContextVar[_BodyLinkCache | None] = ContextVar("wiki_body_links", default=None)
+
+
+@contextmanager
+def body_link_cache() -> Iterator[None]:
+    """Parse each Markdown text once within this call's execution context.
+
+    One impact report walks the same text for operational declarations and for
+    citations, in the current tree and at its base. Keys are digests of the
+    text, never paths or timestamps, so changed content is always parsed.
+    Nested scopes share the same cache and leaving the outer one discards it.
+    """
+    if _body_link_scope.get() is not None:
+        yield
+        return
+    token = _body_link_scope.set(_BodyLinkCache())
+    try:
+        yield
+    finally:
+        _body_link_scope.reset(token)
+
+
+def _body_links(body: str) -> _BodyLinks:
+    cache = _body_link_scope.get()
+    if cache is None:
+        return _parse_body_links(body)
+    key = hashlib.sha256(body.encode("utf-8", errors="surrogatepass")).digest()
+    if key not in cache.bodies:
+        inline, references = parsed = _parse_body_links(body)
+        if cache.links + len(inline) + len(references) > _MAX_CACHED_BODY_LINKS:
+            return parsed
+        cache.bodies[key] = parsed
+        cache.links += len(inline) + len(references)
+    return cache.bodies[key]
+
+
+def _parse_body_links(body: str) -> _BodyLinks:
     """Exclude only complete, positively parsed navigation list items.
 
     Keep the existing conservative link inventory (including uncertain syntax)
@@ -55,14 +131,16 @@ def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[
     elsewhere in the same page is never suppressed by matching endpoints.
     """
     tokens, authored_roles = parse_role_markdown(body)
-    sections = []
-    navigation_ranges = []
+    section_starts: list[int] = []
+    section_titles: list[str] = []
+    navigation_lines: dict[int, list[str | None]] = defaultdict(list)
     section = ""
     top_list = None
     for index, token in enumerate(tokens):
         if token.type == "heading_open" and token.level == 0:
             section = tokens[index + 1].content.strip().casefold()
-            sections.append((token.map[0], section))
+            section_starts.append(token.map[0])
+            section_titles.append(section)
         if token.level == 0 and token.type in {"bullet_list_open", "ordered_list_open"}:
             top_list = token.type
         if token.level == 0 and token.type in {"bullet_list_close", "ordered_list_close"}:
@@ -99,52 +177,71 @@ def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[
             elif child.type != "text" or re.sub(r"[\s,;.·|/()—–-]", "", child.content):
                 link_only = False
         if link_only and links and depth == 0:
-            navigation_ranges.append((*token.map, explicit_moc,
-                                      children[0].content.strip() if explicit_moc else None))
+            for line in range(*token.map):
+                navigation_lines[line].append(children[0].content.strip() if explicit_moc else None)
 
+    def section_at(line: int) -> str:
+        index = bisect_right(section_starts, line)
+        return section_titles[index - 1] if index else ""
+
+    line_ends = [match.start() for match in re.finditer("\n", body)]
+    inline = []
     for match in MARKDOWN_LINK_RE.finditer(body):
-        target = _path_from_link(root, path, match.group(1))
-        if not target:
-            continue
-        line = body[:match.start()].count("\n")
-        section = next((title for start, title in reversed(sections) if start <= line), "")
-        matched = [(explicit, label) for start, end, explicit, label in navigation_ranges
-                   if start <= line < end]
-        explicit_moc = any(explicit for explicit, _label in matched)
-        navigation = bool(matched) and (explicit_moc or target in navigation_targets)
-        edge = dict(source=path, target=target,
-                   type="navigation_link" if navigation else "markdown_link",
-                   direction="directed", basis="markdown_body", path=path, field="body",
-                   body_line=line + 1, body_offset=match.start(), section=section,
-                   body_relation_label=next((label for explicit, label in matched if explicit), None),
-                   classification=("explicit_body_moc_navigation" if navigation and explicit_moc
-                                   else "local_typed_navigation_item" if navigation
-                                   else "conservative_citation"))
-        yield project_link_role(edge, authored_roles.get((match.start(), match.end())))
+        line = bisect_left(line_ends, match.start())
+        labels = navigation_lines.get(line, ())
+        inline.append(_InlineLink(
+            match.group(1), line, match.start(), section_at(line), bool(labels),
+            next((label for label in labels if label is not None), None),
+            authored_roles.get((match.start(), match.end()))))
 
     # Reference-style links are real dependencies too. Their destination is
     # stored in a definition elsewhere, so the legacy inline regex misses them.
+    references = []
     for token_index, token in enumerate(tokens):
         if token.type != "inline" or token.map is None:
             continue
         for child_index, child in enumerate(token.children or []):
             if child.type != "link_open" or "label" not in child.meta:
                 continue
-            target = _path_from_link(root, path, child.attrGet("href") or "")
-            if not target:
-                continue
             # Conservative occurrence location is the entire inline block.
             # Reference-definition edits are separately a whole-page delta.
-            edge = dict(source=path, target=target, type="markdown_link",
-                       direction="directed", basis="markdown_body", path=path, field="body",
-                       body_line=token.map[0] + 1,
-                       body_offset=f"commonmark:{token_index}:{child_index}",
-                       section=next((title for start, title in reversed(sections)
-                                     if start <= token.map[0]), ""),
-                       classification="reference_style_citation")
-            yield project_link_role(edge, authored_roles.get(child.meta.get("_wiki_body_link_span")))
+            references.append(_ReferenceLink(
+                child.attrGet("href") or "", token.map[0], f"commonmark:{token_index}:{child_index}",
+                section_at(token.map[0]), authored_roles.get(child.meta.get("_wiki_body_link_span"))))
+    return tuple(inline), tuple(references)
 
 
+def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[str]):
+    """Project the links of one body as edges of the page that contains it."""
+    inline, references = _body_links(body)
+    for link in inline:
+        target = _path_from_link(root, path, link.href)
+        if not target:
+            continue
+        explicit_moc = link.moc_label is not None
+        navigation = link.in_navigation_item and (explicit_moc or target in navigation_targets)
+        edge = dict(source=path, target=target,
+                   type="navigation_link" if navigation else "markdown_link",
+                   direction="directed", basis="markdown_body", path=path, field="body",
+                   body_line=link.line + 1, body_offset=link.offset, section=link.section,
+                   body_relation_label=link.moc_label,
+                   classification=("explicit_body_moc_navigation" if navigation and explicit_moc
+                                   else "local_typed_navigation_item" if navigation
+                                   else "conservative_citation"))
+        # Edges are mutable and a parsed text may serve several of them.
+        yield project_link_role(edge, deepcopy(link.role))
+    for link in references:
+        target = _path_from_link(root, path, link.href)
+        if not target:
+            continue
+        edge = dict(source=path, target=target, type="markdown_link",
+                   direction="directed", basis="markdown_body", path=path, field="body",
+                   body_line=link.line + 1, body_offset=link.offset, section=link.section,
+                   classification="reference_style_citation")
+        yield project_link_role(edge, deepcopy(link.role))
+
+
+@body_link_cache()
 def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, normative_revision=None) -> dict[str, Any]:
     """Project the existing semantic-inventory model plus real Markdown body links."""
     pages = _authored_pages(root, config)
