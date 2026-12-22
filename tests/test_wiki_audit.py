@@ -2601,7 +2601,7 @@ def test_only_default_run_uses_full_registry(audit):
     # source -- the loop iterates `selected` which defaults to CHECKS.
     source = WIKI_AUDIT_PATH.read_text(encoding="utf-8")
     assert "selected = CHECKS" in source
-    assert "for _name, run in selected:" in source
+    assert "in enumerate(selected):" in source
 
 
 def test_text_at_audit_base_preserves_trailing_newline(tmp_path, monkeypatch, audit):

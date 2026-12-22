@@ -246,6 +246,11 @@ relations. The message gives the line and the reason of the YAML reader without
 repeating the text of the page. `updated_at` may be at most one day ahead, for
 pages written in another time zone.
 
+A check that cannot run is an error of its own, `check NAME stopped: REASON`. The
+other checks still run and the audit fails, with or without `--check`. The one
+exception is a partial clone whose approved version could not be read: the next
+checks would download it, so they do not run and are named.
+
 ## Privacy
 
 Private consumer PII is valid. Use `wiki_audit.py --public-export --check` at

@@ -272,7 +272,7 @@ def test_legacy_git_grep_may_open_ignored_attributes(tmp_path, monkeypatch):
                 raise
         return original(argv, *a, **kw)
     monkeypatch.setattr(subprocess, 'run', bound)
-    with pytest.raises(audit.AuditPathBoundaryError, match='search unavailable'):
+    with pytest.raises(audit.AuditPathBoundaryError, match='git grep could not search the audit base'):
         audit._grep_selected_history(args['base'], r'page_type[[:space:]]*:',
                                      ['memories/actions/allowed.md'])
     assert timed_out == [True]

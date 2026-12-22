@@ -18,6 +18,7 @@ import re
 import stat
 import subprocess
 import sys
+import traceback
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -51,6 +52,8 @@ from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatt
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
 from wiki_core.graph.page_graph import is_context_instruction
+from wiki_core.git_env import is_partial_clone
+from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import body_link_cache, missing_reference_messages
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
@@ -59,6 +62,7 @@ from wiki_core.page_types import (
     validate_shape,
 )
 from wiki_core.paths import WikiPaths
+from wiki_core.process_safety import ProcessSafetyError
 from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
     source_lifecycle_transition_diagnostics,
@@ -66,24 +70,74 @@ from wiki_core.source_lifecycle import (
 
 
 class AuditPathBoundaryError(ValueError):
-    """An audit selection crosses a repository or symlink boundary."""
+    """What a check selected cannot be read inside this repository, and why."""
 
 
-class AuditPartialCloneError(AuditPathBoundaryError):
-    """The base cannot be read without letting the local Git download objects."""
+def _shown_path(path: Path) -> str:
+    """A selected path as the reader of the report knows it."""
+    path = Path(path)
+    if path.name == '_audit_selection_':
+        path = path.parent  # Stands for whatever a folder contains.
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _guard_audit_path(path: Path) -> Path:
     path = Path(path)
+    from wiki_core.traversal import is_protected_artifact
+    if is_protected_artifact(path):
+        raise AuditPathBoundaryError('a protected artifact is read only through its bound command')
     try:
-        from wiki_core.traversal import is_protected_artifact
-        if is_protected_artifact(path):
-            raise AuditPathBoundaryError('protected artifact requires bound dispatch')
-        if is_in_nested_git(path, wiki_root=ROOT):
-            raise AuditPathBoundaryError('audit selection crosses a repository or symlink boundary')
+        crossed = is_in_nested_git(path, wiki_root=ROOT)
     except ValueError as exc:
-        raise AuditPathBoundaryError('audit selection unavailable or outside the wiki') from exc
+        raise AuditPathBoundaryError(f'{_shown_path(path)}: not a path inside this wiki') from exc
+    if crossed:
+        raise AuditPathBoundaryError(f'{_shown_path(path)}: a symlink or another repository is in the way')
     return path
+
+
+def _causes(exc: BaseException) -> Iterator[BaseException]:
+    cause: BaseException | None = exc
+    while cause is not None:
+        yield cause
+        cause = cause.__cause__
+
+
+def _refused_download(exc: BaseException) -> bool:
+    """Whether Git did not read something that an ordinary command could download."""
+    if not any(isinstance(cause, GitSafetyError) for cause in _causes(exc)):
+        return False
+    try:
+        return is_partial_clone(ROOT)
+    except (OSError, GitSafetyError):
+        return False  # A Git that does not work downloads nothing either.
+
+
+def _failure_reason(exc: BaseException) -> str:
+    """Why a check stopped, in the words of the kit and never in those of a page.
+
+    A library may quote in its message the text it was reading, so an error that
+    the kit did not write contributes only what kind of error it is.
+    """
+    reasons = []
+    for cause in _causes(exc):
+        if isinstance(cause, (AuditPathBoundaryError, GitSafetyError, ProcessSafetyError)):
+            reasons.append(str(cause))
+        elif isinstance(cause, subprocess.CalledProcessError):
+            reasons.append(f'Git ended with status {cause.returncode}')
+        elif isinstance(cause, subprocess.TimeoutExpired):
+            reasons.append('Git did not answer in time')
+        elif isinstance(cause, UnicodeError):
+            reasons.append('the text is not valid UTF-8')
+        elif isinstance(cause, OSError):
+            reasons.append(cause.strerror or type(cause).__name__)
+        elif any(Path(frame.filename).parent.name == 'yaml' for frame in traceback.extract_tb(cause.__traceback__)):
+            reasons.append('a page header has a value that does not fit its type')
+        elif cause is exc:
+            reasons.append(f'unexpected {type(cause).__name__}, detailed on the error stream')
+    return ': '.join(dict.fromkeys(reasons))
 
 
 def _audit_read_text(path: Path, *args, **kwargs) -> str:
@@ -446,25 +500,23 @@ def _text_at_audit_base(rel: str) -> str | None:
 
 def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:
     """Run bounded local Git for historical inventory and blob reads."""
-    from wiki_core.git_env import PartialCloneError, local_git_tree
+    from wiki_core.git_env import local_git_tree
     try:
         return local_git_tree(ROOT, '-c', 'core.fsmonitor=false',
                               '-c', 'core.untrackedCache=false',
                               '-c', 'core.hooksPath=/dev/null',
                               '-c', 'core.useReplaceRefs=false', *args, input_bytes=input_bytes)
-    except PartialCloneError as exc:
-        raise AuditPartialCloneError(str(exc)) from exc
     except (OSError, ValueError) as exc:
-        raise AuditPathBoundaryError('historical audit selection unavailable') from exc
+        raise AuditPathBoundaryError(f'git {args[0]} could not read the audit base') from exc
 
 
 def _history_base_sha(base: str) -> str:
     try:
         sha = _history_git_tree('rev-parse', '--verify', f'{base}^{{commit}}').decode('ascii').strip()
     except UnicodeError as exc:
-        raise AuditPathBoundaryError('historical audit revision unavailable') from exc
+        raise AuditPathBoundaryError(f'the audit base {base} is not a commit') from exc
     if not re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', sha):
-        raise AuditPathBoundaryError('historical audit revision unavailable')
+        raise AuditPathBoundaryError(f'the audit base {base} is not a commit')
     return sha
 
 
@@ -477,17 +529,18 @@ def _historical_markdown_paths(base_sha: str, canonical_prefix: str) -> list[str
     """
     raw = _history_git_tree('ls-tree', '-r', '-z', '--name-only', base_sha)
     if raw and not raw.endswith(b'\0'):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+        raise AuditPathBoundaryError('Git listed only part of the audit base')
     try:
         paths = [item.decode('utf-8') for item in raw.split(b'\0') if item]
     except UnicodeError as exc:
-        raise AuditPathBoundaryError('historical audit selection unavailable') from exc
+        raise AuditPathBoundaryError('the audit base has a file name that cannot be read') from exc
     if len(paths) != len(set(paths)):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+        raise AuditPathBoundaryError('Git listed a file of the audit base twice')
     selected = sorted(rel for rel in paths if rel.endswith('.md') and rel.startswith(canonical_prefix))
     # A literal backslash can be reinterpreted as a separator on Windows.
-    if any('\\' in rel for rel in selected):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+    for rel in selected:
+        if '\\' in rel:
+            raise AuditPathBoundaryError(f'{rel}: the file name has a backslash in the audit base')
     return selected
 
 
@@ -497,7 +550,8 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
     if not paths:
         return set()
     if len(paths) != len(set(paths)) or any('\\' in rel for rel in paths):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+        raise AuditPathBoundaryError('the audit base cannot be searched by these file names')
+    unexpected = 'git grep answered something else about the audit base'
     matches: set[str] = set()
     batch: list[str] = []
     size = 0
@@ -514,24 +568,26 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
                     *(':(literal)' + item for item in batch)]
             result = subprocess.run(argv, capture_output=True, env=local_git_environment(), timeout=30)
         except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
-            raise AuditPathBoundaryError('historical audit search unavailable') from exc
-        if (result.returncode not in (0, 1) or (result.returncode == 1 and result.stdout)
-                or (result.returncode == 0 and not result.stdout)
+            raise AuditPathBoundaryError('git grep could not search the audit base') from exc
+        if result.returncode not in (0, 1):
+            raise AuditPathBoundaryError('git grep could not search the audit base: '
+                                         f'Git ended with status {result.returncode}')
+        if ((result.returncode == 1 and result.stdout) or (result.returncode == 0 and not result.stdout)
                 or (result.stdout and not result.stdout.endswith(b'\0')) or len(result.stdout) > 1_000_000):
-            raise AuditPathBoundaryError('historical audit search unavailable')
+            raise AuditPathBoundaryError(unexpected)
         prefix = (base_sha + ':').encode('ascii')
         allowed = set(batch)
         for entry in result.stdout.split(b'\0'):
             if not entry:
                 continue
             if not entry.startswith(prefix):
-                raise AuditPathBoundaryError('historical audit search unavailable')
+                raise AuditPathBoundaryError(unexpected)
             try:
                 rel = entry[len(prefix):].decode('utf-8')
             except UnicodeError as exc:
-                raise AuditPathBoundaryError('historical audit search unavailable') from exc
+                raise AuditPathBoundaryError(unexpected) from exc
             if rel not in allowed or rel in matches:
-                raise AuditPathBoundaryError('historical audit search unavailable')
+                raise AuditPathBoundaryError(unexpected)
             matches.add(rel)
         batch.clear()
         size = 0
@@ -539,7 +595,7 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
     for rel in paths:
         encoded_size = len(rel.encode('utf-8')) + len(':(literal)')
         if encoded_size > 6000:
-            raise AuditPathBoundaryError('historical audit selection unavailable')
+            raise AuditPathBoundaryError(f'{rel}: the file name is too long to search in the audit base')
         if len(batch) >= 32 or size + encoded_size > 6000:
             flush()
         batch.append(rel)
@@ -584,12 +640,12 @@ def _history_batch(base_sha: str, paths: Iterable[str]) -> Iterator[None]:
 
 def _history_text(base_sha: str, rel: str) -> str:
     raw = _history_bodies.get().get((base_sha, rel))
-    if raw is None:
-        raw = _history_git_tree('show', f'{base_sha}:{rel}')
     try:
+        if raw is None:
+            raw = _history_git_tree('show', f'{base_sha}:{rel}')
         return raw.decode('utf-8')
-    except UnicodeError as exc:
-        raise AuditPathBoundaryError('historical audit body unavailable') from exc
+    except (AuditPathBoundaryError, UnicodeError) as exc:
+        raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from exc
 
 
 def _action_candidate_texts_by_path_at_ref(base: str) -> dict[str, str]:
@@ -629,7 +685,7 @@ def _action_candidate_texts_by_path_at_ref(base: str) -> dict[str, str]:
             ):
                 candidates[rel] = text
     if _history_base_sha(base) != base_sha:
-        raise AuditPathBoundaryError('historical audit revision changed')
+        raise AuditPathBoundaryError(f'the audit base {base} moved during the audit; run it again')
     return dict(sorted(candidates.items()))
 
 
@@ -716,7 +772,7 @@ def _base_source_texts_by_page_id() -> dict[str, tuple[tuple[str, str], ...]]:
             if page_id:
                 grouped.setdefault(page_id, []).append((rel, text))
     if _history_base_sha(base) != base_sha:
-        raise AuditPathBoundaryError('historical audit revision changed')
+        raise AuditPathBoundaryError(f'the audit base {base} moved during the audit; run it again')
     return {
         page_id: tuple(sorted(candidates))
         for page_id, candidates in grouped.items()
@@ -1080,7 +1136,7 @@ def audit_nested_repository_boundary(errors: list[str]) -> None:
     try:
         inventory = _audit_git_inventory()
     except AuditPathBoundaryError as exc:
-        errors.append(str(exc))
+        errors.append(_failure_reason(exc))
         return
     for rel in inventory:
         try:
@@ -1160,7 +1216,7 @@ def audit_selected_path_boundaries(errors: list[str], config: WikiConfig, select
         try:
             _guard_audit_path(location)
         except AuditPathBoundaryError:
-            errors.append('selected audit path crosses a repository or symlink boundary')
+            errors.append(f'{_shown_path(location)}: selected audit path crosses a repository or symlink boundary')
 
 
 def markdown_files() -> list[str]:
@@ -2629,7 +2685,7 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
                     if selected.exists():
                         reject_nested_git(selected)
                 except (OSError, RuntimeError, ValueError) as exc:
-                    raise AuditPathBoundaryError('selected pack crosses a repository boundary') from exc
+                    raise AuditPathBoundaryError(f'the pack {pack_id} crosses a repository boundary') from exc
         registry = load_page_type_registry(ROOT)
     except PackError as exc:
         errors.append(
@@ -3377,12 +3433,12 @@ def _run_freshness_check(ctx):
     scoped = ctx.config.audit.get('information_impact') == 'use_scoped'
     if scoped and ctx.information_audited:
         return
+    # Also when it stops: the impact check would only stop again for the same reason.
+    ctx.information_audited = scoped
     audit_freshness_budget(ctx.errors, ctx.warnings, ctx.config,
         base_ref=ctx.freshness_base, report_path=ctx.freshness_report,
         documentary_only=ctx.documentary_only, freshness_reviews=ctx.freshness_reviews,
         query_context=ctx.query_context, query_policy_revision=ctx.query_policy_revision, query_head=ctx.query_head)
-    if scoped:
-        ctx.information_audited = True
 
 
 def _run_impact_check(ctx):
@@ -3602,8 +3658,8 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
 
     try:
         _guard_audit_path(ROOT / 'wiki.config.yaml')
-    except AuditPathBoundaryError:
-        print('ERROR: audit configuration crosses a repository or symlink boundary')
+    except AuditPathBoundaryError as exc:
+        print(f'ERROR: audit configuration crosses a repository or symlink boundary ({_failure_reason(exc)})')
         print('wiki_audit: audit coverage unavailable; checks not completed')
         return 1
     config = load_config(ROOT)
@@ -3645,15 +3701,21 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
             print(f"ERROR: {error}")
         print("wiki_audit: audit coverage unavailable; checks not completed")
         return 1
-    boundary_failed = False
-    for _name, run in selected:
+    stopped: list[str] = []
+    for position, (name, run) in enumerate(selected):
         try:
             run(ctx)
-        except AuditPathBoundaryError as exc:
-            ctx.errors.append(str(exc) if isinstance(exc, AuditPartialCloneError)
-                              else 'audit selection unavailable or crosses a repository/symlink boundary')
-            boundary_failed = True
-            break
+        except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
+            if not isinstance(exc, AuditPathBoundaryError):
+                traceback.print_exc()
+            ctx.errors.append(f"check {name} stopped: {_failure_reason(exc)}")
+            stopped.append(name)
+            following = [name for name, _run in selected[position + 1:]]
+            if following and _refused_download(exc):
+                ctx.errors.append("the next checks did not run: they could download the objects that this "
+                                  "partial clone does not have; use a complete clone")
+                stopped.extend(following)
+                break
     errors = ctx.errors
     warnings = ctx.warnings
 
@@ -3661,8 +3723,8 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
         print(f"WARN: {warning}")
     for error in errors:
         print(f"ERROR: {error}")
-    if boundary_failed:
-        print("wiki_audit: audit coverage unavailable; checks not completed")
+    if stopped:
+        print(f"wiki_audit: audit coverage unavailable; checks not completed: {', '.join(stopped)}")
         return 1
     print(f"wiki_audit: {len(errors)} error(s), {len(warnings)} warning(s)")
     return 1 if args.check and errors else 0

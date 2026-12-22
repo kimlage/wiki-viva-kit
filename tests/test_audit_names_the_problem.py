@@ -144,6 +144,24 @@ def test_the_audit_reports_an_invalid_header_in_any_page(wiki):
     assert PRIVATE not in wiki.output + wiki.error_stream
 
 
+def test_an_impossible_date_does_not_hide_the_other_findings(wiki):
+    """It ended the whole audit with a traceback and no finding at all."""
+    wiki.write({
+        "memories/index.md": page("root"),
+        "memories/impossible.md": page("impossible", updated_at="2026-02-30"),
+        "memories/future.md": page("future", updated_at="2199-01-01"),
+    }, IMPACT)
+    code, lines = wiki.audit()
+    assert code == 1
+    assert ("ERROR: memories/impossible.md:6: invalid YAML header: a value does not fit its type, "
+            "such as a date that does not exist") in lines
+    assert any(line.startswith("ERROR: memories/future.md:6: updated_at 2199-01-01 is in the future") for line in lines)
+    stopped = [line for line in lines if line.startswith("ERROR: check ")]
+    assert stopped and all("a page header has a value that does not fit its type" in line for line in stopped)
+    assert lines[-1].startswith("wiki_audit: audit coverage unavailable; checks not completed: ")
+    assert "2026-02-30" not in wiki.output
+
+
 # Dates in the future ----------------------------------------------------------
 
 @pytest.mark.parametrize(("written", "accused"), [
@@ -225,3 +243,86 @@ def test_only_the_report_that_a_wiki_may_publish_stays_opaque(wiki):
     assert "source-absent" not in text and "memories/one.md" not in text
     problem = InventoryProblem("unresolved_relation", ("memories/one.md", "source_refs", "source-absent"), ("memories/one.md",))
     assert problem.digest() == _opaque("unresolved_relation", "memories/one.md", "source_refs", "source-absent")
+
+
+# Checks that cannot run -------------------------------------------------------
+
+def fail_with(monkeypatch, name: str, error: BaseException) -> None:
+    def stop(_ctx):
+        raise error
+
+    monkeypatch.setattr(audit, "CHECKS", tuple((check, stop if check == name else run) for check, run in audit.CHECKS))
+
+
+def test_a_check_that_stops_says_which_and_why_and_the_others_run(wiki, monkeypatch):
+    wiki.write({"memories/one.md": page("one", "source_refs: [source-absent]"),
+                "memories/two.md": page("two", "title: a: b")})
+    stop = "action_state_transitions"
+    fail_with(monkeypatch, stop, audit.AuditPathBoundaryError("memories/one.md: a symlink is in the way"))
+    assert wiki.audit(f"page_headers,{stop},relations") == (1, [
+        "ERROR: memories/two.md:8: invalid YAML header: mapping values are not allowed here",
+        f"ERROR: check {stop} stopped: memories/one.md: a symlink is in the way",
+        "ERROR: memories/one.md: source_refs references missing page_id `source-absent`",
+        f"wiki_audit: audit coverage unavailable; checks not completed: {stop}",
+    ])
+
+
+def test_an_audit_with_a_stopped_check_fails_even_without_check(wiki, monkeypatch):
+    wiki.write({"memories/one.md": page("one")})
+    fail_with(monkeypatch, "secrets", audit.AuditPathBoundaryError("synthetic reason"))
+    monkeypatch.setattr(sys, "argv", ["wiki_audit.py", "--only", "secrets"])
+    assert audit.main() == 1
+
+
+def test_an_unexpected_error_is_named_without_its_text(wiki, monkeypatch):
+    wiki.write({"memories/one.md": page("one")})
+    fail_with(monkeypatch, "secrets", KeyError(PRIVATE))
+    code, lines = wiki.audit("secrets,relations")
+    assert code == 1
+    assert lines[0] == "ERROR: check secrets stopped: unexpected KeyError, detailed on the error stream"
+    assert PRIVATE not in wiki.output and "Traceback" in wiki.error_stream
+
+
+@pytest.mark.parametrize(("error", "reason"), [
+    (subprocess.CalledProcessError(128, ["git", PRIVATE], stderr=PRIVATE), "Git ended with status 128"),
+    (subprocess.TimeoutExpired(["git", PRIVATE], 30), "Git did not answer in time"),
+    (PermissionError(13, "Permission denied", PRIVATE), "Permission denied"),
+    (UnicodeDecodeError("utf-8", PRIVATE.encode(), 0, 1, "invalid start byte"), "the text is not valid UTF-8"),
+])
+def test_a_reason_is_the_one_of_the_kit_and_not_the_text_of_a_library(error, reason):
+    assert audit._failure_reason(error) == reason
+    outer = audit.AuditPathBoundaryError("git show could not read the audit base")
+    outer.__cause__ = error
+    assert audit._failure_reason(outer) == f"git show could not read the audit base: {reason}"
+
+
+def test_a_page_behind_a_link_is_named(wiki):
+    wiki.write({"memories/one.md": page("one"), "memories/plain/two.md": page("two")})
+    (wiki.path / "memories/linked.md").symlink_to(wiki.path / "memories/one.md")
+    with pytest.raises(audit.AuditPathBoundaryError) as caught:
+        audit._guard_audit_path(wiki.path / "memories/linked.md")
+    assert str(caught.value) == "memories/linked.md: a symlink or another repository is in the way"
+    with pytest.raises(audit.AuditPathBoundaryError, match="not a path inside this wiki"):
+        audit._guard_audit_path(wiki.path.parent / "outside.md")
+
+
+def test_an_older_page_that_is_not_text_is_named(wiki):
+    action = page("one").replace("page_type: concept", "page_type: action\naction_state: ready")
+    wiki.write({"memories/one.md": action.encode() + b"\xff\xfe\n"}, IMPACT)
+    git(wiki.path, "checkout", "-qb", "proposal")
+    wiki.write({"memories/one.md": action.replace("ready", "done")}, IMPACT)
+    assert ("check action_state_transitions stopped: memories/one.md: this page could not be read at the audit base: "
+            "the text is not valid UTF-8") in wiki.errors("action_state_transitions,relations")
+
+
+def test_an_object_missing_from_a_complete_clone_stops_only_the_check_that_reads_it(wiki):
+    action = page("one", "source_refs: [source-absent]").replace("page_type: concept", "page_type: action\naction_state: ready")
+    wiki.write({"memories/actions/one.md": action})
+    lost = git(wiki.path, "rev-parse", "HEAD:memories/actions/one.md")
+    git(wiki.path, "checkout", "-qb", "proposal")
+    wiki.write({"memories/actions/one.md": action.replace("ready", "done")})
+    (wiki.path / ".git/objects" / lost[:2] / lost[2:]).unlink()
+    first, *others = wiki.errors("action_state_transitions,relations")
+    assert first.startswith("check action_state_transitions stopped: memories/actions/one.md: "
+                            "this page could not be read at the audit base: git show could not read the audit base: ")
+    assert "memories/actions/one.md: source_refs references missing page_id `source-absent`" in others

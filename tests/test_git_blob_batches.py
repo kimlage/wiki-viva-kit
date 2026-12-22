@@ -259,7 +259,7 @@ def test_an_unavailable_historical_body_is_still_a_coverage_failure(history):
     (case.root / '.git/objects' / oid[:2] / oid[2:]).unlink()
     with audit._history_batch(case.sha, ['memories/actions/action-0.md', 'memories/actions/action-1.md']):
         assert audit._history_text(case.sha, 'memories/actions/action-0.md') == page('action', 'action-0')
-        with pytest.raises(audit.AuditPathBoundaryError, match='selection unavailable'):
+        with pytest.raises(audit.AuditPathBoundaryError, match='action-1.md: this page could not be read'):
             audit._history_text(case.sha, 'memories/actions/action-1.md')
 
 
@@ -267,7 +267,7 @@ def test_a_historical_body_that_is_not_utf8_is_still_a_coverage_failure(history)
     case = history(1)
     (case.root / 'memories/actions/action-0.md').write_bytes(b'---\npage_type: action\n---\n\xff\n')
     sha = commit(case.root)
-    with pytest.raises(audit.AuditPathBoundaryError, match='body unavailable'):
+    with pytest.raises(audit.AuditPathBoundaryError, match='action-0.md: this page could not be read'):
         audit._action_candidate_texts_by_path_at_ref(sha)
 
 
@@ -277,7 +277,7 @@ def test_a_historical_body_above_the_limit_is_still_a_coverage_failure(history, 
     sha = commit(case.root)
     assert 'memories/actions/action-0.md' in audit._action_candidate_texts_by_path_at_ref(sha)
     monkeypatch.setattr(git_env, 'GIT_TREE_OUTPUT_LIMIT', 8000)
-    with pytest.raises(audit.AuditPathBoundaryError, match='selection unavailable'):
+    with pytest.raises(audit.AuditPathBoundaryError, match='action-0.md: this page could not be read'):
         audit._action_candidate_texts_by_path_at_ref(sha)
 
 
@@ -478,7 +478,7 @@ def test_a_wiki_below_the_top_of_its_repository_keeps_its_answers(tmp_path, prop
     assert together == alone == {rel: repr(outer), 'inner/' + rel: 'None'}
     (root / rel).unlink()
     sha = commit(root)
-    with pytest.raises(audit.AuditPathBoundaryError, match='selection unavailable'):
+    with pytest.raises(audit.AuditPathBoundaryError, match=f'{rel}: this page could not be read'):
         audit._action_candidate_texts_by_path_at_ref(sha)
     with pytest.raises(page_graph.GitCommandError, match=f'git show {sha}:{rel}'):
         page_graph.project_memory_at_commit(sha, materialized, root=wiki)
