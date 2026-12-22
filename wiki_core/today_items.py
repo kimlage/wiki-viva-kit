@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 
 from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.ids import slugify
+from wiki_core.today_answers import ANSWER_WORDS, Answered, read_answer
 from wiki_core.today_dates import (
     Deadline, Moment, UnreadableDate, normalized, only_when, opening_day, read_deadline, sign_of_a_date,
 )
@@ -64,6 +65,8 @@ _CARD_LABELS = {
     "answers": "answers", "respuestas": "answers", "respostas": "answers",
 }
 CARD_HEADINGS = {"card", "tarjeta", "cartao"}
+_ANSWERED = {answered.lower() for answered, _handled, _place in ANSWER_WORDS.values()}
+_HANDLED = {handled.lower() for _answered, handled, _place in ANSWER_WORDS.values()}
 _CARD_FIELD_RE = re.compile(r"^\*\*(?P<label>[^*]+?)(?:\s*:\s*\*\*|\*\*\s*:)\s*(?P<rest>.*)$", re.DOTALL)
 _ASKS = {
     "date": "date", "day": "date", "fecha": "date", "dia": "date", "data": "date",
@@ -135,6 +138,16 @@ class Card:
         )
 
 
+@dataclass(frozen=True)
+class Record:
+    """One line of the history of an item: an answer of the owner, or how an agent handled it."""
+
+    line: int
+    raw: str  # as written, without its bullet
+    answered: Answered | None = None
+    handled: Checked | None = None
+
+
 @dataclass
 class ListItem:
     line: int
@@ -150,6 +163,7 @@ class ListItem:
     verify: Link | None = None
     links: list[Link] = field(default_factory=list)
     card: Card = field(default_factory=Card)
+    history: list[Record] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -366,6 +380,12 @@ def _answer(node: _Node, reader: "_Reader") -> Answer:
     return Answer(plain_text(named["label"]).rstrip(".: "), plain_text(named["effect"]).lstrip(".: "), asks)
 
 
+def _field(node: _Node) -> tuple[str, str]:
+    """The bold label of a bullet, ready to compare, and the text after it."""
+    match = _CARD_FIELD_RE.match(node.text)
+    return (" ".join(normalized(match["label"]).split()), match["rest"].strip()) if match else ("", "")
+
+
 def _read_card(nodes: list[_Node], reader: "_Reader", *, strict: bool) -> tuple[Card, list[_Node]]:
     """Split bullets into the card and whatever is not part of it.
 
@@ -375,14 +395,13 @@ def _read_card(nodes: list[_Node], reader: "_Reader", *, strict: bool) -> tuple[
     card = Card()
     other: list[_Node] = []
     for node in nodes:
-        match = _CARD_FIELD_RE.match(node.text)
-        name = _CARD_LABELS.get(" ".join(normalized(match["label"]).split())) if match else None
-        if match is None or name is None:
+        label, rest = _field(node)
+        name = _CARD_LABELS.get(label)
+        if name is None:
             other.append(node)
             if strict and node.bullet:
                 reader.problem("unparsed_card", node.line, node.text)
             continue
-        rest = match["rest"].strip()
         if name == "answers":
             card.answers.extend(_answer(child, reader) for child in node.children)
             if rest:
@@ -569,6 +588,7 @@ class _Reader:
         rest = re.sub(r"^[\s.:–—-]+", "", match["rest"])
         texts = [self._tail(item, paragraph.strip(), masked) for paragraph in rest.split("\n\n")]
         self._lead(item, match["lead"].strip(), masked)
+        item.history, nodes = self._history(nodes)
         item.card, other = _read_card(nodes, self, strict=False)
         for node in _walk(other):
             loose = self.looks_like_item(node.text, "below" if node.bullet else "text")
@@ -585,6 +605,23 @@ class _Reader:
             item.code = _code_from(item.title, line)
             self.problem("missing_code", line, item.title)
         return item
+
+    def _history(self, nodes: list[_Node]) -> tuple[list[Record], list[_Node]]:
+        """What was answered and handled, in the order it came, and the bullets that are something else."""
+        history: list[Record] = []
+        other: list[_Node] = []
+        for node in nodes:
+            label, rest = _field(node)
+            if label in _ANSWERED and (answered := read_answer(node.text)):
+                history.append(Record(node.line, node.text, answered=answered))
+            elif label in _HANDLED and rest:
+                rest = " ".join([rest, *(child.text for child in node.children)])
+                history.append(Record(node.line, node.text, handled=_checked(rest, self)))
+            else:
+                if label in _ANSWERED | _HANDLED:
+                    self.problem("unparsed_answer", node.line, node.text)
+                other.append(node)
+        return history, other
 
     def _lead(self, item: ListItem, lead: str, masked: Masked) -> None:
         """``Date · Title.`` or only the title."""

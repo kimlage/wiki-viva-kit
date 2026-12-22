@@ -431,7 +431,8 @@ def test_an_action_with_a_complete_card(wiki: Wiki) -> None:
             {"label": "Cancel", "effect": "I export the files.", "asks": None},
             {"label": "Decide later", "effect": "Comes back on the day you pick.", "asks": "date"},
         ],
-        "complete": True, "missing": [],
+        "complete": True, "missing": [], "history": [], "comes_back": None, "after_due": False,
+        "mark": payload["items"][0]["mark"],
         "due": {"date": "2026-03-20", "time": None, "opens": None, "dates": [], "approximate": False, "raw": "2026-03-20",
                 "label": "Friday, March 20", "bucket": "week", "unreadable": False},
         "written_at": "2026-03-17", "since": "2026-03-01", "days_open": 17, "state": "waiting_human", "priority": "normal", "kind": "action",
@@ -460,7 +461,8 @@ def test_the_contract_has_every_documented_key(wiki: Wiki) -> None:
     payload = wiki.today()
     assert list(payload) == [
         "schema_version", "repo_id", "owner_label", "language", "now", "today", "today_label", "content", "counts", "front",
-        "left_out_due", "items", "with_others", "snoozed", "undated", "work", "sources", "resolved", "warnings",
+        "left_out_due", "items", "with_others", "snoozed", "answered", "to_handle", "undated", "work", "sources", "resolved",
+        "warnings",
     ]
     assert (payload["schema_version"], payload["repo_id"], payload["owner_label"]) == ("wiki_today.v1", "example", "Dana Vega")
     assert payload["content"] == {

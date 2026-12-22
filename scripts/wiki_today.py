@@ -23,7 +23,7 @@ except ModuleNotFoundError:  # `python3 scripts/wiki_today.py`
 
 from wiki_core.revision_folder import RevisionFolder  # noqa: E402
 from wiki_core.today import build_revision_today, build_today  # noqa: E402
-from wiki_core.today_text import render_all, render_check, render_item, render_list, today_strings  # noqa: E402
+from wiki_core.today_text import render_all, render_answers, render_check, render_item, render_list, today_strings  # noqa: E402
 
 
 def _moment(text: str) -> dt.datetime:
@@ -46,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     output.add_argument("--item", metavar="CODE", help="one item in full, by its code or the page_id of its action")
     output.add_argument("--json", action="store_true", help="the wiki_today.v1 payload")
     output.add_argument("--check", action="store_true", help="reading errors and what is still to prepare")
+    output.add_argument("--answers", action="store_true", help="the answers of the owner that wait for an agent")
     parser.add_argument("--now", type=_moment, metavar="ISO", help="moment of the list (default: now)")
     parser.add_argument("--max-items", type=_limit, metavar="N", help="size of the short list (default: today.max_items)")
     parser.add_argument("--root", type=Path, default=ROOT, help="content folder with a wiki.config.yaml")
@@ -78,7 +79,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(found, end="")
         return 0
-    print(render_all(payload) if args.all else render_list(payload), end="")
+    render = render_all if args.all else render_answers if args.answers else render_list
+    print(render(payload), end="")
     return 0
 
 

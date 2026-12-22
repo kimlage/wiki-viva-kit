@@ -5,14 +5,17 @@ from __future__ import annotations
 import datetime as dt
 import json
 import random
+import re
 from pathlib import Path
 
 import pytest
 
+from test_today import NOW, Wiki, by_code, codes, line, problems, run
 from wiki_core.today_answers import (
-    LEAVE_UNTIL, Answered, back_on, clean_text, is_answer_line, read_answer, replace_answers,
+    ANSWER_WORDS, LEAVE_UNTIL, Answered, back_on, clean_text, is_answer_line, item_mark, read_answer, replace_answers,
     write_answer,
 )
+from wiki_core.today_text import render_all, render_answers, render_check, render_item, render_list
 
 ROOT = Path(__file__).resolve().parents[1]
 AT = dt.datetime(2026, 3, 17, 7, 12)
@@ -33,6 +36,11 @@ SAID = {
     "a whole answer": "**Answered:** **Cancel.** «yes» (2026-03-18, 7:12, on the desk)",
     "2,000 characters": ("A long *text* with_all_of [this](x) & <that>. " * 50)[:2000],
 }
+
+
+@pytest.fixture
+def wiki(tmp_path: Path) -> Wiki:
+    return Wiki(tmp_path)
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -126,3 +134,203 @@ def test_the_day_an_answered_item_is_back(chosen, handled, deadlines, back) -> N
     day = dt.date.fromisoformat
     answer = Answered(at=AT, label="Cancel", day=day(chosen) if chosen else None)
     assert back_on(answer, handled, map(day, deadlines)) == (day(back) if back else None)
+
+
+def said(text: str = "", label: str = "", day: str = "", at: dt.datetime = AT, language: str = "en") -> str:
+    """One answer as a line of a list."""
+    chosen = dt.date.fromisoformat(day) if day else None
+    return "  - " + write_answer(Answered(at=at, label=label, day=chosen, text=text), language)
+
+
+HANDLED = "  - **Handled:** I found the [receipt](receipts/hose.md). (2026-03-17, 9:40, [mail](https://example.org/mail))"
+
+
+def test_an_answered_item_leaves_the_front_and_returns(wiki: Wiki) -> None:
+    wiki.requests(
+        line("Paint", "paint", "2026-03-20"), said("white", "Buy"),
+        line("Violin", "violin"), said("sell it"),
+        line("Hose", "hose"), said("I did it"), HANDLED,
+        line("Lamp", "lamp", "2026-03-19"), said(label="Leave until", day="2026-03-25"),
+        line("Rug", "rug", "2026-03-17"), said("yes"),
+        line("Bed", "bed"), said("yes"), HANDLED, said("no, the other one", at=dt.datetime(2026, 3, 18, 6, 0)),
+    )
+    payload = wiki.today()
+    assert problems(payload) == []
+    items = by_code(payload)
+    assert {code: (item["comes_back"], item["after_due"]) for code, item in items.items()} == {
+        "paint": ("2026-03-20", False), "violin": (None, False), "hose": (None, False),
+        "lamp": ("2026-03-25", True), "rug": (None, False), "bed": (None, False),
+    }
+    # Yesterday was the deadline of the rug, so its answer put it off for one day.
+    assert codes(payload)[:2] == ["rug", "hose"] == payload["front"]
+    assert payload["answered"] == ["lamp", "paint", "bed", "violin"]
+    assert payload["to_handle"] == ["rug", "paint", "bed", "violin"]
+    counts = payload["counts"]
+    assert (counts["open"], counts["answered"], counts["to_handle"]) == (2, 4, 4)
+    assert [row["pending"] for row in items["bed"]["history"]] == [False, False, True]
+
+    def front(day: int) -> set[str]:
+        return set(wiki.today(dt.datetime(2026, 3, day, 7, 0))["front"])
+
+    assert front(19) == {"rug", "hose"}
+    assert front(20) == {"rug", "hose", "paint"}
+    assert front(25) == {"rug", "hose", "paint", "lamp"}
+
+
+def test_the_history_has_every_fact_in_the_order_it_came(wiki: Wiki) -> None:
+    wiki.requests(
+        line("Hose", "hose", "2026-03-20", "It leaks."), said("a & b\n[c](d.md)", "Mend it", "2026-03-19"), HANDLED,
+        "  - **Question:** Which tap?", "  - **Why now:** It leaks more.", "  - **Answers:**", "    - **Mend it.** I call.",
+    )
+    item = wiki.today()["items"][0]
+    assert item["history"] == [
+        {"kind": "answered", "label": "Mend it", "day": "2026-03-19", "time": None, "text": "a & b\n[c](d.md)",
+         "at": "2026-03-17T07:12", "links": [], "pending": False},
+        {"kind": "handled", "label": "", "day": None, "time": None, "text": "I found the receipt.", "at": "2026-03-17T09:40",
+         "links": [{"label": "receipt", "url": "https://github.com/example/wiki/blob/main/memories/home/receipts/hose.md"},
+                   {"label": "mail", "url": "https://example.org/mail"}], "pending": False},
+    ]
+    # The lines are neither the text of the item nor its card.
+    assert (item["question"], item["why"], item["text"]) == ("Which tap?", "It leaks more.", "It leaks.")
+    assert item["links"] == [] and [answer["label"] for answer in item["answers"]] == ["Mend it"]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_every_language_reads_its_own_lines(tmp_path: Path, language: str) -> None:
+    wiki = Wiki(tmp_path, language)
+    since = "since 2026-03-10" if language == "en" else "desde 10/03/2026"
+    handled = ANSWER_WORDS[language][1]
+    wiki.requests(
+        f"- **Violin.** `violin`, {since}", said("yes", language=language),
+        f"- **Hose.** `hose`, {since}", said("yes", language=language), f"  - **{handled}:** ok",
+        f"- **Rug.** `rug`, {since}", said(label=LEAVE_UNTIL[language], day="2026-03-19", language=language),
+    )
+    payload = wiki.today()
+    assert problems(payload) == []
+    assert (payload["front"], payload["answered"], payload["to_handle"]) == (["hose"], ["rug", "violin"], ["violin"])
+
+
+def test_a_line_that_cannot_be_read_is_an_error_and_the_item_stays(wiki: Wiki) -> None:
+    wiki.requests(line("Violin", "violin"), "  - **Answered:** by phone, yes", "  - **Handled:**")
+    wiki.action("asked", "## Card\n\n- **Question:** Go?\n- **Answered:** yes\n")
+    payload = wiki.today()
+    assert problems(payload) == [("unparsed_card", "asked.md"), ("unparsed_answer", "requests.md"), ("unparsed_answer", "requests.md")]
+    assert set(payload["front"]) == {"violin", "action-asked"} and "by phone, yes" in by_code(payload)["violin"]["text"]
+    text, passed = render_check(payload)
+    assert not passed and "requests.md:8: this line should be an answer or how it was handled" in text
+
+
+def test_an_answer_that_nobody_handles_is_reported_after_two_days(wiki: Wiki) -> None:
+    old = dt.datetime(2026, 3, 16, 23, 0)
+    wiki.requests(
+        line("Violin", "violin"), said("yes", at=old), said("and today", at=AT),
+        line("Hose", "hose"), said("yes", at=old), HANDLED,
+        line("Rug", "rug"), said(label="Leave until", day="2026-04-20", at=old),
+    )
+    assert problems(wiki.today()) == []
+    payload = wiki.today(dt.datetime(2026, 3, 19, 7, 0))
+    assert problems(payload) == [("unhandled_answer", "requests.md")] and payload["warnings"][0]["line"] == 8
+    text, passed = render_check(payload)
+    assert passed and "the owner answered more than two days ago, and no agent has handled it: Violin" in text
+
+
+def test_an_answer_does_not_make_the_page_newer(wiki: Wiki) -> None:
+    wiki.requests(line("Violin", "violin", "", "It is out of tune."), said("sell it"), HANDLED, updated_at="2026-03-10")
+    payload = wiki.today()
+    assert payload["content"]["oldest_list"] == "2026-03-10" and payload["items"][0]["written_at"] == "2026-03-10"
+
+
+# --- the mark of an item ------------------------------------------------------
+
+
+def test_the_mark_changes_with_what_is_asked_and_not_with_its_place(wiki: Wiki) -> None:
+    def mark(*card: str, title: str = "Paint", code: str = "paint", when: str = "2026-03-20", more: str = "[Verify](plan.md) ·",
+             above: tuple[str, ...] = (), updated_at: str = "2026-03-18") -> str:
+        wiki.requests(*above, line(title, code, when, more), *card, updated_at=updated_at)
+        return by_code(wiki.today())[code]["mark"]
+
+    question, checked = "  - **Question:** White or green?", "  - **Already checked:** two walls (2026-03-17, [photo](a.png))"
+    first = mark(question, checked)
+    content, lines = first.split("-")
+    assert re.fullmatch(r"[0-9a-f]{16}", content) and lines == item_mark("", []).split("-")[1]
+    # What was checked, where to look and where the item is in the page say nothing new to answer.
+    assert mark(question) == first == mark(question, "  - **Already checked:** three walls")
+    assert mark(question, more="[Verify](other.md) · [Resolve](https://example.org/x) ·") == first
+    assert mark(question, above=("## This week", line("Violin", "violin")), updated_at="2026-03-17") == first
+    for other in (
+        mark("  - **Question:** White or blue?"), mark(question, title="Paint it"), mark(question, when="2026-03-21"),
+        mark(question, when=""), mark(question, more="Two rooms."), mark(question, "  - **I would:** white"),
+        mark(question, "  - **Answers:**", "    - **White.** I buy it."),
+    ):
+        assert other.split("-")[0] != content
+    # A recorded line changes only the second part, so whoever wrote it can leave it out.
+    answered = mark(said("white"), question)
+    assert answered == item_mark("", [said("white")[4:]]).replace(item_mark("", []).split("-")[0], content)
+    assert mark(said("green"), question) != answered
+
+
+# --- what is written ----------------------------------------------------------
+
+
+def answers_wiki(wiki: Wiki) -> dict:
+    wiki.requests(
+        line("Plan", "plan", "2026-03-20", "[Verify](https://example.org/plan) ·"), said("export the [photos]", "Cancel"),
+        "  - **Question:** Keep the plan?", "  - **Why now:** It renews.", "  - **I would:** cancel",
+        "  - **Answers:**", "    - **Cancel.** I export the files and cancel.", "    - **Keep.** Nothing changes.",
+        line("Violin", "violin"), said("sell it"),
+        line("Lamp", "lamp", "2026-03-18"), said(label="Leave until", day="2026-03-25"),
+        line("Hose", "hose"), said("I did it"), HANDLED,
+    )
+    return wiki.today()
+
+
+def test_what_waits_for_an_agent(wiki: Wiki) -> None:
+    text = render_answers(answers_wiki(wiki))
+    assert text.startswith("**This does not authorize paying, sending, deleting or publishing.** 2 answered items are waiting")
+    assert "1. **Plan** · Friday, March 20" in text and "Keep the plan?" in text
+    assert "**Answered:** Cancel. «export the \\[photos\\]» (yesterday, 07:12)" in text
+    assert "**What was agreed:** I export the files and cancel." in text
+    assert "`plan`" in text and "2. **Violin**" in text and "Lamp" not in text and "Hose" not in text
+    assert text.endswith("`- **Handled:** what was done. (2026-03-18, 07:00, [proof](…))`\n")
+    wiki.requests(line("Violin", "violin"))
+    assert render_answers(wiki.today()) == (
+        "**This does not authorize paying, sending, deleting or publishing.** No answer is waiting for an agent.\n"
+    )
+
+
+def test_the_other_lists_say_what_was_answered(wiki: Wiki) -> None:
+    payload = answers_wiki(wiki)
+    text = render_list(payload)
+    assert "Set aside: 3 answered." in text and "Answered, and waiting for an agent: `plan`, `violin`." in text
+    assert "Snoozed, but already due: `lamp`." in text
+    # An item that is back shows the last thing that happened.
+    assert "**Hose**" in text and "**Handled:** I found the receipt. (yesterday, 09:40, [receipt](" in text
+    text = render_all(payload)
+    assert "### Answered (3)" in text and "comes back Wednesday, March 25, after its date" in text
+    assert "answered, not handled yet · comes back when an agent handles it" in text
+    text = render_item(payload, "plan")
+    assert text.index("**Answered:** Cancel.") < text.index("**Why now:**") and "comes back Friday, March 20" in text
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_answers_in_every_language(tmp_path: Path, language: str) -> None:
+    wiki = Wiki(tmp_path, language)
+    since = "since 2026-03-10" if language == "en" else "desde 10/03/2026"
+    wiki.requests(f"- **Violin.** `violin`, {since}", said("yes", language=language))
+    text = render_answers(wiki.today())
+    assert text.startswith({"en": "**This does not", "es": "**No autoriza", "pt": "**Não autoriza"}[language])
+    word, handled, _place = ANSWER_WORDS[language]
+    assert f"**{word}:** «yes»" in text and f"`- **{handled}:** " in text
+    assert not re.search(r"\{\w*\}", text)
+    # The line that is proposed can be read once its text is written.
+    proposed = text.rsplit("`", 2)[1].replace("(…)", "(https://example.org/proof)")
+    wiki.requests(f"- **Violin.** `violin`, {since}", said("yes", language=language), f"  {proposed}")
+    done = wiki.today()
+    assert problems(done) == [] and done["to_handle"] == [] and done["items"][0]["history"][1]["at"] == "2026-03-18T07:00"
+
+
+def test_the_command_lists_the_answers(wiki: Wiki, capsys: pytest.CaptureFixture[str]) -> None:
+    answers_wiki(wiki)
+    code, out, _err = run(wiki, capsys, "--answers")
+    assert code == 0 and out.startswith("**This does not authorize") and "`violin`" in out
+    assert NOW.date().isoformat() in out
