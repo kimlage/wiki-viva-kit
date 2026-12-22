@@ -36,6 +36,7 @@ const comeBack = async (page: Page, now: string, change?: (day: Day) => void) =>
   await page.clock.setFixedTime(new Date(now));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
 };
+const nextMorning = (day: Day) => Object.assign(day, { now: "2026-03-19T07:00:00-03:00", today: "2026-03-19", today_label: "Thursday, March 19" });
 
 // Opens the desk at the hour of the example, with the example or a changed copy of it. A test fails
 // if the page breaks, if its own policy refuses something or if it asks for anything elsewhere.
@@ -108,7 +109,10 @@ test("a tapped answer is copied and marked on this device, and the mark can be r
   await expect(page.locator("#notice")).toContainText("kiln-inspection: Book tomorrow");
   await expect(page.locator("#notice")).toContainText("Copied. Now paste it in the conversation.");
   await expect(page.locator("#card-title")).toHaveText(headline("storage-key"));
-  await expect(stop).toHaveAttribute("aria-label", "Book the kiln inspection. copied at 07:12");
+  await expect(stop).toHaveAttribute("aria-label", "Book the kiln inspection. Was due on Monday, March 16 · copied at 07:12");
+  // The mark never takes the place of the deadline.
+  if (!isPhone(page)) await expect(stop.locator(".when").first()).toHaveText(isWide(page) ? "Was due on Monday, March 16" : "Was due Mar 16");
+  if (isWide(page)) await expect(stop.locator(".copied")).toHaveText("copied at 07:12");
   await page.reload();
   await expect(stop).toHaveClass(/marked/);
   await stop.click();
@@ -118,6 +122,42 @@ test("a tapped answer is copied and marked on this device, and the mark can be r
   expect(await page.evaluate(() => Object.values(localStorage))).toEqual(["{}"]);
 });
 
+test("an item that comes back with another deadline is open again, and is not taken for a copied one", async ({ desk }) => {
+  const later = "2026-03-19T07:02:00-03:00", page = await desk("/#/item/storage-key"), stop = page.locator('.stop[data-do="go:storage-key"]');
+  await page.locator('[data-do="general:later"]').click();
+  await page.locator(".days button").first().click();
+  expect(await copied(page)).toBe("storage-key: Leave until Thursday, 2026-03-19");
+  await page.locator('.stop[data-do="go:garden-permit"]').click();
+  await page.locator('[data-do="answer:0"]').click();
+  await expect(page.locator(".stop.marked")).toHaveCount(2);
+  // Overnight the wiki took the first answer, and the second is still only on this device.
+  await comeBack(page, later, (day) => {
+    nextMorning(day);
+    day.front = ["storage-key", ...day.front.filter((code: string) => code !== "storage-key" && code !== "kiln-inspection")];
+    Object.assign(find(day, "storage-key").due, { date: "2026-03-19", time: "18:03", label: "today, 18:03", bucket: "today" });
+    Object.assign(find(day, "garden-permit").due, { label: "was due yesterday", bucket: "overdue" });
+  });
+  await expect(page.locator(".stop.marked")).toHaveCount(1);
+  await expect(stop).toHaveAttribute("aria-label", "Renew the storage key. Today, 18:03");
+  await expect(page.locator('.stop[data-do="go:garden-permit"]')).toHaveAttribute("aria-label", /^Send the greenhouse permit form\. Was due yesterday · copied on Mar 18, 07:12$/);
+  if (!isPhone(page)) for (const code of ["storage-key", "garden-permit"]) {
+    await expect(page.locator(`.stop[data-do="go:${code}"] .when`).first()).toHaveClass(/hot/);
+    await expect(page.locator(`.stop[data-do="go:${code}"] .when`).first()).toHaveText(code === "storage-key" ? /Today, 18:03/i : /Was due/);
+  }
+  await page.goto("/");
+  await expect(page.locator("#card-title")).toHaveText("Renew the storage key");
+  await expect(page.locator("#card .say")).toHaveCount(0);
+});
+
+test("a copied item that only the wiki put aside until today is open again", async ({ desk }) => {
+  const page = await desk("/#/item/photo-rights"), stop = page.locator('.stop[data-do="go:photo-rights"]');
+  await page.locator('[data-do="general:later"]').click();
+  await page.locator(".days button").first().click();
+  await expect(stop).toHaveClass(/marked/);
+  await comeBack(page, "2026-03-19T07:02:00-03:00", (day) => { nextMorning(day); find(day, "photo-rights").snoozed_until = "2026-03-19"; });
+  await expect(stop).not.toHaveClass(/marked/);
+});
+
 test("no date of the queue covers the title above it", async ({ desk }) => {
   const page = await desk("/", (day) => day.front.forEach((code: string, n: number) => {
     const each = find(day, code);
@@ -125,6 +165,8 @@ test("no date of the queue covers the title above it", async ({ desk }) => {
     if (n < 6) Object.assign(each.due, { date: "2026-03-11", time: "17:30", label: "was due on Wednesday, March 11, 17:30", bucket: "overdue" });
   }));
   test.skip(isPhone(page), "the phone shows the queue as dots");
+  await page.locator('.stop[data-do="go:garden-permit"]').click();
+  await page.locator('[data-do="answer:0"]').click();
   for (const width of widths(page)) {
     await page.setViewportSize({ width, height: 900 });
     const covered = await page.locator(".stop").evaluateAll((stops) => stops.slice(1).map((stop, n) =>

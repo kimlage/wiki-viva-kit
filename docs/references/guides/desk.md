@@ -21,7 +21,9 @@ and `--data FILE` shows a saved `wiki_today.py --json`. The page is in the
 Tapping an answer copies `code: answer`, to paste in the conversation with the
 agent. That is all it does: nothing is sent, recorded or closed, and the page
 says so. The items you copied stay marked in that browser only, with the time,
-and the mark can be removed. What counts is the next reading of the wiki.
+and the mark can be removed. What counts is the next reading of the wiki: the
+deadline stays in sight beside the mark, and an item that comes back with another
+one, or that was put aside, loses it and is open again.
 
 An item without a complete card shows its whole text and what is still to
 prepare. The page never writes a recommendation that is not in the wiki.

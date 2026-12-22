@@ -58,7 +58,7 @@ input:not(.other *){flex:1;min-width:0;height:40px;padding:0 6px;background:none
 .short,.soon span,.lines .grow span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.25}.stop:hover .short,.on .short{color:var(--tx)}
 .stop.on::after{content:"";position:absolute;right:0;width:3px;height:30px;border-radius:2px;background:var(--a)}
 .tick{position:absolute;right:4px;bottom:6px;width:20px;height:20px;border-radius:50%;color:var(--mark);box-shadow:0 0 0 2px var(--bg)}.tick .i{width:13px;height:13px;stroke-width:2.6}
-.stop.marked .fig{opacity:.55}.stop.marked .when,.copied,.say p .i,.answer.marked>.i,.notice>.i{color:var(--mark)}
+.stop.marked .fig{opacity:.55}.copied,.say p .i,.answer.marked>.i,.notice>.i{color:var(--mark)}
 .see-all,.left-out{gap:10px;width:100%;min-height:48px;padding:0 14px;margin-top:12px;background:color-mix(in srgb,var(--panel) 55%,transparent)}
 .see-all b{margin-left:auto}.see-all:hover,.see-all.on{border-color:var(--line3);background:var(--panel)}.left-out{color:var(--hot);border-color:currentColor}
 .rest{margin-top:14px;display:grid;gap:8px}.rest>div{position:relative}.band{gap:10px;width:100%;min-height:32px;padding:0 6px;border-radius:9px}.band span{flex:1;min-width:0}.band span,.dots button::after{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

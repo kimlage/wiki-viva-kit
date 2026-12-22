@@ -28,13 +28,15 @@ function apply(data) {
     const from = hash(id) % 7, n = [0, 1, 2, 3, 4, 5, 6].map(k => (from + k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
     used.add(n); S.tones.set(id, n);
   }
-  S.marks = Object.fromEntries(Object.entries(remember()).filter(([k]) => by.has(k)));
+  // A mark is for one deadline: an item that comes back with another is open again
+  S.marks = Object.fromEntries(Object.entries(remember()).filter(([k, m]) => by.has(k) && m.due === deadline(by.get(k))));
   if (!by.has(S.key)) S.key = null;
 }
 const store = () => `wiki-desk:${S.data.repo_id || ""}:copied`;
 const remember = () => { try { return JSON.parse(localStorage.getItem(store())) || {}; } catch { return {}; } };
 const keep = () => { try { localStorage.setItem(store(), JSON.stringify(S.marks)); } catch { /* a private window forgets them */ } };
 
+const deadline = i => [i.due.date, i.due.time, i.due.opens, i.snoozed_until].join();
 const waits = i => S.first.has(i.code) || S.late.has(i.code) || !(S.others.has(i.code) || S.snoozed.has(i.code));
 const tone = i => S.tones.get(i.context) ?? 7, starts = i => i.due.opens > today ? i.due.opens : i.due.date;
 function band(i) {
@@ -101,10 +103,10 @@ function queue() {
   const lots = (l, bands) => bands.map(b => [b, l.filter(i => band(i) === b)]).filter(([, l]) => l.length);
   const counts = lots(mine, BANDS.slice(0, 3)).map(([b, l]) => `<span>${l.length} ${low(h(b))}</span>`).join("");
   const stops = S.front.map(k => {
-    const i = S.by.get(k), m = S.marks[k], on = S.view === "today" && S.key === k, date = m ? copiedAt(m) : when(i);
-    const words = `<span class="when ${m ? "" : hot(i)}">${esc(m || wide() ? date : when(i, true))}</span><span class="short">${esc(i.name)}</span>`;
+    const i = S.by.get(k), m = S.marks[k], on = S.view === "today" && S.key === k, done = m && copiedAt(m);
+    const words = `<span class="when ${hot(i)}">${esc(when(i, !wide()))}</span>${done && wide() ? `<span class="when copied">${esc(done)}</span>` : ""}<span class="short">${esc(i.name)}</span>`;
     return `<li>${act(`go:${k}`, `<span class="node">${picture(i, 2.7)}${m ? `<span class="tick">${icon("check")}</span>` : ""}</span><span class="words">${words}</span>`,
-      `stop ${on ? "on" : ""} ${m ? "marked" : ""}`, `data-tone="${tone(i)}" ${on ? 'aria-current="step"' : ""} aria-label="${esc(`${i.name}. ${date}`)}"`)}</li>`;
+      `stop ${on ? "on" : ""} ${m ? "marked" : ""}`, `data-tone="${tone(i)}" ${on ? 'aria-current="step"' : ""} aria-label="${esc(`${i.name}. ${dots(when(i), done)}`)}"`)}</li>`;
   }).join("");
   const rest = lots(left, BANDS).map(([b, l]) => {
     const dots = l.map(i => act(`go:${i.code}`, "<i></i>", S.marks[i.code] ? "marked" : "", `data-tone="${tone(i)}" aria-label="${esc(i.name)}"`)).join("");
@@ -379,10 +381,10 @@ async function copy(text) {
 let leaving = null;
 const held = () => leaving?.isConnected;
 async function answer(text) {
-  const { key, listed } = S, line = `${key}: ${text}`, big = $(".big"), from = rect(big); let fly;
+  const { key, listed } = S, due = deadline(S.by.get(key)), line = `${key}: ${text}`, big = $(".big"), from = rect(big); let fly;
   if (held()) return;
   leaving = big; if (!await copy(line)) { leaving = null; return; }
-  S.marks = { ...S.marks, [key]: { text, at: new Date().toISOString() } }; keep(); delete S.drafts[key]; say(`${t("copied")}. ${line}`);
+  S.marks = { ...S.marks, [key]: { text, due, at: new Date().toISOString() } }; keep(); delete S.drafts[key]; say(`${t("copied")}. ${line}`);
   const moved = (el, frames, duration, easing) => el.animate(frames, { duration, easing, fill: "forwards" }).finished.catch(() => {});
   if (!calm.matches && big.isConnected) {
     fly = big.cloneNode(); fly.className = "fly"; document.body.append(fly);
