@@ -780,6 +780,61 @@ def test_external_angle_link_does_not_exempt_secret_or_public_pii_scan(tmp_path,
     assert secret_errors and pii_errors
 
 
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_the_words_of_the_owner_need_no_links_but_may_hold_no_secret(tmp_path, audit, monkeypatch, language):
+    import datetime as dt
+
+    from wiki_core.today_answers import Answered, write_answer
+
+    audit.parse_frontmatter.cache_clear()
+    page, person, sources = "memories/home/requests.md", "memories/people/marcelo.md", "memories/sources/index.md"
+    for rel, page_type, body in (
+        (person, "person", "# Marcelo\n"), (sources, "source_catalog", "# Sources\n"), (page, "context_note", ""),
+    ):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(
+            f"---\npage_id: {Path(rel).stem}\npage_type: {page_type}\ntitle: {Path(rel).stem.capitalize()}\n---\n{body}",
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(audit, "ROOT", tmp_path)
+    monkeypatch.setattr(audit, "tracked_files", lambda: [page])
+    monkeypatch.setattr(audit, "link_audit_files", lambda config: [page])
+    monkeypatch.setattr(audit, "markdown_files", lambda: [person, page])
+    monkeypatch.setattr(audit, "changed_paths_for_audit", lambda: {page})
+    monkeypatch.setattr(audit, "_scannable_text_files", lambda: [page])
+    config = WikiConfig(audit={
+        **WikiConfig().audit, "mention_links_on_changed": "error", "operational_concept_links": {page: {sources: ["source"]}},
+    })
+
+    def errors_with(text: str) -> list[str]:
+        (tmp_path / page).write_text(f"---\npage_type: context_note\n---\n\n- **Paint.** `paint`\n{text}\n", encoding="utf-8")
+        errors: list[str] = []
+        audit.audit_old_paths(errors, config)
+        audit.audit_clickable_local_links(errors, config)
+        audit.audit_entity_mention_links([], config, errors)
+        audit.audit_operational_concept_links(errors, config)
+        audit.audit_secrets(errors, config)
+        return errors
+
+    def answered(text: str) -> str:
+        return "  - " + write_answer(Answered(at=dt.datetime(2026, 3, 18, 7, 12), text=text), language)
+
+    said = f"Marcelo has the source in {audit.LEGACY_DOCS_PREFIXES[0]}x.md, see scripts/none.py, `memories/none.md` and [it](none.md)"
+    assert errors_with(answered(said)) == []
+    # The same words anywhere else, and a line that only looks like an answer, are still checked.
+    for loose in (f"  - {said}", f"  - **Answered:** {said}", f"{answered(said)} {said}", f"{answered(said)}\n{said}"):
+        found = "\n".join(errors_with(loose))
+        for problem in (
+            "old docs path reference", "markdown link target does not exist: `none.md`", "`memories/none.md`",
+            "names known entities without a link: Marcelo", "operational concepts without links",
+        ):
+            assert problem in found, (loose, problem)
+    # In the page, "_" is written with a bar before it, and that may not hide a token.
+    for secret in ("ghp" + "_" + "Ab1" * 13, "sk-" + "proj-" + "A" * 24, "password=" + "Xk9_vQ2w_Lm7pR4t"):
+        found = errors_with(answered(f"use {secret} there\nand tell me"))
+        assert len(found) == 1 and found[0].startswith(f"{page}:6: possible ") and secret not in found[0], secret
+
+
 # ---------------------------------------------------------------------------
 # LOCAL_ARTIFACT_LINK_RE: extension coverage (.jsonl/.sqlite were escaping)
 # ---------------------------------------------------------------------------
