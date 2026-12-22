@@ -477,6 +477,38 @@ test("what is due now and did not fit in front is still announced", async ({ des
   }
 });
 
+test("the phone says on arrival what is due and at what time", async ({ desk }) => {
+  const page = await desk(), counts = page.locator(".queue-head p"), soon = page.locator(".soon");
+  await expect(counts).toHaveText("1 overdue3 today2 tomorrow");
+  await expect(counts).toBeInViewport({ ratio: 1 });
+  test.skip(!isPhone(page), "the queue already has the hour of each item");
+  await expect(soon).toHaveText("17:40Renew the storage key");
+  await expect(soon).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.elementFromPoint(195, document.querySelector(".queue-head p")!.getBoundingClientRect().y + 8)!.closest(".queue-head") !== null)).toBe(true);
+  await soon.click();
+  await expect(page.locator("#card-title")).toHaveText(headline("storage-key"));
+  // Once its hour has gone, or its answer is copied, it is not next any more.
+  await page.locator('[data-do="answer:0"]').click();
+  await expect(soon).toHaveCount(0);
+});
+
+test("a question opens in sight, below the menu that stays on the screen", async ({ desk }) => {
+  const page = await desk(), panel = page.locator(".panel h3"), nav = page.locator("#nav");
+  for (const top of [150, 300]) for (const answer of ["general:later", "general:drop", "answer:2"]) {
+    await page.goto("/#/work");
+    await show(page, "kiln-inspection");
+    const button = page.locator(`[data-do="${answer}"]`);
+    await button.evaluate((element, top) => scrollBy(0, element.getBoundingClientRect().top - top), top);
+    await button.click();
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    // The page may still be moving there.
+    await expect.poll(async () => {
+      const [title, menu] = [await panel.boundingBox(), await nav.boundingBox()];
+      return isPhone(page) ? title!.y >= menu!.y + menu!.height : title!.y >= 0;
+    }, { message: `${answer} at ${top}` }).toBe(true);
+  }
+});
+
 test("the keyboard moves, answers, opens the link, searches and goes back", async ({ desk }) => {
   const page = await desk();
   test.skip(isPhone(page), "a phone has no keyboard at hand");

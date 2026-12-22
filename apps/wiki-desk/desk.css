@@ -62,7 +62,7 @@ input:not([type=date],[type=time]){flex:1;min-width:0;height:40px;padding:0 6px;
 .stop.marked .fig{opacity:.55}.stop.marked .when,.copied,.say p .i,.answer.marked>.i,.notice>.i{color:var(--mark)}
 .see-all,.left-out{gap:10px;width:100%;min-height:48px;padding:0 14px;margin-top:12px;background:color-mix(in srgb,var(--panel) 55%,transparent)}
 .see-all b{margin-left:auto}.see-all:hover,.see-all.on{border-color:var(--line3);background:var(--panel)}.left-out{color:var(--hot);border-color:currentColor}
-.rest{margin-top:14px;display:grid;gap:8px}.rest>div{position:relative}.band{gap:10px;width:100%;min-height:32px;padding:0 6px;border-radius:9px}.band span{flex:1;min-width:0}.band span,.dots button::after{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rest{margin-top:14px;display:grid;gap:8px}.rest>div{position:relative}.band{gap:10px;width:100%;min-height:32px;padding:0 6px;border-radius:9px}.band span{flex:1;min-width:0}.soon,.band span,.dots button::after{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dots{display:flex;flex-wrap:wrap;margin:-3px 0 0 1px}.dots button{width:24px;height:24px;border-radius:7px}
 .dots i{width:14px;height:14px;border-radius:4px;background:color-mix(in srgb,var(--a) 78%,var(--bg))}.dots button:hover i,.dots button:focus-visible i{background:var(--a);transform:scale(1.25)}.dots .marked i{background:none;box-shadow:inset 0 0 0 2px var(--a)}
 /* the name of a small square covers the line above it */
@@ -127,6 +127,7 @@ textarea{display:block;width:100%;margin-top:8px;line-height:1.45;resize:vertica
 .tabs{display:flex;gap:4px;margin:-4px -6px 4px}.tabs button{gap:7px;height:40px;padding:0 10px;border-radius:10px}.tabs [aria-pressed=false]{color:var(--t3)}
 .ticks{display:flex;gap:2.5px;margin:4px 0 9px}.ticks i{flex:1;max-width:26px;height:14px;border-radius:2px;background:#4f86b4}.ticks .dim{opacity:.35}.ticks .off{background:none;border:1.5px solid var(--warn)}
 
+@media(min-width:641px){.soon{display:none}}
 @media(min-width:1100px){.tray.off,.tray[data-tab] h2,.phone-foot,.left-out:not(.bad){display:none}}
 @media(min-width:1100px) and (max-width:1340px){.desk{grid:none/260px minmax(0,1fr) 296px;gap:24px}.desk,.top{padding-inline:22px}.top{grid:none/290px 1fr auto;gap:20px}.card-head{gap:40px}.general{grid:none/1fr 1fr}.body{padding-inline:20px}}
 
@@ -145,7 +146,8 @@ textarea{display:block;width:100%;margin-top:8px;line-height:1.45;resize:vertica
 @media(max-width:640px){
   body{display:flex;flex-direction:column}.top{display:contents}.brand{padding:12px 16px 6px;gap:10px}.box,.bar:not(.listed),.bar.listed>:not(.back),.see-all .i,.stop .fig,.words,.tick{display:none}
   .nav{order:1;position:sticky;top:0;z-index:20;background:var(--bg);padding:5px 14px;gap:4px}.nav button{flex:1;justify-content:center;height:42px;padding:0 6px}[data-view=all] .box{display:flex;order:2;width:auto;align-self:stretch;margin:4px 14px}
-  .desk,.desk.alone{order:3;width:100%;display:block;padding:0 14px 28px}.queue{display:flex;flex-wrap:wrap;align-items:center;min-height:52px;gap:0 8px;scroll-margin-top:52px}.queue-head{position:absolute;clip-path:inset(50%);height:1px;min-height:0;overflow:hidden}
+  .desk,.desk.alone{order:3;width:100%;display:block;padding:0 14px 28px}.queue{display:flex;flex-wrap:wrap;align-items:center;min-height:52px;gap:4px 8px;scroll-margin-top:52px}.queue-head{flex:1 0 100%;flex-flow:wrap;gap:0 12px;min-height:0;padding-top:4px}.queue-head>:is(h2,.num){position:absolute;clip-path:inset(50%)}.queue-head p{display:flex;gap:10px;width:auto}
+  .soon{min-height:28px;max-width:100%}.soon b{margin-right:6px}.panel{scroll-margin-top:60px}
   .trail{display:flex;margin:0;flex:1 1 0;min-width:0;max-width:300px}.trail::before{content:"";position:absolute;left:14px;right:14px;top:50%;height:2px;background:var(--line2)}.trail li{position:relative;flex:1 1 0;min-width:0}
   .stop{height:44px;justify-content:center}.node{width:15px;height:15px;background:var(--a);border-radius:50%;box-shadow:0 0 0 4px var(--bg)}.stop.on .node{width:26px;border-radius:9px}
   .stop.marked .node{background:var(--bg);box-shadow:inset 0 0 0 2px var(--mark),0 0 0 4px var(--bg)}.stop.marked.on .node{background:var(--mark)}

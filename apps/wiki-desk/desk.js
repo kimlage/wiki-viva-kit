@@ -98,6 +98,7 @@ function header() {
 
 function queue() {
   const { mine } = S, left = mine.filter(i => !S.front.includes(i.code)), late = S.items.filter(i => place(i) === "snoozed" && urgent(i));
+  const next = mine.find(i => band(i) === "today" && i.due.time && lead(i) === i.name && !S.marks[i.code]);
   const counts = BANDS.slice(0, 3).map(b => [b, mine.filter(i => band(i) === b).length]).filter(([, n]) => n).map(([b, n]) => `<span>${n} ${low(h(b))}</span>`).join("");
   const stops = S.front.map(k => {
     const i = S.by.get(k), m = S.marks[k], on = S.view === "today" && S.key === k, date = m ? copiedAt(m) : when(i);
@@ -110,7 +111,7 @@ function queue() {
     return `<div>${act(`all:${b}`, `<span>${h(b)}</span><b>${l.length}</b>`, `band ${urgent(l[0]) ? "hot" : ""}`)}<div class="dots">${dots}</div></div>`;
   }).join("");
   const warn = (to, k, n, cls = "bad") => n ? act(`all:${to}`, `${icon("alert")}<span>${h(k, { n })}</span>`, `left-out ${cls}`) : "";
-  paint("#queue", `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p></div>`
+  paint("#queue", `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p>${next ? act(`go:${next.code}`, `<b>${hour(next.due.time)}</b>${esc(next.name)}`, "soon") : ""}</div>`
     + (stops && `<ol class="trail">${stops}</ol>`)
     + warn("all", "warnings", S.broken) + warn("snoozed", "snoozedDue", late.length) + warn("all", "leftOut", left.filter(urgent).length, "")
     + (S.items.length ? act("all:all", `${icon("list")}<span>${h("seeAll")}</span><b>${S.items.length}</b>`, `see-all ${S.view === "all" ? "on" : ""}`) : "")
