@@ -117,6 +117,45 @@ def test_an_older_page_is_compared_whatever_its_name_is(wiki, name):
     assert wiki.errors() == []
 
 
+SPLIT = COPIED + " " + OTHER
+
+
+@pytest.mark.parametrize(("older", "newer"), [
+    (COPIED, COPIED.replace("noon", "dusk")),
+    (COPIED, COPIED + " Gloves are next to it."),
+    (SPLIT, COPIED),
+    (SPLIT, f"{COPIED}\n\n{OTHER}"),
+    (f"{COPIED}\n\n{OTHER}", SPLIT),
+])
+def test_correcting_a_repeated_paragraph_is_not_a_copy(wiki, older, newer):
+    wiki.approve(copies("a", "b", "c", "d", body=older))
+    wiki.write(copies("a", "b", "c", body=newer))
+    assert wiki.errors() == []
+    # The last page may follow in another proposal.
+    git(wiki.path, "commit", "-qam", "synthetic correction")
+    git(wiki.path, "branch", "-qf", "main")
+    wiki.write(copies("d", body=newer))
+    assert wiki.errors() == []
+
+
+def test_a_copy_beside_a_correction_is_still_refused(wiki):
+    corrected = COPIED.replace("noon", "dusk")
+    wiki.approve(copies("a", "b", "c"))
+    wiki.write(copies("a", "b", "c", "d", body=corrected))
+    assert wiki.errors() == [
+        "memories/d/page.md:12: this paragraph is now in 4 pages (also memories/a/page.md, memories/b/page.md, "
+        "memories/c/page.md); keep it in one and link to it from the others"]
+    new = ("Every volunteer signs the paper list at the entrance, takes one pair of clean gloves and leaves the\n"
+           "phone in the wooden box until the end of the shift.")
+    wiki.write({**copies("a", "b", "c", body=f"{corrected}\n\n{new}"), "memories/d/page.md": page("d")})
+    assert [error.split(" (")[0] for error in wiki.errors()] == [
+        "memories/a/page.md:16: this paragraph is now in 3 pages"]
+    # A different text in the place of the old one is a new copy, not a correction.
+    wiki.write(copies("a", "b", "c", body=new))
+    assert [error.split(" (")[0] for error in wiki.errors()] == [
+        "memories/a/page.md:12: this paragraph is now in 3 pages"]
+
+
 def test_each_paragraph_is_answered_once(wiki):
     wiki.approve(copies("a", "b"))
     wiki.write(copies("a", "b", "c", "d", body=f"{COPIED}\n\n{OTHER}"))

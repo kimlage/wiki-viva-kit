@@ -116,8 +116,9 @@ def copied_paragraphs(
     ``previous`` has the text of each changed page before the change, ``None``
     when it did not exist. The report below refuses two pages of the same context
     and type; a copy spread over several contexts was only counted there. Text
-    that was already repeated, or that only moved, is not answered. Each answer is
-    a page that received the paragraph, its line there and every page that has it.
+    that was already repeated, or that only moved, is not answered, and neither is
+    a correction of it. Each answer is a page that received the paragraph, its line
+    there and every page that has it.
     """
     known = set(pages)
     memory_root = str(paths.config.paths["memory_root"])
@@ -130,7 +131,8 @@ def copied_paragraphs(
         return repeated_blocks_for_page(strip_frontmatter(text))
 
     before = {rel: paragraphs(rel, text) if text else set() for rel, text in previous.items()}
-    received = {rel: paragraphs(rel, read(rel)) - before[rel] for rel in sorted(before.keys() & known)}
+    after = {rel: paragraphs(rel, read(rel)) for rel in sorted(before.keys() & known)}
+    received = {rel: blocks - before[rel] for rel, blocks in after.items()}
     copied = set().union(*received.values())
     if not copied:
         return []
@@ -141,13 +143,30 @@ def copied_paragraphs(
     answers = []
     for block, rels in holders.items():
         earlier = sum(block in blocks for blocks in before.values()) + sum(rel not in before for rel in rels)
-        if len(rels) >= min_pages and len(rels) > earlier:
-            page = next(rel for rel, blocks in received.items() if block in blocks)
+        if len(rels) < min_pages or len(rels) <= earlier:
+            continue
+        receivers = [rel for rel, blocks in received.items() if block in blocks]
+        copies = [rel for rel in receivers if not _mostly_from(block, before[rel] - after[rel])]
+        if len(rels) - (len(receivers) - len(copies)) > earlier:
+            page = copies[0]
             text = read(page)
             line = next((text.count("\n", 0, found.start()) + 1 for found in PARAGRAPH_RE.finditer(text)
                          if _repeatable_block(found.group()) == block), 1)
             answers.append((page, line, rels))
     return sorted(answers)
+
+
+def _mostly_from(block: str, replaced: Iterable[str]) -> bool:
+    """Whether most of a paragraph was in the ones it replaced: a correction, or a part of one.
+
+    Pairs of words are compared, because unrelated texts share many single words.
+    """
+    def pairs(text: str) -> set[tuple[str, str]]:
+        found = words(text)
+        return set(zip(found, found[1:]))
+
+    now, earlier = pairs(block), set().union(*map(pairs, replaced))
+    return 2 * len(now & earlier) > len(now)
 
 
 def _quality_exemptions(values: dict[str, Any]) -> set[str]:

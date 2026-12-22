@@ -254,8 +254,10 @@ exception is a partial clone whose approved version could not be read: the next
 checks would download it, so they do not run and are named.
 
 A proposal may not leave one paragraph in three or more pages. Only a copy that
-the proposal adds counts. A page that must repeat it lists `repetition` in
-`quality_exempt` and says why in `quality_exempt_reason`:
+the proposal adds counts. Correcting, shortening or splitting a paragraph that
+the pages already had adds none; putting a mostly different text in its place, in
+three or more pages, does. A page that must repeat a paragraph lists `repetition`
+in `quality_exempt` and says why in `quality_exempt_reason`:
 
 ```yaml
 quality_exempt:
