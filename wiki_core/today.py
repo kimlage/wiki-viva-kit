@@ -349,10 +349,14 @@ class _Today:
         base = self.settings["link_base"] or self.repository.page_base
         return _Addresses(self.root, base, self.repository.local_root, self.link_mode, self.repository.page_base)
 
-    def warn(self, code: str, path: str, line: int = 1, **values: str) -> None:
+    def warn(self, code: str, path: str, line: int = 1, *, text: str = "", **values: str) -> None:
+        if scan_secrets(text):  # before the cut, which could leave most of a secret and no sign of it
+            text = self.strings["hidden"]
+        elif len(text) > 80:
+            text = text[:77].rstrip() + "..."
         warning = {
             "code": code, "path": path, "line": line,
-            "message": self.strings["messages"][code].format(**{"text": "", **values}).rstrip(": "),
+            "message": self.strings["messages"][code].format(text=text, **values).rstrip(": "),
             "severity": "error" if code in ERROR_CODES else "warning",
         }
         if warning not in self.warnings:
@@ -925,8 +929,8 @@ def _short_name(title: str, slug: str) -> str:
 
 
 def _anchor(heading: str) -> str:
-    """The anchor GitHub gives to a heading."""
-    return re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-")
+    """The anchor GitHub gives to a heading, in lowercase, where an access secret would not be found."""
+    return "" if scan_secrets(heading) else re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-")
 
 
 def _opening(action: _Action) -> str:

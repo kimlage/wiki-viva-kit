@@ -766,6 +766,37 @@ def test_an_access_secret_stays_in_its_page(wiki: Wiki) -> None:
     assert [row["code"] for row in payload["warnings"]] == ["secret_hidden", "secret_hidden"]
 
 
+@pytest.mark.parametrize(
+    ("written", "codes"),
+    [
+        ("- Rotate {0}. `key`, since 2026-03-10", ["unparsed_item"]),
+        # The message is cut, and what is left of a secret is still most of it.
+        ("- Rotate the key of the storage in the old house: {0}. `key`, since 2026-03-10", ["unparsed_item"]),
+        ("- **Rotate {0}.** Soon.", ["missing_code", "secret_hidden"]),
+        ("- **Rotate it.** `{0}`, since 2026-03-10", ["missing_code"]),
+        ("- **Rotate.** `key`, since {0}", ["unparsed_date"]),
+        ("## {0}\n\n- **Rotate.** `key`, since 2026-03-10", ["secret_hidden"]),
+        ("| Item | Closed |\n|---|---|\n| {0} | 2026-03-17 |\n| {0} | soon |", ["unparsed_closed"]),
+    ],
+)
+@pytest.mark.parametrize("secret", ["gh" + "p_" + "A1b2" * 9, "AK" + "IA" + "A1B2" * 4], ids=["github", "aws"])
+def test_a_warning_or_a_code_never_carries_an_access_secret(
+    wiki: Wiki, secret: str, written: str, codes: list[str]
+) -> None:
+    wiki.requests(written.format(secret))
+    payload = wiki.today()
+    assert "a1b2a1b2" not in (json.dumps(payload) + render_check(payload)[0]).lower()
+    # The line is still pointed at.
+    assert sorted(row["code"] for row in payload["warnings"] if row["line"] > 1) == codes
+
+
+def test_the_title_of_an_action_with_an_access_secret_stays_out_of_its_warning(wiki: Wiki) -> None:
+    wiki.action("late", action_state="open", title="Rotate gh" + "p_" + "A1b2" * 9, due_at="2026-03-11")
+    text, passed = render_check(wiki.today())
+    assert not passed and "A1b2" not in text
+    assert "still active after its date: [hidden: looks like an access secret]" in text
+
+
 # --- writing ------------------------------------------------------------------
 
 

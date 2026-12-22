@@ -10,6 +10,7 @@ import datetime as dt
 import re
 from dataclasses import dataclass, field, replace
 
+from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.ids import slugify
 from wiki_core.today_dates import (
     Deadline, Moment, UnreadableDate, normalized, only_when, opening_day, read_deadline, sign_of_a_date,
@@ -474,8 +475,7 @@ class _Reader:
         self.result = RequestList()
 
     def problem(self, code: str, line: int, text: str = "") -> None:
-        excerpt = plain_text(text)
-        self.result.problems.append(Problem(code, line, excerpt if len(excerpt) <= 80 else excerpt[:77].rstrip() + "..."))
+        self.result.problems.append(Problem(code, line, plain_text(text)))
 
     def record(self, text: str) -> Moment | None:
         """A date that already happened, or ``None`` when it cannot be read."""
@@ -560,8 +560,8 @@ class _Reader:
         details = _markdown(other)
         item.text = "\n\n".join(part for part in (*texts, details) if part)
         item.links.extend(item.card.links)
-        if not item.code:
-            item.code = "-".join(slugify(item.title).split("-")[:8])
+        if not item.code or scan_secrets(item.code):
+            item.code = _code_from(item.title, line)
             self.problem("missing_code", line, item.title)
         return item
 
@@ -688,7 +688,12 @@ class _Reader:
         if closed_at is None or not (code or title):
             self.problem("unparsed_closed", line, " | ".join(cells))
             return
-        self.result.closed.append(ClosedItem(line, code or slugify(title), title, closed_at.date, evidence))
+        self.result.closed.append(ClosedItem(line, code or _code_from(title, line), title, closed_at.date, evidence))
+
+
+def _code_from(title: str, line: int) -> str:
+    """A code for what has none. It is shown everywhere, so it never carries an access secret of the title."""
+    return f"line-{line}" if scan_secrets(title) else "-".join(slugify(title).split("-")[:8])
 
 
 def _cells(row: str) -> list[str]:
