@@ -19,7 +19,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path, PureWindowsPath
@@ -378,11 +378,60 @@ def _audit_base_ref() -> str | None:
     return None
 
 
+# What changed pages were at the audit base, read together. ``None`` is a page
+# that the base does not have; a path that is not here is asked by itself.
+_base_page_bodies: ContextVar[Mapping[str, bytes | None]] = ContextVar(
+    'wiki_audit_base_page_bodies', default=MappingProxyType({}))
+
+
+def _is_plain_git_name(rel: str) -> bool:
+    """Whether Git prints this name as it is and reads it back as one path."""
+    return (rel.isascii() and rel.isprintable() and rel == rel.strip()
+            and not rel.startswith(':') and '"' not in rel and '\\' not in rel)
+
+
+@contextmanager
+def _audit_base_batch(paths: Iterable[str]) -> Iterator[None]:
+    """Prepare ``_text_at_audit_base`` for the changed pages with few processes.
+
+    Each answer equals the one of the single commands. They still run for a name
+    that is not plain, for a wiki below the top of its repository and for every
+    page of a batch that could not be completed.
+    """
+    from wiki_core.git_env import git_tree_blobs, read_git_blobs
+
+    def read(args: Sequence[str], input_bytes: bytes | None) -> bytes:
+        return subprocess.run(["git", *args], cwd=ROOT, input=input_bytes, check=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+
+    base = _audit_base_ref()
+    selected = [rel for rel in paths if _is_plain_git_name(rel)]
+    bodies: dict[str, bytes | None] = {}
+    if base and selected:
+        try:
+            if not read(["rev-parse", "--show-prefix"], None).strip():
+                blobs = git_tree_blobs(read(["ls-tree", "-r", "-z", base], None))
+                present = [rel for rel in selected if rel in blobs]
+                contents = list(read_git_blobs(read, [blobs[rel] for rel in present]))
+                bodies = {**dict.fromkeys(selected), **dict(zip(present, contents))}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    token = _base_page_bodies.set(bodies)
+    try:
+        yield
+    finally:
+        _base_page_bodies.reset(token)
+
+
 @functools.lru_cache(maxsize=None)
 def _text_at_audit_base(rel: str) -> str | None:
     base = _audit_base_ref()
     if not base:
         return None
+    prepared = _base_page_bodies.get()
+    if rel in prepared:
+        raw = prepared[rel]
+        return None if raw is None else raw.decode("utf-8")
     if rel not in run_git(["ls-tree", "-r", "--name-only", base, "--", rel]).splitlines():
         return None
     try:
@@ -757,11 +806,10 @@ def _link_or_metadata_only_change(rel: str) -> bool:
 
 
 def _impact_relevant_changed_paths() -> set[str]:
-    return {
-        rel
-        for rel in changed_paths_for_audit()
-        if not _link_or_metadata_only_change(rel)
-    }
+    changed = changed_paths_for_audit()
+    pages = [rel for rel in changed if rel.endswith(".md") and (ROOT / rel).exists()]
+    with _audit_base_batch(pages):
+        return {rel for rel in changed if not _link_or_metadata_only_change(rel)}
 
 
 def _action_adoption_baseline(
@@ -2429,23 +2477,27 @@ def _added_lines_for_path(rel: str) -> list[str]:
     return lines
 
 
-def _impact_ack_added(config: WikiConfig, affected_rel: str) -> bool:
+def _impact_ack_lines(config: WikiConfig) -> list[str]:
+    """Lines that this proposal adds to the impact ack ledger."""
     ledger = ROOT / str(config.paths.get("impact_acks_page") or "")
     if not str(config.paths.get("impact_acks_page") or "").strip():
         ledger = wiki_paths(config).ingest_dir / "impact-acks.md"
     try:
         ledger_rel = ledger.relative_to(ROOT).as_posix()
     except ValueError:
-        return False
+        return []
     tracked = bool(run_git(["ls-files", "--error-unmatch", ledger_rel]))
     if not ledger.exists() and not tracked:
-        return False
-    lines = (
+        return []
+    return (
         _audit_read_text(ledger, encoding="utf-8", errors="replace").splitlines()
         if ledger.exists() and not tracked
         else _added_lines_for_path(ledger_rel)
     )
-    for line in lines:
+
+
+def _impact_ack_added(config: WikiConfig, affected_rel: str, lines: list[str] | None = None) -> bool:
+    for line in _impact_ack_lines(config) if lines is None else lines:
         low = line.lower()
         if affected_rel not in line:
             continue
@@ -2473,6 +2525,7 @@ def audit_impact(errors: list[str], config: WikiConfig,
     )
     if not result.changed_pages:
         return
+    ack_lines: list[str] | None = None  # one ledger answers for every page
     for affected in result.affected_pages:
         if affected in changed_all:
             previous = _text_at_audit_base(affected)
@@ -2486,7 +2539,9 @@ def audit_impact(errors: list[str], config: WikiConfig,
                 continue
             if current_text is not None and not _logical_comment_only(previous, current_text):
                 continue
-        if _impact_ack_added(config, affected):
+        if ack_lines is None:
+            ack_lines = _impact_ack_lines(config)
+        if _impact_ack_added(config, affected, ack_lines):
             continue
         refs = ", ".join(result.references.get(affected, ()))
         errors.append(

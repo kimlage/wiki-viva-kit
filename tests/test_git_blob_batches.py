@@ -16,6 +16,7 @@ import pytest
 import scripts.wiki_audit as audit
 import scripts.wiki_page_graph as page_graph
 import wiki_core.git_env as git_env
+from wiki_core.config import WikiConfig
 from wiki_core.git_safety import GitSafetyError
 
 BODIES = {
@@ -280,6 +281,125 @@ def test_a_historical_body_above_the_limit_is_still_a_coverage_failure(history, 
         audit._action_candidate_texts_by_path_at_ref(sha)
 
 
+# --- the pages that a proposal changes ------------------------------------
+
+
+def linked(identity: str, body: str) -> str:
+    return page('knowledge', identity) + body
+
+
+@pytest.fixture
+def proposal(tmp_path, monkeypatch):
+    """Build a proposal that edits this many pages, each cited by another one."""
+    def build(count: int):
+        root = new_repository(tmp_path / f'proposal-{count}')
+        ledger = root / 'memories/system/ingestion/impact-acks.md'
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text('# Impact ACKs\n')
+        for index in range(count):
+            (root / f'memories/fact-{index}.md').write_text(linked(f'fact-{index}', 'A base fact.\n'))
+            (root / f'memories/label-{index}.md').write_text(linked(f'label-{index}', 'Text.\n'))
+            (root / f'memories/reader-{index}.md').write_text(
+                linked(f'reader-{index}', f'[Fact](fact-{index}.md) and [label](label-{index}.md).\n'))
+        git(root, 'update-ref', 'refs/remotes/origin/main', commit(root))
+        for index in range(count):
+            (root / f'memories/fact-{index}.md').write_text(linked(f'fact-{index}', 'Another fact.\n'))
+            (root / f'memories/label-{index}.md').write_text(
+                page('knowledge', f'label-{index}').replace('\n---\n', '\nupdated_at: 2026-12-20\n---\n') + 'Text.\n')
+            (root / f'memories/new-{index}.md').write_text(linked(f'new-{index}', 'New.\n'))
+        ledger.write_text('# Impact ACKs\n- 2026-12-20 | changed: memories/fact-0.md | '
+                          'affected: memories/reader-0.md | reason: Synthetic review\n')
+        commit(root)
+        return at(root)
+
+    def at(root: Path):
+        monkeypatch.setattr(audit, 'ROOT', root)
+        clear()
+        return SimpleNamespace(root=root)
+
+    def clear():
+        for fn in (audit._audit_base_ref, audit._text_at_audit_base):
+            fn.cache_clear()
+
+    yield SimpleNamespace(build=build, at=at, clear=clear)
+    clear()
+
+
+def count_processes(monkeypatch) -> list[tuple[str, ...]]:
+    calls: list[tuple[str, ...]] = []
+
+    class Observed(subprocess.Popen):
+        def __init__(self, args, *rest, **kwargs):
+            calls.append(tuple(args))
+            super().__init__(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, 'Popen', Observed)
+    return calls
+
+
+def test_a_proposal_does_not_start_one_process_per_page(proposal, monkeypatch):
+    config = WikiConfig()
+    config.audit.update(impact_check=True, information_impact='legacy')
+    calls = count_processes(monkeypatch)
+    totals = []
+    for count in (2, 30):
+        proposal.build(count)
+        calls.clear()
+        errors: list[str] = []
+        audit.audit_impact(errors, config)
+        # The first reader has its acknowledgement; a changed label is metadata.
+        assert errors == [f'memories/reader-{index}.md: impacted by changed page(s) memories/fact-{index}.md; '
+                          'update it in this diff or add a new reasoned line to the impact ack ledger'
+                          for index in sorted(range(1, count), key=str)]
+        totals.append(len(calls))
+    assert totals[0] == totals[1]
+
+
+def base_answers(names) -> dict[str, str]:
+    """Ask for every name, as the audit does, and keep a refusal as an answer."""
+    answers = {}
+    for name in sorted(names):
+        try:
+            answers[name] = repr(audit._text_at_audit_base(name))
+        except UnicodeDecodeError as exc:
+            answers[name] = str(exc)
+    return answers
+
+
+def together_and_alone(proposal, names):
+    proposal.clear()
+    alone = base_answers(names)
+    proposal.clear()
+    with audit._audit_base_batch(names):
+        together = base_answers(names)
+    return together, alone
+
+
+def test_changed_pages_have_the_same_base_text_together_or_alone(base, proposal):
+    git(base.root, 'update-index', '--add', '--cacheinfo', f'160000,{"1" * 40},memories/module.md')
+    git(base.root, 'commit', '-qm', 'synthetic submodule')
+    git(base.root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    proposal.at(base.root)
+    names = {*BODIES, 'memories/link.md', 'memories/module.md', 'memories/new.md', 'memories',
+             ':(top)outside.md', ':outside.md', ' outside.md', 'outside.md ', './outside.md', 'memories/*.md'}
+    together, alone = together_and_alone(proposal, names)
+    assert together == alone
+    assert together['memories/index.md'] == repr(BODIES['memories/index.md'].decode())
+    assert together['memories/link.md'] == repr('../outside.md')
+    assert together['memories/new.md'] == together['memories/module.md'] == 'None'
+    assert not audit._base_page_bodies.get()
+
+
+def test_a_batch_of_changed_pages_that_is_not_complete_is_not_used(base, proposal):
+    git(base.root, 'update-ref', 'refs/remotes/origin/main', base.sha)
+    proposal.at(base.root)
+    oid = git(base.root, 'rev-parse', f'{base.sha}:memories/windows.md').decode().strip()
+    (base.root / '.git/objects' / oid[:2] / oid[2:]).unlink()
+    together, alone = together_and_alone(proposal, ['memories/index.md', 'memories/windows.md'])
+    assert together == alone == {'memories/index.md': repr(BODIES['memories/index.md'].decode()),
+                                 'memories/windows.md': 'None'}
+
+
 # --- the exact-base page graph --------------------------------------------
 
 
@@ -338,7 +458,7 @@ def test_materialized_base_checks_every_path_before_reading_a_page(base, monkeyp
     assert not any(call[0] == 'cat-file' for call in calls)
 
 
-def test_a_wiki_below_the_top_of_its_repository_keeps_its_answers(tmp_path, history, monkeypatch):
+def test_a_wiki_below_the_top_of_its_repository_keeps_its_answers(tmp_path, proposal):
     """Git resolves ``<commit>:<path>`` from the top, whatever the folder is."""
     root = new_repository(tmp_path / 'outer')
     wiki = root / 'inner'
@@ -347,12 +467,15 @@ def test_a_wiki_below_the_top_of_its_repository_keeps_its_answers(tmp_path, hist
         (folder / 'wiki.config.yaml').write_text('paths:\n  memory_root: memories\n')
         (folder / 'memories/actions/both.md').write_text(page('action', 'both') + body)
     sha = commit(root)
-    monkeypatch.setattr(audit, 'ROOT', wiki)
+    git(root, 'update-ref', 'refs/remotes/origin/main', sha)
+    proposal.at(wiki)
     rel = 'memories/actions/both.md'
     outer = page('action', 'both') + '# Outer\n'
     assert audit._action_candidate_texts_by_path_at_ref(sha) == {rel: outer}
     files = page_graph.project_memory_at_commit(sha, materialized, root=wiki)
     assert files[rel] == outer.encode()
+    together, alone = together_and_alone(proposal, [rel, 'inner/' + rel])
+    assert together == alone == {rel: repr(outer), 'inner/' + rel: 'None'}
     (root / rel).unlink()
     sha = commit(root)
     with pytest.raises(audit.AuditPathBoundaryError, match='selection unavailable'):
