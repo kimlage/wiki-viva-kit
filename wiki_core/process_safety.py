@@ -16,6 +16,7 @@ import errno
 import os
 from pathlib import Path
 import secrets
+import selectors
 import signal
 import subprocess
 import sys
@@ -439,6 +440,22 @@ def _read_available(
     return False, exceeded
 
 
+def _wait_for_output(stream: BinaryIO, *, eof: bool) -> None:
+    """Pause for at most one poll interval, less when output is already waiting.
+
+    A pipe holds far less than one bounded result, so a fixed pause between
+    reads would limit the command to one full pipe per interval. A closed pipe
+    is always ready; only the fixed pause applies while its parent exits.
+    """
+
+    if eof:
+        time.sleep(_POLL_INTERVAL_SECONDS)
+        return
+    with selectors.DefaultSelector() as selector:
+        selector.register(stream, selectors.EVENT_READ)
+        selector.select(_POLL_INTERVAL_SECONDS)
+
+
 def _drain_to_eof(
     stream: BinaryIO,
     output: bytearray,
@@ -533,7 +550,7 @@ def run_bounded_process(
         os.set_blocking(stream.fileno(), False)
         pipe_is_nonblocking = True
         while True:
-            _eof, exceeded = _read_available(
+            eof, exceeded = _read_available(
                 stream, output, output_limit=output_limit, retain_output=True
             )
             if exceeded:
@@ -545,7 +562,7 @@ def run_bounded_process(
             if time.monotonic() - started > timeout:
                 trigger = "timeout"
                 break
-            time.sleep(_POLL_INTERVAL_SECONDS)
+            _wait_for_output(stream, eof=eof)
     except BaseException as exc:
         active_error = exc
     finally:

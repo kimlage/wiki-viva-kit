@@ -213,6 +213,27 @@ def test_fast_oversized_output_fails_with_bounded_reason(tmp_path: Path) -> None
     assert caught.value.reason == "output_limit"
 
 
+def test_large_output_is_not_paced_by_the_poll_interval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A pass reads at most this much, so one pause per pass would need longer
+    # than the timeout to collect sixteen of them.
+    one_pass = process_safety._READ_CHUNK_BYTES * process_safety._MAX_READ_CHUNKS_PER_PASS
+    size = 16 * one_pass
+    monkeypatch.setattr(process_safety, "_POLL_INTERVAL_SECONDS", 1.0)
+
+    result = process_safety.run_bounded_process(
+        _python_program(f"import sys; sys.stdout.buffer.write(b'x' * {size})"),
+        cwd=tmp_path,
+        env={"PATH": "/usr/bin:/bin"},
+        timeout=10,
+        output_limit=size,
+    )
+
+    assert result.returncode == 0
+    assert result.output == b"x" * size
+
+
 def test_nested_bound_preserves_outer_descendant_authority(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
