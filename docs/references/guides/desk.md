@@ -67,7 +67,9 @@ back at the next reading. Nothing is fetched: `origin/main` is as new as
 the last `git fetch` of this computer.
 
 The service reads the wiki again for every request. The page asks again when you
-come back to it, every ten minutes and when the day turns.
+come back to it, every ten minutes and when the day turns. A question that is
+open stays open, with what you have written in it. If its item left the list
+meanwhile, the new reading waits until you answer or close the question.
 
 ## Who can open it
 

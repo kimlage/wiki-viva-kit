@@ -150,12 +150,8 @@ function answers(i) {
     + `<form class="free" data-form="free"><input id="free" aria-label="${h("free")}" placeholder="${h("free")}" autocomplete="off"><button>${icon("copy")}${h("copy")}</button></form>`;
 }
 // What an answer asks before it is copied: a day, a time or a text
-function asking() {
-  const { answer: k, general } = S.panel, a = arr(S.by.get(S.key).answers)[k];
-  return general ? { general, name: t(`a_${general}`), asks: general === "later" ? "date" : "text" } : { name: plain(a?.label), asks: a?.asks };
-}
 function question(i) {
-  const { name, asks, general } = asking(), head = h({ date: "whichDay", time: "whichTime", text: general ? "whyDrop" : "whichText" }[asks]);
+  const { name, asks, general } = S.panel, head = h({ date: "whichDay", time: "whichTime", text: general ? "whyDrop" : "whichText" }[asks]);
   const send = `<button class="cta">${icon("copy")}${h("copy")}</button>`, monday = 3 + (12 - day(today).getUTCDay()) % 7;
   const days = [1, 2, monday, monday + 7].map((n, k) => {
     const d = shift(today, n), late = i.due.date >= today && d > i.due.date;
@@ -309,13 +305,16 @@ function side() {
 function center() {
   const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? bar() + card(i) : (S.notice ? notice() : "") + receipt()]))();
   const offline = S.offline ? box({ bad: true, title: t("errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
+  const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
   paint("#center", offline + (part && S.notice ? notice() : "") + shell);
+  // What is written in a question goes on in the same field, with its cursor, even half a date
+  if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
 function render() {
   const el = document.activeElement; header(); queue(); center(); side(); layGround();
-  if (!el || el.isConnected) return;
+  if (!el || el === document.activeElement) return;
   const again = el.id ? $(`#${el.id}`) : el.dataset.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`).find(x => x.offsetParent);
   focusOn(again || $("#center h1"));
 }
@@ -408,8 +407,8 @@ async function answer(text) {
   fly.remove();
 }
 const byTime = () => Object.entries(S.marks).sort((a, b) => a[1].at < b[1].at ? -1 : 1);
-function openPanel(panel) {
-  S.panel = panel; render();
+function openPanel(name, asks, general) {
+  S.panel = { name, asks, general }; render();
   focusOn($("#asked[type=time],textarea#asked") || $(".panel h3"));
   $(".panel").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
 }
@@ -423,10 +422,15 @@ async function read() {
   return body;
 }
 async function refresh() {
-  if (S.busy || S.panel) return;
+  if (S.busy) return;
   S.busy = true; S.readAt = Date.now();
-  try { const next = await read(), was = S.key; S.offline = false; if (!S.panel) { apply(next); if (was && !S.key) S.key = nextOpen(); } } catch { S.offline = true; if (!S.panel) apply(S.data); }
-  S.busy = false; if (!S.panel) render();
+  try {
+    const next = await read(), was = S.key; S.offline = false;
+    // The item of an open question may have left the list: the reading waits for the person
+    if (S.panel && !arr(next.items).some(i => i?.code === was)) S.readAt = 0;
+    else { apply(next); if (was && !S.key) S.key = nextOpen(); }
+  } catch { S.offline = true; }
+  S.busy = false; render();
 }
 async function boot() {
   speak(navigator.language); paint("#center", none("loading"));
@@ -444,9 +448,9 @@ const DO = {
   all: b => { if (b !== "keep") Object.assign(S, { band: b, area: "", q: "" }); go("all"); },
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },
   unfold: k => { S.open[k] = !S.open[k]; render(); }, close: () => { set("panel", null); focusOn($("#card .answers button")); },
-  answer: k => { const a = arr(S.by.get(S.key).answers)[k]; if (ASKS[a.asks]) openPanel({ answer: k }); else answer(plain(a.label)); },
-  general: k => k === "later" || k === "drop" ? openPanel({ general: k }) : answer(t(`a_${k}`)),
-  day: d => { const { name, general } = asking(); answer(`${name}${general ? "" : ","} ${exact(d)}`); }, again: () => answer(S.marks[S.key].text),
+  answer: k => { const a = arr(S.by.get(S.key).answers)[k], name = plain(a.label); if (ASKS[a.asks]) openPanel(name, a.asks); else answer(name); },
+  general: k => { const name = t(`a_${k}`), asks = { later: "date", drop: "text" }[k]; if (asks) openPanel(name, asks, true); else answer(name); },
+  day: d => { const { name, general } = S.panel; answer(`${name}${general ? "" : ","} ${exact(d)}`); }, again: () => answer(S.marks[S.key].text),
   unmark: k => {
     k = k || byTime().at(-1)?.[0]; if (!S.marks[k]) return;
     delete S.marks[k]; keep(); go("today", k, !ahead(k)); say(t("unmarked"));
@@ -471,7 +475,7 @@ on("submit", e => {
   e.preventDefault(); const kind = e.target.dataset.form, field = $("input,textarea", e.target), value = field.value.replace(/\s+/g, " ").trim();
   if (!kind) return $("#rows .row")?.focus();
   if (kind === "free") return value ? answer(value) : field.focus();
-  const { name, general } = asking();
+  const { name, general } = S.panel;
   if (kind === "date" && value) DO.day(value);
   else if (kind === "time" && value) answer(`${name}, ${hour(value)}`);
   else if (value || general) answer(value ? `${name}: ${value}` : name);
@@ -499,15 +503,17 @@ on("keydown", e => {
   else if (rows.length && !/Left|Right/.test(k)) { hold(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }
 });
 let width = innerWidth;
-const again = () => S.data && render(), anew = () => { if (S.data) { apply(S.data); render(); } };
+const again = () => S.data && render();
 light.addEventListener("change", again);
 on("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
 on("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
 on("popstate", () => { if (S.data) { route(); render(); settle(); } });
-on("storage", e => S.data && e.key === store() && anew());
+on("storage", e => { if (S.data && e.key === store()) { apply(S.data); render(); } });
 function due(ms) {
-  if (!S.data || S.panel || document.hidden) return;
+  if (!S.data || document.hidden) return;
   const turned = now().slice(0, 10) !== today;
-  if (!S.embedded && (turned || Date.now() - S.readAt > ms)) refresh(); else if (turned) anew(); else render();
+  if (turned) apply(S.data);
+  render();
+  if (!S.embedded && (turned || Date.now() - S.readAt > ms)) refresh();
 }
 document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); boot();

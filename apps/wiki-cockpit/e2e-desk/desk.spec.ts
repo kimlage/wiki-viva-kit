@@ -158,6 +158,62 @@ test("a copied item that only the wiki put aside until today is open again", asy
   await expect(stop).not.toHaveClass(/marked/);
 });
 
+test("the day turns with a question open, and what is being written stays", async ({ desk }) => {
+  const page = await desk("/", () => undefined), asked = page.locator("#asked"), tomorrow = page.locator(".days button").first(), night = "2026-03-18T22:10:00-03:00";
+  let readings = 0;
+  page.on("request", (request) => { readings += Number(request.url().endsWith("/today.json")); });
+  await comeBack(page, night);
+  await page.locator('[data-do="general:later"]').click();
+  await expect(tomorrow).toHaveText(/^Tomorrow/);
+  await expect(tomorrow).toHaveAttribute("data-do", "day:2026-03-19");
+  readings = 0;
+  await comeBack(page, "2026-03-19T07:13:00-03:00");
+  await expect(page.locator("#date b")).toHaveText("Thursday, March 19");
+  await expect(page.locator(".queue-head p")).toHaveText(/^4 overdue2 today/);
+  await expect(page.locator(".panel h3")).toHaveText("Leave until: which day?");
+  await expect(tomorrow).toHaveText(/^Tomorrow/);
+  await expect(asked).toHaveAttribute("min", "2026-03-19");
+  expect(readings).toBe(1);
+  // Half a date is kept too.
+  await asked.focus();
+  await page.keyboard.type("0402");
+  const half = () => asked.evaluate((element: HTMLInputElement) => element.validity.badInput);
+  expect(await half()).toBe(true);
+  await comeBack(page, "2026-03-20T07:13:00-03:00");
+  await expect(tomorrow).toHaveAttribute("data-do", "day:2026-03-21");
+  expect(await half()).toBe(true);
+  await expect(asked).toBeFocused();
+  await tomorrow.click();
+  expect(await copied(page)).toBe("kiln-inspection: Leave until Saturday, 2026-03-21");
+
+  // Words half written, with the cursor in the middle, and an agent that rewrote the card meanwhile.
+  await show(page, "garden-permit");
+  await page.locator('[data-do="answer:3"]').click();
+  await asked.fill("Only the night");
+  await asked.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(9, 9));
+  await comeBack(page, "2026-03-21T07:13:00-03:00", (day) => {
+    Object.assign(day, { now: "2026-03-21T07:13:00-03:00", today: "2026-03-21", today_label: "Saturday, March 21" });
+    Object.assign(find(day, "garden-permit"), { why: "The office opens at nine.", answers: [] });
+  });
+  await expect(page.locator("#date b")).toHaveText("Saturday, March 21");
+  await expect(page.locator("#card .why")).toContainText("The office opens at nine.");
+  await expect(page.locator(".panel h3")).toHaveText("Change the text: what do you want to say?");
+  await expect(asked).toBeFocused();
+  await page.keyboard.type("first ");
+  await expect(asked).toHaveValue("Only the first night");
+  // The item itself leaves the list: the question stays until the person is done with it.
+  await comeBack(page, "2026-03-21T07:15:00-03:00", (day) => {
+    Object.assign(day, { now: "2026-03-21T07:15:00-03:00", today: "2026-03-21", today_label: "Saturday, March 21" });
+    for (const list of ["items", "front"]) day[list] = day[list].filter((each: { code: string } | string) => each !== "garden-permit" && (each as { code: string }).code !== "garden-permit");
+  });
+  await expect(asked).toHaveValue("Only the first night");
+  await page.locator(".panel .cta").click();
+  await expect(page.locator(".panel, .fly")).toHaveCount(0);
+  expect(await copied(page)).toBe("garden-permit: Change the text: Only the first night");
+  await comeBack(page, "2026-03-21T07:15:30-03:00");
+  await expect(page.locator('.stop[data-do="go:garden-permit"]')).toHaveCount(0);
+});
+
 test("no date of the queue covers the title above it", async ({ desk }) => {
   const page = await desk("/", (day) => day.front.forEach((code: string, n: number) => {
     const each = find(day, code);
