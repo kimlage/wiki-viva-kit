@@ -488,14 +488,16 @@ on("input", ({ target: { id, value } }) => {
   if (S.view === "all") center(); else { Object.assign(S, { view: "all", band: "all", area: "", notice: null, panel: null, listed: false }); render(); trace(); }
 });
 on("keydown", e => {
+  const at = document.activeElement, field = at.matches("input,textarea");
+  if (e.repeat && field && !at.value && !e.key[1]) e.preventDefault(); // held since it opened the field, it types nothing there
   if (!S.data || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
-  const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), at = document.activeElement, rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
-  if (at.matches("input,textarea")) {
+  const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
+  if (field) {
     if (k === "Escape") { if (S.view === "all") DO.view("today"); else at.blur(); } else if (k === "ArrowDown" && rows.length) { e.preventDefault(); rows[0].focus(); }
   } else if (k === "/") { e.preventDefault(); if (phone() && S.view === "today") go("all"); $(S.view === "sources" ? "#sq" : "#find").focus(); }
   else if (k === "Escape") { if (S.panel) DO.close(); else if (S.view !== "today") DO.view("today"); else if (S.listed) go("all"); }
   else if (k === "z") DO.unmark(); else if (k === "o") $("#card [data-main]")?.click();
-  else if (/^[1-9]$/.test(k)) $(`#card [data-n="${k}"]`)?.click();
+  else if (/^[1-9]$/.test(k)) { e.preventDefault(); $(`#card [data-n="${k}"]`)?.click(); }
   else if (!/^(Arrow\w+|[jk])$/.test(k)) return;
   else if (S.view === "today") { e.preventDefault(); step(down ? 1 : -1); }
   else if (rows.length && !/Left|Right/.test(k)) { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }

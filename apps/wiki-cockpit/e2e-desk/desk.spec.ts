@@ -509,6 +509,26 @@ test("a question opens in sight, below the menu that stays on the screen", async
   }
 });
 
+test("a key that opens a field types nothing in it", async ({ desk }) => {
+  const page = await desk();
+  test.skip(isPhone(page), "a phone has no keyboard at hand");
+  await show(page, "garden-permit");
+  await page.keyboard.press("4");
+  await expect(page.locator("textarea#asked")).toBeFocused();
+  await expect(page.locator("textarea#asked")).toHaveValue("");
+  await page.keyboard.type("only 4 nights");
+  await page.locator(".panel .cta").click();
+  expect(await copied(page)).toBe("garden-permit: Change the text: only 4 nights");
+  // The same with the key held down, which repeats itself.
+  await show(page, "kiln-inspection");
+  const drop = page.locator('[data-do="general:drop"]'), key = (await drop.getAttribute("data-n"))!;
+  for (let n = 0; n < 4; n++) await page.keyboard.down(key);
+  await page.keyboard.up(key);
+  await expect(page.locator("textarea#asked")).toHaveValue("");
+  await page.locator(".panel .cta").click();
+  expect(await copied(page)).toBe("kiln-inspection: No longer needed");
+});
+
 test("the keyboard moves, answers, opens the link, searches and goes back", async ({ desk }) => {
   const page = await desk();
   test.skip(isPhone(page), "a phone has no keyboard at hand");
