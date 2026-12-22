@@ -38,6 +38,9 @@ def read(text: str, language: str, page_date: dt.date = WEDNESDAY, **extra):
         ("pt", "1º de abril, 14:30", ["2026-04-01T14:30"]),
         # ISO days and full names are read in any page.
         ("pt", "2026-03-20, 8h", ["2026-03-20T08:00"]),
+        # The name of the month leaves no doubt, whatever is before it.
+        ("pt", "18/mar", ["2026-03-18"]), ("en", "20-Mar-2026, 9:20", ["2026-03-20T09:20"]),
+        ("es", "18 de setiembre", ["2026-09-18"]),
         ("en", "miércoles, 2026-03-18", ["2026-03-18"]),
     ],
 )
@@ -259,6 +262,34 @@ def test_a_deadline_long_past_is_overdue_and_not_a_year_away(
 def test_words_that_say_when_and_are_not_a_deadline(language: str, text: str, only: bool, sign: str) -> None:
     where = {"language": language, "page_date": WEDNESDAY}
     assert (only_when(text, **where), sign_of_a_date(text, **where)) == (only, sign)
+
+
+@pytest.mark.parametrize(
+    ("language", "texts"),
+    [
+        ("en", ["This Wednesday, 6 pm", "Next Wednesday", "Friday 20", "18-03-2026", "3-18-2026", "03-18", "Yesterday",
+                "The 18th", "End of the month"]),
+        ("es", ["El próximo viernes", "El viernes que viene", "Miércoles 18", "18-03", "Ayer, 9:20", "El 18", "Fin de mes"]),
+        ("pt", ["Nesta sexta-feira, 18h", "Próxima sexta", "Sexta que vem", "18-3-2026", "Ontem", "Até dia 18", "Fim do mês"]),
+    ],
+)
+def test_beside_a_title_more_words_say_when(language: str, texts: list[str]) -> None:
+    where = {"language": language, "page_date": WEDNESDAY}
+    assert [text for text in texts if not only_when(text, **where, title=True)] == []
+    # In a note they are about something else.
+    assert [text for text in texts if only_when(text, **where)] == []
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "sign"),
+    [
+        ("en", "Pay by the end of the month", "end of the month"), ("en", "Pay before the 18th", "the 18th"),
+        ("es", "Pagar antes del 18-03", "18-03"), ("pt", "Pagar até dia 18", "dia 18"), ("pt", "Pagar até 20.03", "20.03"),
+        ("en", "Buy the book before the 1st lesson", ""), ("en", "Read pages 10-12", ""), ("pt", "Fotos de ontem", ""),
+    ],
+)
+def test_a_title_with_a_loose_day_needs_a_word_that_makes_it_a_deadline(language: str, text: str, sign: str) -> None:
+    assert sign_of_a_date(text, language=language, page_date=WEDNESDAY) == sign
 
 
 def test_a_text_may_open_with_a_day() -> None:

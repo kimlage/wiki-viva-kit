@@ -91,16 +91,22 @@ _SOON_RE = re.compile(
     r"|hoje|(?:depois de )?amanha|n?esta (?:noite|semana)|n?este mes|proxim[ao] (?:semana|mes)|(?:semana|mes) que vem)\b"
 )
 _DOTTED_RE = re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?:\.(?:\d{4}|\d{2}))?\b(?!\.?\d)")
+# Before a title these say when too, though not which day. In a note they may be about the past or a number of pages.
+_LOOSE_DAY_RE = re.compile(
+    r"(?<![\d-])(?:\d{1,2}-\d{1,2}-(?:\d{4}|\d{2})|\d{1,2}-(?:0[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])-(?:[12]\d|3[01]))(?![\d-])"
+    r"|\b(?:dia|el) \d{1,2}\b|\b(?:the )?\d{1,2}(?:st|nd|rd|th)\b(?! \w)|\b(?:yesterday|(?:ante)?ayer|(?:ante)?ontem)\b"
+    r"|\b(?:end of (?:the )?|fin de |fim d[eo] )(?:week|month|semana|mes)\b|\bweekend\b"
+)
 # With these before it, even a day that has passed is a deadline.
 _DUE_RE = re.compile(
     r"\b(?:by|before|until|till|due(?: on| by)?|expires(?: on)?|deadline|ate|antes d[aeo]l?|vence(?: em| el| no| na)?"
-    r"|hasta|prazo|plazo)\s*:?\s*(?:(?:o|a|el|la|dia|on)\s+)*$"
+    r"|hasta|prazo|plazo)\s*:?\s*(?:(?:o|a|el|la|dia|on|the)\s+)*$"
 )
 # What may go with a date in a text that is only about when.
 _WHEN_WORDS = set(
     "due deadline expires tonight night evening morning afternoon noon midday midnight day days after week month next this end of "
     "vence vencimiento plazo noche tarde manana mediodia medianoche dia dias semana mes pasado que viene proxima proximo esta este fin "
-    "vencimento prazo noite manha meio meia depois vem nesta neste fim".split()
+    "vencimento prazo noite manha meio meia depois vem nesta neste desta deste fim coming".split()
 )
 
 
@@ -208,6 +214,7 @@ def _vocabulary(language: str) -> re.Pattern[str]:
     for index, name in enumerate(MONTHS[language], 1):
         months.setdefault(normalized(name)[:3], index)
     months.setdefault("sept", 9)
+    months["setiembre"] = 9
     _WEEKDAY_NUMBER[language], _MONTH_NUMBER[language] = weekdays, months
 
     def any_of(words) -> str:
@@ -217,7 +224,8 @@ def _vocabulary(language: str) -> re.Pattern[str]:
     day = r"\d{1,2}(?:st|nd|rd|th|o)?"
     year = r"\d{4}"
     named = (
-        rf"(?P<day1>{day})\s+(?:de\s+|of\s+)?(?P<month1>{month})\b\.?(?:,?\s+(?:de\s+|del\s+)?(?P<year1>{year}))?"
+        rf"(?P<day1>{day})(?:\s+(?:de\s+|of\s+)?|[/-])(?P<month1>{month})\b\.?"
+        rf"(?:(?:,?\s+(?:de\s+|del\s+)?|[/-])(?P<year1>{year}))?"
         rf"|(?P<month2>{month})\b\.?\s+(?P<day2>{day})\b(?!/)(?:,?\s+(?P<year2>{year}))?"
     )
     # "a las 9:00" keeps its "a" here, so it is never read as the end of a range.
@@ -508,15 +516,26 @@ def _day_sign(match: re.Match[str], language: str, page_date: dt.date) -> str:
     return "ahead" if day >= page_date else "past"
 
 
-def only_when(text: str, *, language: str, page_date: dt.date) -> bool:
-    """Whether a text says nothing but when, in words that are not read as a deadline: ``Due tonight``."""
-    rest, signs = _SOON_RE.subn(" ", normalized(text))
-    rest, dotted = _DOTTED_RE.subn(" ", rest)
-    signs += dotted
+def only_when(text: str, *, language: str, page_date: dt.date, title: bool = False) -> bool:
+    """Whether a text says nothing but when, in words that are not read as a deadline: ``Due tonight``.
+
+    With ``title``, the text is beside the title of a request, where ``This
+    Friday``, ``Friday 20`` or ``18-03`` is a deadline as well.
+    """
+    rest, signs = normalized(text), 0
+    for pattern in (_SOON_RE, _DOTTED_RE, *((_LOOSE_DAY_RE,) if title else ())):
+        rest, found = pattern.subn(" ", rest)
+        signs += found
+    weekday = False
     for match in _scanner(language).finditer(rest):
+        kind, word = _kind(match), match.group()
         if _day_sign(match, language, page_date):
             signs += 1
-        elif _kind(match) == "other" or (_kind(match) == "word" and match.group() not in _WHEN_WORDS | _ALL_JOINERS):
+        elif title and kind == "weekday":
+            signs, weekday = signs + 1, True
+        elif kind == "other" and not (weekday and re.fullmatch(r"[12]?\d|3[01]", word)):
+            return False
+        elif kind == "word" and word not in _WHEN_WORDS | _ALL_JOINERS:
             return False
     return signs > 0
 
@@ -542,6 +561,8 @@ def sign_of_a_date(text: str, *, language: str, page_date: dt.date) -> str:
     if len(plain) != len(text):
         text = plain  # an accent typed apart moved the positions
     found = [match.span() for match in _SOON_RE.finditer(plain)]
+    for pattern in (_DOTTED_RE, _LOOSE_DAY_RE):
+        found.extend(match.span() for match in pattern.finditer(plain) if _DUE_RE.search(plain[: match.start()]))
     for match in _scanner(language).finditer(plain):
         sign = _day_sign(match, language, page_date)
         before = plain[max(0, match.start() - 40): match.start()]

@@ -358,6 +358,7 @@ ASKED = "**Friday, March 20 · Pay the gas.** Soon. [Resolve](https://example.or
         (["- Friday, March 20: pay the gas"], 1),
         (["- March 20 pay the gas"], 1),
         (["- Tomorrow: pay the gas"], 1),
+        (["- This Friday · pay the gas"], 1),
         (["- Pay the gas. [Resolve](file:///tmp/the gas.html)"], 1),
         ([f"| {ASKED} | x |"], 1),
         (["| Topic | Notes |", "|---|---|", f"| {ASKED} | x |"], 3),
@@ -381,9 +382,9 @@ def test_a_request_out_of_its_place_is_reported_wherever_it_is(lines: list[str],
 def test_notes_and_headings_with_a_day_are_not_requests() -> None:
     found = read(
         "# March 20\n\n**Updated on March 18.** Two pages.\n\nThe shop opens on March 20.\n\n## Friday, March 20\n\n"
-        "- buy bread at 9:00\n- a note about March 20\n\n| Day | Note |\n|---|---|\n| March 20 | the shop is closed |\n\n"
+        "- buy bread at 9:00\n- a note about March 20\n- Friday: closed\n\n| Day | Note |\n|---|---|\n| March 20 | the shop is closed |\n\n"
         "- **House.** Two rooms. `house`, since 2026-03-10\n  - March 12: they answered.\n"
-        "  - **March 12:** the first visit.\n  - **Kitchen:** white.\n"
+        "  - **March 12:** the first visit.\n  - Yesterday: they called.\n  - **Kitchen:** white.\n"
     )
     assert found.problems == [] and [item.code for item in found.items] == ["house"]
     assert "March 12: they answered." in found.items[0].text
@@ -422,11 +423,15 @@ UNREAD = {
         "Today – pay": ("Today", "pay"), "March 20: pay": ("March 20", "pay"), "Tonight · pay": ("Tonight", "pay"),
         "Due today: pay": ("Due today", "pay"), "Pay · March 20": ("March 20", "Pay"),
         "Pay the gas by Friday": ("Friday", "Pay the gas by Friday"),
-        "2026-03-20 pay": ("2026-03-20", "2026-03-20 pay"),
+        "2026-03-20 pay": ("2026-03-20", "2026-03-20 pay"), "This Wednesday, 6 pm · pay": ("This Wednesday, 6 pm", "pay"),
+        "Next Friday: pay": ("Next Friday", "pay"), "Pay · Friday": ("Friday", "Pay"), "3-18-2026 · pay": ("3-18-2026", "pay"),
+        "Yesterday · pay": ("Yesterday", "pay"),
     },
     "es": {
         "Hoy: pagar": ("Hoy", "pagar"), "Pasado mañana · pagar": ("Pasado mañana", "pagar"),
         "Mañana, 9:20 — pagar": ("Mañana, 9:20", "pagar"), "Pagar antes del 20/03": ("20/03", "Pagar antes del 20/03"),
+        "Miércoles 18 · pagar": ("Miércoles 18", "pagar"), "El viernes que viene · pagar": ("El viernes que viene", "pagar"),
+        "Ayer · pagar": ("Ayer", "pagar"),
     },
     "pt": {
         "Hoje: pagar": ("Hoje", "pagar"), "Hoje — pagar": ("Hoje", "pagar"), "Amanhã, 9h20 — pagar": ("Amanhã, 9h20", "pagar"),
@@ -434,6 +439,8 @@ UNREAD = {
         "Hoje, meio-dia · pagar": ("Hoje, meio-dia", "pagar"), "20 de março: pagar": ("20 de março", "pagar"),
         "20.03 · pagar": ("20.03", "pagar"), "Pagar · 20/03": ("20/03", "Pagar"),
         "Depois de amanhã · pagar": ("Depois de amanhã", "pagar"), "Pagar até 20/03": ("20/03", "Pagar até 20/03"),
+        "Nesta sexta-feira · pagar": ("Nesta sexta-feira", "pagar"), "Próxima sexta · pagar": ("Próxima sexta", "pagar"),
+        "18-03-2026 · pagar": ("18-03-2026", "pagar"), "Ontem · pagar": ("Ontem", "pagar"), "Dia 18 · pagar": ("Dia 18", "pagar"),
     },
 }
 
@@ -453,7 +460,8 @@ def test_a_date_in_another_form_is_reported_and_marked(language: str, bold: str,
     ("language", "title"),
     [
         ("en", "Kitchen · choose the tiles"), ("en", "Pay the bill of March 2"), ("en", "Friday review · choose the room"),
-        ("es", "Correr por la mañana · elegir el parque"), ("pt", "Cozinha · escolher"), ("pt", "Boleto de 02/03: pedir o recibo"),
+        ("en", "Week 2 · read the chapter"), ("en", "Pages: 10-12"), ("en", "1-1 · choose the room"), ("pt", "Condomínio · março"),
+        ("pt", "Segunda via · pedir"), ("es", "Correr por la mañana · elegir el parque"), ("pt", "Cozinha · escolher"), ("pt", "Boleto de 02/03: pedir o recibo"),
     ],
 )
 def test_a_title_without_a_deadline_stays_whole(language: str, title: str) -> None:

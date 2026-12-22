@@ -509,8 +509,9 @@ class _Reader:
             return True
         lead = bold["lead"] if bold else masked.text
         if place == "bullet" and " · " in lead:
+            when, where = lead.partition(" · ")[0], {"language": self.language, "page_date": self.page_date}
             try:
-                if read_deadline(lead.partition(" · ")[0], language=self.language, page_date=self.page_date):
+                if read_deadline(when, **where) or only_when(when, **where, title=True):
                     return True
             except UnreadableDate:
                 return True
@@ -592,7 +593,8 @@ class _Reader:
         where = {"language": self.language, "page_date": self.page_date}
         for pattern in (_WHEN_FIRST_RE, _WHEN_LAST_RE):
             match = pattern.match(lead)
-            if match and only_when(match["when"], **where):
+            # At the end, "Pages: 10-12" is not about a day, and "Pay · 10-12" is.
+            if match and only_when(match["when"], **where, title=pattern is _WHEN_FIRST_RE or " · " in lead):
                 return Deadline(raw=match["when"].strip(" .:"), unreadable=True), match["title"]
         sign = sign_of_a_date(plain_text(masked.restore(lead)), **where).rstrip(".")
         return Deadline(raw=sign, unreadable=bool(sign)), lead

@@ -208,9 +208,10 @@ A request is read only from its own bullet, and one that is somewhere else is
 reported: below plain text or below another item, in a quote, a paragraph, a
 heading or a table, or without the bold. The signs are a code with its `since`, a
 `Resolve` or `Verify` link, and a day before a title. In a title, a day to come
-that is not in the form above, such as `Today: pay` or `Pay · March 20`, is
-reported too, and the item says that its date is to be checked. A title about a
-past day, such as `Bill of March 2`, is only a title. When a title has to name a
+that is not in the form above, such as `Today: pay`, `Pay · March 20`, `This
+Friday · pay` or `18-03 · pay`, is reported too, and the item says that its date
+is to be checked. A title about a past day, such as `Bill of March 2`, is only a
+title. When a title has to name a
 day and there is no deadline yet, start it with `Deadline to be confirmed ·`.
 
 ## The payload
