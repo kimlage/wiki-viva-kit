@@ -673,7 +673,17 @@ def test_a_header_that_cannot_be_read_never_stops_the_list_or_hides_its_page(wik
     assert (items["no-header"]["title"], items["no-header"]["due"]["bucket"]) == ("No header", "undated")
     assert payload["sources"][0]["state"] == "never"
     text, passed = render_check(payload)
-    assert not passed and f"ERROR {folder}/no-header.md:1: the header or the state of this action could not be read" in text
+    assert not passed and f"ERROR {folder}/no-header.md:1: the header, the type or the state of this action could not be read" in text
+
+
+def test_a_page_with_the_state_of_an_action_and_without_its_type_is_said(wiki: Wiki) -> None:
+    wiki.action("untyped", page_type=None, due_at="2026-03-18")
+    wiki.action("mistyped", page_type="Action", action_state="in_progress", owner_kind="agent")
+    wiki.action("over", page_type=None, action_state="done")
+    wiki.page("home/actions/notes.md", "page_type: context_note\ncontext: home", "# Notes\n")
+    payload = wiki.today()
+    assert problems(payload) == [("unreadable_action", "mistyped.md"), ("unreadable_action", "untyped.md")]
+    assert payload["front"] == ["action-untyped"] and [row["page_id"] for row in payload["work"]] == ["action-mistyped"]
 
 
 @pytest.mark.parametrize("language", ["en", "es", "pt"])

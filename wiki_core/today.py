@@ -197,10 +197,12 @@ class _Pages:
         reads = SimpleNamespace(markdown=lambda _memory, _root: candidates)
         pages = (self.paths.rel(path) for path in self.paths.collection_files(dirname_key, reads=reads))
         return [rel for rel in pages if self.value(rel, "page_type") == page_type
-                or (page_type == "action" and self._is_headless(rel))]
+                or (page_type == "action" and self._is_untyped_action(rel))]
 
-    def _is_headless(self, rel: str) -> bool:
-        """Whether a page of the folder does not say what it is, because its header is broken or missing."""
+    def _is_untyped_action(self, rel: str) -> bool:
+        """Whether a page of the folder has the state of an action, or a header that does not say what it is."""
+        if self.value(rel, "action_state"):
+            return True
         if self.value(rel, "page_type") or posixpath.basename(rel) in _FOLDER_PAGES:
             return False
         return rel in self.broken or not self.header(rel)
@@ -384,10 +386,11 @@ class _Today:
             values, body = self.pages.parsed(rel)
             resolution = resolve_action_state(values, legacy_state=legacy_action_state_from_body(body))
             state = resolution.state
-            if not values or not resolution.valid or rel in self.pages.broken:
-                # Better one request too many than one that nobody sees.
+            unread = not values or not resolution.valid or rel in self.pages.broken
+            if unread or values.get("page_type") != "action":
                 self.warn("unreadable_action", rel)
-                state = "waiting_human"
+            if unread:
+                state = "waiting_human"  # better one request too many than one that nobody sees
             if state in TERMINAL_ACTION_STATES:
                 self.closed_actions.add(rel)
                 continue
