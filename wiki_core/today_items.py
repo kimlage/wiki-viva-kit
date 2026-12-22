@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from wiki_core.ids import slugify
-from wiki_core.today_dates import Deadline, Moment, UnreadableDate, normalized, read_deadline
+from wiki_core.today_dates import (
+    Deadline, Moment, UnreadableDate, normalized, only_when, opening_day, read_deadline, sign_of_a_date,
+)
 
 # Links and code are single characters while a line is being split, so a dot, a
 # pipe or a middle dot inside them never cuts the text.
@@ -44,6 +46,13 @@ _CODE_END_RE = re.compile(
 )
 _CODE_SINCE_RE = re.compile(rf"(?P<token>{_TOKEN})\s*,?\s*{_SINCE}\s+(?P<since>[^.·()]+)", re.IGNORECASE)
 _LINK_END_RE = re.compile(rf"(?P<token>{_TOKEN})\.?$")
+# "[Resolve](file:///my page.html)" and "[Resolve][1]" are not links that anyone here can follow.
+_BROKEN_ROLE_RE = re.compile(rf"\[(?P<label>(?:{_RESOLVE}|{_VERIFY})(?![\w-])[^\[\]]*)\]\s?[\[(]")
+_BOLD_RE = re.compile(r"(?:\[[xX]\][ \t]+)?\*\*(?P<lead>(?:(?!\*\*).)+)")
+_LAST_CODE_RE = re.compile(rf"·\s*{_TOKEN}\s*\.?$")
+# Where a bold text or a bullet may say when, and where its title is.
+_WHEN_FIRST_RE = re.compile(r"^(?P<when>.+?)(?: · |: | [–—-] )(?P<title>.+)$")
+_WHEN_LAST_RE = re.compile(r"^(?P<title>.+)(?: · |: | [–—-] )(?P<when>.+)$")
 
 _CARD_LABELS = {
     "question": "question", "pregunta": "question", "pergunta": "question",
@@ -426,15 +435,16 @@ def read_card_section(
 # --- lists --------------------------------------------------------------------
 
 
-def _lines(body: str, first_line: int):
+def _lines(body: str, first_line: int, unclosed: list[int] | None = None):
     """Number, text and whether the line is code; HTML comment blocks become blank.
 
     Only a closed comment that opens a line counts: a stray ``<!--`` in a
-    sentence must not hide the items after it.
+    sentence must not hide the items after it. A code block that never closes
+    hides the rest of the page, as in every reader; its line goes to ``unclosed``.
     """
     visible = re.sub(r"^[ \t]*<!--.*?-->", lambda match: "\n" * match.group().count("\n"), body,
                      flags=re.DOTALL | re.MULTILINE)
-    fence = None
+    fence, opened = None, first_line
     for number, line in enumerate(visible.split("\n"), first_line):
         line = line.rstrip("\r")
         match = _FENCE_RE.match(line)
@@ -443,10 +453,12 @@ def _lines(body: str, first_line: int):
             if match and match.group(1).startswith(fence):
                 fence = None
         elif match:
-            fence = match.group(1)
+            fence, opened = match.group(1), number
             yield number, line, True
         else:
             yield number, line, False
+    if fence and unclosed is not None:
+        unclosed.append(opened)
 
 
 class _Reader:
@@ -472,26 +484,46 @@ class _Reader:
         """Like :meth:`record`, and an hour alone belongs to the day of the page."""
         return self.record(text) or self.record(f"{self.page_date.isoformat()}, {text}")
 
-    # -- one line --------------------------------------------------------------
+    def looks_like_item(self, text: str, place: str) -> bool:
+        """Signs of a request in a line that does not follow the format.
 
-    def looks_like_item(self, text: str) -> bool:
-        """Signs of a request in a line that does not follow the format."""
-        if re.match(r"(?:\[[xX]\][ \t]+)?\*\*", text):
-            return True
+        The place decides what a sign is worth: a ``bullet`` of its own, one
+        ``below`` an item, where bold is only a detail, a ``row`` of a table, or
+        the ``text`` of a paragraph or heading, where a day alone is a heading.
+        """
         masked = Masked(text)
-        if any(link and _ROLE_RE.match(link.label) for link in map(masked.link, re.findall(_TOKEN, masked.text))):
-            return True
-        if _TEXT_RESOLVE_RE.search(masked.text):
-            return True
         if any(masked.code(match["token"]) for match in _CODE_SINCE_RE.finditer(masked.text)):
             return True
-        head, separator, _rest = masked.text.partition(" · ")
-        if not separator:
-            return False
-        try:
-            return bool(read_deadline(head, language=self.language, page_date=self.page_date, zone=self.zone))
-        except UnreadableDate:
+        bold = _BOLD_RE.match(masked.text)
+        role = bool(_BROKEN_ROLE_RE.search(masked.text) or _TEXT_RESOLVE_RE.search(masked.text)) or any(
+            link and _ROLE_RE.match(link.label) for link in map(masked.link, re.findall(_TOKEN, masked.text))
+        )
+        if role and (bold or place in ("bullet", "text")):
             return True
+        if bold and (place == "bullet" or _LAST_CODE_RE.search(masked.text)):
+            return True
+        lead = bold["lead"] if bold else masked.text
+        if place == "bullet" and " · " in lead:
+            try:
+                if read_deadline(lead.partition(" · ")[0], language=self.language, page_date=self.page_date):
+                    return True
+            except UnreadableDate:
+                return True
+        return self.opens_with_when(lead, place, bold=bool(bold))
+
+    def opens_with_when(self, lead: str, place: str, *, bold: bool) -> bool:
+        """Whether a text gives a day and then its title. Outside a list, a day that went by is a note."""
+        titled = _WHEN_FIRST_RE.match(lead)
+        day = opening_day(lead, language=self.language, page_date=self.page_date)
+        if titled and only_when(titled["when"], language=self.language, page_date=self.page_date):
+            day = day or "ahead"
+        if place == "bullet":
+            return bool(day)
+        if bold and " · " in lead:
+            return bool(day)
+        return day == "ahead" and (place == "below" or bool(titled and (bold or " · " in lead)))
+
+    # -- one line --------------------------------------------------------------
 
     def item(self, line: int, text: str, below: list[tuple[int, str]]) -> ListItem | None:
         nodes = _bullet_tree(below)
@@ -506,15 +538,21 @@ class _Reader:
             self.problem("unparsed_item", line, text)
             return None
         item = ListItem(line=line, title="")
-        self._lead(item, match["lead"].strip(), masked)
+        self._broken_roles(line, masked)
+        # The end first: the day an item was opened helps to read its deadline.
         rest = re.sub(r"^[\s.:–—-]+", "", match["rest"])
         texts = [self._tail(item, paragraph.strip(), masked) for paragraph in rest.split("\n\n")]
+        self._lead(item, match["lead"].strip(), masked)
         item.card, other = _read_card(nodes, self, strict=False)
         for node in _walk(other):
-            if _is_loose_item(node.text):
+            loose = self.looks_like_item(node.text, "below" if node.bullet else "text")
+            if loose:
                 self.problem("unparsed_item", node.line, node.text)
+            else:
+                self._broken_roles(node.line, Masked(node.text))
+            for link in _links(node.text):
+                self._other_link(item, link, None if loose else node.line)
         details = _markdown(other)
-        item.links.extend(_links(details))
         item.text = "\n\n".join(part for part in (*texts, details) if part)
         item.links.extend(item.card.links)
         if not item.code:
@@ -525,25 +563,34 @@ class _Reader:
     def _lead(self, item: ListItem, lead: str, masked: Masked) -> None:
         """``Date · Title.`` or only the title."""
         head, separator, rest = lead.partition(" · ")
-        title = lead
         when = plain_text(masked.restore(head)) if separator else ""
-        if not separator and re.match(r"^(?:[^\W\d_]+(?:-feira)?,?\s+)?(?:\d{1,2}/\d{1,2}|\d{4}-\d{2}-\d{2})\b", lead):
-            self.problem("unparsed_date", item.line, lead)
-        if when:
-            try:
-                read = read_deadline(when, language=self.language, page_date=self.page_date, zone=self.zone)
-            except UnreadableDate:
-                self.problem("unparsed_date", item.line, when)
-                item.deadline = Deadline(raw=when, unreadable=True)
-                title = rest
-            else:
-                if read is not None:
-                    item.deadline = read
-                    title = rest
-                    if read.wrong_weekday:
-                        self.problem("weekday_mismatch", item.line, read.raw)
+        try:
+            read = read_deadline(
+                when, language=self.language, page_date=self.page_date, zone=self.zone, opened=item.since
+            )
+        except UnreadableDate:
+            read = Deadline(raw=when, unreadable=True)
+        read, title = (read, rest) if read else self._unread(lead, masked)
+        if read.unreadable:
+            self.problem("unparsed_date", item.line, read.raw)
+        elif read.doubtful_year:
+            self.problem("doubtful_year", item.line, read.raw)
+            read = replace(read, moments=(), opens=None, unreadable=True)
+        elif read.wrong_weekday:
+            self.problem("weekday_mismatch", item.line, read.raw)
+        item.deadline = read
         item.title = re.sub(r"(?<!\.)[.:]$", "", plain_text(masked.restore(title))) or plain_text(masked.restore(lead))
-        item.links.extend(masked.links(title))
+        item.links[:0] = masked.links(title)
+
+    def _unread(self, lead: str, masked: Masked) -> tuple[Deadline, str]:
+        """A bold text that says when in some other form, as in ``Today: pay``, and its title."""
+        where = {"language": self.language, "page_date": self.page_date}
+        for pattern in (_WHEN_FIRST_RE, _WHEN_LAST_RE):
+            match = pattern.match(lead)
+            if match and only_when(match["when"], **where):
+                return Deadline(raw=match["when"].strip(" .:"), unreadable=True), match["title"]
+        sign = sign_of_a_date(plain_text(masked.restore(lead)), **where).rstrip(".")
+        return Deadline(raw=sign, unreadable=bool(sign)), lead
 
     def _tail(self, item: ListItem, rest: str, masked: Masked) -> str:
         """Take ``[Resolve] · [Verify] · `code`, since …`` from the end; return the text."""
@@ -562,7 +609,7 @@ class _Reader:
                 text = text[: last.start()]
                 continue
             if last and text[: last.start()].endswith("· ") and (link := masked.link(last["token"])):
-                self._other_link(item, link)
+                self._other_link(item, link, item.line)
                 text = text[: last.start()]
                 continue
             break
@@ -579,14 +626,18 @@ class _Reader:
                 break
         for token in re.findall(_TOKEN, text):
             if not self._role(item, token, masked) and (link := masked.link(token)):
-                self._other_link(item, link)
+                self._other_link(item, link, item.line)
         return masked.restore(text)
 
-    def _other_link(self, item: ListItem, link: Link) -> None:
+    def _broken_roles(self, line: int, masked: Masked) -> None:
+        for broken in _BROKEN_ROLE_RE.finditer(masked.text):
+            self.problem("unread_role", line, broken["label"])
+
+    def _other_link(self, item: ListItem, link: Link, line: int | None) -> None:
         """A link of the text. One that seems to be a Resolve or Verify is reported, or nobody would miss it."""
         item.links.append(link)
-        if _ROLE_WORD_RE.match(link.label):
-            self.problem("unread_role", item.line, link.label)
+        if line and _ROLE_WORD_RE.match(link.label):
+            self.problem("unread_role", line, link.label)
 
     def _take_code(self, item: ListItem, match: re.Match[str], masked: Masked) -> None:
         item.code = masked.code(match["token"]) or ""
@@ -609,12 +660,14 @@ class _Reader:
 
     # -- tables ----------------------------------------------------------------
 
+    def loose_row(self, line: int, cells: list[str]) -> None:
+        if any(self.looks_like_item(cell, "row") for cell in cells):
+            self.problem("unparsed_item", line, " | ".join(cells))
+
     def closed_row(self, line: int, columns: dict[str, int], cells: list[str]) -> None:
         if not columns:
             # Any other table is ignored, unless a request was written inside it.
-            row = " | ".join(cells)
-            if _is_loose_item(row):
-                self.problem("unparsed_item", line, row)
+            self.loose_row(line, cells)
             return
 
         def cell(name: str) -> str:
@@ -661,6 +714,7 @@ def read_request_list(
     after_blank = True
     columns: dict[str, int] | None = None  # None outside a table
     previous = ""
+    unclosed: list[int] = []
 
     def close() -> None:
         nonlocal current
@@ -671,7 +725,7 @@ def read_request_list(
                 result.items.append(item)
         current = None
 
-    for number, line, code in _lines(body, first_line):
+    for number, line, code in _lines(body, first_line, unclosed):
         if code or not line.strip():
             if current is not None:
                 current[2].append((number, ""))
@@ -691,6 +745,8 @@ def read_request_list(
             close()
             in_list = False
             level, name = len(heading.group(1)), plain_text(heading.group(2))
+            if reader.looks_like_item(heading.group(2), "text"):
+                reader.problem("unparsed_item", number, heading.group(2))
             if level <= 2:
                 section, group = (None if level == 1 else name), None
             else:
@@ -698,24 +754,27 @@ def read_request_list(
         elif bullet and (indent < 2 or (not in_list and indent < 4)):
             close()
             in_list = True
-            if reader.looks_like_item(bullet["text"]):
+            if reader.looks_like_item(bullet["text"], "bullet"):
                 current = (number, bullet["text"].strip(), [])
         elif current is not None and (indent >= 2 or (not after_blank and text[0] not in "|>")):
-            if bullet or after_blank or current[2]:
+            bold = None if bullet else _BOLD_RE.match(text)
+            if bold and reader.opens_with_when(bold["lead"], "text", bold=True):
+                reader.problem("unparsed_item", number, text)
+            elif bullet or after_blank or current[2]:
                 current[2].append((number, line))
             else:
                 current = (current[0], f"{current[1]} {text}", [])
         else:
             close()
             in_list = in_list and (indent >= 2 or not after_blank)
-            if text[0] != "|" and _is_loose_item(bullet["text"] if bullet else text):
+            text = re.sub(r"^(?:>[ \t]*)+", "", text)
+            bullet = _BULLET_RE.match(text)
+            if text.startswith("|"):
+                reader.loose_row(number, _cells(text))
+            elif reader.looks_like_item(bullet["text"] if bullet else text, "bullet" if bullet else "text"):
                 reader.problem("unparsed_item", number, text)
         after_blank, previous = False, line
     close()
+    for number in unclosed:
+        reader.problem("unclosed_code", number)
     return result
-
-
-def _is_loose_item(text: str) -> bool:
-    """An item written outside its place: not a bullet, or below plain text."""
-    masked = Masked(text)
-    return any(masked.code(match["token"]) for match in _CODE_SINCE_RE.finditer(masked.text))

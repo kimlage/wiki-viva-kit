@@ -43,8 +43,8 @@ CARD_PARTS = ("question", "why", "recommendation", "answers")
 RESOLVED_DAYS = 7
 # Problems that may hide or mix up a request. Every other warning is advice.
 ERROR_CODES = frozenset({
-    "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "missing_code", "duplicate_code",
-    "missing_list", "unreadable_action", "missing_action", "secret_hidden",
+    "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unclosed_code", "doubtful_year",
+    "missing_code", "duplicate_code", "missing_list", "unreadable_action", "missing_action", "secret_hidden",
 })
 _BAND = {"overdue": 0, "today": 0, "tomorrow": 1, "week": 2, "later": 3, "undated": 4}
 _PRIORITY = {"urgent": 0, "high": 1, "normal": 2, "low": 3}

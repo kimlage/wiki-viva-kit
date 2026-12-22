@@ -167,10 +167,17 @@ last seven days are listed as resolved.
 | Not known yet | `Deadline to be confirmed` | `Fecha por confirmar` | `Data-limite a confirmar` |
 
 `Today` is the day in `updated_at` of the page, not the day of the run, so keep
-that field true. `This week` is its Friday, marked as approximate. A day without
-a year is the next one after `updated_at`, or one up to 60 days before it. An
-English page writes the month by name or in ISO, because `03/04` is ambiguous.
-Any other note in parentheses, such as `(Lisbon time)`, stays beside the date.
+that field true. `This week` is its Friday, marked as approximate. An English
+page writes the month by name or in ISO, because `03/04` is ambiguous. Any other
+note in parentheses, such as `(Lisbon time)`, stays beside the date.
+
+A deadline without a year within 60 days of `updated_at`, before or after, is
+that day. Farther away, it may be long overdue or be next year's, so three things
+decide, in this order: the item was opened after the past day; the weekday
+matches only one of the two years; the past day is the nearer one, and the item
+was already open. When they do not decide, `--check` asks for the year, and the
+list says that the date is to be checked. A range takes its year from its end,
+and began the last time its first day came.
 
 ### The card
 
@@ -183,13 +190,23 @@ bullets in a `## Card` section (`## Tarjeta`, `## Cartão`).
 ## Check
 
 `--check` fails on anything that could hide or mix up a request: a line, a date,
-a closed row or a card line that could not be read, an item without a code or
-with a repeated one, a list page or an action that could not be read, an action
-in `waiting_human` that is nowhere, and text that looks like an access secret,
-which is hidden. The rest is advice: two dates that disagree, an action still
-active after its date, a second `Resolve` link or one that could not be read, or
-an item due within ten days without a complete card.
+a closed row or a card line that could not be read, a date that fits two years, a
+code block that never closes, an item without a code or with a repeated one, a
+list page or an action that could not be read, an action in
+`waiting_human` that is nowhere, and text that looks like an access secret, which
+is hidden. The rest is advice: two dates that disagree, an action still active
+after its date, a second `Resolve` link or one that could not be read, or an item
+due within ten days without a complete card.
 In the payload each warning has a `severity`, `error` or `warning`.
+
+A request is read only from its own bullet, and one that is somewhere else is
+reported: below plain text or below another item, in a quote, a paragraph, a
+heading or a table, or without the bold. The signs are a code with its `since`, a
+`Resolve` or `Verify` link, and a day before a title. In a title, a day to come
+that is not in the form above, such as `Today: pay` or `Pay · March 20`, is
+reported too, and the item says that its date is to be checked. A title about a
+past day, such as `Bill of March 2`, is only a title. When a title has to name a
+day and there is no deadline yet, start it with `Deadline to be confirmed ·`.
 
 ## The payload
 

@@ -602,6 +602,15 @@ def test_reading_problems_say_where_and_fail_the_check(tmp_path: Path) -> None:
     assert "Date to check: `paint`." in closing and "2 lines could not be read and may be missing here." in closing
 
 
+def test_a_day_that_fits_two_years_is_named_in_the_short_list(tmp_path: Path) -> None:
+    wiki = Wiki(tmp_path, "pt")
+    wiki.requests("- **07/10 · Pagar.** `gas`, desde 2027-03-01", updated_at="2028-05-15")
+    payload = wiki.today(dt.datetime(2028, 5, 16, 7))
+    assert payload["items"][0]["due"]["label"] == "data a conferir: 07/10"
+    assert "Data a conferir: `gas`." in render_list(payload)
+    assert "esta data serve para dois anos, então escreva o ano: 07/10" in render_check(payload)[0]
+
+
 def test_a_list_may_live_outside_the_memory_root(tmp_path: Path) -> None:
     wiki = Wiki(tmp_path, lists=["desk/requests.md"])
     wiki.write("desk/requests.md", "---\nupdated_at: 2026-03-17\n---\n\n" + line("Paint", "paint", "", "[Verify](plan.md) ·"))

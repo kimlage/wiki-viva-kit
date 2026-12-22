@@ -114,8 +114,8 @@ EXPECTED = {
 }
 
 
-def read(body: str, language: str = "en", **extra):
-    return read_request_list(body, language=language, page_date=PAGE_DATE, **extra)
+def read(body: str, language: str = "en", page_date: dt.date = PAGE_DATE, **extra):
+    return read_request_list(body, language=language, page_date=page_date, **extra)
 
 
 @pytest.mark.parametrize("language", sorted(PAGES))
@@ -306,6 +306,7 @@ def test_other_sub_items_stay_in_the_text() -> None:
     )
     [item] = found.items
     assert found.problems == []
+    assert item.deadline.raw == "" and not item.deadline.unreadable
     assert item.text == "Two rooms.\n\n- **Kitchen:** white or [grey](grey.md)."
     assert item.card.recommendation == "white."
     assert [link.href for link in item.links] == ["grey.md"]
@@ -338,6 +339,132 @@ def test_a_line_that_looks_like_an_item_is_read_or_reported(line: str, code: str
     assert [(problem.code, problem.line) for problem in found.problems] == [(code, 12)]
     # A problem in one part of the line does not take the item out of the list.
     assert len(found.items) == (0 if code == "unparsed_item" else 1)
+
+
+ASKED = "**Friday, March 20 · Pay the gas.** Soon. [Resolve](https://example.org/gas) · `gas`"
+
+
+@pytest.mark.parametrize(
+    ("lines", "reported"),
+    [
+        (["- House", f"  - {ASKED}"], 2),
+        (["- House", "  - **Pay the gas.** Soon."], 2),
+        ([f"> - {ASKED}"], 1),
+        ([f"> > {ASKED}"], 1),
+        ([ASKED], 1),
+        (["**March 20: pay the gas.**"], 1),
+        ([f"### {ASKED}"], 1),
+        (["### Friday, March 20 · Pay the gas"], 1),
+        (["- Friday, March 20: pay the gas"], 1),
+        (["- March 20 pay the gas"], 1),
+        (["- Tomorrow: pay the gas"], 1),
+        (["- Pay the gas. [Resolve](file:///tmp/the gas.html)"], 1),
+        ([f"| {ASKED} | x |"], 1),
+        (["| Topic | Notes |", "|---|---|", f"| {ASKED} | x |"], 3),
+        (["- **House.** Two rooms. `house`, since 2026-03-10", f"  - {ASKED}"], 2),
+        (["- **House.** Two rooms. `house`, since 2026-03-10", "  - Friday, March 20: pay the gas"], 2),
+        (["- **House.** Two rooms. `house`, since 2026-03-10", "  - Today: pay the gas"], 2),
+        (["- **House.** Two rooms. `house`, since 2026-03-10", "  - **Pay the gas.** Soon. · `gas`"], 2),
+        (["- **House.** Two rooms. `house`, since 2026-03-10", ASKED], 2),
+        (["- **House.** Two rooms. `house`, since 2026-03-10", "", ASKED], 3),
+    ],
+)
+def test_a_request_out_of_its_place_is_reported_wherever_it_is(lines: list[str], reported: int) -> None:
+    found = read("\n".join(lines) + "\n")
+    assert [(problem.code, problem.line) for problem in found.problems] == [("unparsed_item", reported)]
+    # The item above it is read as if the lost line were not there.
+    assert [(item.code, item.resolve, item.deadline.raw) for item in found.items] == (
+        [("house", None, "")] if lines[0].startswith("- **House") else []
+    )
+
+
+def test_notes_and_headings_with_a_day_are_not_requests() -> None:
+    found = read(
+        "# March 20\n\n**Updated on March 18.** Two pages.\n\nThe shop opens on March 20.\n\n## Friday, March 20\n\n"
+        "- buy bread at 9:00\n- a note about March 20\n\n| Day | Note |\n|---|---|\n| March 20 | the shop is closed |\n\n"
+        "- **House.** Two rooms. `house`, since 2026-03-10\n  - March 12: they answered.\n"
+        "  - **March 12:** the first visit.\n  - **Kitchen:** white.\n"
+    )
+    assert found.problems == [] and [item.code for item in found.items] == ["house"]
+    assert "March 12: they answered." in found.items[0].text
+
+
+def test_a_code_block_that_never_closes_is_an_error_where_it_opens() -> None:
+    item = "- **Paint.** `paint`, since 2026-03-10\n"
+    found = read(f"{item}\n~~~\nexample\n~~~\n\n```text\n{item}")
+    assert [(problem.code, problem.line) for problem in found.problems] == [("unclosed_code", 7)]
+    assert [item.code for item in found.items] == ["paint"]
+    assert read(f"{item}\n```text\n{item}```\n").problems == []
+
+
+UNREAD = {
+    "en": {
+        "Today – pay": ("Today", "pay"), "March 20: pay": ("March 20", "pay"), "Tonight · pay": ("Tonight", "pay"),
+        "Due today: pay": ("Due today", "pay"), "Pay · March 20": ("March 20", "Pay"),
+        "Pay the gas by Friday": ("Friday", "Pay the gas by Friday"),
+        "2026-03-20 pay": ("2026-03-20", "2026-03-20 pay"),
+    },
+    "es": {
+        "Hoy: pagar": ("Hoy", "pagar"), "Pasado mañana · pagar": ("Pasado mañana", "pagar"),
+        "Mañana, 9:20 — pagar": ("Mañana, 9:20", "pagar"), "Pagar antes del 20/03": ("20/03", "Pagar antes del 20/03"),
+    },
+    "pt": {
+        "Hoje: pagar": ("Hoje", "pagar"), "Hoje — pagar": ("Hoje", "pagar"), "Amanhã, 9h20 — pagar": ("Amanhã, 9h20", "pagar"),
+        "Vence hoje · pagar": ("Vence hoje", "pagar"), "Hoje à noite · pagar": ("Hoje à noite", "pagar"),
+        "Hoje, meio-dia · pagar": ("Hoje, meio-dia", "pagar"), "20 de março: pagar": ("20 de março", "pagar"),
+        "20.03 · pagar": ("20.03", "pagar"), "Pagar · 20/03": ("20/03", "Pagar"),
+        "Depois de amanhã · pagar": ("Depois de amanhã", "pagar"), "Pagar até 20/03": ("20/03", "Pagar até 20/03"),
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("language", "bold", "raw", "title"),
+    [(language, bold, *read_as) for language, rows in UNREAD.items() for bold, read_as in rows.items()],
+)
+def test_a_date_in_another_form_is_reported_and_marked(language: str, bold: str, raw: str, title: str) -> None:
+    found = read(f"- **{bold}.** Text. `pay`, {'since' if language == 'en' else 'desde'} 2026-03-10\n", language)
+    [item], [problem] = found.items, found.problems
+    assert (problem.code, problem.line, problem.excerpt) == ("unparsed_date", 1, raw)
+    assert (item.title, item.deadline.raw, item.deadline.unreadable, item.deadline.moments) == (title, raw, True, ())
+
+
+@pytest.mark.parametrize(
+    ("language", "title"),
+    [
+        ("en", "Kitchen · choose the tiles"), ("en", "Pay the bill of March 2"), ("en", "Friday review · choose the room"),
+        ("es", "Correr por la mañana · elegir el parque"), ("pt", "Cozinha · escolher"), ("pt", "Boleto de 02/03: pedir o recibo"),
+    ],
+)
+def test_a_title_without_a_deadline_stays_whole(language: str, title: str) -> None:
+    found = read(f"- **{title}.** `x`, {'since' if language == 'en' else 'desde'} 2026-03-10\n", language)
+    assert (found.problems, found.items[0].title, found.items[0].deadline.raw) == ([], title, "")
+
+
+def test_a_day_that_fits_two_years_is_to_be_checked() -> None:
+    since = "`pay`, desde {}"
+    page = dt.date(2027, 12, 20)
+    found = read(f"- **07/10 · Pagar.** {since.format('2027-10-01')}\n- **07/10 · Ler.** Texto.\n", "pt", page_date=page)
+    assert [(problem.code, problem.line) for problem in found.problems] == [("doubtful_year", 2), ("missing_code", 2)]
+    overdue, doubtful = (item.deadline for item in found.items)
+    assert [moment.iso() for moment in overdue.moments] == ["2027-10-07"]
+    assert (doubtful.raw, doubtful.moments, doubtful.unreadable) == ("07/10", (), True)
+
+
+@pytest.mark.parametrize(
+    ("written", "label"),
+    [
+        ("[Resolve, on this computer](file:///tmp/my page.html)", "Resolve, on this computer"), ("[Resolve][1]", "Resolve"),
+        ("[Verify] (https://example.org/a)", "Verify"), ("[Conferir](notas de hoje.md)", "Conferir"),
+    ],
+)
+def test_a_resolve_link_that_opens_nothing_is_advice(written: str, label: str) -> None:
+    found = read(f"- **Paint.** Two rooms. {written} · `paint`, since 2026-03-10\n")
+    assert [(problem.code, problem.line, problem.excerpt) for problem in found.problems] == [("unread_role", 1, label)]
+    assert [item.code for item in found.items] == ["paint"]
+    # Below the item it is a detail, and it is still said.
+    found = read(f"- **Paint.** Two rooms. `paint`, since 2026-03-10\n  - The colours: {written}\n")
+    assert [(problem.code, problem.line, problem.excerpt) for problem in found.problems] == [("unread_role", 2, label)]
 
 
 def test_an_open_checkbox_is_only_a_bullet() -> None:

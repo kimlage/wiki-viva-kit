@@ -12,10 +12,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 import unicodedata
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
-# A deadline without a year may be this far in the past and still be this year's.
-DEADLINE_LOOKBACK_DAYS = 60
+# A deadline without a year, this near to the day of the page, is that one and no other.
+DEADLINE_NEAR_DAYS = 60
 # A record (since, checked, closed) is in the past. A few days ahead of the page
 # date only means that the page date was not bumped.
 RECORD_SLACK_DAYS = 7
@@ -55,6 +55,7 @@ _JOINERS = {
     "es": "a al antes de del desde e el en entre hasta la las los o y",
     "pt": "a ao antes as ate da das de do dos e em entre na no o os ou",
 }
+_ALL_JOINERS = {word for words in _JOINERS.values() for word in words.split()}
 _RANGE_WORDS = {"to", "until", "till", "through", "a", "ao", "al", "ate", "hasta"}
 _BETWEEN_WORDS = {"between", "entre"}
 _OPENING_WORDS = {"from", "desde"}
@@ -80,6 +81,26 @@ _AGING_RE = re.compile(
     r"\b(?:today|tonight|tomorrow|yesterday|(?:this|next|last) (?:week|month)"
     r"|hoy|ayer|anoche|(?<!la )manana|hoje|amanha|ontem|anteontem"
     r"|n?esta semana|n?este mes|semana (?:que viene|que vem|proxima|pasada|passada)|proxima semana)\b"
+)
+
+
+# Text about a day to come. A title that says one of these was not read as a deadline.
+_SOON_RE = re.compile(
+    r"\b(?:today|tonight|(?:day after )?tomorrow|(?:this|next) (?:week|month)"
+    r"|hoy|esta noche|(?:pasado )?(?<!la )manana|(?:esta|proxima) semana|(?:este|proximo) mes|(?:semana|mes) que viene"
+    r"|hoje|(?:depois de )?amanha|n?esta (?:noite|semana)|n?este mes|proxim[ao] (?:semana|mes)|(?:semana|mes) que vem)\b"
+)
+_DOTTED_RE = re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?:\.(?:\d{4}|\d{2}))?\b(?!\.?\d)")
+# With these before it, even a day that has passed is a deadline.
+_DUE_RE = re.compile(
+    r"\b(?:by|before|until|till|due(?: on| by)?|expires(?: on)?|deadline|ate|antes d[aeo]l?|vence(?: em| el| no| na)?"
+    r"|hasta|prazo|plazo)\s*:?\s*(?:(?:o|a|el|la|dia|on)\s+)*$"
+)
+# What may go with a date in a text that is only about when.
+_WHEN_WORDS = set(
+    "due deadline expires tonight night evening morning afternoon noon midday midnight day days after week month next this end of "
+    "vence vencimiento plazo noche tarde manana mediodia medianoche dia dias semana mes pasado que viene proxima proximo esta este fin "
+    "vencimento prazo noite manha meio meia depois vem nesta neste fim".split()
 )
 
 
@@ -124,6 +145,7 @@ class Deadline:
     approximate: bool = False
     wrong_weekday: bool = False
     unreadable: bool = False
+    doubtful_year: bool = False  # without its year, the text fits two of them
     note: str = ""  # what the author added in parentheses, such as "Lisbon time"
 
     def current(self, now: dt.datetime) -> Moment | None:
@@ -231,31 +253,87 @@ def _scanner(language: str) -> re.Pattern[str]:
     return _SCANNERS[language]
 
 
-def _with_year(day: int, month: int, year: int | None, page_date: dt.date, *, record: bool) -> dt.date:
-    """Give a day its year: next occurrence for a deadline, last one for a record."""
+@dataclass
+class _Written:
+    """A date as it was typed. A year that is missing is worked out when the whole text is known."""
 
-    def build(candidate: int) -> dt.date | None:
+    day: int
+    month: int
+    year: int | None = None
+    time: dt.time | None = None
+    weekday: int | None = None
+
+    def in_year(self, year: int) -> dt.date | None:
         try:
-            return dt.date(candidate, month, day)
+            return dt.date(year, self.month, self.day)
         except ValueError:
             return None
 
-    if year is not None:
-        found = build(year if year >= 100 else 2000 + year)
+    def _first(self, years) -> dt.date | None:
+        return next((day for year in years if (day := self.in_year(year))), None)
+
+    def since(self, day: dt.date) -> dt.date:
+        """Its year, or the first occurrence from that day on."""
+        found = self.in_year(self.year) if self.year else self._first(
+            year for year in range(day.year, day.year + 9) if (self.in_year(year) or dt.date.min) >= day
+        )
         if found is None:
             raise UnreadableDate("impossible day")
         return found
-    if record:
-        limit = page_date + dt.timedelta(days=RECORD_SLACK_DAYS)
-        candidates = (build(limit.year - step) for step in range(9))
-        found = next((item for item in candidates if item and item <= limit), None)
-    else:
-        limit = page_date - dt.timedelta(days=DEADLINE_LOOKBACK_DAYS)
-        candidates = (build(limit.year + step) for step in range(9))
-        found = next((item for item in candidates if item and item >= limit), None)
-    if found is None:
-        raise UnreadableDate("impossible day")
-    return found
+
+    def until(self, day: dt.date) -> dt.date:
+        """Its year, or the last occurrence up to that day."""
+        found = self.in_year(self.year) if self.year else self._first(
+            year for year in range(day.year, day.year - 9, -1) if (self.in_year(year) or dt.date.max) <= day
+        )
+        if found is None:
+            raise UnreadableDate("impossible day")
+        return found
+
+
+def _deadline_day(
+    written: _Written, page_date: dt.date, opened: dt.date | None, start: _Written | None = None
+) -> tuple[dt.date, bool]:
+    """The day of a deadline, and whether another year fits it as well.
+
+    Near the day of the page there is no doubt. Farther away, the deadline may be
+    long overdue or be next year's: the weekday decides, of the end or of the
+    ``start`` of the range, and then the day the item was opened, because nothing
+    is due before that.
+    """
+    ahead = written.since(page_date - dt.timedelta(days=DEADLINE_NEAR_DAYS))
+    if written.year or (ahead - page_date).days <= DEADLINE_NEAR_DAYS:
+        return ahead, False
+    behind = written.until(ahead - dt.timedelta(days=1))
+    if opened and opened > behind:
+        return ahead, False
+
+    def fits(day: dt.date) -> bool:
+        said = [(written.weekday, day)] + ([(start.weekday, start.until(day))] if start else [])
+        return any(name is not None for name, _day in said) and all(
+            name in (None, day.weekday()) for name, day in said
+        )
+
+    nearer = page_date - behind < ahead - page_date
+    if fits(ahead):
+        return ahead, nearer and opened is not None
+    if fits(behind):
+        return behind, False
+    if opened is None:
+        return ahead, nearer
+    return (behind, False) if nearer else (ahead, True)
+
+
+def _kind(match: re.Match[str]) -> str:
+    # Named groups inside the alternatives make lastgroup point at them.
+    names = ("iso", "slash", "named", "hour", "confirm", "relative", "weekday", "word", "dash", "other")
+    return next(name for name in names if match[name] is not None)
+
+
+def _named(match: re.Match[str], language: str) -> tuple[int, int, int | None]:
+    month = _MONTH_NUMBER[language][(match["month1"] or match["month2"]).rstrip(".")]
+    year = match["year1"] or match["year2"]
+    return int(re.sub(r"\D", "", match["day1"] or match["day2"])), month, int(year) if year else None
 
 
 def _hour(match: re.Match[str]) -> dt.time:
@@ -283,12 +361,14 @@ def read_deadline(
     page_date: dt.date,
     zone: dt.tzinfo | None = None,
     record: bool = False,
+    opened: dt.date | None = None,
 ) -> Deadline | None:
     """Read the words before the title of an item.
 
     Returns ``None`` when the text is not about a date, so that a title such as
     ``Kitchen · choose the tiles`` stays a title. ``record`` reads a date that
-    already happened (since, checked, closed) instead of a deadline.
+    already happened (since, checked, closed) instead of a deadline. ``opened``
+    is the day the item was opened, which helps to find a year that is missing.
     """
     raw = " ".join(text.split())
     notes = [note.strip() for note in re.findall(r"\(([^()]*)\)", raw) if note.strip()]
@@ -297,55 +377,39 @@ def read_deadline(
     note = ", ".join(note for note in notes if note not in guesses)
     plain = normalized(re.sub(r"\([^()]*\)", " ", raw))
 
-    joiners = {word for words in _JOINERS.values() for word in words.split()}
-    moments: list[Moment] = []
-    dated: list[bool] = []  # whether each date carries its own year
+    dates: list[_Written] = []
     gaps: list[set[str]] = [set()]  # words before each date, and after the last one
     unknown: list[str] = []
     weekday: int | None = None
     hour: dt.time | None = None
     relative: list[int | None] = []
-    wrong_weekday = to_confirm = weekday_seen = False
+    to_confirm = weekday_seen = False
 
-    def add(day: dt.date, time: dt.time | None = None, *, year: bool = True) -> None:
-        nonlocal weekday, hour, wrong_weekday
-        if weekday is not None and weekday != day.weekday():
-            wrong_weekday = True
-        moments.append(Moment(day, time or hour))
-        dated.append(year)
+    def add(day: int, month: int, year: int | None, time: dt.time | None = None) -> None:
+        nonlocal weekday, hour
+        dates.append(_Written(day, month, year if year is None or year >= 100 else 2000 + year, time or hour, weekday))
         gaps.append(set())
         weekday = hour = None
 
     for match in _scanner(language).finditer(plain):
-        kind = match.lastgroup
-        # Named groups inside the alternatives make lastgroup point at them.
-        for name in ("iso", "slash", "named", "hour", "confirm", "relative", "weekday", "word", "dash", "other"):
-            if match[name] is not None:
-                kind = name
-                break
-        value = match.group().strip()
+        kind, value = _kind(match), match.group().strip()
         if kind == "iso":
             found = read_field(value.upper().replace(" ", "T"), zone)
             assert found is not None
-            add(found.date, found.time)
+            add(found.date.day, found.date.month, found.date.year, found.time)
         elif kind == "slash":
             if language == "en":
                 # 03/04 is March in one country and April in another.
                 raise UnreadableDate(raw)
             parts = [int(part) for part in value.split("/")]
-            year = parts[2] if len(parts) > 2 else None
-            add(_with_year(parts[0], parts[1], year, page_date, record=record), year=year is not None)
+            add(parts[0], parts[1], parts[2] if len(parts) > 2 else None)
         elif kind == "named":
-            number = _MONTH_NUMBER[language][(match["month1"] or match["month2"]).rstrip(".")]
-            day = int(re.sub(r"\D", "", match["day1"] or match["day2"]))
-            written = match["year1"] or match["year2"]
-            year = int(written) if written else None
-            add(_with_year(day, number, year, page_date, record=record), year=year is not None)
+            add(*_named(match, language))
         elif kind == "hour":
             time = _hour(match)
-            if moments and moments[-1].time is None:
-                moments[-1] = replace(moments[-1], time=time)
-            elif not moments and hour is None:
+            if dates and dates[-1].time is None:
+                dates[-1].time = time
+            elif not dates and hour is None:
                 hour = time
         elif kind == "confirm":
             to_confirm = True
@@ -356,7 +420,7 @@ def read_deadline(
             weekday_seen = True
         elif kind == "dash":
             gaps[-1].add("to")
-        elif kind == "word" and value in joiners:
+        elif kind == "word" and value in _ALL_JOINERS:
             gaps[-1].add(value)
         else:
             unknown.append(value)
@@ -365,16 +429,16 @@ def read_deadline(
         to_confirm = False
         unknown.append("?")
     if unknown and not to_confirm:
-        if moments:
+        if dates:
             raise UnreadableDate(raw)
         return None
-    if not moments and relative:
+    if not dates and relative:
         # An explicit day next to "today" wins; alone, the word counts from the page.
         step = relative[0]
         day = end_of_week(page_date) if step is None else page_date + dt.timedelta(days=step)
         approximate = approximate or step is None
-        add(day)
-    if not moments:
+        add(day.day, day.month, day.year)
+    if not dates:
         if to_confirm:
             return Deadline(raw=raw)  # the raw text is its label, with any note in it
         if weekday_seen or hour is not None:
@@ -382,20 +446,110 @@ def read_deadline(
         return None
 
     approximate = approximate or to_confirm
-    ranged = any(gap & _RANGE_WORDS for gap in gaps[1:-1]) or bool(len(moments) > 1 and gaps[0] & _BETWEEN_WORDS)
-    if not ranged:
-        if len(moments) == 1 and gaps[0] & _OPENING_WORDS and not record:
-            raise UnreadableDate(raw)  # "from March 18" says when it starts, not when it ends
-        moments.sort(key=lambda moment: moment.order)
-        return Deadline(raw, tuple(moments), None, approximate, wrong_weekday, note=note)
-    if len(moments) != 2:
+    ranged = any(gap & _RANGE_WORDS for gap in gaps[1:-1]) or bool(len(dates) > 1 and gaps[0] & _BETWEEN_WORDS)
+    if ranged and len(dates) != 2:
         raise UnreadableDate(raw)
-    first, last = moments
-    if last.date < first.date and not dated[1] and not record:
-        last = replace(last, date=_with_year(last.date.day, last.date.month, None, first.date, record=False))
-    if last.date < first.date:
-        raise UnreadableDate(raw)
-    return Deadline(raw, (last,), first.date, approximate, wrong_weekday, note=note)
+    if len(dates) == 1 and gaps[0] & _OPENING_WORDS and not record:
+        raise UnreadableDate(raw)  # "from March 18" says when it starts, not when it ends
+    first, last = dates[0], dates[-1]
+    doubtful = False
+    if record:
+        until = page_date + dt.timedelta(days=RECORD_SLACK_DAYS)
+        days = [date.until(until) for date in dates]
+    elif ranged:
+        if first.year:
+            end = last.since(first.until(page_date))
+        else:
+            end, doubtful = _deadline_day(last, page_date, opened, start=first)
+        days = [end, end]
+    else:
+        end, doubtful = _deadline_day(last, page_date, opened)
+        days = []
+        for date in dates[:-1]:
+            day, doubt = _deadline_day(date, page_date, opened)
+            before = date.until(end)
+            if end < day and end - before < day - end:
+                day, doubt = before, False  # "October 1 and December 22", written in December
+            days.append(day)
+            doubtful = doubtful or doubt
+        days.append(end)
+    if ranged:
+        # The end says the year, and the range began the last time that day came.
+        days[0] = first.until(days[1])
+        if days[1] < days[0]:
+            raise UnreadableDate(raw)
+    wrong_weekday = any(date.weekday not in (None, day.weekday()) for date, day in zip(dates, days))
+    moments = [Moment(day, date.time) for date, day in zip(dates, days)]
+    if ranged:
+        return Deadline(raw, (moments[1],), days[0], approximate, wrong_weekday, doubtful_year=doubtful, note=note)
+    moments.sort(key=lambda moment: moment.order)
+    return Deadline(raw, tuple(moments), None, approximate, wrong_weekday, doubtful_year=doubtful, note=note)
+
+
+def _day_sign(match: re.Match[str], language: str, page_date: dt.date) -> str:
+    """``""`` for what is not a day, ``past`` for one that went by, ``ahead`` for today and later."""
+    kind = _kind(match)
+    if kind == "iso":
+        written = _Written(*(int(part) for part in reversed(match["iso"][:10].split("-"))))
+    elif kind == "named":
+        written = _Written(*_named(match, language))
+    elif kind == "slash" and len(match["slash"].split("/")[1]) == 2:  # "3/4 of a cup" and "24/7" are not days
+        first, second, *year = (int(part) for part in match["slash"].split("/"))
+        if language == "en" and first <= 12:
+            first, second = second, first
+        written = _Written(first, second, *(value if value >= 100 else 2000 + value for value in year))
+    else:
+        return ""
+    try:
+        # Without the year, the occurrence nearest to the page.
+        day, _doubtful = _deadline_day(written, page_date, page_date - dt.timedelta(days=183))
+    except UnreadableDate:
+        return "ahead"  # "31/11" was meant to be a day
+    return "ahead" if day >= page_date else "past"
+
+
+def only_when(text: str, *, language: str, page_date: dt.date) -> bool:
+    """Whether a text says nothing but when, in words that are not read as a deadline: ``Due tonight``."""
+    rest, signs = _SOON_RE.subn(" ", normalized(text))
+    rest, dotted = _DOTTED_RE.subn(" ", rest)
+    signs += dotted
+    for match in _scanner(language).finditer(rest):
+        if _day_sign(match, language, page_date):
+            signs += 1
+        elif _kind(match) == "other" or (_kind(match) == "word" and match.group() not in _WHEN_WORDS | _ALL_JOINERS):
+            return False
+    return signs > 0
+
+
+def opening_day(text: str, *, language: str, page_date: dt.date) -> str:
+    """``ahead`` or ``past`` for a text that opens with a day, with or without its weekday; or ``""``."""
+    for match in _scanner(language).finditer(normalized(text)):
+        if sign := _day_sign(match, language, page_date):
+            return sign
+        if _kind(match) not in ("weekday", "hour") and match.group() not in _ALL_JOINERS:
+            break
+    return ""
+
+
+def sign_of_a_date(text: str, *, language: str, page_date: dt.date) -> str:
+    """The words of a title that say when it is due, or ``""``.
+
+    A day to come always counts. One that went by is usually part of the story,
+    as in *Pay the bill of March 2*, unless it opens the text or a word such as
+    *by* comes before it. A weekday needs such a word too.
+    """
+    plain = normalized(text)
+    if len(plain) != len(text):
+        text = plain  # an accent typed apart moved the positions
+    found = [match.span() for match in _SOON_RE.finditer(plain)]
+    for match in _scanner(language).finditer(plain):
+        sign = _day_sign(match, language, page_date)
+        before = plain[max(0, match.start() - 40): match.start()]
+        due = _DUE_RE.search(before)
+        if sign == "ahead" or (sign == "past" and (due or not before.strip())) or (due and match["weekday"] is not None):
+            found.append(match.span())
+    start, end = min(found, default=(0, 0))
+    return text[start:end].strip()
 
 
 def _is_guess(note: str) -> bool:

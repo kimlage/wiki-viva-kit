@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from wiki_core.today_dates import (
-    Moment, UnreadableDate, ages, day_label, end_of_week, long_day_label, moment_label, read_deadline, read_field,
+    MONTHS, Moment, UnreadableDate, ages, day_label, end_of_week, long_day_label, moment_label, only_when,
+    opening_day, read_deadline, read_field, sign_of_a_date,
 )
 
 WEDNESDAY = dt.date(2026, 3, 18)
@@ -182,6 +183,90 @@ def test_a_day_without_a_year_takes_the_one_near_the_page(page_date: str, expect
 def test_a_range_may_cross_the_year(language: str, text: str) -> None:
     found = read(text, language, dt.date(2026, 12, 22))
     assert (found.opens, found.moments) == (dt.date(2026, 12, 28), (Moment(dt.date(2027, 1, 8)),))
+
+
+YEAR_END = dt.date(2027, 12, 20)  # a Monday
+
+
+@pytest.mark.parametrize("end", [YEAR_END, dt.date(2027, 12, 21), dt.date(2028, 1, 9)], ids=["today", "tomorrow", "next-year"])
+@pytest.mark.parametrize("ago", [61, 90, 200])
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_a_range_that_began_long_ago_keeps_its_end(language: str, ago: int, end: dt.date) -> None:
+    start = YEAR_END - dt.timedelta(days=ago)
+    said = {
+        "en": "From {0} {1.day} to {2} {3.day}", "es": "Del {1.day} de {0} al {3.day} de {2}", "pt": "De {1:%d/%m} a {3:%d/%m}",
+    }[language].format(MONTHS[language][start.month - 1], start, MONTHS[language][end.month - 1], end)
+    for opened in (None, start):
+        found = read(said, language, YEAR_END, opened=opened)
+        assert (found.opens, found.moments, found.doubtful_year) == (start, (Moment(end),), False), said
+
+
+def test_the_year_of_one_date_gives_the_year_of_the_other() -> None:
+    def days(text: str) -> tuple:
+        found = read(text, "pt", YEAR_END)
+        return found.opens, *(moment.date for moment in found.moments)
+
+    assert days("De 01/10/2027 a 05/01") == (dt.date(2027, 10, 1), dt.date(2028, 1, 5))
+    assert days("De 01/10 a 05/01/2028") == (dt.date(2027, 10, 1), dt.date(2028, 1, 5))
+    assert days("De 05/01/2027 a 10/02") == (dt.date(2027, 1, 5), dt.date(2027, 2, 10))
+    # Two days are read in the order they were written, and the first one may be long gone.
+    assert days("01/10, 9h, e 22/12, 9h") == (None, dt.date(2027, 10, 1), dt.date(2027, 12, 22))
+    assert days("22/12 e 15/07") == (None, dt.date(2027, 12, 22), dt.date(2028, 7, 15))
+
+
+@pytest.mark.parametrize(
+    ("text", "opened", "expected", "doubtful"),
+    [
+        # October 7, 2027 is a Thursday, and in 2028 it is a Saturday.
+        ("Quinta-feira, 07/10", None, "2027-10-07", False),
+        ("Quinta-feira, 07/10", "2027-10-01", "2027-10-07", False),
+        ("Sábado, 07/10", None, "2028-10-07", False),
+        ("Sábado, 07/10", "2027-10-01", "2028-10-07", True),
+        ("De quinta-feira, 07/10, a 15/10", None, "2027-10-15", False),
+        # Nothing is due before the day it was asked for.
+        ("07/10", "2027-10-01", "2027-10-07", False),
+        ("07/10", "2027-10-07", "2027-10-07", False),
+        ("07/10", "2027-10-08", "2028-10-07", False),
+        ("07/10", None, "2028-10-07", True),
+        ("20/04", None, "2028-04-20", False),
+        ("20/04", "2027-03-01", "2028-04-20", True),
+        # Near the page, a wrong weekday is a mistake and not another year.
+        ("Domingo, 09/01", "2027-01-02", "2028-01-09", False),
+        ("Sábado, 09/01", "2027-01-02", "2028-01-09", False),
+    ],
+)
+def test_a_deadline_long_past_is_overdue_and_not_a_year_away(
+    text: str, opened: str | None, expected: str, doubtful: bool
+) -> None:
+    found = read(text, "pt", YEAR_END, opened=dt.date.fromisoformat(opened) if opened else None)
+    assert (found.moments[-1].iso(), found.doubtful_year) == (expected, doubtful)
+
+
+@pytest.mark.parametrize(
+    ("language", "text", "only", "sign"),
+    [
+        ("en", "Due tonight", True, "tonight"), ("en", "Today", True, "Today"), ("en", "March 20", True, "March 20"),
+        ("en", "Pay by Friday", False, "Friday"), ("en", "Pay the bill of March 2", False, ""),
+        ("en", "Pay by March 2", False, "March 2"), ("en", "Kitchen", False, ""), ("en", "Version 2.10", False, ""),
+        ("en", "Two tins of 3/4", False, ""), ("en", "Support 24/7", False, ""), ("en", "Friday review", False, ""),
+        ("es", "Pasado mañana", True, "Pasado mañana"), ("es", "20.03", True, ""), ("es", "Hoy a mediodía", True, "Hoy"),
+        ("es", "Correr por la mañana", False, ""), ("es", "Pagar antes del 02/03", False, "02/03"),
+        ("pt", "Hoje à noite", True, "Hoje"), ("pt", "Depois de amanhã", True, "Depois de amanhã"),
+        ("pt", "Vence hoje", True, "hoje"), ("pt", "Recibo de 02/03", False, ""), ("pt", "Recibo de 20/04/2025", False, ""), ("pt", "31/11", True, "31/11"),
+        ("pt", "Reunião de sexta-feira", False, ""), ("pt", "Pagar até sexta-feira", False, "sexta-feira"),
+    ],
+)
+def test_words_that_say_when_and_are_not_a_deadline(language: str, text: str, only: bool, sign: str) -> None:
+    where = {"language": language, "page_date": WEDNESDAY}
+    assert (only_when(text, **where), sign_of_a_date(text, **where)) == (only, sign)
+
+
+def test_a_text_may_open_with_a_day() -> None:
+    def opens(text: str) -> str:
+        return opening_day(text, language="pt", page_date=WEDNESDAY)
+
+    assert [opens(text) for text in ("Quarta-feira, 18/03: pagar", "Até 20 de março, pagar", "9h, 20/03, dentista")] == ["ahead"] * 3
+    assert [opens(text) for text in ("12/03: pago", "Pagar em 20/03", "Quarta-feira", "3/4 de xícara")] == ["past", "", "", ""]
 
 
 def test_a_record_is_in_the_past_of_the_page() -> None:

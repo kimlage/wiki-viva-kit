@@ -47,6 +47,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "date_to_check": "Date to check: {codes}.",
         "unread_one": "1 line could not be read and may be missing here.",
         "unread_many": "{count} lines could not be read and may be missing here.",
+        "unread_rest": "Part of a list could not be read, and requests may be missing here.",
         "content": "Content read up to {day}.",
         "behind_one": "1 approved change is still missing here.",
         "behind_many": "{count} approved changes are still missing here.",
@@ -104,6 +105,8 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "messages": {
             "unparsed_item": "this line looks like an item and could not be read: {text}",
             "unparsed_date": "this date could not be read: {text}",
+            "doubtful_year": "this date fits two years, so write its year: {text}",
+            "unclosed_code": "a code block opens here and never closes, so nothing after it was read",
             "unparsed_closed": "this closed row has no readable day: {text}",
             "unparsed_card": "this line of the card could not be read: {text}",
             "missing_code": "this item has no code, so its title is used for now: {text}",
@@ -151,6 +154,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "date_to_check": "Fecha por revisar: {codes}.",
         "unread_one": "1 línea no se pudo leer y puede faltar aquí.",
         "unread_many": "{count} líneas no se pudieron leer y pueden faltar aquí.",
+        "unread_rest": "No se pudo leer una parte de una lista, y aquí pueden faltar asuntos.",
         "content": "Contenido leído hasta {day}.",
         "behind_one": "Aquí falta 1 cambio ya aprobado.",
         "behind_many": "Aquí faltan {count} cambios ya aprobados.",
@@ -209,6 +213,8 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "messages": {
             "unparsed_item": "esta línea parece un asunto y no se pudo leer: {text}",
             "unparsed_date": "esta fecha no se pudo leer: {text}",
+            "doubtful_year": "esta fecha sirve para dos años, así que escribe el año: {text}",
+            "unclosed_code": "aquí se abre un bloque de código que no se cierra, y no se leyó nada de lo que sigue",
             "unparsed_closed": "esta fila cerrada no tiene un día legible: {text}",
             "unparsed_card": "esta línea de la tarjeta no se pudo leer: {text}",
             "missing_code": "este asunto no tiene código; por ahora se usa el título: {text}",
@@ -256,6 +262,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "date_to_check": "Data a conferir: {codes}.",
         "unread_one": "1 linha não pôde ser lida e pode faltar aqui.",
         "unread_many": "{count} linhas não puderam ser lidas e podem faltar aqui.",
+        "unread_rest": "Uma parte de uma lista não pôde ser lida, e aqui podem faltar itens.",
         "content": "Conteúdo lido até {day}.",
         "behind_one": "Falta aqui 1 mudança já aprovada.",
         "behind_many": "Faltam aqui {count} mudanças já aprovadas.",
@@ -314,6 +321,8 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "messages": {
             "unparsed_item": "esta linha parece um item e não pôde ser lida: {text}",
             "unparsed_date": "esta data não pôde ser lida: {text}",
+            "doubtful_year": "esta data serve para dois anos, então escreva o ano: {text}",
+            "unclosed_code": "aqui se abre um bloco de código que não se fecha, e nada depois dele foi lido",
             "unparsed_closed": "esta linha encerrada não tem um dia legível: {text}",
             "unparsed_card": "esta linha do cartão não pôde ser lida: {text}",
             "missing_code": "este item não tem código; por enquanto vale o título: {text}",
@@ -471,6 +480,8 @@ class _Writer:
         unread = sum(row["code"] in ("unparsed_item", "missing_list") for row in payload["warnings"])
         if unread:
             said.append(_counted(strings, "unread", unread))
+        if any(row["code"] == "unclosed_code" for row in payload["warnings"]):
+            said.append(strings["unread_rest"])
         newest, oldest = payload["content"]["newest"], payload["content"]["oldest_list"]
         old = oldest and oldest != payload["today"]
         if newest and not (old and newest == oldest):
