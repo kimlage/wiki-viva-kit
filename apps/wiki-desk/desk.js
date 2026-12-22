@@ -66,6 +66,9 @@ function contentLine() {
   const from = contentDay(), at = wall(S.data.content?.commit_at), time = S.fresh && from === today && at.startsWith(today) ? `, ${hour(at)}` : "";
   return cap(dots(from && t("contentFrom", { date: near(from) }) + time, (!from || !S.fresh) && low(readAt())));
 }
+// What was put aside says when it comes back, and also when it is due
+const term = i => place(i) !== "snoozed" || !i.snoozed_until ? when(i) : dots(t("comesBack", { date: near(i.snoozed_until) }), starts(i) && low(when(i)));
+const hot = i => urgent(i) && place(i) !== "withOthers" ? "hot" : "";
 
 /* Pieces. A part is painted again only when its own text changes */
 const paint = (q, html) => { const el = $(q); if (el && el.shown !== html) el.innerHTML = el.shown = html; };
@@ -94,11 +97,11 @@ function header() {
 }
 
 function queue() {
-  const { mine } = S, left = mine.filter(i => !S.front.includes(i.code));
+  const { mine } = S, left = mine.filter(i => !S.front.includes(i.code)), late = S.items.filter(i => place(i) === "snoozed" && urgent(i));
   const counts = BANDS.slice(0, 3).map(b => [b, mine.filter(i => band(i) === b).length]).filter(([, n]) => n).map(([b, n]) => `<span>${n} ${low(h(b))}</span>`).join("");
   const stops = S.front.map(k => {
     const i = S.by.get(k), m = S.marks[k], on = S.view === "today" && S.key === k, date = m ? copiedAt(m) : when(i);
-    const words = `<span class="when ${!m && urgent(i) ? "hot" : ""}">${esc(m || wide() ? date : when(i, true))}</span><span class="short">${esc(i.name)}</span>`;
+    const words = `<span class="when ${m ? "" : hot(i)}">${esc(m || wide() ? date : when(i, true))}</span><span class="short">${esc(i.name)}</span>`;
     return `<li>${act(`go:${k}`, `<span class="node">${picture(i, 2.7)}${m ? `<span class="tick">${icon("check")}</span>` : ""}</span><span class="words">${words}</span>`,
       `stop ${on ? "on" : ""} ${m ? "marked" : ""}`, `data-tone="${tone(i)}" ${on ? 'aria-current="step"' : ""} aria-label="${esc(`${i.name}. ${date}`)}"`)}</li>`;
   }).join("");
@@ -109,7 +112,7 @@ function queue() {
   const warn = (to, k, n, cls = "bad") => n ? act(`all:${to}`, `${icon("alert")}<span>${h(k, { n })}</span>`, `left-out ${cls}`) : "";
   paint("#queue", `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p></div>`
     + (stops && `<ol class="trail">${stops}</ol>`)
-    + warn("all", "warnings", S.broken) + warn("all", "leftOut", left.filter(urgent).length, "")
+    + warn("all", "warnings", S.broken) + warn("snoozed", "snoozedDue", late.length) + warn("all", "leftOut", left.filter(urgent).length, "")
     + (S.items.length ? act("all:all", `${icon("list")}<span>${h("seeAll")}</span><b>${S.items.length}</b>`, `see-all ${S.view === "all" ? "on" : ""}`) : "")
     + `<div class="rest">${rest}</div>`);
   $("#queue").setAttribute("aria-label", t("waiting"));
@@ -240,9 +243,9 @@ const VIEWS = {
     const lots = names.length > 10, size = ([id]) => S.items.filter(i => i.context === id).length, large = [...names].sort((a, b) => size(b) - size(a)).slice(0, 8);
     const areas = lots && !S.open.areas ? names.filter(a => a[0] === S.area || large.includes(a)) : names;
     const rows = l.map((i, x) => {
-      const p = place(i), m = S.marks[i.code], back = p === "snoozed" && i.snoozed_until;
+      const p = place(i), m = S.marks[i.code];
       const head = lead(i), sub = dots(head !== i.ask && i.ask, i.area, S.others.has(i.code) && i.waiting_on && t("withWho", { who: plain(i.waiting_on) }), i.complete !== true && low(t("notReady")));
-      const aside = `${m ? `<span class="copied">${esc(copiedAt(m))}</span>` : ""}<span class="${urgent(i) && waits(i) ? "hot" : ""}">${esc(back ? t("comesBack", { date: near(back) }) : when(i))}</span>`;
+      const aside = `${m ? `<span class="copied">${esc(copiedAt(m))}</span>` : ""}<span class="${hot(i)}">${esc(term(i))}</span>`;
       return (x && p === place(l[x - 1]) ? "" : label(p, "h2")) + act(`open:${i.code}`, `${picture(i, 1.8)}<span class="grow">${two(head, sub)}</span><span class="aside">${aside}</span>`, "row", `data-tone="${tone(i)}"`);
     }).join("");
     const byDate = ["all", ...PLACES, "notReady", "copied"].map(b => [b, pick(b, S.area).length]).filter(([b, n]) => n || b === S.band || BANDS.includes(b));
@@ -276,7 +279,7 @@ const VIEWS = {
 function side() {
   const D = S.data, work = arr(D.work), src = arr(D.sources), off = src.filter(s => !fresh(s)), max = wide() ? 4 : 5, trays = [], those = set => S.items.filter(i => set.has(i.code));
   const lines = (id, l, make) => `<ul class="lines">${l.slice(0, S.open[id] ? 999 : max).map(make).join("")}</ul>` + (l.length > max ? unfold(id, l.length - max) : "");
-  const line = (i, name, note) => `<li>${dot(tone(i))}${act(`open:${i.code}`, two(name, note), "grow")}</li>`, tray = (head, body) => trays.push(`<div class="tray"><h2>${head}</h2>${body}</div>`);
+  const line = (i, name, note, cls) => `<li>${dot(tone(i))}${act(`open:${i.code}`, two(name, note, cls), "grow")}</li>`, tray = (head, body) => trays.push(`<div class="tray"><h2>${head}</h2>${body}</div>`);
   if (work.length && S.view !== "work") tray(act("view:work", `${h("workTitle")}<b>${work.length}</b>${icon("right", "turn")}`, "wide"),
     lines("work", work, w => `<li>${dot(tone(w))}<div class="grow">${two(plain(w.title), plain(w.next_action) || t("noNextStep"))}</div></li>`));
   if (src.length && S.view !== "sources") {
@@ -287,7 +290,7 @@ function side() {
   }
   const tabs = [
     ["withOthers", those(S.others), i => line(i, plain(i.waiting_on) || i.name, `${i.waiting_on ? `${i.name}, ` : ""}${low(when(i))}`)],
-    ["snoozed", those(S.snoozed), i => line(i, i.name, i.snoozed_until ? t("comesBack", { date: near(i.snoozed_until) }) : when(i))],
+    ["snoozed", those(S.snoozed), i => line(i, i.name, term(i), hot(i))],
     ["resolved", arr(D.resolved), r => {
       // A title that is the first sentence of the proof is shown once
       const proof = String(r.evidence ?? ""), bare = text => plain(text).replace(/\.$/, "");

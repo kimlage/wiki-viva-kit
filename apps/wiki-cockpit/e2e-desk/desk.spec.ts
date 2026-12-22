@@ -325,6 +325,24 @@ test("what is with others, snoozed or resolved has its place", async ({ desk }) 
   await expect(page.locator("#card .say").first()).toContainText("Comes back");
 });
 
+test("an item that was put aside and is already due is announced", async ({ desk }) => {
+  const page = await desk("/", (day) => {
+    const aside = day.items.find((each: { code: string }) => each.code === "old-laptop");
+    Object.assign(aside.due, { date: "2026-03-18", bucket: "today", label: "today" });
+  });
+  const alarm = page.locator("#queue .left-out", { hasText: "Snoozed" }), tray = page.locator('.tray[data-tab="snoozed"] li');
+  await expect(alarm).toHaveText("Snoozed, but due now: 1");
+  await expect(alarm).toBeVisible();
+  if (isWide(page)) await page.locator('.tray:visible [data-do="tab:snoozed"]').click();
+  await expect(tray.filter({ hasText: "Old laptop" }).locator(".hot")).toHaveText("Comes back Wednesday, April 1 · today");
+  await expect(tray.filter({ hasText: item("podcast-cut").title }).locator("span")).toHaveText("Comes back Wednesday, March 25");
+  await alarm.click();
+  await expect(page.locator("#rows .row")).toHaveCount(2);
+  await expect(page.locator("#rows .row .hot")).toHaveText("Comes back Wednesday, April 1 · today");
+  await page.goto("/#/item/old-laptop");
+  await expect(page.locator("#card .meta .hot")).toHaveText("Today");
+});
+
 test("a closed item whose title is the start of its proof is told once, with its links", async ({ desk }) => {
   const page = await desk("/", (day) => {
     day.resolved = [
