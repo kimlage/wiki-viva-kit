@@ -62,7 +62,8 @@ class Answered:
 
     @property
     def leaves_until(self) -> bool:
-        return self.label in LEAVE_UNTIL.values()
+        """Whether it only puts the item off, until a day that it says."""
+        return self.day is not None and self.label in LEAVE_UNTIL.values()
 
 
 def clean_text(text: str) -> str:
@@ -168,7 +169,7 @@ def back_on(answer: Answered, handled: bool, deadlines: Iterable[dt.date]) -> dt
     day when the deadline had already come. Once handled, it is back at once.
     """
     given = answer.at.date()
-    if answer.day and answer.day > given:
+    if answer.day and (answer.day > given or answer.leaves_until):
         return answer.day
     if handled:
         return given

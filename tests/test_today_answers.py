@@ -134,6 +134,10 @@ def test_the_day_an_answered_item_is_back(chosen, handled, deadlines, back) -> N
     day = dt.date.fromisoformat
     answer = Answered(at=AT, label="Cancel", day=day(chosen) if chosen else None)
     assert back_on(answer, handled, map(day, deadlines)) == (day(back) if back else None)
+    # To leave it until the same day is to leave it where it is. Without a day there is something to understand.
+    same = Answered(at=AT, label="Leave until", day=AT.date())
+    assert back_on(same, False, []) == AT.date() and same.leaves_until
+    assert not Answered(at=AT, label="Leave until", text="after the trip").leaves_until
 
 
 def said(text: str = "", label: str = "", day: str = "", at: dt.datetime = AT, language: str = "en") -> str:
