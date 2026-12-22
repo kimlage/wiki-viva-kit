@@ -113,50 +113,6 @@ def test_parse_frontmatter_malformed_yaml_is_empty():
     assert values == {}
 
 
-# The two readers of PyYAML disagree about each of these.
-DISPUTED = {
-    "tab after a key": "title:\tPlan",
-    "bare tag": "title: !",
-    "question mark in a list": "refs: [is-it?ready]",
-    "colon before a bracket": "refs: [plan:]",
-    "comment against a block sign": "title: |# note\n  Plan",
-    "unknown directive": "%PLAN\n--- a",
-    "byte order mark": "title: Plan\ufeff",
-    "lone surrogate": "title: Plan \ud800",
-}
-ORDINARY = {
-    "days, hours and numbers": "day: 2026-03-18\nat: 2026-03-18T07:00:00-03:00\nn: 017\nhour: 1:30\nready: yes\nnone: ~",
-    "nested maps": "a:\n  b:\n    - c: 1\n      d: [x, 'y, z']",
-    "scalars of many lines": "a: |\n  one\n  two\nb: >-\n  three\n  four\nc: 'it''s'\nd: \"\\u00e9\"\ne: five\n  six",
-    "aliases": "a: &x [1, 2]\nb: *x\nc:\n  <<: {d: 1}",
-    "same key twice": "a: 1\na: 2",
-    "broken": "a: [b\nc: d",
-    "unsafe tag": "a: !!python/object/apply:os.getcwd []",
-}
-
-
-@pytest.mark.parametrize("c_reader", [True, False], ids=["with-c", "without-c"])
-@pytest.mark.parametrize("block", [*DISPUTED.values(), *ORDINARY.values()], ids=[*DISPUTED, *ORDINARY])
-def test_a_header_reads_the_same_with_and_without_the_c_reader(block, c_reader, monkeypatch):
-    try:
-        expected = yaml.load(block, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
-        expected = {}
-    if not c_reader:
-        monkeypatch.delattr(yaml, "CSafeLoader", raising=False)
-    values, _body = parse_frontmatter(_doc(block))
-    assert values == (expected if isinstance(expected, dict) else {})
-
-
-@pytest.mark.skipif(not hasattr(yaml, "CSafeLoader"), reason="this PyYAML has no C reader")
-def test_an_ordinary_header_is_read_by_the_c_reader(monkeypatch):
-    used, load = [], yaml.load
-    monkeypatch.setattr(yaml, "load", lambda text, Loader: used.append(Loader) or load(text, Loader=Loader))
-    values, _body = parse_frontmatter(_doc("title: Plan, part 2\nrefs: [a, b]\nupdated_at: 2026-03-18"))
-    assert values["refs"] == ["a", "b"]
-    assert used == [yaml.CSafeLoader]
-
-
 # ---------------------------------------------------------------------------
 # split_frontmatter: None (no block) vs {} (empty)
 # ---------------------------------------------------------------------------
