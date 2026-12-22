@@ -683,7 +683,7 @@ def test_a_list_with_a_broken_header_or_an_open_code_block_says_so(tmp_path: Pat
     item = f"- **2026-03-18 · Paint.** `paint`, {since} 2026-03-10"
     wiki.write("memories/home/requests.md", f"---\nupdated_at: 2026-03-17\ncreated_at: 2026-11-31\n---\n\n{item}\n\n```\n{item}\n")
     payload = wiki.today()
-    assert problems(payload) == [("unreadable_page", "requests.md"), ("unclosed_code", "requests.md")]
+    assert problems(payload) == [("unreadable_list", "requests.md"), ("unclosed_code", "requests.md")]
     assert [row["line"] for row in payload["warnings"]] == [1, 8]
     assert (codes(payload), payload["content"]["oldest_list"]) == (["paint"], "2026-03-17")
     assert {
@@ -693,7 +693,20 @@ def test_a_list_with_a_broken_header_or_an_open_code_block_says_so(tmp_path: Pat
     }[language] in render_list(payload)
     assert render_check(payload)[1] is False
     wiki.requests(item, updated_at="2026-11-31")
-    assert problems(wiki.today()) == [("unreadable_page", "requests.md"), ("missing_updated_at", "requests.md")]
+    assert problems(wiki.today()) == [("unreadable_list", "requests.md"), ("missing_updated_at", "requests.md")]
+
+
+@pytest.mark.parametrize("above", ["\n# Requests\n\nHow it works.\n\n", "## With a date\n", ""])
+@pytest.mark.parametrize("rule", ["\n---\n\n## Closed\n", ""], ids=["rule", "no-rule"])
+def test_a_list_whose_header_never_closes_keeps_its_requests_and_says_so(wiki: Wiki, above: str, rule: str) -> None:
+    listed = f"{line('Pay', 'pay', '2026-03-18')}\n{line('Paint', 'paint')}\n"
+    wiki.write("memories/home/requests.md", f"---\npage_type: context_note\nupdated_at: 2026-03-17\n{above}{listed}{rule}")
+    payload = wiki.today()
+    assert (codes(payload), payload["content"]["oldest_list"]) == (["pay", "paint"], "2026-03-17")
+    assert payload["items"][0]["page"]["line"] == 4 + above.count("\n")
+    assert problems(payload) == [("unreadable_list", "requests.md")]
+    assert "Part of a list could not be read, and requests may be missing here." in render_list(payload)
+    assert "the header of this list page could not be read" in render_check(payload)[0]
 
 
 def test_a_day_that_fits_two_years_is_named_in_the_short_list(tmp_path: Path) -> None:

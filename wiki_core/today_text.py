@@ -117,6 +117,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "missing_updated_at": "the page has no readable update date, so its dates are counted from today",
             "missing_list": "this list page is in the configuration and does not exist",
             "unreadable_action": "the header or the state of this action could not be read",
+            "unreadable_list": "the header of this list page could not be read as it is, and requests may be missing",
             "unreadable_page": "the header of this page could not be read as it is",
             "missing_action": "this action waits for the owner and is nowhere in the list: {text}",
             "date_mismatch": "the list says {list} and the action says {action}, so the earlier one is used: {text}",
@@ -227,6 +228,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "missing_updated_at": "la página no tiene fecha de actualización legible; sus fechas se cuentan desde hoy",
             "missing_list": "esta página de lista está en la configuración y no existe",
             "unreadable_action": "no se pudo leer el encabezado o el estado de esta acción",
+            "unreadable_list": "no se pudo leer el encabezado de esta página de lista tal como está, y pueden faltar asuntos",
             "unreadable_page": "no se pudo leer el encabezado de esta página tal como está",
             "missing_action": "esta acción espera a la persona dueña y no está en la lista: {text}",
             "date_mismatch": "la lista dice {list} y la acción dice {action}; vale lo que llega antes: {text}",
@@ -337,6 +339,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "missing_updated_at": "a página não tem data de atualização legível; as datas dela contam de hoje",
             "missing_list": "esta página de lista está na configuração e não existe",
             "unreadable_action": "o cabeçalho ou o estado desta ação não pôde ser lido",
+            "unreadable_list": "o cabeçalho desta página de lista não pôde ser lido como está, e podem faltar itens",
             "unreadable_page": "o cabeçalho desta página não pôde ser lido como está",
             "missing_action": "esta ação espera a pessoa dona e não está na lista: {text}",
             "date_mismatch": "a lista diz {list} e a ação diz {action}; vale o que vem antes: {text}",
@@ -489,7 +492,7 @@ class _Writer:
         unread = sum(row["code"] in ("unparsed_item", "missing_list") for row in payload["warnings"])
         if unread:
             said.append(_counted(strings, "unread", unread))
-        if any(row["code"] == "unclosed_code" for row in payload["warnings"]):
+        if any(row["code"] in ("unclosed_code", "unreadable_list") for row in payload["warnings"]):
             said.append(strings["unread_rest"])
         newest, oldest = payload["content"]["newest"], payload["content"]["oldest_list"]
         old = oldest and oldest != payload["today"]

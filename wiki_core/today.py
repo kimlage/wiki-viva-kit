@@ -44,8 +44,8 @@ RESOLVED_DAYS = 7
 # Problems that may hide or mix up a request. Every other warning is advice.
 ERROR_CODES = frozenset({
     "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unclosed_code", "doubtful_year",
-    "missing_code", "duplicate_code", "missing_list", "unreadable_page", "unreadable_action", "missing_action",
-    "secret_hidden",
+    "missing_code", "duplicate_code", "missing_list", "unreadable_list", "unreadable_page", "unreadable_action",
+    "missing_action", "secret_hidden",
 })
 _BAND = {"overdue": 0, "today": 0, "tomorrow": 1, "week": 2, "later": 3, "undated": 4}
 _PRIORITY = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
@@ -62,7 +62,8 @@ _HISTORY_RE = re.compile(
 )
 _HEADING_RE = re.compile(r"#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*")
 # A header that nobody closed, or that does not open the page: its lines are still there to be read.
-_LOOSE_HEADER_RE = re.compile(r"\s*---[ \t]*\r?\n((?:(?:[\w-]+:|-|[ \t]+\S).*\n?)*)(?:---[ \t]*(?:\r?\n|\Z))?")
+_FIELDS_RE = re.compile(r"(?:(?:[\w-]+:|-(?![ \t]+(?:\[.\][ \t]+)?\*\*)|[ \t]+\S).*\n?)*")  # a bold bullet is a request
+_LOOSE_HEADER_RE = re.compile(rf"\s*---[ \t]*\r?\n({_FIELDS_RE.pattern})(?:---[ \t]*(?:\r?\n|\Z))?")
 # Pages that explain a folder and are not one of its records.
 _FOLDER_PAGES = {"index.md", "README.md", "AGENTS.md"}
 
@@ -235,6 +236,17 @@ class _Pages:
             self.broken.add(rel)
         # One bad field must not hide the others, so they are read line by line.
         return parse_frontmatter_flat(f"---\n{header}\n---\n"), body
+
+    def text_below(self, rel: str) -> tuple[str, int]:
+        """Everything after the fields, and its first line.
+
+        A header that nobody closed ends at the next rule of the page, wherever it is.
+        """
+        header, first, body = self._parts(rel)
+        end = _FIELDS_RE.match(header).end()  # type: ignore[union-attr]
+        if not header[end:].strip():
+            return body, first
+        return f"{header[end:]}\n---\n{body}", header.count("\n", 0, end) + 2
 
     def value(self, rel: str, name: str) -> str:
         """One plain field without parsing the page, for selection and labels."""
@@ -437,8 +449,10 @@ class _Today:
                 continue
             self.pages.known[rel] = page  # a list may live outside the memory root
             values, body = self.pages.parsed(rel)
+            first_line = self.pages.first_line(rel)
             if rel in self.pages.broken:
-                self.warn("unreadable_page", rel)
+                self.warn("unreadable_list", rel)
+                body, first_line = self.pages.text_below(rel)
             updated = parse_updated_date(values.get("updated_at"))
             if updated is None:
                 self.warn("missing_updated_at", rel)
@@ -446,8 +460,7 @@ class _Today:
                 self.updated.append(updated)
                 self.list_dates.append(updated)
             found = read_request_list(
-                body, language=self.language, page_date=updated or self.today, zone=self.zone,
-                first_line=self.pages.first_line(rel),
+                body, language=self.language, page_date=updated or self.today, zone=self.zone, first_line=first_line,
             )
             for problem in found.problems:
                 self.warn(problem.code, rel, problem.line, text=problem.excerpt)
