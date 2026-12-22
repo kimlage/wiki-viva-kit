@@ -289,7 +289,7 @@ def test_words_that_say_when_and_are_not_a_deadline(language: str, text: str, on
     [
         ("en", ["This Wednesday, 6 pm", "Next Wednesday", "Friday 20", "18-03-2026", "3-18-2026", "03-18", "Yesterday",
                 "The 18th", "End of the month"]),
-        ("es", ["El próximo viernes", "El viernes que viene", "Miércoles 18", "18-03", "Ayer, 9:20", "El 18", "Fin de mes"]),
+        ("es", ["El próximo viernes", "El viernes que viene", "Miércoles 18", "18, miércoles", "18-03", "Ayer, 9:20", "El 18", "Fin de mes"]),
         ("pt", ["Nesta sexta-feira, 18h", "Próxima sexta", "Sexta que vem", "18-3-2026", "Ontem", "Até dia 18", "Fim do mês"]),
     ],
 )

@@ -245,10 +245,10 @@ class _Pages:
         A header that nobody closed ends at the next rule of the page, wherever it is.
         """
         header, first, body = self._parts(rel)
-        end = _FIELDS_RE.match(header).end()  # type: ignore[union-attr]
-        if not header[end:].strip():
+        rest = _FIELDS_RE.sub("", header, count=1)
+        if not rest.strip():
             return body, first
-        return f"{header[end:]}\n---\n{body}", header.count("\n", 0, end) + 2
+        return f"{rest}\n---\n{body}", header.count("\n", 0, len(header) - len(rest)) + 2
 
     def value(self, rel: str, name: str) -> str:
         """One plain field without parsing the page, for selection and labels."""

@@ -529,18 +529,18 @@ def only_when(text: str, *, language: str, page_date: dt.date, title: bool = Fal
     for pattern in (_SOON_RE, _DOTTED_RE, *((_LOOSE_DAY_RE,) if title else ())):
         rest, found = pattern.subn(" ", rest)
         signs += found
-    weekday = False
+    weekday = number = False
     for match in _scanner(language).finditer(rest):
         kind, word = _kind(match), match.group()
         if _day_sign(match, language, page_date):
             signs += 1
         elif title and kind == "weekday":
             signs, weekday = signs + 1, True
-        elif kind == "other" and not (weekday and re.fullmatch(r"[12]?\d|3[01]", word)):
+        elif title and re.fullmatch(r"[12]?\d|3[01]", word):
+            number = True
+        elif kind == "other" or (kind == "word" and word not in _WHEN_WORDS | _ALL_JOINERS):
             return False
-        elif kind == "word" and word not in _WHEN_WORDS | _ALL_JOINERS:
-            return False
-    return signs > 0
+    return signs > 0 and (weekday or not number)
 
 
 def opening_day(text: str, *, language: str, page_date: dt.date) -> str:
