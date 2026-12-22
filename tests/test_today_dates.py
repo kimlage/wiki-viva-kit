@@ -312,6 +312,24 @@ def test_a_title_with_a_loose_day_needs_a_word_that_makes_it_a_deadline(language
     assert sign_of_a_date(text, language=language, page_date=WEDNESDAY) == sign
 
 
+@pytest.mark.parametrize(
+    ("language", "text", "sign"),
+    [
+        ("en", "Serve until 10-12 people", ""), ("en", "Upgrade before 3.12 ships", ""), ("en", "Save by 10-12%", ""),
+        ("es", "Invitar hasta 10-12 personas", ""), ("es", "Subir hasta el 3 piso", ""), ("es", "Leer hasta el 15 capítulo", ""),
+        ("pt", "Convidar até 10-12 pessoas", ""), ("pt", "Orçamento até 5-10 mil", ""), ("pt", "Orçamento até 5-10mil", ""),
+        ("pt", "Obra até 2.10 metros", ""),
+        # At the end, with its year or named as a day, it says when.
+        ("pt", "Pagar até 18-03", "18-03"), ("pt", "Pagar até 18-03, sem falta", "18-03"), ("es", "Pagar hasta el 18", "el 18"),
+        ("pt", "Pagar até 18-03-2026 o aluguel", "18-03-2026"), ("pt", "Pagar até 20.03.2026 o aluguel", "20.03.2026"),
+        ("pt", "Pagar até dia 18 o aluguel", "dia 18"), ("en", "Pay by the end of the month the rent", "end of the month"),
+        ("pt", "Convidar até 10-12 pessoas até 18-03", "18-03"),
+    ],
+)
+def test_a_number_that_counts_something_is_not_a_deadline(language: str, text: str, sign: str) -> None:
+    assert sign_of_a_date(text, language=language, page_date=WEDNESDAY) == sign
+
+
 def test_a_text_may_open_with_a_day() -> None:
     def opens(text: str) -> str:
         return opening_day(text, language="pt", page_date=WEDNESDAY)
