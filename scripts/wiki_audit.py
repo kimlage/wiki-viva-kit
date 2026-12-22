@@ -486,7 +486,8 @@ def _text_at_audit_base(rel: str) -> str | None:
     if rel in prepared:
         raw = prepared[rel]
         return None if raw is None else raw.decode("utf-8")
-    if rel not in run_git(["ls-tree", "-r", "--name-only", base, "--", rel]).splitlines():
+    # Without -z, Git would quote a name with an accent and the page would look new.
+    if rel not in run_git(["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
         return None
     try:
         return subprocess.check_output(

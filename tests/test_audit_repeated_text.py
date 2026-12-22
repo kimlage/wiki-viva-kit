@@ -108,6 +108,15 @@ def test_a_moved_or_renamed_page_does_not_copy(wiki):
     assert wiki.errors() == []
 
 
+@pytest.mark.parametrize("name", ["ação", 'the "north" gate', "a"])
+def test_an_older_page_is_compared_whatever_its_name_is(wiki, name):
+    """Git quotes a name with an accent, and the text of that page counted as new."""
+    pages = {f"memories/{folder}/page.md": copies("a")["memories/a/page.md"] for folder in (name, "b", "c")}
+    wiki.approve(pages)
+    wiki.write({page: text.replace("Intro of", "Another intro of") for page, text in pages.items()})
+    assert wiki.errors() == []
+
+
 def test_each_paragraph_is_answered_once(wiki):
     wiki.approve(copies("a", "b"))
     wiki.write(copies("a", "b", "c", "d", body=f"{COPIED}\n\n{OTHER}"))
