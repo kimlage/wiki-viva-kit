@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 import scripts.wiki_audit as audit
+from wiki_core import information_relations
 from wiki_core.config import load_config
 from wiki_core.frontmatter import FrontmatterProblem, frontmatter_problem, parse_frontmatter, parse_frontmatter_flat
 from wiki_core.semantic_inventory import InventoryProblem, _opaque, build_semantic_inventory
@@ -248,6 +249,21 @@ def test_the_audit_names_the_field_and_the_reference(wiki):
     assert expected <= set(errors)
     # The impact graph and the relation check answer for the same mistake once.
     assert len(errors) == len(set(errors))
+
+
+def test_the_declarations_are_judged_without_reading_the_links(wiki, monkeypatch):
+    requirement = ("information_requirements:\n  - target: absent\n    use: decision\n    fields: [body]\n")
+    wiki.write({
+        "memories/one.md": page("one", "source_refs: [source-absent]", body="[Two](two.md) [Absent](absent.md)"),
+        "memories/two.md": page("two", requirement.rstrip()),
+        "memories/deep/copy.md": page("two", "projection_inputs: wrong"),
+    }, IMPACT)
+    config = load_config(wiki.path)
+    expected = information_relations.authored_graph(wiki.path, config)["errors"]
+    assert len(expected) >= 3
+    monkeypatch.setattr(information_relations, "_parse_body_links",
+                        lambda body: pytest.fail("a body was read") if body else ((), ()))
+    assert information_relations.authored_relation_errors(wiki.path, config) == expected
 
 
 def test_a_wiki_without_impact_freshness_also_learns_of_a_missing_reference(wiki):
