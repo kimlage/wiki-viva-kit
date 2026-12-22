@@ -243,7 +243,9 @@ for the routing contract and separate provider-protection checks.
 invalid YAML header is an error in every Markdown file of the repository, except
 source captures and tests: until it is fixed the page has no identity and no
 relations. The message gives the line and the reason of the YAML reader without
-repeating the text of the page. `updated_at` may be at most one day ahead, for
+repeating the text of the page. In a page of the memory, an opening `---` with a
+space, a blank line or a byte order mark around it is also an error, because no
+reader finds the header after it. `updated_at` may be at most one day ahead, for
 pages written in another time zone.
 
 A check that cannot run is an error of its own, `check NAME stopped: REASON`. The

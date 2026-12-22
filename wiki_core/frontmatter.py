@@ -248,6 +248,9 @@ class FrontmatterProblem:
 # A template carries ``{{owner_id}}`` where a page will have a value.
 _PLACEHOLDER_RE = re.compile(r"\{\{[^{}\r\n]*\}\}")
 _LINE_BREAK_RE = re.compile(r"\r\n|\r|\n")
+# A first ``---`` that no reader takes for the start of a header, because of what
+# is around it, which is hard to see in an editor.
+_MISPLACED_OPENING_RE = re.compile(r"\A[\s\ufeff]*---[^\S\r\n]*(?=[\r\n]|\Z)")
 _QUOTED_RE = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""")
 # What the reader quotes from its own grammar: one character or the name of a token.
 _READER_WORD_RE = re.compile(r"""["'](?:|[^\\]|\\(?:x..|u.{4}|U.{8}|.)|<[a-z ]+>)["']""")
@@ -265,9 +268,15 @@ def frontmatter_problem(source: str | Path, *, template: bool = False) -> Frontm
     text = _read_text(source)
     match = FRONTMATTER_RE.match(text)
     if not match:
-        lines = text.splitlines()
-        if lines and lines[0] == "---" and "---" not in lines[1:]:
-            return FrontmatterProblem(1, "the block opened by --- is never closed")
+        lines = _LINE_BREAK_RE.split(text)
+        if lines[0] == "---":
+            return None if "---" in lines[1:] else FrontmatterProblem(1, "the block opened by --- is never closed")
+        opening = _MISPLACED_OPENING_RE.match(text)
+        if opening:
+            return FrontmatterProblem(
+                len(_LINE_BREAK_RE.findall(opening.group())) + 1,
+                "the opening --- must be the whole first line, without a space, a blank line "
+                "or an invisible byte order mark around it")
         return None
     block = match.group(1)
     if template:

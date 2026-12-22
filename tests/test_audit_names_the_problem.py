@@ -103,8 +103,22 @@ def test_a_header_that_is_not_a_list_of_fields_has_a_reason():
         1, "the block opened by --- is never closed")
 
 
+OPENING = ("the opening --- must be the whole first line, without a space, a blank line "
+           "or an invisible byte order mark around it")
+
+
+@pytest.mark.parametrize(("opening", "line"), [
+    ("--- \n", 1), ("---\t\r\n", 1), (" ---\n", 1), ("\ufeff---\n", 1), ("\n---\n", 2), ("\r\n \r\n---\r\n", 3),
+    ("\ufeff\n--- \n", 2),
+])
+def test_a_header_after_a_wrong_opening_is_not_a_page_without_header(opening, line):
+    """No reader of the kit takes any of them for a header, and all of them look like one."""
+    assert frontmatter_problem(opening + page("example")[4:]) == FrontmatterProblem(line, OPENING)
+
+
 @pytest.mark.parametrize("text", [
-    "", "Body only\n", "---\n---\n\nBody\n", "---\n# only a comment\n---\n", page("example"),
+    "", "\n\n", "\ufeffBody only\n", "\n--- draft\n", "----\n\nBody\n", "\nBody\n\n---\n",
+    "Body only\n", "---\n---\n\nBody\n", "---\n# only a comment\n---\n", page("example"),
     "---\npage_id: example\nsummary: |\n  a: b: c\n---\n", "---\na: &x [1]\nb: *x\nc: &l [*l]\n---\n",
     "Body\n\n---\n\na: b: c\n", "---\na: 1\na: 2\n---\n",
 ])
@@ -141,6 +155,20 @@ def test_the_audit_reports_an_invalid_header_in_any_page(wiki):
     })
     reason = "8: invalid YAML header: mapping values are not allowed here"
     assert wiki.errors("page_headers") == [f"docs/guide.md:{reason}", f"memories/broken.md:{reason}"]
+    assert PRIVATE not in wiki.output + wiki.error_stream
+
+
+def test_the_audit_reports_a_header_that_no_reader_finds(wiki):
+    header = page("example", f"title: [{PRIVATE}")[4:]
+    wiki.write({
+        "memories/blank.md": "\n---\n" + header,
+        "memories/mark.md": "\ufeff---\n" + header,
+        "memories/space.md": "--- \n" + header,
+        "memories/without.md": "Synthetic body.\n\n---\n",
+        "docs/ruler.md": "\n--- \n\nA text under a ruler\n",
+    })
+    assert wiki.errors("page_headers") == [f"memories/{name}: invalid YAML header: {OPENING}"
+                                           for name in ("blank.md:2", "mark.md:1", "space.md:1")]
     assert PRIVATE not in wiki.output + wiki.error_stream
 
 
