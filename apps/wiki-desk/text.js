@@ -32,7 +32,7 @@ function anchor(url, html, attrs = "") {
     : `<a href="${esc(to)}" ${attrs}>${html}</a>`;
 }
 
-/* Markdown: paragraphs, nested lists, links, bold, emphasis and code, which is what the items use */
+/* Markdown: only what the items use */
 const INLINE = new RegExp([
   /`([^`]+)`/, /!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*(?:<([^<>]*)>|((?:[^\s()<>]|\([^\s()]*\))+))(?:\s+"[^"]*")?\s*\)/,
   /\[\[(?:[^\[\]|]*\|)?([^\[\]|]+)\]\]/, /\*\*([^*]+(?:\*[^*]+)*?)\*\*/, /\*([^*\s][^*]*)\*/, /(?<!\w)_([^_\s][^_]*)_(?!\w)/,
@@ -92,7 +92,6 @@ function wall(value) {
 }
 const day = iso => new Date(`${iso.slice(0, 10)}T12:00:00Z`), shift = (iso, n) => new Date(+day(iso) + n * 864e5).toISOString().slice(0, 10);
 const gap = iso => Math.round((day(iso) - day(today)) / 864e5);
-// Takes an hour, or a date with one
 function hour(time) {
   const m = /(\d\d?):(\d\d)/.exec(time || "");
   return !m ? "" : lang === "pt" ? `${+m[1]}h${m[2] === "00" ? "" : m[2]}` : `${lang === "en" ? m[1] : +m[1]}:${m[2]}`;

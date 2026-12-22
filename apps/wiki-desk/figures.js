@@ -1,4 +1,4 @@
-/* Icons, block figures and the ground, drawn by code. The shape says what the item is about, the color says the area. */
+/* Icons, block figures and the ground. The shape says what the item is about, the color says the area. */
 "use strict";
 const LINES = {
   check: "M5 12.5l4.5 4.5L19 7.5", clock: "M20 12a8 8 0 11-16 0 8 8 0 0116 0zM12 7.5V12l3 2",
@@ -38,8 +38,7 @@ const FRONT = {
   flame: "3 5.l5. 5.ll4. ..l.3l4. ..5l.l.. .8l.. .3lhh3l.. 4l3h4l 3lhhwhh3l llhh3whhll .lh5whl. ..h5wh..",
   plant: "3 .3l3.3l. 5l.5l lh3l.3lhl .llhl.lhll. 3.lhlhl3. 5.h5. 5.h5. .9w. ..7d.. ..7d.. 3.5d3."
 };
-// Words that pick a shape, without accents, in the three languages. With no match the shape is abstract:
-// a figure never claims a subject the text does not have
+// Words that pick a shape, without accents. With no match the shape is abstract, and claims no subject
 const WORDS = {
   key: "key password chave senha llave clave contrasena",
   lock: "lock security privacy cadeado trava seguranca privacidade candado cerradura cerrojo seguridad privacidad",
@@ -109,7 +108,7 @@ function cells(name, leaves) {
 
 const shape = (g, points, fill, line, width) => { g.beginPath(); points.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.closePath(); g.fillStyle = fill; g.fill(); if (line) { g.strokeStyle = line; g.lineWidth = width; g.stroke(); } };
 const cache = new Map();
-/* options: light, base (a disc under it), radius, ticks (one green mark per check), leaves (one color per leaf) */
+/* options: light, base (a disc under it), radius, ticks (a mark per check), leaves (a color per leaf) */
 function draw(name, color, s, options = {}) {
   const id = JSON.stringify([name, color, s, options]), { light, base, ticks = 0, leaves = [], radius = 7 } = options;
   if (cache.has(id)) return cache.get(id);
@@ -134,8 +133,7 @@ function draw(name, color, s, options = {}) {
   cache.set(id, figure); return figure;
 }
 
-/* The ground: a road of blocks from the queue to the stage. Each island takes the color of its area;
-   the lit stretch goes from the current item to the stage */
+/* The ground: a road of blocks, with an island per item, lit from the current one to the stage */
 function ground(canvas, { width, height, stops, stage, wide, light }) {
   const g = canvas.getContext("2d"); canvas.width = width * 2; canvas.height = height * 2; canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; g.scale(2, 2);
   const look = light

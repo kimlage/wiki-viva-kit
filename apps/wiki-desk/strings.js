@@ -1,4 +1,4 @@
-/* The interface in English, Spanish and Portuguese. Strict JSON after the assignment, because the tests read it. */
+/* English, Spanish and Portuguese. Strict JSON after the assignment, because the tests read it. */
 const DESK_STRINGS = {
 "title":["Desk","Mesa","Mesa"],
 "skip":["Go to the item","Ir al asunto","Ir para o item"],

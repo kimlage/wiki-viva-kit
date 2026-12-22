@@ -1,5 +1,5 @@
-/* The desk: reads today.json, or the data inside the file, and shows one item at a time. It never writes:
-   a tapped answer goes to the clipboard, and the mark stays in this browser. */
+/* The desk: reads today.json, or the data inside the file, one item at a time. It never writes: an answer
+   goes to the clipboard, and its mark stays in this browser. */
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
@@ -24,7 +24,7 @@ function apply(data) {
     broken: arr(data.warnings).filter(w => w.severity === "error").length
   });
   S.mine = S.items.filter(waits);
-  // The color comes from the name of the area, so it is the same tomorrow; it repeats only when the colors run out
+  // The color comes from the name of the area, so it is the same tomorrow
   for (const id of [...new Set([...S.items, ...arr(data.work)].map(i => i.context).filter(Boolean))].sort()) {
     const from = hash(id) % 7, n = [0, 1, 2, 3, 4, 5, 6].map(k => (from + k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
     used.add(n); S.tones.set(id, n);
@@ -34,7 +34,7 @@ function apply(data) {
 }
 const store = () => `wiki-desk:${S.data.repo_id || ""}:copied`;
 const remember = () => { try { return JSON.parse(localStorage.getItem(store())) || {}; } catch { return {}; } };
-const keep = () => { try { localStorage.setItem(store(), JSON.stringify(S.marks)); } catch { /* private window: the marks last until the page closes */ } };
+const keep = () => { try { localStorage.setItem(store(), JSON.stringify(S.marks)); } catch { /* a private window forgets them */ } };
 
 const waits = i => S.first.has(i.code) || S.late.has(i.code) || !(S.others.has(i.code) || S.snoozed.has(i.code));
 const tone = i => S.tones.get(i.context) ?? 7, starts = i => i.due.opens > today ? i.due.opens : i.due.date;
@@ -44,7 +44,7 @@ function band(i) {
   return !start ? "undated" : n < 0 ? "overdue" : n < 1 ? "today" : n < 2 ? "tomorrow" : n < 8 ? "week" : "later";
 }
 const urgent = i => S.late.has(i.code) || ["overdue", "today"].includes(band(i)), nextOpen = () => S.front.find(k => !S.marks[k]) || null;
-// The label of the reading serves its own day; on another one the date is worded again
+// The label of the reading serves only its own day
 function when(i, short) {
   const d = i.due, start = starts(i), date = start && (short ? brief : near)(start);
   if (!start) return short ? t("undated") : cap(plain(d.label) || t("undated"));
@@ -59,9 +59,10 @@ function copiedAt(m) {
   return at.startsWith(today) ? t("copiedAt", { time }) : t("copiedOn", { date: brief(at), time });
 }
 const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: near(at), time: hour(at) }); };
+const dots = (...parts) => parts.filter(Boolean).join(" · ");
 
-/* Pieces. A part of the page is painted again only when its own text changes */
-const paint = (el, html) => { if (el && el.shown !== html) el.innerHTML = el.shown = html; };
+/* Pieces. A part is painted again only when its own text changes */
+const paint = (q, html) => { const el = $(q); if (el && el.shown !== html) el.innerHTML = el.shown = html; };
 const say = text => { $("#live").textContent = ""; requestAnimationFrame(() => { $("#live").textContent = text; }); };
 const act = (what, html, cls = "", attrs = "") => `<button class="${cls}" data-do="${esc(what)}" ${attrs}>${html}</button>`;
 const two = (name, note, cls = "") => `<b>${esc(name)}</b>${note ? `<span class="${cls}">${esc(note)}</span>` : ""}`;
@@ -80,15 +81,15 @@ function header() {
   const date = S.fresh && S.data.today_label || heading(today), on = S.view === "all" ? "today" : S.view;
   const facts = `class="${old ? "old" : ""}">${esc(line)}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
     + (c.behind > 0 ? `<span class="old">${many("behind", c.behind)}</span>` : "");
-  paint($("#date"), `<b>${esc(date)}</b><p class="facts"><span id="content-date" ${facts}</p>`); paint($("#pin"), `<span ${facts}`);
-  paint($("#nav"), ["today", "work", "sources"].map(v => act(`view:${v}`, icon(v) + h(v), "", v === on ? 'aria-current="page"' : "")).join(""));
-  paint($("#box"), input("find", "search"));
+  paint("#date", `<b>${esc(date)}</b><p class="facts"><span id="content-date" ${facts}</p>`); paint("#pin", `<span ${facts}`);
+  paint("#nav", ["today", "work", "sources"].map(v => act(`view:${v}`, icon(v) + h(v), "", v === on ? 'aria-current="page"' : "")).join(""));
+  paint("#box", input("find", "search"));
   $("#nav").setAttribute("aria-label", t("title")); $("#skip").textContent = t("skip");
   document.title = `${t("title")} · ${date}`; document.body.dataset.view = S.view;
 }
 
 function queue() {
-  const { mine } = S, left = mine.filter(i => !S.front.includes(i.code)), hidden = left.filter(urgent).length;
+  const { mine } = S, left = mine.filter(i => !S.front.includes(i.code));
   const counts = BANDS.slice(0, 3).map(b => [b, mine.filter(i => band(i) === b).length]).filter(([, n]) => n).map(([b, n]) => `<span>${n} ${low(h(b))}</span>`).join("");
   const stops = S.front.map(k => {
     const i = S.by.get(k), m = S.marks[k], on = S.view === "today" && S.key === k, date = m ? copiedAt(m) : when(i);
@@ -100,20 +101,20 @@ function queue() {
     const dots = l.map(i => act(`go:${i.code}`, "<i></i>", S.marks[i.code] ? "marked" : "", `data-tone="${tone(i)}" aria-label="${esc(i.name)}"`)).join("");
     return `<div>${act(`all:${b}`, `<span>${h(b)}</span><b>${l.length}</b>`, `band ${urgent(l[0]) ? "hot" : ""}`)}<div class="dots">${dots}</div></div>`;
   }).join("");
-  paint($("#queue"), `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p></div>`
+  const warn = (to, k, n, cls = "bad") => n ? act(`all:${to}`, `${icon("alert")}<span>${h(k, { n })}</span>`, `left-out ${cls}`) : "";
+  paint("#queue", `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p></div>`
     + (stops && `<ol class="trail">${stops}</ol>`)
-    + (S.broken ? act("all:all", `${icon("alert")}<span>${h("warnings", { n: S.broken })}</span>`, "left-out bad") : "")
-    + (hidden ? act("all:all", `${icon("alert")}<span>${h("leftOut", { n: hidden })}</span>${icon("right", "turn")}`, "left-out") : "")
+    + warn("all", "warnings", S.broken) + warn("all", "leftOut", left.filter(urgent).length, "")
     + (S.items.length ? act("all:all", `${icon("list")}<span>${h("seeAll")}</span><b>${S.items.length}</b>`, `see-all ${S.view === "all" ? "on" : ""}`) : "")
     + `<div class="rest">${rest}</div>`);
   $("#queue").setAttribute("aria-label", t("waiting"));
 }
 
+const box = (n, buttons = "", id = "") => `<div class="notice ${n.bad ? "bad" : ""}" ${id}>${icon(n.bad ? "alert" : "copy")}<p>${two(n.title, n.note)}</p>${buttons}</div>`;
 function notice() {
   const n = S.notice, all = Object.keys(S.marks).length;
-  return `<div class="notice ${n.bad ? "bad" : ""}" id="notice">${icon(n.bad ? "alert" : "copy")}<p>${two(n.title, n.note)}</p>`
-    + (n.key && all > 1 ? act("together", icon("copy") + h("copyAll", { n: all }), "quiet") : "")
-    + (n.key ? act(`unmark:${n.key}`, icon("back") + h("unmark"), "quiet", 'title="Z" aria-keyshortcuts="Z"') : "") + "</div>";
+  return box(n, (n.key && all > 1 ? act("together", icon("copy") + h("copyAll", { n: all }), "quiet") : "")
+    + (n.key ? act(`unmark:${n.key}`, icon("back") + h("unmark"), "quiet", 'title="Z" aria-keyshortcuts="Z"') : ""), 'id="notice"');
 }
 function bar() {
   if (S.notice) return notice();
@@ -135,7 +136,7 @@ function answers(i) {
   }).join("");
   return `<p class="label asks" id="asks">${h("answers")} <span>· ${h("hint")}</span></p>`
     + `<div class="answers ${n ? "" : "quick"} ${n === 3 || n > 4 ? "" : "two"}" role="group" aria-labelledby="asks">${own || any}</div>${n ? `<div class="general">${any}</div>` : ""}`
-    + `<form class="free" data-form="free"><input id="free" aria-label="${h("free")}" placeholder="${h("free")}" autocomplete="off"><button aria-label="${h("copy")}">${icon("copy")}${h("copy")}</button></form>`;
+    + `<form class="free" data-form="free"><input id="free" aria-label="${h("free")}" placeholder="${h("free")}" autocomplete="off"><button>${icon("copy")}${h("copy")}</button></form>`;
 }
 // What an answer asks before it is copied: a day, a time or a text
 function asking() {
@@ -182,8 +183,7 @@ function card(i) {
     + (who ? banner("people", h(waits(i) ? "followUp" : "withWho", { who })) : "")
     + (S.snoozed.has(i.code) && i.snoozed_until ? banner("calendar", h("comesBack", { date: near(i.snoozed_until) })) : "")
     + (!ready && gone.length ? banner("alert", h("missing", { list: join(gone.map(x => t(`missing_${x}`))) }), "", "amber") : "");
-  // Without a complete card the whole text is here, and nothing is made up. An older text says when it was
-  // written, because its "tomorrow" is not the reader's
+  // An incomplete card shows the whole text; an older one says when it was written: its "tomorrow" is not the reader's
   const aged = i.written_at && i.written_at !== today ? ` · ${h("writtenOn", { date: near(i.written_at) })}` : "";
   const why = (has("why") ? `${label("whyNow", "h3", aged)}<p>${inline(i.why)}</p>` : "")
     + (ready || !i.text || has("why") && plain(i.text) === plain(i.why) ? "" : `${label("fullText", "h3", has("why") ? "" : aged)}<div class="md">${markdown(i.text)}</div>`)
@@ -227,22 +227,21 @@ const chip = (what, on, html, n) => act(what, html + (n === undefined ? "" : `<b
 const chips = (k, l) => `<div class="chips" role="group" aria-label="${h(k)}">${l.join("")}</div>`, none = (k, more = "") => `<p class="none">${h(k)}${more}</p>`;
 const view = (name, tail = "") => `<div class="view" id="view"><div class="view-head"><h1 tabindex="-1">${h(name)}</h1><span class="muted" id="count"></span>${act("view:today", icon("back") + h("back"), "back")}</div>${tail}<div id="part"></div></div>`;
 const STATE = { blocked: ["alert", "amber"], waiting_human: ["people", ""], in_progress: ["turn", ""] }, fresh = s => s.last_read === today;
-// Each view gives its shell and then the part that follows the search, so that a typed letter never repaints the field
+// A shell, and the part that follows the search: a typed letter never repaints the field
 const VIEWS = {
   all: () => [view("allTitle"), () => {
     const l = pick(S.band, S.area).sort((a, b) => PLACES.indexOf(place(a)) - PLACES.indexOf(place(b))), bad = arr(S.data.warnings);
     const names = [...new Map(S.items.filter(i => i.context).map(i => [i.context, i.area]))].sort((a, b) => a[1].localeCompare(b[1]));
-    // With many areas, the ones with more items come first and the others wait behind a button
     const lots = names.length > 10, size = ([id]) => S.items.filter(i => i.context === id).length, large = [...names].sort((a, b) => size(b) - size(a)).slice(0, 8);
     const areas = lots && !S.open.areas ? names.filter(a => a[0] === S.area || large.includes(a)) : names;
     const rows = l.map((i, x) => {
       const p = place(i), m = S.marks[i.code], back = p === "snoozed" && i.snoozed_until;
-      const head = lead(i), sub = [head !== i.ask && i.ask, i.area, S.others.has(i.code) && i.waiting_on && t("withWho", { who: plain(i.waiting_on) }), i.complete !== true && low(t("notReady"))].filter(Boolean).join(" · ");
+      const head = lead(i), sub = dots(head !== i.ask && i.ask, i.area, S.others.has(i.code) && i.waiting_on && t("withWho", { who: plain(i.waiting_on) }), i.complete !== true && low(t("notReady")));
       const aside = `${m ? `<span class="copied">${esc(copiedAt(m))}</span>` : ""}<span class="${urgent(i) && waits(i) ? "hot" : ""}">${esc(back ? t("comesBack", { date: near(back) }) : when(i))}</span>`;
       return (x && p === place(l[x - 1]) ? "" : label(p, "h2")) + act(`open:${i.code}`, `${picture(i, 1.8)}<span class="grow">${two(head, sub)}</span><span class="aside">${aside}</span>`, "row", `data-tone="${tone(i)}"`);
     }).join("");
     const byDate = ["all", ...PLACES, "notReady", "copied"].map(b => [b, pick(b, S.area).length]).filter(([b, n]) => n || b === S.band || BANDS.includes(b));
-    // What could not be read may be hiding an item, so it comes before the rows
+    // What could not be read may hide an item, so it comes first
     const notes = bad.length ? `<details class="reads" ${S.broken ? "open" : ""}><summary>${h("warnings", { n: bad.length })}</summary><ul>${bad.map(w => `<li>${esc(w.message)} <span class="muted">${esc([w.path, w.line].filter(Boolean).join(":"))}</span></li>`).join("")}</ul></details>` : "";
     const list = `<div id="rows">${rows || none("noMatch", act("all:all", h("seeAll"), "sec"))}</div>`;
     return [t("of", { n: l.length, total: S.items.length }), chips("byDate", byDate.map(([b, n]) => chip(`band:${b}`, S.band === b, h(b), b === "all" ? undefined : n)))
@@ -252,7 +251,7 @@ const VIEWS = {
   }],
   work: () => [view("workTitle"), () => [readAt(), arr(S.data.work).map(w => {
     const [ic, cls] = STATE[w.state] || ["clock", ""], n = tone(w), name = plain(w.title);
-    const fine = [w.owner && t("withWho", { who: plain(w.owner) }), w.due && t("due", { date: near(w.due) }), w.updated_at && t("updated", { date: near(w.updated_at) })].filter(Boolean).join(" · ");
+    const fine = dots(w.owner && t("withWho", { who: plain(w.owner) }), w.due && t("due", { date: near(w.due) }), w.updated_at && t("updated", { date: near(w.updated_at) }));
     return `<article data-tone="${n}">${figure(subject(name, w.next_action, w.page_id), n, 2.9, "", { base: 1 })}<div><p class="state ${cls}">${icon(ic)}${h(`state_${w.state}`)}</p><h2>${esc(name)}</h2>`
       + `${label("nextStep")}<p>${w.next_action ? inline(w.next_action) : h("noNextStep")}</p><p class="muted">${esc(fine)}<br>${address(w.url) ? anchor(w.url, h("page")) : ""}</p></div></article>`;
   }).join("") || none("noWork")]],
@@ -285,22 +284,22 @@ function side() {
     ["withOthers", those(S.others), i => line(i, plain(i.waiting_on) || i.name, `${i.waiting_on ? `${i.name}, ` : ""}${low(when(i))}`)],
     ["snoozed", those(S.snoozed), i => line(i, i.name, i.snoozed_until ? t("comesBack", { date: near(i.snoozed_until) }) : when(i))],
     ["resolved", arr(D.resolved), r => {
-      // The title may be the first sentence of the proof, which is then shown once, with its links
+      // A title that is the first sentence of the proof is shown once
       const proof = String(r.evidence ?? ""), bare = text => plain(text).replace(/\.$/, "");
       const at = [...proof.matchAll(/[.!?](?!\S)|$/g)].map(m => m.index + 1).find(n => bare(proof.slice(0, n)) === bare(r.title)), more = proof.slice(at).trim();
       return `<li>${icon("check")}<div class="grow"><b>${at ? inline(proof.slice(0, at)) : esc(plain(r.title))}</b><span>${r.closed_at ? esc(cap(near(wall(r.closed_at)))) + (more ? ". " : "") : ""}${inline(more)}</span></div></li>`;
     }]
   ].filter(x => x[1].length), on = (tabs.find(x => x[0] === S.tab) || tabs[0] || [])[0], heads = tabs.map(([k, l]) => chip(`tab:${k}`, k === on, h(k), l.length)).join("");
   for (const [id, l, make] of tabs) trays.push(`<div class="tray ${id === on ? "" : "off"}" data-tab="${id}"><div class="tabs" role="group">${heads}</div><h2>${h(id)}<b>${l.length}</b></h2>${lines(id, l, make)}</div>`);
-  paint($("#side"), trays.join("")); $("#side").hidden = !trays.length; $("#desk").classList.toggle("alone", !trays.length);
+  paint("#side", trays.join("")); $("#side").hidden = !trays.length; $("#desk").classList.toggle("alone", !trays.length);
 }
 
 /* Painting from the state; the keyboard focus stays on the same control */
 function center() {
   const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? bar() + card(i) : (S.notice ? notice() : "") + receipt()]))();
-  const offline = S.offline ? `<div class="notice bad">${icon("alert")}<p>${two(t("errorService"), readAt())}</p>${act("refresh", h("tryAgain"), "quiet")}</div>` : "";
-  paint($("#center"), offline + (part && S.notice ? notice() : "") + shell);
-  if (part) { const [count, html] = part(); $("#count").textContent = count; paint($("#part"), html); }
+  const offline = S.offline ? box({ bad: true, title: t("errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
+  paint("#center", offline + (part && S.notice ? notice() : "") + shell);
+  if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
 function render() {
@@ -328,7 +327,7 @@ function pave() {
 const nodeOf = k => k && rect($(`.stop[data-do="go:${CSS.escape(k)}"] .node`)), mid = r => [r.left + r.width / 2, r.top + r.height / 2];
 function trace() {
   const to = S.view !== "today" ? `#/${S.view}` : S.key ? `#/item/${encodeURIComponent(S.key)}` : "#/";
-  try { if (location.hash !== to) history.pushState({ listed: S.listed }, "", to); } catch { /* a page opened from the disk may refuse it */ }
+  try { if (location.hash !== to) history.pushState({ listed: S.listed }, "", to); } catch { /* a file may refuse it */ }
 }
 function settle() {
   const at = $(phone() ? "#queue" : "#center"); focusOn($("#center h1"));
@@ -336,7 +335,6 @@ function settle() {
 }
 const enter = () => calm.matches || $$("#card .card-title,#card .body,#receipt,#view").forEach(el => el.animate(
   [{ transform: "translateY(12px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 280, delay: 60, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" }));
-// The next figure leaves the queue and climbs to the stage
 function climb(from) {
   const big = $(".big");
   if (!big || !from?.width || calm.matches) return;
@@ -365,12 +363,12 @@ async function copy(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* the older way below */ }
   const area = document.createElement("textarea"), back = document.activeElement; let ok = false;
   area.value = text; area.className = "sr"; area.readOnly = true; document.body.append(area); area.select();
-  try { ok = document.execCommand("copy"); } catch { /* the text is shown to the person instead */ }
+  try { ok = document.execCommand("copy"); } catch { /* the text is shown instead */ }
   area.remove(); focusOn(back);
   if (!ok) { set("notice", { bad: true, title: text, note: t("copyFailed") }); getSelection().selectAllChildren($("#notice b")); say(t("copyFailed")); }
   return ok;
 }
-// While a card leaves, nothing else is taken from it; whoever moves on in the meantime stays where they went
+// While a card leaves, nothing else is taken from it
 let leaving = null;
 const held = () => leaving?.isConnected;
 async function answer(text) {
@@ -393,7 +391,7 @@ async function answer(text) {
   const next = !listed && nodeOf(S.key); render(); trace(); settle();
   if (!fly) return;
   enter(); climb(next); $("#notice").classList.add("lands");
-  // The figure goes back to its place in the queue, now with a mark; on the phone, to the notice
+  // The figure goes back to the queue; on the phone, to the notice
   const stop = !phone() && nodeOf(key), to = stop && stop.top > 0 && stop.bottom < innerHeight ? stop : rect($("#notice .i")), [a, b] = mid(from), [c, d] = mid(to), x = c - a, y = d - b;
   await moved(fly, [
     { transform: "none", opacity: 1 }, { transform: `translate(${x * .42}px,${y * .42 - 70}px) scale(.62)`, opacity: 1, offset: .45 }, { transform: `translate(${x}px,${y}px) scale(.18)`, opacity: .9 }
@@ -422,14 +420,15 @@ async function refresh() {
   S.busy = false; if (!S.panel) render();
 }
 async function boot() {
-  speak(navigator.language); paint($("#center"), none("loading"));
+  speak(navigator.language); paint("#center", none("loading"));
   try { apply(await read()); S.readAt = Date.now(); route(); render(); enter(); } catch (e) {
     const why = e.message === "format" ? t("errorFormat", { version: e.version || "?" }) : e.note || t("errorService");
-    paint($("#center"), `<div class="view" id="view" role="alert"><h1>${h("errorTitle")}</h1><p class="none">${esc(why)}${act("boot", h("tryAgain"), "cta")}</p></div>`);
+    paint("#center", `<div class="view" id="view" role="alert"><h1>${h("errorTitle")}</h1><p class="none">${esc(why)}${act("boot", h("tryAgain"), "cta")}</p></div>`);
   }
 }
 
 /* Events */
+const on = addEventListener;
 const set = (k, v) => { S[k] = v; render(); };
 const DO = {
   boot, refresh, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !S.front.includes(k)),
@@ -451,13 +450,13 @@ const DO = {
   more: () => { S.front = S.more = nextBatch().map(i => i.code); go("today", S.front[0]); },
   path: async url => { if (await copy(decode(url.replace(/^file:\/\/(?:localhost)?/i, "")))) { set("notice", { title: t("pathCopied"), note: t("pathCopiedNote") }); say(t("pathCopied")); } }
 };
-addEventListener("click", e => {
+on("click", e => {
   const b = e.target.closest("[data-do]"), [, name, arg] = /^(\w+):?(.*)$/s.exec(b?.dataset.do) || [];
   if (b?.href) e.preventDefault();
-  // The second click of a double click would answer the item that has just arrived
+  // The second click of a double one would answer the next item
   if (b && !held() && !(e.detail > 1 && /^(?:answer|general|day)$/.test(name))) DO[name](arg);
 });
-addEventListener("submit", e => {
+on("submit", e => {
   e.preventDefault(); const kind = e.target.dataset.form, field = $("input,textarea", e.target), value = field.value.replace(/\s+/g, " ").trim();
   if (!kind) return $("#rows .row")?.focus();
   if (kind === "free") return value ? answer(value) : field.focus();
@@ -466,14 +465,14 @@ addEventListener("submit", e => {
   else if (kind === "time" && value) answer(`${name}, ${hour(value)}`);
   else if (value || general) answer(value ? `${name}: ${value}` : name);
 });
-addEventListener("input", ({ target: { id, value } }) => {
+on("input", ({ target: { id, value } }) => {
   if (id === "free") S.drafts[S.key] = value;
   if (id === "sq") { S.sq = value; center(); }
   if (id !== "find") return;
   S.q = value;
   if (S.view === "all") center(); else { Object.assign(S, { view: "all", band: "all", area: "", notice: null, panel: null, listed: false }); render(); trace(); }
 });
-addEventListener("keydown", e => {
+on("keydown", e => {
   if (!S.data || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
   const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), at = document.activeElement, rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
   if (at.matches("input,textarea")) {
@@ -489,10 +488,10 @@ addEventListener("keydown", e => {
 let width = innerWidth;
 const again = () => S.data && render(), anew = () => { if (S.data) { apply(S.data); render(); } };
 light.addEventListener("change", again);
-addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
-addEventListener("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
-addEventListener("popstate", () => { if (S.data) { route(); render(); settle(); } });
-addEventListener("storage", e => S.data && e.key === store() && anew());
+on("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
+on("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
+on("popstate", () => { if (S.data) { route(); render(); settle(); } });
+on("storage", e => S.data && e.key === store() && anew());
 function due(ms) {
   if (!S.data || S.panel || document.hidden) return;
   const turned = now().slice(0, 10) !== today;
