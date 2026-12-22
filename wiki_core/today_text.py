@@ -383,6 +383,18 @@ class _Writer:
         day = day_label(dt.date.fromisoformat(written_at), self.today, self.language, form="on")
         return f"{text} {self.strings['written'].format(day=day)}"
 
+    def lead(self, item: dict[str, Any]) -> tuple[str, str]:
+        """What names the item, and what goes below it.
+
+        The question of an appointment is often about how it went. Until its hour
+        the title leads, with the question below; after that the question is enough.
+        """
+        due = item["due"]
+        ahead = due["time"] and f"{due['date']}T{due['time']}" > self.payload["now"][:16]
+        if ahead and item["title"] != item["question"]:
+            return item["title"], item["question"]
+        return item["question"], ""
+
     def due(self, item: dict[str, Any]) -> str:
         """The label of the date, with the second date and the mark of a guess."""
         due, words = item["due"], self.strings["due"]
@@ -490,8 +502,10 @@ def render_list(payload: dict[str, Any]) -> str:
     strings = writer.strings
     blocks = []
     for number, item in enumerate(writer.waiting[: len(payload["front"])], 1):
-        marker = f"{number}. "
-        lines = [f"{marker}**{_md(item['question'])}** · " + " · ".join([writer.due(item), *writer.notes(item)])]
+        marker, (lead, question) = f"{number}. ", writer.lead(item)
+        lines = [f"{marker}**{_md(lead)}** · " + " · ".join([writer.due(item), *writer.notes(item)])]
+        if question:
+            lines.append(_md(question))
         if item["why"]:
             lines.append(writer.dated(_md(item["why"]), item["written_at"]))
         said = []
@@ -552,7 +566,8 @@ def render_item(payload: dict[str, Any], code: str) -> str | None:
             strings["since"].format(day=writer.day(item["since"], relative=False), ago=writer.ago(item["since"]))
             if item["days_open"] else strings["since_today"]
         )
-    parts = [f"**{_md(item['question'])}**  \n{' · '.join(notes)}"]
+    lead, question = writer.lead(item)
+    parts = [f"**{_md(lead)}**  \n{' · '.join(notes)}", *([_md(question)] if question else [])]
     prepared = "why" not in item["missing"]
     if prepared:
         parts.append(f"**{strings['why_now']}** {writer.dated(_md(item['why']), item['written_at'])}")

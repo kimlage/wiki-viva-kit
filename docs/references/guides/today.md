@@ -51,6 +51,10 @@ later dates and what has no date. Inside each group the order is date and hour,
 last line of the short list says what is not in it, with the code of everything
 overdue or due today that did not fit.
 
+The question of an item leads it. When the item has an hour that is still ahead,
+its title leads and the question goes below, because the question of an
+appointment is often about how it went.
+
 ## Fields of an action
 
 All four are optional.

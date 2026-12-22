@@ -656,7 +656,8 @@ SHORT = {
 
 1. **Send the lease** · was due yesterday
    [Verify](https://example.org/lease) · `lease`
-2. **Keep the paid plan or go back to the free one?** · today, 17:40
+2. **Paid plan** · today, 17:40
+   Keep the paid plan or go back to the free one?
    It renews at that time for $40.
    **I would:** cancel first. **Answers:** Cancel · Keep · Decide later
    [Resolve](https://example.org/plan) · [Verify](https://github.com/example/wiki/blob/main/memories/home/plan.md) · `plan`
@@ -670,7 +671,8 @@ Not in this list: 1 due later, 1 without a date. The oldest list is from Tuesday
 
 1. **Enviar el contrato** · venció ayer
    [Comprobar](https://example.org/lease) · `lease`
-2. **¿Seguir con el plan de pago o volver al gratuito?** · hoy, 17:40
+2. **Plan de pago** · hoy, 17:40
+   ¿Seguir con el plan de pago o volver al gratuito?
    Se renueva a esa hora por 40 dólares.
    **Yo haría:** cancelar antes. **Respuestas:** Cancelar · Seguir · Decidir después
    [Resolver](https://example.org/plan) · [Comprobar](https://github.com/example/wiki/blob/main/memories/home/plan.md) · `plan`
@@ -684,7 +686,8 @@ Fuera de esta lista: 1 vence más adelante, 1 sin plazo. La lista más antigua e
 
 1. **Enviar o contrato** · venceu ontem
    [Conferir](https://example.org/lease) · `lease`
-2. **Manter o plano pago ou voltar ao grátis?** · hoje, 17h40
+2. **Plano pago** · hoje, 17h40
+   Manter o plano pago ou voltar ao grátis?
    Ele renova nessa hora por 40 dólares.
    **Eu faria:** cancelar antes. **Respostas:** Cancelar · Manter · Decidir depois
    [Resolver](https://example.org/plan) · [Conferir](https://github.com/example/wiki/blob/main/memories/home/plan.md) · `plan`
@@ -800,6 +803,31 @@ def test_one_item_in_full(wiki: Wiki) -> None:
         f"Resolve: answer here · [Verify]({WEB}/home/actions/plan.md) · `{code}`\n"
     )
     assert render_item(payload, "nothing") is None
+
+
+def test_an_appointment_is_led_by_its_title_until_its_hour(wiki: Wiki) -> None:
+    card = "\n  - **Question:** What did the architect say?"
+    wiki.requests(
+        line("Show the loft to the architect", "visit", "2026-03-18, 9:30") + card,
+        line("Measure the loft", "measure", "2026-03-18, 9:30", since="2026-03-11"),
+        line("Call the architect", "call", "2026-03-18") + card,
+    )
+
+    def written(hour: int, minute: int) -> tuple[list[list[str]], str]:
+        payload = wiki.today(dt.datetime(2026, 3, 18, hour, minute))
+        assert payload["items"][0]["question"] == "What did the architect say?"  # the payload keeps both, whatever the hour
+        rows = re.split(r"^\d\. ", render_list(payload), flags=re.MULTILINE)[1:]
+        return [row.split("  \n   ") for row in rows], render_item(payload, "visit")
+
+    before, item = written(9, 29)
+    assert before[0][:2] == ["**Show the loft to the architect** · today, 09:30", "What did the architect say?"]
+    assert before[1][0] == "**Measure the loft** · today, 09:30" and "Measure the loft" not in before[1][1]
+    # Without an hour nothing divides before from after, so the question leads all day.
+    assert before[2][0] == "**What did the architect say?** · today" and "Call the architect" not in str(before)
+    assert item.startswith("**Show the loft to the architect**  \ntoday, 09:30") and "\n\nWhat did the architect say?\n\n" in item
+    after, item = written(9, 30)
+    assert after[0][0] == "**What did the architect say?** · today, 09:30" and "Show the loft" not in str(after)
+    assert item.startswith("**What did the architect say?**  \n") and item.count("What did the architect say?") == 1
 
 
 def test_an_empty_day(wiki: Wiki) -> None:
