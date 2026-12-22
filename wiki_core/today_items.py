@@ -437,21 +437,33 @@ def read_card_section(
 # --- lists --------------------------------------------------------------------
 
 
+def _indent(line: str) -> int:
+    wide = line.expandtabs(4)
+    return len(wide) - len(wide.lstrip())
+
+
+def _closes(line: str, fence: str) -> bool:
+    return line.strip().startswith(fence) and not line.strip().strip(fence[0])
+
+
 def _lines(body: str, first_line: int, unclosed: list[int] | None = None):
     """Number, text and whether the line is code; HTML comment blocks become blank.
 
     Only a closed comment that opens a line counts: a stray ``<!--`` in a
     sentence must not hide the items after it, and one inside code is code. A
-    code block that never closes hides the rest of the page, as in every reader;
-    its line goes to ``unclosed``.
+    code block that opens at a bullet and never closes ends with the bullet, as
+    in Markdown: at the first line with less indentation than its text. Any other
+    that never closes hides the rest of the page; its line goes to ``unclosed``.
     """
     lines = [line.rstrip("\r") for line in body.split("\n")]
     last_end = max((number for number, line in enumerate(lines, first_line) if "-->" in line), default=0)
-    fence, opened, comment = "", first_line, False
+    fence, opened, column, comment = "", first_line, 0, False
     for number, line in enumerate(lines, first_line):
+        if fence and line.strip() and _indent(line) < column:
+            fence = ""
         if fence:
             yield number, line, True
-            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):
+            if _closes(line, fence):
                 fence = ""
             continue
         before, mark, rest = line.partition("<!--")
@@ -462,6 +474,14 @@ def _lines(body: str, first_line: int, unclosed: list[int] | None = None):
             comment = not end
         if match := _FENCE_RE.match(line):
             fence, opened = match.group(1), number
+            marker = line[: match.start(1)]
+            column = len(marker.expandtabs(4)) if marker.strip() else 0
+            # Code may be pasted out of its column, so a fence before the next bullet still closes the block.
+            for later in lines[number - first_line + 1:]:
+                if _closes(later, fence):
+                    column = 0
+                if not column or (_indent(later) < column and _BULLET_RE.match(later)):
+                    break
         yield number, line, bool(match)
     if fence and unclosed is not None:
         unclosed.append(opened)
@@ -751,7 +771,7 @@ def read_request_list(
             continue
         columns = None
         text = line.strip()
-        indent = len(line.expandtabs(4)) - len(line.expandtabs(4).lstrip())
+        indent = _indent(line)
         heading, bullet = _HEADING_RE.match(line), _BULLET_RE.match(line)
         if heading:
             close()

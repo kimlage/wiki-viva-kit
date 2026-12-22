@@ -418,6 +418,26 @@ def test_code_and_comments_never_take_the_items_between_them(before: str, after:
     assert found.problems == []
 
 
+PAY, READ = "- **Pay.** `pay`, since 2026-03-10\n", "- **Read.** `read`, since 2026-03-10\n"
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "  - ```sh\n    echo\n", "  - ```sh\n    echo\n\n", "  1. ~~~\n     echo\n", "\t- ```sh\n\t  echo\n",
+        "  - ```sh\n    echo\n  - ```\n", "  - ```sh\n    echo\n\nSome text.\n\n",
+        # Closed, with the code or the fence out of its column.
+        "  - ```sh\n  echo\n    ```\n", "  - ```sh\n  echo\n  ```\n", "  - ```sh\n# echo\necho\n```\n", "  - ```sh\n    echo\n```\n",
+    ],
+)
+def test_a_code_block_of_a_bullet_ends_with_the_bullet(block: str) -> None:
+    first = f"- **First.** `first`, since 2026-03-10\n{block}"
+    closed = "  - ```sh\n    echo\n    ```\n"
+    for body in (f"{first}{PAY}{READ}", f"{first}{PAY}{block}{READ}", f"{first}{PAY}{closed}{READ}"):
+        found = read(body)
+        assert ([item.code for item in found.items], found.problems) == (["first", "pay", "read"], [])
+
+
 UNREAD = {
     "en": {
         "Today – pay": ("Today", "pay"), "March 20: pay": ("March 20", "pay"), "Tonight · pay": ("Tonight", "pay"),
