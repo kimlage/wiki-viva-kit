@@ -142,6 +142,26 @@ def test_configured_owner_separates_people(tmp_path: Path) -> None:
     assert [(row["page_id"], row["owner"]) for row in payload["work"]] == [("action-of-lee", "Lee Moss")]
 
 
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_work_that_is_due_is_said_in_the_short_list(tmp_path: Path, language: str) -> None:
+    wiki = Wiki(tmp_path, language, owner_refs=["person-dana"])
+    wiki.requests()
+    # A person without a name is the owner; anybody else keeps the work.
+    wiki.action("nameless", action_state="open", owner_ref="", due_at="2026-03-18")
+    wiki.action("nobody", action_state="open", owner_kind="unassigned", owner_ref="", due_at="2026-03-18")
+    wiki.action("agent", action_state="in_progress", owner_kind="agent", owner_ref="agent-kiln", due_at="2026-03-17T10:00:00-05:00")
+    wiki.action("later", action_state="open", owner_kind="unassigned", owner_ref="", due_at="2026-03-19")
+    payload = wiki.today()
+    assert payload["front"] == ["action-nameless"]
+    assert [row["page_id"] for row in payload["work"]] == ["action-agent", "action-nobody", "action-later"]
+    said = {
+        "en": "Work in progress, overdue or due today", "es": "Trabajo en curso que ya venció o vence hoy",
+        "pt": "Trabalho em andamento que já venceu ou vence hoje",
+    }[language]
+    assert f"{said}: [Agent]({WEB}/home/actions/agent.md) · [Nobody]({WEB}/home/actions/nobody.md)." in render_list(payload)
+    assert said not in render_all(payload)  # there the work has its own band
+
+
 @pytest.mark.parametrize(
     ("link_base", "address"),
     [

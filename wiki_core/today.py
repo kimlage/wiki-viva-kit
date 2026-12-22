@@ -416,8 +416,9 @@ class _Today:
         """Whether an action is a request, and not only work in progress."""
         if action.state == "waiting_human" or action.text("waiting_on") or self.snoozed(action):
             return True
-        if self.settings["owner_refs"]:
+        if self.settings["owner_refs"] and action.text("owner_ref"):
             return bool(action.due) and self.is_owner(action.text("owner_ref"), action.path)
+        # A person without a name is the owner, or nobody would see the date.
         return bool(action.due) and action.text("owner_kind") == "human"
 
     # -- lists -----------------------------------------------------------------

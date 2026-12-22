@@ -45,7 +45,11 @@ An unknown key is an error. The output is in the `language` of the wiki.
 - **Waits for someone else:** `waiting_on` names another person. It comes to the
   front only on its date, which is the day to chase the answer.
 - **Snoozed:** `snoozed_until` is after today.
-- **Work in progress:** every other active action, with its next step.
+- **Work in progress:** every other active action, with its next step. The last
+  line of the short list links what is overdue or due today.
+
+An action of a person (`owner_kind: human`) with an empty `owner_ref` is the
+owner's, because nobody else would see its date.
 
 A list line whose `Verify` or `Resolve` link points to an action page, by its
 path or by its full address, or whose code is the `page_id` of one, is that

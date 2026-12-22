@@ -48,6 +48,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "unread_one": "1 line could not be read and may be missing here.",
         "unread_many": "{count} lines could not be read and may be missing here.",
         "unread_rest": "Part of a list could not be read, and requests may be missing here.",
+        "work_due": "Work in progress, overdue or due today: {titles}.",
         "content": "Content read up to {day}.",
         "behind_one": "1 approved change is still missing here.",
         "behind_many": "{count} approved changes are still missing here.",
@@ -156,6 +157,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "unread_one": "1 línea no se pudo leer y puede faltar aquí.",
         "unread_many": "{count} líneas no se pudieron leer y pueden faltar aquí.",
         "unread_rest": "No se pudo leer una parte de una lista, y aquí pueden faltar asuntos.",
+        "work_due": "Trabajo en curso que ya venció o vence hoy: {titles}.",
         "content": "Contenido leído hasta {day}.",
         "behind_one": "Aquí falta 1 cambio ya aprobado.",
         "behind_many": "Aquí faltan {count} cambios ya aprobados.",
@@ -265,6 +267,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "unread_one": "1 linha não pôde ser lida e pode faltar aqui.",
         "unread_many": "{count} linhas não puderam ser lidas e podem faltar aqui.",
         "unread_rest": "Uma parte de uma lista não pôde ser lida, e aqui podem faltar itens.",
+        "work_due": "Trabalho em andamento que já venceu ou vence hoje: {titles}.",
         "content": "Conteúdo lido até {day}.",
         "behind_one": "Falta aqui 1 mudança já aprovada.",
         "behind_many": "Faltam aqui {count} mudanças já aprovadas.",
@@ -477,6 +480,9 @@ class _Writer:
         ]
         if snoozed_due:
             said.append(strings["snoozed_due"].format(codes=_codes(snoozed_due)))
+        work_due = [row for row in payload["work"] if (row["due"] or "9999") < f"{payload['today']}T24"]
+        if short and work_due:
+            said.append(strings["work_due"].format(titles=" · ".join(_link(row["title"], row["url"]) for row in work_due)))
         to_check = [item["code"] for item in payload["items"] if item["due"]["unreadable"]]
         if to_check:
             said.append(strings["date_to_check"].format(codes=_codes(to_check)))
