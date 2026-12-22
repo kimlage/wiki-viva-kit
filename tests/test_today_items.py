@@ -166,6 +166,41 @@ def test_text_labels_and_links_of_an_item(language, title, text, own_label, answ
     assert [link.href for link in items["beds"].links] == ["garden.md"]
 
 
+@pytest.mark.parametrize(
+    ("language", "resolve", "verify"),
+    [("en", "Resolve, on this computer", "Verify, by phone"), ("es", "Resolver, en este equipo", "Comprobar, por teléfono"),
+     ("pt", "Resolver, no Mac", "Conferir, por telefone")],
+)
+def test_the_label_of_a_link_may_go_on_after_a_comma(language: str, resolve: str, verify: str) -> None:
+    since = "since" if language == "en" else "desde"
+    found = read(f"- **Violin.** Text. [{resolve}](file:///tmp/violin.html) · [{verify}](tel:+15550100) · `violin`, {since} 2026-03-10\n", language)
+    [item] = found.items
+    assert found.problems == [] and item.text == "Text." and item.links == []
+    assert (item.resolve.label, item.verify.label) == (resolve, verify)
+
+
+@pytest.mark.parametrize(
+    ("language", "written", "reported"),
+    [
+        ("en", "[Resolve on this computer](a.md) ·", ["Resolve on this computer"]),
+        ("en", "See [verify the receipt](a.md) first.", ["verify the receipt"]),
+        ("es", "[Resolver (en este equipo)](a.md) ·", ["Resolver (en este equipo)"]),
+        ("pt", "[Conferir no Mac](a.md) ·", ["Conferir no Mac"]),
+        # Only one link is the place to resolve it.
+        ("pt", "[Resolver](a.md) · [Resolver](b.md) ·", ["Resolver"]),
+        ("en", "[Check-in at the hotel](a.md) and [Resolved in March](b.md) ·", []),
+    ],
+)
+def test_a_link_that_seems_a_role_and_is_not_read_as_one_is_reported(language: str, written: str, reported: list[str]) -> None:
+    since = "since" if language == "en" else "desde"
+    found = read(f"# Requests\n\n- **Violin.** {written} `violin`, {since} 2026-03-10\n", language, first_line=8)
+    assert [(problem.code, problem.line, problem.excerpt) for problem in found.problems] == [
+        ("unread_role", 10, label) for label in reported
+    ]
+    # It stays among the links of the item.
+    assert set(reported) <= {link.label for link in found.items[0].links}
+
+
 # --- cards --------------------------------------------------------------------
 
 CARDS = {

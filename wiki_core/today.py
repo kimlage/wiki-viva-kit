@@ -30,8 +30,8 @@ from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, unquote
 from wiki_core.paths import WikiPaths
 from wiki_core.today_dates import Moment, UnreadableDate, in_zone, long_day_label, moment_label, normalized, read_field
 from wiki_core.today_items import (
-    CARD_HEADINGS, Card, Link, ListItem, Masked, first_sentences, plain_text, read_card_section, read_request_list,
-    rewrite_links,
+    CARD_HEADINGS, Card, Link, ListItem, Masked, first_sentences, own_label, plain_text, read_card_section,
+    read_request_list, rewrite_links,
 )
 from wiki_core.today_text import today_strings
 from wiki_core.traversal import wiki_markdown_files
@@ -540,7 +540,7 @@ class _Today:
         """``Resolve`` in the owner's language; ``Resolve: chat with the shop`` as it was written."""
         if link is None:
             return None
-        return {"label": link.label if ":" in link.label else default, "url": self.addresses.absolute(link.href, page)}
+        return {"label": link.label if own_label(link) else default, "url": self.addresses.absolute(link.href, page)}
 
     def _resolve_ref(self, action: _Action) -> dict[str, Any] | None:
         """``resolve_ref`` is a link, a phone number, a page or a short text."""

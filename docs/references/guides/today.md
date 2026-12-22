@@ -70,7 +70,9 @@ All four are optional.
 
 A list page is any page named in `today.lists`. Each request is one bullet: the
 date and the title in bold, a text, where to resolve it, where to verify it, its
-code and the day it was opened. Only the title and the code are required.
+code and the day it was opened. Only the title and the code are required. The
+label of a link may say more after a colon or a comma: `[Resolve: chat with the
+workshop](…)`.
 
 ```markdown en
 ## With a date
@@ -179,7 +181,8 @@ a closed row or a card line that could not be read, an item without a code or
 with a repeated one, a list page or an action that could not be read, an action
 in `waiting_human` that is nowhere, and text that looks like an access secret,
 which is hidden. The rest is advice: two dates that disagree, an action still
-active after its date, or an item due within ten days without a complete card.
+active after its date, a second `Resolve` link or one that could not be read, or
+an item due within ten days without a complete card.
 In the payload each warning has a `severity`, `error` or `warning`.
 
 ## The payload

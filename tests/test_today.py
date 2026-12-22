@@ -637,6 +637,21 @@ def test_the_check_warns_about_what_is_close_and_not_prepared(wiki: Wiki) -> Non
     assert text.splitlines()[-1] == "6 items and 2 active actions read without errors. Warnings: 4."
 
 
+def test_a_resolve_link_keeps_its_own_words_and_one_that_is_not_read_is_advice(wiki: Wiki) -> None:
+    wiki.requests(
+        line("Read the draft", "draft", "", "[Resolve, on this computer](file:///tmp/draft.html) ·"),
+        line("Paint", "paint", "", "[Resolve](https://example.org/paint) ·"),
+        line("Violin", "violin", "", "[Resolve by phone](tel:+15550100) ·"),
+    )
+    payload = wiki.today()
+    assert [item["resolve"] and item["resolve"]["label"] for item in payload["items"]] == ["Resolve", "Resolve, on this computer", None]
+    assert "[Resolve, on this computer](file:///tmp/draft.html) · " in render_list(payload)
+    text, passed = render_check(payload)
+    assert passed and text.splitlines()[0] == (
+        "WARNING memories/home/requests.md:9: this link starts as Resolve or Verify and is not read as one: Resolve by phone"
+    )
+
+
 def test_an_access_secret_stays_in_its_page(wiki: Wiki) -> None:
     secret = "AKIA" + "ABCDEFGHIJKLMNOP"
     wiki.requests(line("Rotate the key", "rotate", "", f"The old one is {secret}. [Resolve](https://example.org/?k={secret}) ·"))

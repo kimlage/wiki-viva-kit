@@ -32,7 +32,9 @@ _TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 # Everything below is what an author writes; every language is always accepted.
 _RESOLVE = r"(?:Resolve|Resolver)"
 _VERIFY = r"(?:Verify|Check|Verificar|Conferir|Comprobar)"
-_ROLE_RE = re.compile(rf"^(?:(?P<resolve>{_RESOLVE})|(?P<verify>{_VERIFY}))(?:\s*:\s*\S.*)?$")
+# "Resolve", "Resolve: chat with the shop" or "Resolve, on this computer".
+_ROLE_RE = re.compile(rf"^(?:(?P<resolve>{_RESOLVE})|(?P<verify>{_VERIFY}))(?P<own>\s*[:,]\s*\S.*)?$")
+_ROLE_WORD_RE = re.compile(rf"^(?:{_RESOLVE}|{_VERIFY})(?![\w-])", re.IGNORECASE)
 _TEXT_RESOLVE_RE = re.compile(
     rf"(?:^|(?<=[.!?…»”)\]\ue000-\uf8ff]\s))(?P<label>{_RESOLVE})\s*:\s+(?P<how>\S.*)$"
 )
@@ -189,6 +191,12 @@ class Masked:
     def code(self, token: str) -> str | None:
         value = self[token]["code"]
         return value.strip() if value and _CODE_RE.fullmatch(value.strip()) else None
+
+
+def own_label(link: Link) -> bool:
+    """Whether a Resolve or Verify link says more than that word."""
+    role = _ROLE_RE.match(link.label)
+    return bool(role and role["own"])
 
 
 def plain_text(markdown: str) -> str:
@@ -554,7 +562,7 @@ class _Reader:
                 text = text[: last.start()]
                 continue
             if last and text[: last.start()].endswith("· ") and (link := masked.link(last["token"])):
-                item.links.append(link)
+                self._other_link(item, link)
                 text = text[: last.start()]
                 continue
             break
@@ -571,8 +579,14 @@ class _Reader:
                 break
         for token in re.findall(_TOKEN, text):
             if not self._role(item, token, masked) and (link := masked.link(token)):
-                item.links.append(link)
+                self._other_link(item, link)
         return masked.restore(text)
+
+    def _other_link(self, item: ListItem, link: Link) -> None:
+        """A link of the text. One that seems to be a Resolve or Verify is reported, or nobody would miss it."""
+        item.links.append(link)
+        if _ROLE_WORD_RE.match(link.label):
+            self.problem("unread_role", item.line, link.label)
 
     def _take_code(self, item: ListItem, match: re.Match[str], masked: Masked) -> None:
         item.code = masked.code(match["token"]) or ""
