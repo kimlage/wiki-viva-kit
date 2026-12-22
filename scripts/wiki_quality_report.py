@@ -17,7 +17,7 @@ sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
 from wiki_core.config import load_config
-from wiki_core.quality import build_quality_report, render_markdown
+from wiki_core.quality import QUALITY_LIMITS, build_quality_report, quality_limit, render_markdown
 
 # Versioned ratchet baseline (committed). Holds the agreed ceiling for every
 # defect counter; the --ratchet gate fails if the current report regresses past
@@ -239,99 +239,34 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     if args.check:
-        bad = int(report["summary"]["bad_repetition_blocks"])
-        low_density = int(report["summary"]["low_information_density_pages"])
-        missing_exemption_reason = int(
-            report["summary"].get("quality_exemption_missing_reason", 0)
-        )
+        overrides = {
+            "bad_repetition_blocks": args.max_bad_repetition,
+            "low_information_density_pages": args.max_low_density,
+            "relation_pages_without_parent": args.max_relation_pages_without_parent,
+            "responsibilities_without_action": args.max_responsibilities_without_action,
+            "contexts_without_role": args.max_contexts_without_role,
+            "orphan_actions": args.max_orphan_actions,
+            "role_responsibility_edge_mismatch": args.max_role_responsibility_mismatch,
+        }
+        names = {"bad_repetition_blocks": "max_bad_repetition", "low_information_density_pages": "max_low_density"}
         try:
-            max_bad_repetition = int(
-                args.max_bad_repetition
-                if args.max_bad_repetition is not None
-                else config.audit.get("quality_max_bad_repetition", 0)
-            )
-            max_low_density = int(
-                args.max_low_density
-                if args.max_low_density is not None
-                else config.audit.get("quality_max_low_density", 0)
-            )
-        except (TypeError, ValueError):
-            print(
-                "wiki_quality_report: invalid quality threshold in args/config",
-                file=sys.stderr,
-            )
+            for metric in names:
+                quality_limit(config, metric, overrides[metric])
+        except ValueError:
+            print("wiki_quality_report: invalid quality threshold in args/config", file=sys.stderr)
             return 2
-        if bad > max_bad_repetition:
-            print(
-                f"wiki_quality_report: bad_repetition_blocks={bad} "
-                f"> max_bad_repetition={max_bad_repetition}",
-                file=sys.stderr,
-            )
-            return 1
-        if low_density > max_low_density:
-            print(
-                f"wiki_quality_report: low_information_density_pages={low_density} "
-                f"> max_low_density={max_low_density}",
-                file=sys.stderr,
-            )
-            return 1
-        if missing_exemption_reason:
-            print(
-                "wiki_quality_report: "
-                f"quality_exemption_missing_reason={missing_exemption_reason}",
-                file=sys.stderr,
-            )
-            return 1
-
-        # Operational model coverage (Fase 5). Telemetry-first: the default
-        # threshold is unlimited (None) so the gate only bites once a repo opts
-        # in via args or audit.quality_max_* config. Loose by design.
-        coverage_gates = (
-            (
-                "relation_pages_without_parent",
-                args.max_relation_pages_without_parent,
-                "quality_max_relation_pages_without_parent",
-            ),
-            (
-                "responsibilities_without_action",
-                args.max_responsibilities_without_action,
-                "quality_max_responsibilities_without_action",
-            ),
-            (
-                "contexts_without_role",
-                args.max_contexts_without_role,
-                "quality_max_contexts_without_role",
-            ),
-            (
-                "orphan_actions",
-                args.max_orphan_actions,
-                "quality_max_orphan_actions",
-            ),
-            (
-                "role_responsibility_edge_mismatch",
-                args.max_role_responsibility_mismatch,
-                "quality_max_role_responsibility_mismatch",
-            ),
-        )
-        for metric, arg_value, config_key in coverage_gates:
-            raw_max = arg_value if arg_value is not None else config.audit.get(config_key)
-            if raw_max is None:
-                continue
+        for metric in QUALITY_LIMITS:
             try:
-                threshold = int(raw_max)
-            except (TypeError, ValueError):
-                print(
-                    f"wiki_quality_report: invalid threshold for {metric} in args/config",
-                    file=sys.stderr,
-                )
+                limit = quality_limit(config, metric, overrides.get(metric))
+            except ValueError:
+                print(f"wiki_quality_report: invalid threshold for {metric} in args/config", file=sys.stderr)
                 return 2
-            count = int(report["summary"][metric])
-            if count > threshold:
-                print(
-                    f"wiki_quality_report: {metric}={count} > max={threshold}",
-                    file=sys.stderr,
-                )
-                return 1
+            count = int(report["summary"].get(metric, 0))
+            if limit is None or count <= limit:
+                continue
+            exceeded = f" > {names.get(metric, 'max')}={limit}" if QUALITY_LIMITS[metric][0] else ""
+            print(f"wiki_quality_report: {metric}={count}{exceeded}", file=sys.stderr)
+            return 1
     return 0
 
 

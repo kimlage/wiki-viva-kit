@@ -374,6 +374,34 @@ def operational_coverage(
 
 
 def build_quality_report(
+# The counters that a wiki may limit: the key of ``audit`` that holds the limit,
+# and the limit without it. ``None`` means that the counter is only reported.
+QUALITY_LIMITS: dict[str, tuple[str | None, int | None]] = {
+    "bad_repetition_blocks": ("quality_max_bad_repetition", 0),
+    "low_information_density_pages": ("quality_max_low_density", 0),
+    "quality_exemption_missing_reason": (None, 0),
+    # Operational model coverage (Fase 5). Telemetry first: it only bites once a
+    # repository opts in. Loose by design.
+    "relation_pages_without_parent": ("quality_max_relation_pages_without_parent", None),
+    "responsibilities_without_action": ("quality_max_responsibilities_without_action", None),
+    "contexts_without_role": ("quality_max_contexts_without_role", None),
+    "orphan_actions": ("quality_max_orphan_actions", None),
+    "role_responsibility_edge_mismatch": ("quality_max_role_responsibility_mismatch", None),
+}
+
+
+def quality_limit(config: WikiConfig, metric: str, override: int | None = None) -> int | None:
+    """The highest accepted count, or ``None`` without a limit; ``ValueError`` when it is not a number."""
+    key, default = QUALITY_LIMITS[metric]
+    limit = override if override is not None else config.audit.get(key, default) if key else default
+    if limit is None and default is None:
+        return None
+    try:
+        return int(limit)
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid quality limit for {metric}") from None
+
+
     root: Path, config: WikiConfig, *, graph: PageGraph | None = None,
 ) -> dict[str, Any]:
     paths = WikiPaths(root, config)
