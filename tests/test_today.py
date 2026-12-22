@@ -538,7 +538,7 @@ def test_a_folder_behind_the_approved_branch_says_so(tmp_path: Path) -> None:
     assert repository_facts(tmp_path).behind == 2 and repository_facts(tmp_path, "refs/remotes/origin/main").behind == 0
     payload = wiki.today(repository=None)
     assert payload["content"]["behind"] == 2
-    assert "This folder still lacks 2 approved changes. Answer with the code." in render_list(payload)
+    assert "2 approved changes are still missing here. Answer with the code." in render_list(payload)
     assert "lacks" not in render_list(wiki.today())
 
 
@@ -904,6 +904,39 @@ def test_command_outputs_and_exit_codes(wiki: Wiki, capsys: pytest.CaptureFixtur
     assert run(wiki, capsys, "--check")[0] == 0
     wiki.requests(line("Paint", "paint"), line("Violin", "paint"))
     assert run(wiki, capsys, "--check")[0] == 1
+
+
+def test_the_command_reads_a_revision_and_not_the_files(wiki: Wiki, capsys: pytest.CaptureFixture[str]) -> None:
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgSign=false", *args],
+            cwd=wiki.root, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "--quiet", "--initial-branch=main")
+    git("remote", "add", "origin", "https://github.com/example/wiki.git")
+    wiki.requests(line("Approved", "approved", "2026-03-18"))
+    git("add", ".")
+    git("commit", "--quiet", "--message", "approved")
+    git("update-ref", "refs/remotes/origin/main", "main")
+    git("switch", "--quiet", "--create", "old", "main")
+    wiki.requests(line("Half done", "half-done"))
+    status = git("status", "--porcelain")
+
+    # --links comes again, because the last one counts.
+    code, out, _err = run(wiki, capsys, "--ref", "origin/main", "--links", "web")
+    assert code == 0 and "`approved`" in out and "half-done" not in out and "missing here" not in out
+    assert "](https://github.com/example/wiki/blob/main/memories/home/requests.md)" in out
+    code, out, _err = run(wiki, capsys, "--ref", "origin/main", "--links", "local")
+    assert code == 0 and f"]({wiki.root.resolve()}/memories/home/requests.md)" in out  # never the private folder
+    assert "`half-done`" in run(wiki, capsys)[1]
+    assert (git("status", "--porcelain"), git("branch", "--show-current")) == (status, "old")
+
+    code, out, _err = run(wiki, capsys, "--ref", "origin/main", "--json")
+    assert code == 0 and json.loads(out)["content"]["commit"] == git("rev-parse", "--short", "main")
+    for name in ("origin/other", ""):
+        code, out, err = run(wiki, capsys, "--ref", name)
+        assert (code, out) == (2, "") and err.startswith("ERROR: ")
 
 
 @pytest.mark.parametrize("args", [["--now", "yesterday"], ["--max-items", "0"], ["--links", "ftp"], ["--all", "--json"]])

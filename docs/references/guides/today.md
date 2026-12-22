@@ -13,10 +13,16 @@ python3 scripts/wiki_today.py --json        # the wiki_today.v1 payload
 python3 scripts/wiki_today.py --check       # reading errors, and what is still to prepare
 ```
 
-Each one accepts `--now 2026-03-18T07:00`, `--max-items 5`, `--root FOLDER` and
-`--links web|local|raw`. The exit code is 1 when `--check` finds an error and 2
-for a wrong option, a folder without a wiki, a broken configuration or an
-unknown code.
+Each one accepts `--ref origin/main`, `--now 2026-03-18T07:00`, `--max-items 5`,
+`--root FOLDER` and `--links web|local|raw`. The exit code is 1 when `--check`
+finds an error and 2 for a wrong option, a folder without a wiki, a revision
+that does not exist, a broken configuration or an unknown code.
+
+`--ref` reads a branch, tag or commit from the objects of the repository, and
+leaves its branch and files as they are. Use it when the folder may be on another
+branch or behind. It fetches nothing, so run `git fetch` first for the latest
+pages. Without it, the last line says when approved changes that are already on
+this disk are missing. The [desk](desk.md) shows the same list as a page.
 
 ## Configuration
 
@@ -203,16 +209,17 @@ obvious from the names:
 - `counts.opens_today` counts the ranges that open today, which are not in
   `counts.due_today`.
 - `content.behind` counts the commits of the approved branch that are on this
-  disk and not in the folder. The last line of the list says so.
+  disk and not in what was read. The last line of the list says so.
 - `last_read` of a source comes only from a recorded reading. A page that was
   edited, generated or tried without success does not count.
 
-A service that shows another revision exports it to a folder and passes
-`repository_facts(clone, ref)`, so the commit and the page links stay right.
+`build_revision_today` returns the same for a `RevisionFolder`, which is how
+`--ref` works here and in the desk. The commit and the links are those of the
+repository, never of the private folder.
 
 ## Adopting it
 
-The sync brings the command and this guide. Each wiki adds its own part:
+The sync brings the commands, the desk and the guides. Each wiki adds its own part:
 
 1. the `today` section of `wiki.config.yaml`, with the list pages in `lists`;
 2. the fields of the `action` type in `wiki.page-types.yaml`, before using them:

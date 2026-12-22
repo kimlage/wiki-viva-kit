@@ -14,6 +14,7 @@ import os
 import posixpath
 import re
 import subprocess
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -28,6 +29,7 @@ from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.freshness import parse_updated_date
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, unquote
 from wiki_core.paths import WikiPaths
+from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today_dates import Moment, UnreadableDate, in_zone, long_day_label, moment_label, normalized, read_field
 from wiki_core.today_items import (
     CARD_HEADINGS, Card, Link, ListItem, Masked, first_sentences, own_label, plain_text, read_card_section,
@@ -67,8 +69,8 @@ _HEADING_RE = re.compile(r"#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*")
 class RepositoryFacts:
     """Commit and addresses of the content.
 
-    A caller that reads an exported revision passes the facts of the repository
-    it was exported from; the folder itself knows neither.
+    The folder of a revision knows neither, so ``build_revision_today`` passes the
+    facts of the repository it came from.
     """
 
     page_base: str = ""  # such as https://github.com/<owner>/<repository>/blob/main
@@ -915,7 +917,7 @@ def build_today(
     now: dt.datetime | None = None,
     max_items: int | None = None,
     links: str = "web",
-    repository: RepositoryFacts | None = None,
+    repository: RepositoryFacts | Callable[[], RepositoryFacts] | None = None,
     with_sources: bool = True,
 ) -> dict[str, Any]:
     """The ``wiki_today.v1`` payload of one content folder. Reads files and writes nothing.
@@ -926,6 +928,12 @@ def build_today(
     root = Path(root).resolve()
     # Git answers while the configuration and the pages are being read.
     with ThreadPoolExecutor(max_workers=1) as pool:
-        facts = pool.submit(lambda: repository or repository_facts(root))
+        facts = pool.submit(repository if callable(repository) else lambda: repository or repository_facts(root))
         reader = _Today(root, config or load_config(root), now=now, max_items=max_items, links=links, facts=facts)
         return reader.build(with_sources=with_sources)
+
+
+def build_revision_today(revision: RevisionFolder, **options: Any) -> dict[str, Any]:
+    """The same payload for a branch, a tag or a commit, whatever the files of the repository are now."""
+    folder, commit = revision.refresh(), revision.commit
+    return build_today(folder, repository=lambda: repository_facts(revision.root, commit), **options)

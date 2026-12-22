@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from wiki_core.revision_folder import RevisionFolder
+from wiki_core.today import build_revision_today, build_today
 
 APP = Path(__file__).resolve().parents[2] / "apps" / "wiki-desk"
 DEFAULT_PORT = 8766
@@ -76,12 +77,6 @@ def file_reader(path: Path) -> Reader:
 
 def wiki_reader(root: Path, revision: RevisionFolder | None = None) -> Reader:
     """Read the files in ``root`` or the pages of one revision of its repository."""
-    try:
-        from wiki_core.today import build_today, repository_facts
-    except ModuleNotFoundError as error:
-        if error.name != "wiki_core.today":
-            raise
-        raise DeskError("this version of the kit does not build the list of the day; use --data FILE") from None
     if revision is None:
         return lambda: build_today(root)
     revision.refresh()  # a wrong name stops here, and the first request does not wait for the pages
@@ -89,8 +84,7 @@ def wiki_reader(root: Path, revision: RevisionFolder | None = None) -> Reader:
 
     def read() -> dict[str, Any]:
         with lock:
-            folder = revision.refresh()
-            return build_today(folder, repository=repository_facts(root, revision.commit))
+            return build_revision_today(revision)
 
     return read
 
@@ -228,12 +222,12 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         description="Open the list of the day as a local, read-only page. It listens on 127.0.0.1 and writes nothing.",
     )
     parser.add_argument("--root", type=Path, default=root or Path.cwd(), help="content folder with a wiki.config.yaml")
-    parser.add_argument("--ref", default="", help="Git revision to read instead of the files, such as origin/main")
+    parser.add_argument("--ref", metavar="REF", help="Git revision to read instead of the files, such as origin/main")
     parser.add_argument("--data", type=Path, metavar="FILE", help="show a ready wiki_today.v1 file instead of a wiki")
     parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help=f"port of the page (default: {DEFAULT_PORT})")
     parser.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
     args = parser.parse_args(argv)
-    if args.data and args.ref:
+    if args.data and args.ref is not None:
         parser.error("--data is a ready file, and --ref reads a wiki: use one of them")
     if args.data and not args.data.is_file():
         parser.error(f"--data is not a file: {args.data}")
@@ -244,7 +238,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     # The private folder of --ref lasts as long as the command, also when the system tells it to stop.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
-        with RevisionFolder(root, args.ref) if args.ref else nullcontext() as revision:
+        with nullcontext() if args.ref is None else RevisionFolder(root, args.ref) as revision:
             read = file_reader(args.data) if args.data else wiki_reader(root, revision)
             if args.export:
                 write_private(args.export.absolute(), export_page(read()))

@@ -1,10 +1,10 @@
 # Desk
 
-`scripts/wiki_desk.py` opens the list of the day (the `wiki_today.v1` payload)
-as a local page: one item at a time, with its question, why it matters now, what
-was already checked, what the agent would do and the answers. The queue is
-beside it, by date. It answers the owner who asks almost every day what is
-waiting, and wants to decide without reading a report.
+`scripts/wiki_desk.py` opens the [list of the day](today.md) as a local page:
+one item at a time, with its question, why it matters now, what was already
+checked, what the agent would do and the answers. The queue is beside it, by
+date. It answers the owner who asks almost every day what is waiting, and wants
+to decide without reading a report.
 
 ```bash
 python3 scripts/wiki_desk.py --ref origin/main    # the approved pages
@@ -13,7 +13,8 @@ python3 scripts/wiki_desk.py --ref origin/main --export desk.html   # one file
 ```
 
 Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
-and `--data FILE` shows a ready payload. The page is in the `language` of the wiki.
+and `--data FILE` shows a saved `wiki_today.py --json`. The page is in the
+`language` of the wiki.
 
 ## It only reads
 

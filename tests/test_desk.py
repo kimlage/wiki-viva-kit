@@ -22,7 +22,8 @@ from typing import Any
 
 import pytest
 
-from wiki_core.revision_folder import RevisionError, RevisionFolder
+from wiki_core.revision_folder import RevisionFolder
+from wiki_core.today import build_today
 from wiki_core.web import desk
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -171,66 +172,6 @@ def test_a_wrong_option_stops_before_listening(options: tuple[str, ...], capsys:
     with pytest.raises(SystemExit) as stopped:
         desk.main(list(options))
     assert stopped.value.code == 2 and "error:" in capsys.readouterr().err
-
-
-# --- the wiki and its revisions -----------------------------------------------
-
-
-def _wiki(root: Path) -> Path:
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgSign=false",
-                        *args], cwd=root, check=True, capture_output=True)
-
-    root.mkdir()
-    git("init", "--quiet", "--initial-branch=main")
-    (root / "wiki.config.yaml").write_text("repo_id: example\n", encoding="utf-8")
-    (root / "memories").mkdir()
-    (root / "memories/index.md").write_text("approved\n", encoding="utf-8")
-    git("add", ".")
-    git("commit", "--quiet", "--message", "first")
-    git("switch", "--quiet", "--create", "draft")
-    (root / "memories/index.md").write_text("draft\n", encoding="utf-8")
-    git("commit", "--quiet", "--all", "--message", "second")
-    return root
-
-
-def _fake_builder(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, str]]:
-    """Stand in for the reader of the day, which has its own tests."""
-    asked: list[tuple[Path, str]] = []
-
-    def repository_facts(root: Path, ref: str = "HEAD") -> str:
-        asked.append((root, ref))
-        return ref
-
-    def build_today(root: Path, *, repository: str = "") -> dict[str, Any]:
-        text = (root / "memories/index.md").read_text(encoding="utf-8").strip()
-        return {"schema_version": "wiki_today.v1", "items": [{"code": text}], "content": {"commit": repository}}
-
-    monkeypatch.setitem(sys.modules, "wiki_core.today", SimpleNamespace(build_today=build_today, repository_facts=repository_facts))
-    return asked
-
-
-def test_the_files_of_the_folder_or_the_pages_of_a_revision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    asked, root = _fake_builder(monkeypatch), _wiki(tmp_path / "wiki")
-    (root / "memories/index.md").write_text("not committed\n", encoding="utf-8")
-    assert desk.wiki_reader(root)()["items"] == [{"code": "not committed"}]
-    with RevisionFolder(root, "main") as revision:
-        read = desk.wiki_reader(root, revision)
-        first = read(), revision.commit
-        subprocess.run(["git", "branch", "--force", "main", "draft"], cwd=root, check=True, capture_output=True)
-        second = read(), revision.commit
-    assert [(day["items"], day["content"]["commit"]) for day, _ in (first, second)] == [
-        ([{"code": "approved"}], first[1]), ([{"code": "draft"}], second[1]),
-    ]
-    assert asked == [(root, first[1]), (root, second[1])]  # about the repository, and not about the private folder
-    assert (root / "memories/index.md").read_text(encoding="utf-8") == "not committed\n"
-
-
-def test_a_revision_that_does_not_exist_stops_the_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake_builder(monkeypatch)
-    root = _wiki(tmp_path / "wiki")
-    with RevisionFolder(root, "origin/main") as revision, pytest.raises(RevisionError, match="origin/main is not a revision"):
-        desk.wiki_reader(root, revision)
 
 
 # --- one file with everything inside ------------------------------------------
@@ -425,7 +366,6 @@ def _fields(value: Any, name: str = "") -> set[str]:
 
 @pytest.fixture
 def real_wiki(tmp_path: Path) -> Path:
-    pytest.importorskip("wiki_core.today")
     for path, text in REAL_WIKI.items():
         target = tmp_path / "wiki" / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -434,27 +374,63 @@ def real_wiki(tmp_path: Path) -> Path:
 
 
 def test_the_example_has_the_fields_that_the_reader_of_the_day_writes(real_wiki: Path) -> None:
-    from wiki_core.today import build_today
-
     day = build_today(real_wiki, now=datetime.datetime(2026, 3, 18, 7))
     assert _fields(desk.file_reader(EXAMPLE)()) == _fields(day)
 
 
-def test_the_list_of_a_revision_is_about_the_repository(real_wiki: Path) -> None:
-    def git(*args: str) -> str:
-        return subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgSign=false",
-                               *args], cwd=real_wiki, check=True, capture_output=True, text=True).stdout.strip()
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgSign=false",
+                           *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
 
-    git("init", "--quiet", "--initial-branch=main")
-    git("remote", "add", "origin", "https://github.com/example/wiki.git")
-    git("add", ".")
-    git("commit", "--quiet", "--message", "first")
-    (real_wiki / "memories/home/requests.md").write_text("---\npage_type: context_note\n---\n", encoding="utf-8")
-    with RevisionFolder(real_wiki, "main") as revision, _serving(desk.wiki_reader(real_wiki, revision)) as server:
+
+@pytest.fixture
+def repository(real_wiki: Path) -> Path:
+    _git(real_wiki, "init", "--quiet", "--initial-branch=main")
+    _git(real_wiki, "remote", "add", "origin", "https://github.com/example/wiki.git")
+    _git(real_wiki, "add", ".")
+    _git(real_wiki, "commit", "--quiet", "--message", "first")
+    return real_wiki
+
+
+def test_the_files_of_the_folder_or_the_pages_of_a_revision(repository: Path) -> None:
+    def codes(read: desk.Reader) -> set[str]:
+        return {item["code"] for item in read()["items"]}
+
+    requests = repository / "memories/home/requests.md"
+    approved = requests.read_text(encoding="utf-8")
+    requests.write_text(approved.replace("`paid-plan`", "`another-plan`"), encoding="utf-8")
+    with RevisionFolder(repository, "main") as revision:
+        read = desk.wiki_reader(repository, revision)
+        assert "paid-plan" in codes(read) and "another-plan" in codes(desk.wiki_reader(repository))
+        # A new commit of the branch is in the next reading, without starting the service again.
+        _git(repository, "commit", "--quiet", "--all", "--message", "second")
+        assert "another-plan" in codes(read) and read()["content"]["commit"] == _git(repository, "rev-parse", "--short", "main")
+
+
+def test_the_list_of_a_revision_is_about_the_repository(repository: Path) -> None:
+    (repository / "memories/home/requests.md").write_text("---\npage_type: context_note\n---\n", encoding="utf-8")
+    with RevisionFolder(repository, "main") as revision, _serving(desk.wiki_reader(repository, revision)) as server:
         reply = _ask(server, "/today.json")
         folder = str(revision.path)
     day = json.loads(reply.body)
     assert reply.status == 200 and {"paid-plan", "action-permit"} <= {item["code"] for item in day["items"]}
-    assert day["content"]["commit"] == git("rev-parse", "--short", "main")
+    assert day["content"]["commit"] == _git(repository, "rev-parse", "--short", "main")
     assert day["items"][0]["page"]["url"].startswith("https://github.com/example/wiki/blob/main/memories/home/requests.md")
     assert folder.encode() not in reply.body
+
+
+@pytest.mark.parametrize("ref", ["origin/main", ""])
+def test_a_revision_that_does_not_exist_stops_the_start(repository: Path, ref: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert desk.main(["--root", str(repository), "--ref", ref, "--port", "1"]) == 2
+    assert capsys.readouterr().err.startswith("ERROR: ")
+
+
+def test_the_desk_and_the_command_show_the_same_list(repository: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts import wiki_today
+
+    target = tmp_path / "desk.html"
+    assert desk.main(["--root", str(repository), "--ref", "main", "--export", str(target)]) == 0
+    capsys.readouterr()
+    shown = _parts(target.read_text(encoding="utf-8"))[0]
+    assert wiki_today.main(["--root", str(repository), "--ref", "main", "--now", shown["now"], "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == shown

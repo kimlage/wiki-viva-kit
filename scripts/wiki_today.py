@@ -13,6 +13,7 @@ import datetime as dt
 import json
 import re
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 try:
@@ -20,7 +21,8 @@ try:
 except ModuleNotFoundError:  # `python3 scripts/wiki_today.py`
     from _common import ROOT
 
-from wiki_core.today import build_today  # noqa: E402
+from wiki_core.revision_folder import RevisionFolder  # noqa: E402
+from wiki_core.today import build_revision_today, build_today  # noqa: E402
 from wiki_core.today_text import render_all, render_check, render_item, render_list, today_strings  # noqa: E402
 
 
@@ -47,14 +49,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--now", type=_moment, metavar="ISO", help="moment of the list (default: now)")
     parser.add_argument("--max-items", type=_limit, metavar="N", help="size of the short list (default: today.max_items)")
     parser.add_argument("--root", type=Path, default=ROOT, help="content folder with a wiki.config.yaml")
+    parser.add_argument("--ref", metavar="REF", help="Git revision to read instead of the files, such as origin/main")
     parser.add_argument("--links", choices=("web", "local", "raw"), default="web",
                         help="page addresses: GitHub, full path on this disk, or as written")
     args = parser.parse_args(argv)
 
     if not args.root.is_dir():
         parser.error(f"--root is not a folder: {args.root}")
+    options = {"now": args.now, "max_items": args.max_items, "links": args.links, "with_sources": args.json}
     try:
-        payload = build_today(args.root, now=args.now, max_items=args.max_items, links=args.links, with_sources=args.json)
+        with nullcontext() if args.ref is None else RevisionFolder(args.root, args.ref) as revision:
+            payload = build_revision_today(revision, **options) if revision else build_today(args.root, **options)
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2

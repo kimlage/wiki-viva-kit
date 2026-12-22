@@ -3,7 +3,8 @@
 Somebody else may be working in the repository, on another branch and many
 commits behind. This reads the revision from the stored objects and leaves the
 branch, the index and the files of the repository as they are: no checkout, no
-fetch and no lock. Asked for by the desk (``scripts/wiki_desk.py --ref``).
+fetch and no lock. Asked for by the list of the day and by the desk, with
+``--ref``.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
-from wiki_core.git_env import local_git_environment, local_git_executable, local_git_tree
+from wiki_core.git_env import local_git_environment, local_git_executable
 from wiki_core.git_safety import GitSafetyError
 
 # Pages and configuration. Attachments, code and links to other files stay out.
@@ -65,12 +66,8 @@ class RevisionFolder:
         return self.path
 
     def _pages(self, commit: str) -> dict[str, str]:
-        try:
-            tree = local_git_tree(self.root, "ls-tree", "-r", "-z", commit)
-        except GitSafetyError as error:
-            raise RevisionError(f"the files of {self.ref} could not be listed") from error
         pages: dict[str, str] = {}
-        for entry in filter(None, tree.split(b"\0")):
+        for entry in filter(None, self._git("ls-tree", "-r", "-z", commit).split(b"\0")):
             facts, _, name = entry.partition(b"\t")
             mode, _kind, blob = facts.decode("ascii").split()
             path = PurePosixPath(name.decode("utf-8", "surrogateescape"))
@@ -107,7 +104,7 @@ class RevisionFolder:
             (self.path / page[0]).write_bytes(page[1])
             self._blobs[page[0]] = pages[page[0]]
 
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(write, contents))
 
     def _git(self, *args: str, data: str | None = None) -> bytes:
