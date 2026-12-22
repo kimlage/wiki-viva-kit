@@ -255,22 +255,28 @@ def test_every_text_exists_in_the_three_languages_and_is_used() -> None:
         assert re.search(rf"\b{base}\b", code) or any(key.startswith(prefix) for prefix in prefixes), f"{key} is not used"
 
 
-def test_no_text_says_that_something_was_answered_or_recorded() -> None:
+def test_only_the_lines_of_the_wiki_are_called_answered() -> None:
     claims = re.compile(r"\b(?:answered|recorded|saved|sent|done|respond[ie]d\w+|contestad\w+|gravad\w+|grabad\w+|guardad\w+|salv[ao]\w*"
                         r"|enviad\w+|registrad\w+|feit[ao]s?|hech[ao]s?)\b", re.IGNORECASE)
-    assert {key: text for key, texts in _strings().items() for text in texts if claims.search(text)} == {}
+    # These name what the wiki has. A copied answer is only copied.
+    assert {key for key, texts in _strings().items() for text in texts if claims.search(text)} == {"answered", "record_answered"}
 
 
 def test_the_example_shows_every_case() -> None:
     example = desk.file_reader(EXAMPLE)()
     items = {item["code"]: item for item in example["items"]}
-    waiting = [code for code in items if code not in {*example["with_others"], *example["snoozed"]}
-               or items[code]["due"]["bucket"] in ("overdue", "today") and code not in example["snoozed"]]
+    away = {*example["snoozed"], *example["answered"]}
+    waiting = [code for code in items if code not in {*example["with_others"], *away}
+               or items[code]["due"]["bucket"] in ("overdue", "today") and code not in away]
     counts = example["counts"]
-    assert len(items) == len(example["items"]) == 25
+    assert len(items) == len(example["items"]) == 27
     assert counts["open"] == len(waiting) and counts["front"] == len(example["front"]) == 7
     assert counts["incomplete"] == sum(not items[code]["complete"] for code in waiting)
     assert counts["snoozed"] == len(example["snoozed"]) and counts["waiting_on_others"] == len(example["with_others"])
+    assert counts["answered"] == len(example["answered"]) and counts["to_handle"] == len(example["to_handle"])
+    # An answer that waits, one that put the item off past its date, and an item that is back with what was done.
+    assert example["to_handle"] == ["museum-visit"] and [items[code]["after_due"] for code in example["answered"]] == [False, True]
+    assert [row["kind"] for row in items["photo-rights"]["history"]] == ["answered", "handled"] and "photo-rights" in example["front"]
     assert counts["work"] == len(example["work"]) and set(example["undated"]) <= set(items)
     assert {item["due"]["bucket"] for item in items.values()} == {"overdue", "today", "tomorrow", "week", "later", "undated"}
     assert {answer["asks"] for item in items.values() for answer in item["answers"]} == {None, "date", "time", "text"}
@@ -305,6 +311,8 @@ updated_at: 2026-03-18
 ## Waiting
 
 - **Wednesday, 2026-03-18, 17:40 · Paid plan.** It renews by itself, see [prices](https://example.org/prices). [Resolve](https://example.org/plan) · [Verify](sources/mail.md) · `paid-plan`, since 2026-03-10
+  - **Answered:** «ask for the price first» (2026-03-17, 18:05, on the desk)
+  - **Handled:** The price goes up. (2026-03-17, 19:40, [prices](https://example.org/prices))
   - **Question:** Keep the paid plan or go back to the free one?
   - **Why now:** It renews at that time for $40.
   - **Already checked:** 3 of 12 months used. (2026-03-18, 09:10, [usage](https://example.org/usage))

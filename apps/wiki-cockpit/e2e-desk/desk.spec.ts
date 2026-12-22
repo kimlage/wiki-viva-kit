@@ -78,7 +78,7 @@ test("opens on the first item, says that it only reads and dates the content", a
   await expect(page.locator("#card")).toContainText(item("kiln-inspection").recommendation);
   await expect(page.locator("#card [data-do^='answer:']")).toHaveCount(3);
   await expect(page.locator("#card [data-main]").first()).toHaveAttribute("href", "https://example.org/inspections");
-  if (isPhone(page)) await page.locator("#card .fold").click();
+  if (isPhone(page)) await page.locator("#card .checked summary").click();
   await expect(page.locator(".checked li")).toHaveCount(3);
   await expect(page.locator(".checked li").first()).toBeVisible();
 });
@@ -87,7 +87,7 @@ test("nothing is wider than the window", async ({ desk }) => {
   const page = await desk("/", (day) => {
     find(day, "storage-key").title = "Renew the storage key, tell the neighbours of the studio and then ask for the two copies that never came back";
   });
-  for (const width of widths(page)) for (const address of ["", "all", "work", "sources", "item/garden-permit", "item/archive-shelves", "item/lease-renewal", "item/van-insurance"]) {
+  for (const width of widths(page)) for (const address of ["", "all", "work", "sources", "item/photo-rights", "item/winter-coats", "item/garden-permit", "item/archive-shelves", "item/lease-renewal", "item/van-insurance"]) {
     await page.setViewportSize({ ...page.viewportSize()!, width });
     await page.goto(`/#/${address}`);
     for (const summary of await page.locator("#card summary").all()) await summary.click();
@@ -109,14 +109,14 @@ test("a tapped answer is copied and marked on this device, and the mark can be r
   await expect(page.locator("#notice")).toContainText("kiln-inspection: Book tomorrow");
   await expect(page.locator("#notice")).toContainText("Copied. Now paste it in the conversation.");
   await expect(page.locator("#card-title")).toHaveText(headline("storage-key"));
-  await expect(stop).toHaveAttribute("aria-label", "Book the kiln inspection. Was due on Monday, March 16 · copied at 07:12");
+  await expect(stop).toHaveAttribute("aria-label", "Book the kiln inspection. Was due on Monday, March 16 · copied 07:12");
   // The mark never takes the place of the deadline.
   if (!isPhone(page)) await expect(stop.locator(".when").first()).toHaveText(isWide(page) ? "Was due on Monday, March 16" : "Was due Mar 16");
-  if (isWide(page)) await expect(stop.locator(".copied")).toHaveText("copied at 07:12");
+  if (isWide(page)) await expect(stop.locator(".copied")).toHaveText("copied 07:12");
   await page.reload();
   await expect(stop).toHaveClass(/marked/);
   await stop.click();
-  await expect(page.locator("#card .say").first()).toContainText("«Book tomorrow», copied at 07:12. It counts once you paste it in the conversation.");
+  await expect(page.locator("#card .say").first()).toContainText("«Book tomorrow», copied 07:12. It counts once you paste it in the conversation.");
   await page.locator('[data-do="unmark:kiln-inspection"]').click();
   await expect(stop).not.toHaveClass(/marked/);
   expect(await page.evaluate(() => Object.values(localStorage))).toEqual(["{}"]);
@@ -139,7 +139,7 @@ test("an item that comes back with another deadline is open again, and is not ta
   });
   await expect(page.locator(".stop.marked")).toHaveCount(1);
   await expect(stop).toHaveAttribute("aria-label", "Renew the storage key. Today, 18:03");
-  await expect(page.locator('.stop[data-do="go:garden-permit"]')).toHaveAttribute("aria-label", /^Send the greenhouse permit form\. Was due yesterday · copied on Mar 18, 07:12$/);
+  await expect(page.locator('.stop[data-do="go:garden-permit"]')).toHaveAttribute("aria-label", /^Send the greenhouse permit form\. Was due yesterday · copied Mar 18, 07:12$/);
   if (!isPhone(page)) for (const code of ["storage-key", "garden-permit"]) {
     await expect(page.locator(`.stop[data-do="go:${code}"] .when`).first()).toHaveClass(/hot/);
     await expect(page.locator(`.stop[data-do="go:${code}"] .when`).first()).toHaveText(code === "storage-key" ? /Today, 18:03/i : /Was due/);
@@ -405,8 +405,8 @@ test("everything open can be searched and filtered by date and by area", async (
   const page = await desk();
   const rows = page.locator("#rows .row"), titles = page.locator("#rows .row b");
   await page.locator(".see-all").click();
-  await expect(rows).toHaveCount(25);
-  await expect(page.locator("#count")).toHaveText("25 of 25");
+  await expect(rows).toHaveCount(EXAMPLE.items.length);
+  await expect(page.locator("#count")).toHaveText(`${EXAMPLE.items.length} of ${EXAMPLE.items.length}`);
   await page.locator("#find").fill("CLÍNIC");
   const clinic = EXAMPLE.items.filter((each: Record<string, string>) =>
     [each.title, each.question, each.why, each.text, each.code, each.context_label, each.waiting_on].join(" ").toLowerCase().includes("clinic"));
@@ -452,6 +452,70 @@ test("what is with others, snoozed or resolved has its place", async ({ desk }) 
   await expect(page.locator('.tray[data-tab="withOthers"]')).toContainText("Bike brake parts, Thursday, March 26");
   await show(page, "podcast-cut");
   await expect(page.locator("#card .say").first()).toContainText("Comes back");
+});
+
+test("an answer that the wiki has is in its item, which returns on its day", async ({ desk }) => {
+  const page = await desk("/#/item/photo-rights"), said = page.locator("#card .say");
+  // An item that was handled is back, with what was said and what was done, and nothing new to press.
+  await expect(said).toHaveCount(2);
+  await expect(said.first()).toHaveText("Answered: «ask the photographer first» Monday, March 16, 18:05");
+  await expect(said.last()).toContainText("Handled: She agrees, and proposed the line in the question. reply");
+  await expect(said.last()).toContainText("yesterday, 15:20");
+  await expect(said.last().getByRole("link")).toHaveAttribute("href", "https://example.org/mail/photographer");
+  await expect(said.getByRole("button")).toHaveCount(0);
+  await expect(page.locator('.stop[data-do="go:photo-rights"]')).toBeVisible();
+
+  await show(page, "museum-visit");
+  await expect(said.first()).toHaveText("Answered: Morning. «only if the guide is free» yesterday, 21:40 · waiting for an agent");
+  await expect(said.last()).toHaveText("Comes back Friday, March 27");
+  await show(page, "winter-coats");
+  await expect(said.first()).toHaveText("Answered: Leave until. Monday, April 6 yesterday, 21:42");
+  await expect(said.last()).toHaveText("Comes back Monday, April 6 · after the deadline");
+  await expect(page.locator('.stop[data-do="go:winter-coats"], .dots [data-do="go:winter-coats"]')).toHaveCount(0);
+});
+
+test("what was answered has its place, with how many wait for an agent", async ({ desk }) => {
+  const page = await desk("/", (day) => {
+    // Answered, and back in front because its day came before any agent.
+    const back = day.items.find((each: { code: string }) => each.code === "garden-permit");
+    back.history = [{ kind: "answered", label: "Close at six", day: null, time: null, text: "", at: "2026-03-16T09:00", links: [], pending: true }];
+    day.to_handle.unshift("garden-permit");
+  });
+  const tray = page.locator('.tray[data-tab="answered"]');
+  if (isWide(page)) await page.locator('.tray:visible [data-do="tab:answered"]').click();
+  await expect(tray).toBeVisible();
+  await expect(tray).toContainText("Waiting for an agent: 2");
+  await expect(tray.locator("li")).toHaveText([
+    `${item("garden-permit").title}Waiting for an agent · today`, "Book the museum visitWaiting for an agent · comes back Friday, March 27",
+    "Take the winter coats to the cleanerComes back Monday, April 6 · Monday, March 30"
+  ]);
+  await expect(page.locator('.stop[data-do="go:garden-permit"]')).toBeVisible();
+  await page.goto("/#/all");
+  await page.locator('[data-do="band:answered"]').click();
+  await expect(page.locator("#rows .row")).toHaveCount(3);
+  await page.locator("#rows .row").last().click();
+  await expect(page.locator("#card-title")).toHaveText(headline("winter-coats"));
+});
+
+test("the words of an answer stay as they were written", async ({ desk }) => {
+  const page = await desk("/#/item/museum-visit", (day) => {
+    const words = '<b>not bold</b> **nor this** [plan](javascript:alert(1))\n& "second" line';
+    Object.assign(day.items.find((each: { code: string }) => each.code === "museum-visit").history[0], { text: words });
+  });
+  const said = page.locator("#card .say").first();
+  await expect(said).toContainText('«<b>not bold</b> **nor this** [plan](javascript:alert(1))');
+  await expect(said).toContainText('& "second" line»');
+  await expect(said.locator("a, b")).toHaveText(["Answered:"]);
+});
+
+test("an answered item that is already due is announced", async ({ desk }) => {
+  const page = await desk("/", (day) => {
+    Object.assign(day.items.find((each: { code: string }) => each.code === "winter-coats").due, { date: "2026-03-18", bucket: "today", label: "today" });
+  });
+  const alarm = page.locator("#queue .left-out", { hasText: "Snoozed" });
+  await expect(alarm).toHaveText("Snoozed, but due now: 1");
+  await alarm.click();
+  await expect(page.locator("#rows .row .hot")).toHaveText("Comes back Monday, April 6 · today");
 });
 
 test("an item that was put aside and is already due is announced", async ({ desk }) => {
@@ -541,7 +605,7 @@ test("content that is not from today stands out, and its dates are worded again"
   const page = await desk("/", (day) => { day.content.oldest_list = "2026-03-16"; day.content.behind = 3; });
   await expect(page.locator("#content-date")).toHaveText("Content from Monday, March 16");
   await expect(page.locator("#content-date")).toHaveClass(/old/);
-  await expect(page.locator(".brand")).toContainText("3 approved changes are missing");
+  await expect(page.locator(".brand")).toContainText("Approved changes missing: 3");
   // The page stays open until the next morning, and the service still has yesterday's reading.
   await page.clock.setFixedTime(new Date("2026-03-19T06:30:00-03:00"));
   await page.reload();
@@ -573,7 +637,7 @@ test("the date of the content stays in sight while the page scrolls", async ({ d
   await page.mouse.wheel(0, 5000);
   await expect(page.locator(".brand")).not.toBeInViewport();
   await expect(pin).toBeInViewport({ ratio: 1 });
-  await expect(pin).toHaveText("Content from Monday, March 16Read only1 approved change is missing");
+  await expect(pin).toHaveText("Content from Monday, March 16Read onlyApproved changes missing: 1");
   // It covers nothing that has the focus, and nothing at the end of the page.
   await page.keyboard.press("Shift+Tab");
   const [focus, end, top] = await page.evaluate(() => [document.activeElement!, document.querySelector("#side .lines, #side p")!, document.querySelector("#pin")!].map((element) => element.getBoundingClientRect()));
@@ -730,7 +794,7 @@ test("Escape and the arrows walk in and out of a question and of a list", async 
   await page.keyboard.press("Enter");
   await expect(page.locator("#card")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(found).toHaveText(`${count} of 25`);
+  await expect(found).toHaveText(`${count} of ${EXAMPLE.items.length}`);
   await expect(page.locator("#find")).toHaveValue("river");
   await page.keyboard.press("Escape");
   await expect(page.locator("#card")).toBeVisible();
