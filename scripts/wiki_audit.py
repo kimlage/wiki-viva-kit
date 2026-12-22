@@ -19,7 +19,11 @@ import stat
 import subprocess
 import sys
 import unicodedata
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path, PureWindowsPath
+from types import MappingProxyType
 from urllib.parse import unquote, urlparse
 
 import yaml
@@ -386,14 +390,14 @@ def _text_at_audit_base(rel: str) -> str | None:
         return None
 
 
-def _history_git_tree(*args: str) -> bytes:
+def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:
     """Run bounded local Git for historical inventory and blob reads."""
     from wiki_core.git_env import local_git_tree
     try:
         return local_git_tree(ROOT, '-c', 'core.fsmonitor=false',
                               '-c', 'core.untrackedCache=false',
                               '-c', 'core.hooksPath=/dev/null',
-                              '-c', 'core.useReplaceRefs=false', *args)
+                              '-c', 'core.useReplaceRefs=false', *args, input_bytes=input_bytes)
     except (OSError, ValueError) as exc:
         raise AuditPathBoundaryError('historical audit selection unavailable') from exc
 
@@ -488,9 +492,46 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
     return matches
 
 
-def _history_text(base_sha: str, rel: str) -> str:
+# Bodies of the historical selection being audited, by revision and path. Only
+# ``_history_batch`` fills it, and leaving that block empties it again.
+_history_bodies: ContextVar[Mapping[tuple[str, str], bytes]] = ContextVar(
+    'wiki_audit_history_bodies', default=MappingProxyType({}))
+
+
+@contextmanager
+def _history_batch(base_sha: str, paths: Iterable[str]) -> Iterator[None]:
+    """Read the selected bodies together, for ``_history_text`` to return.
+
+    A wiki has far more base pages than it has checks, and one Git process per
+    page dominated the audit. The batch only changes how the same bytes are
+    obtained: when it is not complete it is dropped, and ``_history_text``
+    reads each page by itself and reports what is unavailable.
+    """
+    from wiki_core.git_env import git_tree_blobs, read_git_blobs
+    selected = sorted(paths)
+    bodies: dict[tuple[str, str], bytes] = {}
+    if selected:
+        try:
+            blobs = git_tree_blobs(_history_git_tree('ls-tree', '-r', '-z', '--full-tree', base_sha))
+            contents = read_git_blobs(
+                lambda args, input_bytes: _history_git_tree(*args, input_bytes=input_bytes),
+                [blobs[rel] for rel in selected])
+            bodies = {(base_sha, rel): raw for rel, raw in zip(selected, contents)}
+        except (KeyError, ValueError):
+            pass
+    token = _history_bodies.set(bodies)
     try:
-        return _history_git_tree('show', f'{base_sha}:{rel}').decode('utf-8')
+        yield
+    finally:
+        _history_bodies.reset(token)
+
+
+def _history_text(base_sha: str, rel: str) -> str:
+    raw = _history_bodies.get().get((base_sha, rel))
+    if raw is None:
+        raw = _history_git_tree('show', f'{base_sha}:{rel}')
+    try:
+        return raw.decode('utf-8')
     except UnicodeError as exc:
         raise AuditPathBoundaryError('historical audit body unavailable') from exc
 
@@ -516,19 +557,21 @@ def _action_candidate_texts_by_path_at_ref(base: str) -> dict[str, str]:
     }
 
     candidates: dict[str, str] = {}
-    for rel in sorted(matched_paths | action_directory_paths):
-        if not rel.endswith(".md"):
-            continue
-        text = _history_text(base_sha, rel)
-        values, _body = canonical_parse_frontmatter(text)
-        flat_values, _errors = parse_frontmatter_flat_with_errors(text)
-        action_directory = rel in action_directory_paths
-        if (
-            str(values.get("page_type") or "") == "action"
-            or str(flat_values.get("page_type") or "") == "action"
-            or action_directory
-        ):
-            candidates[rel] = text
+    selected = matched_paths | action_directory_paths
+    with _history_batch(base_sha, selected):
+        for rel in sorted(selected):
+            if not rel.endswith(".md"):
+                continue
+            text = _history_text(base_sha, rel)
+            values, _body = canonical_parse_frontmatter(text)
+            flat_values, _errors = parse_frontmatter_flat_with_errors(text)
+            action_directory = rel in action_directory_paths
+            if (
+                str(values.get("page_type") or "") == "action"
+                or str(flat_values.get("page_type") or "") == "action"
+                or action_directory
+            ):
+                candidates[rel] = text
     if _history_base_sha(base) != base_sha:
         raise AuditPathBoundaryError('historical audit revision changed')
     return dict(sorted(candidates.items()))
@@ -607,14 +650,15 @@ def _base_source_texts_by_page_id() -> dict[str, tuple[tuple[str, str], ...]]:
     base_sha = _history_base_sha(base)
     paths = _historical_markdown_paths(base_sha, canonical_prefix)
     matches = _grep_selected_history(base_sha, r"^page_type:[[:space:]]*['\"]?source['\"]?[[:space:]]*$", paths)
-    for rel in sorted(matches):
-        text = _history_text(base_sha, rel)
-        values, _body = canonical_parse_frontmatter(text)
-        if str(values.get("page_type") or "") != "source":
-            continue
-        page_id = str(values.get("page_id") or "").strip()
-        if page_id:
-            grouped.setdefault(page_id, []).append((rel, text))
+    with _history_batch(base_sha, matches):
+        for rel in sorted(matches):
+            text = _history_text(base_sha, rel)
+            values, _body = canonical_parse_frontmatter(text)
+            if str(values.get("page_type") or "") != "source":
+                continue
+            page_id = str(values.get("page_id") or "").strip()
+            if page_id:
+                grouped.setdefault(page_id, []).append((rel, text))
     if _history_base_sha(base) != base_sha:
         raise AuditPathBoundaryError('historical audit revision changed')
     return {

@@ -10,13 +10,15 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Callable, TypeVar
+from typing import Callable, Iterator, Sequence, TypeVar
 
 CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
 from wiki_core.config import WikiConfig, load_config  # noqa: E402
+from wiki_core.git_env import git_tree_blobs, read_git_blobs  # noqa: E402
+from wiki_core.git_safety import GitSafetyError  # noqa: E402
 from wiki_core.graph import (  # noqa: E402
     PageGraph,
     build_page_graph,
@@ -56,7 +58,9 @@ class GitChanges:
     untracked_paths: frozenset[str]
 
 
-def run_git(args: list[str], *, root: Path | None = None) -> str:
+def _git_output(
+    args: list[str], *, root: Path | None = None, input_bytes: bytes | None = None
+) -> bytes:
     try:
         result = subprocess.run(
             ["git", *args],
@@ -64,6 +68,7 @@ def run_git(args: list[str], *, root: Path | None = None) -> str:
             capture_output=True,
             check=False,
             timeout=30,
+            input=input_bytes,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GitCommandError(
@@ -77,7 +82,11 @@ def run_git(args: list[str], *, root: Path | None = None) -> str:
             returncode=result.returncode,
             detail=result.stderr.decode("utf-8", errors="surrogateescape"),
         )
-    return result.stdout.decode("utf-8", errors="surrogateescape")
+    return result.stdout
+
+
+def run_git(args: list[str], *, root: Path | None = None) -> str:
+    return _git_output(args, root=root).decode("utf-8", errors="surrogateescape")
 
 
 def resolve_base(base: str) -> str | None:
@@ -181,6 +190,32 @@ def _safe_materialized_path(root: Path, rel: str) -> Path:
     return root.joinpath(*pure.parts)
 
 
+def _bodies_at_commit(
+    base_sha: str, memory_root: str, paths: Sequence[str], *, root: Path | None = None
+) -> Iterator[bytes]:
+    """Yield the selected files of one commit, in order, with few Git processes.
+
+    A selection that cannot be read as a batch continues one file at a time,
+    so a missing or unsupported object is still reported by its own command.
+    """
+
+    def read(args: Sequence[str], input_bytes: bytes | None) -> bytes:
+        return _git_output(list(args), root=root, input_bytes=input_bytes)
+
+    done = 0
+    try:
+        blobs = git_tree_blobs(
+            read(["ls-tree", "-r", "-z", "--full-tree", base_sha, "--", memory_root], None)
+        )
+        for body in read_git_blobs(read, [blobs[path] for path in paths]):
+            yield body
+            done += 1
+    except (GitCommandError, GitSafetyError, KeyError):
+        pass
+    for path in paths[done:]:
+        yield _git_output(["show", f"{base_sha}:{path}"], root=root)
+
+
 Projection = TypeVar("Projection")
 
 
@@ -208,10 +243,12 @@ def project_memory_at_commit(
                 memory_root,
             ], **kwargs
         )
-        for rel in sorted(path for path in tree_paths if path.lower().endswith(".md")):
-            target = _safe_materialized_path(base_root, rel)
+        selected = sorted(path for path in tree_paths if path.lower().endswith(".md"))
+        targets = [_safe_materialized_path(base_root, rel) for rel in selected]
+        bodies = _bodies_at_commit(base_sha, memory_root, selected, root=root)
+        for target, body in zip(targets, bodies):
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(run_git(["show", f"{base_sha}:{rel}"], **kwargs).encode("utf-8", errors="surrogateescape"))
+            target.write_bytes(body)
         return projection(base_root, base_config)
 
 
