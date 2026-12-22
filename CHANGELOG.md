@@ -26,6 +26,11 @@
 - Read ordinary page headers with the C reader of PyYAML, when it is installed.
   It gives the same values about twenty times sooner, and a header with a rarer
   or broken sign still goes to the Python reader.
+- Add `wiki_desk.py` and `apps/wiki-desk`, a local, read-only page for the list
+  of the day, for an owner who decides one item at a time and answers in the
+  conversation. It reads the files or a Git revision without touching the
+  branch, listens on `127.0.0.1` only and can write one HTML file. The page has
+  no build step and no library. See the [Desk guide](docs/references/guides/desk.md).
 
 ### Upgrading
 
