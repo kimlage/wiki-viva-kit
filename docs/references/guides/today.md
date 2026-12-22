@@ -47,9 +47,10 @@ An unknown key is an error. The output is in the `language` of the wiki.
 - **Snoozed:** `snoozed_until` is after today.
 - **Work in progress:** every other active action, with its next step.
 
-A list line whose `Verify` or `Resolve` link points to an action page, or whose
-code is the `page_id` of one, is that action, and appears once. If the two dates
-or hours disagree, the earlier one counts.
+A list line whose `Verify` or `Resolve` link points to an action page, by its
+path or by its full address, or whose code is the `page_id` of one, is that
+action, and appears once. If the two dates or hours disagree, the earlier one
+counts.
 
 What is overdue or due today comes first, then tomorrow, the next seven days,
 later dates and what has no date. Inside each group the order is date and hour,
@@ -192,7 +193,7 @@ bullets in a `## Card` section (`## Tarjeta`, `## Cartão`).
 `--check` fails on anything that could hide or mix up a request: a line, a date,
 a closed row or a card line that could not be read, a date that fits two years, a
 code block that never closes, an item without a code or with a repeated one, a
-list page or an action that could not be read, an action in
+list page, a source or an action that could not be read, an action in
 `waiting_human` that is nowhere, and text that looks like an access secret, which
 is hidden. The rest is advice: two dates that disagree, an action still active
 after its date, a second `Resolve` link or one that could not be read, or an item

@@ -142,6 +142,27 @@ def test_configured_owner_separates_people(tmp_path: Path) -> None:
     assert [(row["page_id"], row["owner"]) for row in payload["work"]] == [("action-of-lee", "Lee Moss")]
 
 
+@pytest.mark.parametrize(
+    ("link_base", "address"),
+    [
+        ("", "https://github.com/example/wiki/blob/main/memories/home/actions/quote.md"),
+        ("", "https://GitHub.com/Example/wiki/blob/main/memories/home/actions/quote.md?plain=1#card"),
+        ("https://pages.example.org/wiki/", "https://pages.example.org/wiki/memories/home/actions/quote.md"),
+        ("https://pages.example.org/wiki/", "https://github.com/example/wiki/blob/main/memories/home/actions/quote.md"),
+    ],
+)
+def test_the_full_address_of_an_action_is_the_action(tmp_path: Path, link_base: str, address: str) -> None:
+    wiki = Wiki(tmp_path, link_base=link_base)
+    wiki.requests(line("Ask for a quote", "quote", "2026-03-20", f"[Verify]({address}) ·"))
+    wiki.action("quote", due_at="2026-03-20")
+    [item] = wiki.today()["items"]
+    assert (item["code"], item["kind"], item["action"]["page_id"]) == ("quote", "both", "action-quote")
+    assert item["verify"]["url"] == address
+    # The same path in another wiki is another page.
+    wiki.requests(line("Ask", "quote", "", "[Verify](https://github.com/example/other/blob/main/memories/home/actions/quote.md) ·"))
+    assert len(wiki.today()["items"]) == 2
+
+
 def test_a_list_item_that_points_to_an_action_is_that_action(wiki: Wiki) -> None:
     card = "## Card\n\n- **Question:** Which glaze?\n- **Why now:** The kiln is free.\n- **I would:** take [blue](blue.md).\n"
     wiki.action("glaze", card, context="studio", priority="high", next_action="Pick a colour", due_at="2026-03-20")
@@ -600,6 +621,59 @@ def test_reading_problems_say_where_and_fail_the_check(tmp_path: Path) -> None:
     assert text.splitlines()[-1] == "6 items and 3 active actions read. Errors: 7. Warnings: 0."
     closing = render_list(payload).splitlines()[-1]
     assert "Date to check: `paint`." in closing and "2 lines could not be read and may be missing here." in closing
+
+
+def test_a_header_that_cannot_be_read_never_stops_the_list_or_hides_its_page(wiki: Wiki) -> None:
+    fields = "page_type: action\npage_id: action-{0}\ntitle: {1}\naction_state: open\ndue_at: 2026-03-18\ncontext: home\n"
+    folder = "memories/home/actions"
+    wiki.requests(line("Paint", "paint", "2026-03-18"))
+    wiki.action("impossible-day", action_state="open", due_at="2026-03-18", created_at="2026-11-31")
+    wiki.write(f"{folder}/never-closed.md", f"---\n{fields.format('never-closed', 'Never closed')}\n# Never closed\n\nText.\n")
+    wiki.write(f"{folder}/late-header.md", f"\n---\n{fields.format('late-header', 'Late header')}---\n\nText.\n")
+    wiki.write(f"{folder}/no-header.md", "# No header\n\nCall them.\n")
+    wiki.write(f"{folder}/too-deep.md", f"---\n{fields.format('too-deep', 'Too deep')}a: {'[' * 5000}{']' * 5000}\n---\n")
+    # A mark at the start of the file changes nothing, and neither do pages about the folder or closed ones.
+    wiki.write(f"{folder}/marked.md", f"\ufeff---\n{fields.format('marked', 'Marked')}owner_kind: human\n---\n\nText.\n")
+    wiki.write(f"{folder}/index.md", "# Actions\n")
+    wiki.write(f"{folder}/README.md", "How to write one.\n")
+    wiki.action("closed", action_state="done", created_at="2026-11-31")
+    wiki.source("letters", last_ingested_at="2026-02-30")
+    payload = wiki.today()
+
+    unread = ["impossible-day", "late-header", "never-closed", "no-header", "too-deep"]
+    assert problems(payload) == [
+        *(("unreadable_action", f"{name}.md") for name in unread), ("unreadable_page", "letters.md"),
+    ]
+    items = by_code(payload)
+    assert set(items) == {"paint", "action-marked", "no-header", *(f"action-{name}" for name in unread if name != "no-header")}
+    # What the broken header still says is kept: its title, its day and its code.
+    for name in ("impossible-day", "late-header", "never-closed", "too-deep"):
+        item = items[f"action-{name}"]
+        assert (item["title"], item["due"]["date"]) == (name.replace("-", " ").capitalize(), "2026-03-18")
+    assert (items["no-header"]["title"], items["no-header"]["due"]["bucket"]) == ("No header", "undated")
+    assert payload["sources"][0]["state"] == "never"
+    text, passed = render_check(payload)
+    assert not passed and f"ERROR {folder}/no-header.md:1: the header or the state of this action could not be read" in text
+
+
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_a_list_with_a_broken_header_or_an_open_code_block_says_so(tmp_path: Path, language: str) -> None:
+    wiki = Wiki(tmp_path, language)
+    since = "since" if language == "en" else "desde"
+    item = f"- **2026-03-18 · Paint.** `paint`, {since} 2026-03-10"
+    wiki.write("memories/home/requests.md", f"---\nupdated_at: 2026-03-17\ncreated_at: 2026-11-31\n---\n\n{item}\n\n```\n{item}\n")
+    payload = wiki.today()
+    assert problems(payload) == [("unreadable_page", "requests.md"), ("unclosed_code", "requests.md")]
+    assert [row["line"] for row in payload["warnings"]] == [1, 8]
+    assert (codes(payload), payload["content"]["oldest_list"]) == (["paint"], "2026-03-17")
+    assert {
+        "en": "Part of a list could not be read, and requests may be missing here.",
+        "es": "No se pudo leer una parte de una lista, y aquí pueden faltar asuntos.",
+        "pt": "Uma parte de uma lista não pôde ser lida, e aqui podem faltar itens.",
+    }[language] in render_list(payload)
+    assert render_check(payload)[1] is False
+    wiki.requests(item, updated_at="2026-11-31")
+    assert problems(wiki.today()) == [("unreadable_page", "requests.md"), ("missing_updated_at", "requests.md")]
 
 
 def test_a_day_that_fits_two_years_is_named_in_the_short_list(tmp_path: Path) -> None:

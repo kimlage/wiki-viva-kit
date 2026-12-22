@@ -27,7 +27,7 @@ from wiki_core.action_state import TERMINAL_ACTION_STATES, legacy_action_state_f
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.freshness import parse_updated_date
-from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, unquote
+from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, parse_frontmatter_flat, unquote
 from wiki_core.paths import WikiPaths
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today_dates import Moment, UnreadableDate, in_zone, long_day_label, moment_label, normalized, read_field
@@ -44,7 +44,8 @@ RESOLVED_DAYS = 7
 # Problems that may hide or mix up a request. Every other warning is advice.
 ERROR_CODES = frozenset({
     "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unclosed_code", "doubtful_year",
-    "missing_code", "duplicate_code", "missing_list", "unreadable_action", "missing_action", "secret_hidden",
+    "missing_code", "duplicate_code", "missing_list", "unreadable_page", "unreadable_action", "missing_action",
+    "secret_hidden",
 })
 _BAND = {"overdue": 0, "today": 0, "tomorrow": 1, "week": 2, "later": 3, "undated": 4}
 _PRIORITY = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
@@ -60,6 +61,10 @@ _HISTORY_RE = re.compile(
     r"^(?:action_state_history|action_dialogue):.*(?:\n(?:[ \t]+.*|-(?:[ \t].*)?|[ \t]*(?=\n)))*", re.MULTILINE
 )
 _HEADING_RE = re.compile(r"#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*")
+# A header that nobody closed, or that does not open the page: its lines are still there to be read.
+_LOOSE_HEADER_RE = re.compile(r"\s*---[ \t]*\r?\n((?:(?:[\w-]+:|-|[ \t]+\S).*\n?)*)(?:---[ \t]*(?:\r?\n|\Z))?")
+# Pages that explain a folder and are not one of its records.
+_FOLDER_PAGES = {"index.md", "README.md", "AGENTS.md"}
 
 
 # --- where the content comes from ---------------------------------------------
@@ -122,9 +127,10 @@ def repository_facts(root: Path, ref: str = "HEAD") -> RepositoryFacts:
 class _Addresses:
     """Turn the links of a page into addresses that open from a conversation."""
 
-    def __init__(self, root: Path, base: str, local_root: str, mode: str) -> None:
+    def __init__(self, root: Path, base: str, local_root: str, mode: str, repository: str = "") -> None:
         self.root = root
         self.base = base
+        self.bases = [f"{address.rstrip('/')}/".lower() for address in (base, repository) if address]
         self.local_root = local_root or str(root)
         self.mode = "local" if mode == "web" and not base else mode
 
@@ -138,6 +144,9 @@ class _Addresses:
 
     def target(self, href: str, page: str) -> str | None:
         """Path inside the wiki that a link points to, or ``None`` for anything else."""
+        if base := next((base for base in self.bases if href.lower().startswith(base)), ""):
+            # The full address of a page is the same page.
+            href, page = href[len(base):], ""
         if _SCHEME_RE.match(href) or href.startswith("//"):
             return None
         path = url_unquote(re.split(r"[?#]", href, maxsplit=1)[0]).strip()
@@ -176,6 +185,7 @@ class _Pages:
             for path in wiki_markdown_files(paths.memory_root, wiki_root=root)
         }
         self._read: dict[str, tuple[str, int, str]] = {}
+        self.broken: set[str] = set()  # pages whose header is there and cannot be read as it is
 
     def of_type(self, dirname_key: str, page_type: str) -> list[str]:
         """Pages of one type in the actions or sources folders of any context."""
@@ -185,13 +195,23 @@ class _Pages:
         candidates = [path for rel, path in self.known.items() if folder in rel]
         reads = SimpleNamespace(markdown=lambda _memory, _root: candidates)
         pages = (self.paths.rel(path) for path in self.paths.collection_files(dirname_key, reads=reads))
-        return [rel for rel in pages if self.value(rel, "page_type") == page_type]
+        return [rel for rel in pages if self.value(rel, "page_type") == page_type
+                or (page_type == "action" and self._is_headless(rel))]
+
+    def _is_headless(self, rel: str) -> bool:
+        """Whether a page of the folder does not say what it is, because its header is broken or missing."""
+        if self.value(rel, "page_type") or posixpath.basename(rel) in _FOLDER_PAGES:
+            return False
+        return rel in self.broken or not self.header(rel)
 
     def _parts(self, rel: str) -> tuple[str, int, str]:
         """Frontmatter as text, line where the body starts, and body."""
         if rel not in self._read:
-            text = (self.root / rel).read_text(encoding="utf-8", errors="replace")
+            text = (self.root / rel).read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
             match = FRONTMATTER_RE.match(text)
+            if match is None and (loose := _LOOSE_HEADER_RE.match(text)) and loose.group(1).strip():
+                match = loose
+                self.broken.add(rel)
             end = match.end() if match else 0
             self._read[rel] = (match.group(1) if match else "", text.count("\n", 0, end) + 1, text[end:])
         return self._read[rel]
@@ -204,8 +224,17 @@ class _Pages:
 
     def parsed(self, rel: str) -> tuple[dict[str, Any], str]:
         header, _first, body = self._parts(rel)
-        values, _rest = parse_frontmatter(f"---\n{_HISTORY_RE.sub('', header)}\n---\n")
-        return values or parse_frontmatter(f"---\n{header}\n---\n")[0], body
+        for block in (_HISTORY_RE.sub("", header), header) if rel not in self.broken else ():
+            try:
+                values, _rest = parse_frontmatter(f"---\n{block}\n---\n")
+            except (ValueError, RecursionError):  # such as November 31
+                break
+            if values:
+                return values, body
+        if header.strip():
+            self.broken.add(rel)
+        # One bad field must not hide the others, so they are read line by line.
+        return parse_frontmatter_flat(f"---\n{header}\n---\n"), body
 
     def value(self, rel: str, name: str) -> str:
         """One plain field without parsing the page, for selection and labels."""
@@ -318,7 +347,7 @@ class _Today:
     @cached_property
     def addresses(self) -> _Addresses:
         base = self.settings["link_base"] or self.repository.page_base
-        return _Addresses(self.root, base, self.repository.local_root, self.link_mode)
+        return _Addresses(self.root, base, self.repository.local_root, self.link_mode, self.repository.page_base)
 
     def warn(self, code: str, path: str, line: int = 1, **values: str) -> None:
         warning = {
@@ -339,7 +368,7 @@ class _Today:
             values, body = self.pages.parsed(rel)
             resolution = resolve_action_state(values, legacy_state=legacy_action_state_from_body(body))
             state = resolution.state
-            if not values or not resolution.valid:
+            if not values or not resolution.valid or rel in self.pages.broken:
                 # Better one request too many than one that nobody sees.
                 self.warn("unreadable_action", rel)
                 state = "waiting_human"
@@ -403,6 +432,8 @@ class _Today:
                 continue
             self.pages.known[rel] = page  # a list may live outside the memory root
             values, body = self.pages.parsed(rel)
+            if rel in self.pages.broken:
+                self.warn("unreadable_page", rel)
             updated = parse_updated_date(values.get("updated_at"))
             if updated is None:
                 self.warn("missing_updated_at", rel)
@@ -708,6 +739,8 @@ class _Today:
         known: list[dict[str, Any]] = []
         for rel in self.pages.of_type("sources_dirname", "source"):
             values, _body = self.pages.parsed(rel)
+            if rel in self.pages.broken or not values:
+                self.warn("unreadable_page", rel)
             page_id = str(values.get("page_id") or Path(rel).stem)
             platform = str(values.get("platform") or "")
             known.append({
