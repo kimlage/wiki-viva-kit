@@ -39,7 +39,12 @@ page_types:
       owner_kind: enum:human,agent,system,other,unassigned
       owner_ref: string
       created_at: date
-      due_at: date
+      due_at: date_or_instant
+      # Optional, read by wiki_today.py: the day a snoozed action comes back, who
+      # has to act now (owner_ref still answers for it) and where it is resolved.
+      snoozed_until: date
+      waiting_on: string
+      resolve_ref: string
       completed_at: date_or_instant
       blocked_by: list
       blocker_reason: string

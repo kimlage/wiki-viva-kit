@@ -1,10 +1,14 @@
+import datetime as dt
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from wiki_core.action_queue import DERIVED_POINTER, read_queue
 from wiki_core.action_transition import transition_action_page
+from wiki_core.frontmatter import parse_frontmatter
+from wiki_core.page_types import load_page_type_registry, validate_shape
 from scripts import wiki_action_queue
 
 
@@ -46,6 +50,34 @@ def test_parallel_action_edits_merge_without_queue_conflict(tmp_path):
     assert [(x['page_id'], x['state']) for x in rows] == [('a', 'in_progress'), ('b', 'in_progress')]
     assert git(tmp_path, 'diff', '--name-only', base, 'HEAD').splitlines() == [
         'memories/actions/a.md', 'memories/actions/b.md']
+
+
+def test_the_fields_of_the_owner_need_no_receipt_and_survive_a_transition(tmp_path):
+    """due_at with an hour, snoozed_until, waiting_on and resolve_ref, read by wiki_today.py."""
+    setup_repo(tmp_path)
+    base = git(tmp_path, 'rev-parse', 'HEAD')
+    action = tmp_path / 'memories/actions/a.md'
+    fields = ('due_at: 2026-03-20T17:40:00-05:00\nsnoozed_until: 2026-03-19\n'
+              'waiting_on: person-example\nresolve_ref: tel:+15550100\n')
+    transition_action_page(tmp_path, 'memories/actions/a.md', 'waiting_human', reason='Asked')
+    action.write_text(action.read_text().replace('next_action: work\n', 'next_action: work\n' + fields))
+    git(tmp_path, 'commit', '-qam', 'Ask the owner')
+    rows, errors = read_queue(tmp_path, base=base)
+    assert errors == [] and ('a', 'waiting_human') in [(row['page_id'], row['state']) for row in rows]
+
+    base = git(tmp_path, 'rev-parse', 'HEAD')
+    transition_action_page(tmp_path, 'memories/actions/a.md', 'in_progress', reason='Answered')
+    git(tmp_path, 'commit', '-qam', 'Go on')
+    assert read_queue(tmp_path, base=base)[1] == []
+    values, _body = parse_frontmatter(action.read_text())
+    assert values['due_at'] == dt.datetime.fromisoformat('2026-03-20T17:40:00-05:00')
+    assert (str(values['snoozed_until']), values['waiting_on'], values['resolve_ref']) == (
+        '2026-03-19', 'person-example', 'tel:+15550100')
+
+    kit = Path(__file__).resolve().parents[1]
+    shape = load_page_type_registry(kit).page_types['action']
+    problems = validate_shape(kit, 'memories/actions/a.md', values, action.read_text(), shape)
+    assert problems and not any(line.split(':')[0] in problem for problem in problems for line in fields.splitlines())
 
 
 def test_check_rejects_lifecycle_edit_without_receipt_and_invalid_state(tmp_path):

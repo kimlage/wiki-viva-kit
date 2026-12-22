@@ -144,6 +144,24 @@ describe("PageReader", () => {
     expect(document.activeElement).toBe(firstControl);
   });
 
+  it.each([
+    ["2026-06-15", "2026-06-15"],
+    ["2026-06-15T17:40:00-05:00", "2026-06-15 17:40"]
+  ])("shows the due date %s as %s", async (dueAt, label) => {
+    const dueBundle = {
+      ...bundle,
+      actions: { actions: [] },
+      pages: { pages: [page("due-action", { title: "Due action", page_type: "action", source_refs: [] })] },
+      workItems: {
+        schema_version: "wiki_web_work_items.v1",
+        actions: [{ action_id: "due-action", page_id: "due-action", state: "open", due_at: dueAt, next_action: "Answer." }]
+      }
+    } as unknown as SnapshotBundle;
+    render(<PageReader {...baseProps} bundle={dueBundle} pageId="due-action" onRunOperatorCommand={vi.fn()} />);
+
+    expect(await screen.findByText(label)).toBeTruthy();
+  });
+
   it("never renders a stale next action for terminal work", async () => {
     contentByCase.current = {
       ok: true,

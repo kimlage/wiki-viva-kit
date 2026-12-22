@@ -88,6 +88,12 @@ function localizedRecordValue(prefix: string, value: string): string {
   return localized === key ? value.replaceAll("_", " ") : localized;
 }
 
+/** A due instant shows its day and hour as written; seconds and offset add nothing here. */
+function dueLabel(value: string): string {
+  const instant = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value);
+  return instant ? `${instant[1]} ${instant[2]}` : value;
+}
+
 type ActionOverview = {
   state: string;
   dueAt: string;
@@ -391,7 +397,7 @@ function ReaderBody({
 function ActionSummaryPanel({ overview }: { overview: ActionOverview }) {
   const facts = [
     overview.dueAt
-      ? { key: "due", icon: <CalendarClock size={14} aria-hidden="true" />, label: t("reader.action.due"), value: overview.dueAt }
+      ? { key: "due", icon: <CalendarClock size={14} aria-hidden="true" />, label: t("reader.action.due"), value: dueLabel(overview.dueAt) }
       : null,
     overview.owner
       ? { key: "owner", icon: <User size={14} aria-hidden="true" />, label: t("reader.action.owner"), value: overview.owner }

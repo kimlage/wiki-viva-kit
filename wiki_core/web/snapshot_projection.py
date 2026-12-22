@@ -231,6 +231,20 @@ def _today() -> dt.date:
     return dt.datetime.now(dt.timezone.utc).date()
 
 
+def _due_day(due_at: str) -> dt.date | None:
+    """Day of a due date or offset instant, in the UTC calendar of :func:`_today`."""
+    try:
+        instant = dt.datetime.fromisoformat(due_at.replace("Z", "+00:00"))
+        if instant.tzinfo is not None:
+            return instant.astimezone(dt.timezone.utc).date()
+    except ValueError:
+        pass
+    try:
+        return dt.date.fromisoformat(due_at[:10])
+    except ValueError:
+        return None
+
+
 def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
@@ -676,6 +690,7 @@ def _page_record(
             values,
             legacy_state=legacy_action_state_from_body(body),
         )
+        due_at = values.get("due_at") or values.get("due") or ""
         record["work"] = {
             "state": action_state.state,
             "state_raw": action_state.raw,
@@ -690,7 +705,7 @@ def _page_record(
             "created_at": str(
                 values.get("created_at") or values.get("updated_at") or ""
             ),
-            "due_at": str(values.get("due_at") or values.get("due") or ""),
+            "due_at": due_at.isoformat() if isinstance(due_at, dt.datetime) else str(due_at),
             "completed_at": str(values.get("completed_at") or ""),
             "blocked_by": list_values(values.get("blocked_by")),
             "blocker_reason": str(values.get("blocker_reason") or ""),
@@ -969,12 +984,7 @@ def _graph_overlay_metrics(
         state = raw_state if raw_state in valid_action_states else "unknown"
         if str(work.get("state") or "") in valid_action_states:
             state = str(work["state"])
-        due_at = str(work.get("due_at") or "")
-        due_date: dt.date | None = None
-        try:
-            due_date = dt.date.fromisoformat(due_at[:10]) if due_at else None
-        except ValueError:
-            due_date = None
+        due_date = _due_day(str(work.get("due_at") or ""))
         overdue = bool(
             due_date and due_date < reference and state not in {"done", "cancelled"}
         )
@@ -1829,11 +1839,7 @@ def _work_items_payload(
             continue
         work = dict(page.get("work") or {})
         due_at = str(work.get("due_at") or "")
-        due_date: dt.date | None = None
-        try:
-            due_date = dt.date.fromisoformat(due_at[:10]) if due_at else None
-        except ValueError:
-            due_date = None
+        due_date = _due_day(due_at)
         state = str(work.get("state") or "open")
         valid_states = CANONICAL_ACTION_STATES
         valid_owner_kinds = {"human", "agent", "system", "other", "unassigned"}

@@ -278,6 +278,56 @@ def test_build_snapshot_contains_plan_files_and_local_data(tmp_path: Path) -> No
             assert set(metric) == {"state", "value", "count", "reasons", "refs"}
 
 
+@pytest.mark.parametrize(
+    ("due_at", "overdue", "event_due_at"),
+    [
+        ("2026-06-30", True, "2026-06-30"),
+        ("2026-07-01", False, "2026-07-01"),
+        # The day of an instant is the one it has in UTC, like the day of the snapshot.
+        ("2026-06-30T21:00:00-05:00", False, "2026-07-01T02:00:00Z"),
+        ("2026-07-01T01:00:00+09:00", True, "2026-06-30T16:00:00Z"),
+    ],
+)
+def test_snapshot_action_may_be_due_at_an_hour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, due_at: str, overdue: bool, event_due_at: str
+) -> None:
+    import wiki_core.web.snapshot_projection as projection
+
+    config = _sample_repo(tmp_path)
+    monkeypatch.setattr(projection, "_today", lambda: dt.date(2026, 7, 1))
+    _write(
+        tmp_path / "memories/actions/due.md",
+        f"""---
+page_id: action-due
+page_type: action
+title: "Due action"
+context: example
+visibility: private_self
+updated_at: 2026-06-20
+stale_after_days: 30
+source_refs: []
+moc_parent: memories/example/index.md
+action_state: open
+owner_kind: human
+created_at: 2026-06-20
+due_at: {due_at}
+priority: normal
+attention_basis: "Waits for an hour."
+next_action: "Answer"
+---
+
+# Due action
+""",
+    )
+    snapshot = build_snapshot(tmp_path, config, generated_at="2026-07-01T00:00:00Z")
+    item = next(row for row in snapshot["work_items.json"]["actions"] if row["action_id"] == "action-due")
+    assert (item["due_at"], item["overdue"]) == (due_at, overdue)
+    event = next(row for row in snapshot["temporal_graph.json"]["events"] if row["kind"] == "action_due")
+    assert event["due_at"] == event_due_at
+    assert event["precision"]["due_at"] == ("instant" if "T" in due_at else "day")
+    assert snapshot_contract_errors(snapshot) == []
+
+
 def test_snapshot_action_state_is_canonical_over_editorial_status(tmp_path: Path) -> None:
     config = _sample_repo(tmp_path)
     _write(
@@ -1194,7 +1244,7 @@ def test_source_lifecycle_conflict_and_acceptance_dependencies_reach_snapshot_ga
 def test_snapshot_contract_never_echoes_secret_shaped_invalid_lifecycle_value(
     tmp_path: Path,
 ) -> None:
-    secret = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+    secret = "sk-" + "proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456"
     root = tmp_path / "redacted"
     config = _sample_repo(root)
     _write(
