@@ -5,6 +5,7 @@ retired release-certification machinery.
 
 ## Start here
 
+- [Today](references/guides/today.md): what waits for the owner, from actions and one-line requests.
 - [Context operation](references/guides/context-operation.md): selection, packet, result, independent integration and optional wake.
 - [Protected coordination](references/guides/context-coordination-protected.md): explicit host binding, current approved policy and local operator API.
 - [Bounded ingestion](references/guides/bounded-ingestion.md): approved source admission, local folder entry, independent Git selections and byte budgets.

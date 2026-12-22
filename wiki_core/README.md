@@ -37,6 +37,12 @@ snapshot builds remain supported there. The temporary file is fsynced before
 atomic replacement and POSIX also fsyncs the parent directory.
 
 
+[today.py](today.py) builds the read-only list of what waits for the owner from
+active actions and request lists. [today_dates.py](today_dates.py) reads and
+writes its dates, [today_items.py](today_items.py) reads the one-line requests
+and their cards, and [today_text.py](today_text.py) writes the Markdown from the
+payload alone. See [Today](../docs/references/guides/today.md).
+
 [temporal.py](temporal.py) owns the canonical semantic-time parser, explicit
 precision and conflict rules. [web/temporal.py](web/temporal.py) adapts current
 page/source/ingestion/action/decision/receipt read models and emits the

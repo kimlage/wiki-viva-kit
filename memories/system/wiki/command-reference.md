@@ -77,6 +77,7 @@ exact options; only use preview/apply modes actually exposed by that command.
 | [wiki_sync_from_kit.py](../../../scripts/wiki_sync_from_kit.py) | Dry-run/apply B0/C1/C2/C3 kit adoption |
 | [wiki_sync_guarded.py](../../../scripts/wiki_sync_guarded.py) | Prepare and apply an externally admitted, plan-bound C1 sync |
 | [wiki_template_sections.py](../../../scripts/wiki_template_sections.py) | Preview modular section structure or filling on a trusted working tree |
+| [wiki_today.py](../../../scripts/wiki_today.py) | List what waits for the owner today, from actions and request lists, without writes |
 | [wiki_vercel_preview.py](../../../scripts/wiki_vercel_preview.py) | Prepare a synthetic-only Vercel function preview without deploying |
 | [wiki_web_deploy_bundle.py](../../../scripts/wiki_web_deploy_bundle.py) | Prepare deployment inputs |
 | [wiki_integration_check.py](../../../scripts/wiki_integration_check.py) | Observe integration readiness and Git lifecycle hygiene without writes |

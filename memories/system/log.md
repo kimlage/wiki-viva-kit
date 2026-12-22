@@ -14,6 +14,11 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-22] Index the list of the day
+
+The [command reference](wiki/command-reference.md) lists the read-only command
+for what waits for the owner today. This change does not renew source dates.
+
 ## [2026-11-15] Update queue projection inputs
 
 The [cockpit](../operations.md) and [operational pass](operational-pass.md)
