@@ -41,7 +41,7 @@ python3 scripts/wiki_desk.py --data apps/wiki-desk/example/today.json
 
 `tests/test_desk.py` covers the service, the exported file and the texts. The
 browser tests use the Playwright of the cockpit and run at 1440, 1024 and 390
-pixels:
+pixels, and the queue also at 1280 and 1100:
 
 ```bash
 cd apps/wiki-cockpit && npx playwright test --config=playwright.desk.config.ts

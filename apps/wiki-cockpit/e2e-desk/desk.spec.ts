@@ -23,6 +23,9 @@ const show = async (page: Page, code: string) => {
 };
 const isPhone = (page: Page) => page.viewportSize()!.width <= 640;
 const isWide = (page: Page) => page.viewportSize()!.width >= 1100;
+// The queue of a wide window is narrower under 1340 pixels.
+const widths = (page: Page) => isWide(page) ? [1440, 1280, 1100] : [page.viewportSize()!.width];
+const find = (day: Day, code: string) => day.items.find((each: { code: string }) => each.code === code);
 
 // Opens the desk at the hour of the example, with the example or a changed copy of it. A test fails
 // if the page breaks, if its own policy refuses something or if it asks for anything elsewhere.
@@ -100,6 +103,21 @@ test("a tapped answer is copied and marked on this device, and the mark can be r
   await page.locator('[data-do="unmark:kiln-inspection"]').click();
   await expect(stop).not.toHaveClass(/marked/);
   expect(await page.evaluate(() => Object.values(localStorage))).toEqual(["{}"]);
+});
+
+test("no date of the queue covers the title above it", async ({ desk }) => {
+  const page = await desk("/", (day) => day.front.forEach((code: string, n: number) => {
+    const each = find(day, code);
+    each.title = `${each.title}, then tell the group about the change of plans`;
+    if (n < 6) Object.assign(each.due, { date: "2026-03-11", time: "17:30", label: "was due on Wednesday, March 11, 17:30", bucket: "overdue" });
+  }));
+  test.skip(isPhone(page), "the phone shows the queue as dots");
+  for (const width of widths(page)) {
+    await page.setViewportSize({ width, height: 900 });
+    const covered = await page.locator(".stop").evaluateAll((stops) => stops.slice(1).map((stop, n) =>
+      Math.round(stops[n].querySelector(".words")!.getBoundingClientRect().bottom - stop.getBoundingClientRect().top)).filter((over) => over > 0));
+    expect(covered, String(width)).toEqual([]);
+  }
 });
 
 test("an answer that needs a day, an hour or words asks for them before copying", async ({ desk }) => {
