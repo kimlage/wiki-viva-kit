@@ -283,13 +283,21 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
             for b in paths_by_id[target]:
                 edges.append(dict(source=a, target=b, type=kind, direction=direction,
                                   basis=basis, path=path, field=field))
+    # Any page may have declared the relations above. A page read below only
+    # appends edges it declares itself, so its complete set is its entry in this
+    # index plus the slice appended while it is being read.
+    declared_by_path: dict[str, list[dict]] = defaultdict(list)
+    for edge in edges:
+        declared_by_path[edge["path"]].append(edge)
     node_values={p.path:p.values for p in pages}
     for page in pages:
         file = root / page.path
         if file.is_symlink():
             errors.append(f"{page.path}: symlink memory cannot establish freshness evidence")
         _values, body = parse_frontmatter(file)
-        represented = {e["field"] for e in edges if e["path"] == page.path}
+        declared = declared_by_path.get(page.path, [])
+        first_own_edge = len(edges)
+        represented = {e["field"] for e in declared}
         for field in FRONTMATTER_REF_FIELDS:
             if field in represented:
                 continue
@@ -323,8 +331,8 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
             errors.append(f"{page.path}: {exc}")
         navigation_targets = {
             e["target"] if e["source"] == page.path else e["source"]
-            for e in edges if e["path"] == page.path
-            and e["type"] in STRUCTURAL | {"related_page", "related_holon"}
+            for e in declared + edges[first_own_edge:]
+            if e["type"] in STRUCTURAL | {"related_page", "related_holon"}
             and page.path in {e["source"], e["target"]}
         }
         for occurrence in _body_occurrences(root, page.path, body, navigation_targets):
