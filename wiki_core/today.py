@@ -45,7 +45,7 @@ RESOLVED_DAYS = 7
 ERROR_CODES = frozenset({
     "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unclosed_code", "doubtful_year",
     "missing_code", "duplicate_code", "missing_list", "unreadable_list", "unreadable_page", "unreadable_action",
-    "missing_action", "secret_hidden",
+    "secret_hidden",
 })
 _BAND = {"overdue": 0, "today": 0, "tomorrow": 1, "week": 2, "later": 3, "undated": 4}
 _PRIORITY = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
@@ -841,9 +841,6 @@ class _Today:
 
         items = [self.item(entry) for entry in (*waiting, *aside)]
         shown = {entry.action.path for entry in entries if entry.action}
-        for action in self.actions:
-            if action.state == "waiting_human" and action.path not in shown:
-                self.warn("missing_action", action.path, text=action.title)
         work = self.work(shown)
         buckets = [entry.due["bucket"] for entry in waiting if not entry.opening]
         payload: dict[str, Any] = {

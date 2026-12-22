@@ -198,9 +198,8 @@ bullets in a `## Card` section (`## Tarjeta`, `## Cartão`).
 `--check` fails on anything that could hide or mix up a request: a line, a date,
 a closed row or a card line that could not be read, a date that fits two years, a
 code block that never closes, an item without a code or with a repeated one, a
-list page, a source or an action that could not be read, an action in
-`waiting_human` that is nowhere, and text that looks like an access secret, which
-is hidden. The rest is advice: two dates that disagree, an action still active
+list page, a source or an action that could not be read, and text that looks
+like an access secret, which is hidden. The rest is advice: two dates that disagree, an action still active
 after its date, a second `Resolve` link or one that could not be read, or an item
 due within ten days without a complete card.
 In the payload each warning has a `severity`, `error` or `warning`.
