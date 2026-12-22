@@ -25,7 +25,8 @@ exported file.
 - Nothing is shown that is not in the payload: no empty box, no invented number
   and no recommendation that nobody wrote.
 - Whatever comes from the wiki is escaped in `text.js`. A link opens only with a
-  safe scheme, and the policy of the page refuses any script it does not know.
+  scheme that every browser knows, and another address is copied. The policy of
+  the page refuses any script it does not know.
 - A figure is chosen by the words of the item. Without a match it is abstract.
 - Together the files stay under 100 KB.
 

@@ -22,14 +22,14 @@ function address(url) {
   return /^[a-z][a-z0-9+.-]+:/i.test(url) && !/^(?:javascript|data|vbscript|blob|filesystem|view-source|about):/i.test(url)
     ? url.replace(/\s/g, "%20") : "";
 }
+const OPENS = /^(?:https?|file|tel|mailto):/i;
 function anchor(url, html, attrs = "") {
   const to = address(url);
   if (!to) return html;
-  // A page that came over http cannot open a file, so there the link copies the path
-  if (/^file:/i.test(to) && location.protocol !== "file:") return `<a href="${esc(to)}" data-do="path:${esc(to)}" ${attrs}>${html}<span class="sr"> (${h("copiesPath")})</span></a>`;
-  return /^(?:https?|file):/i.test(to)
-    ? `<a href="${esc(to)}" target="_blank" rel="noopener noreferrer" ${attrs}>${html}<span class="sr"> (${h("newTab")})</span></a>`
-    : `<a href="${esc(to)}" ${attrs}>${html}</a>`;
+  // What a browser cannot open is copied: the address of an app, and a file when the page came over http
+  const note = !OPENS.test(to) || /^file:/i.test(to) && location.protocol !== "file:" ? "copy" : /^[hf]/i.test(to) ? "newTab" : "";
+  return `<a href="${esc(to)}" ${note === "copy" ? `data-do="path:${esc(to)}"` : note && 'target="_blank" rel="noopener noreferrer"'} ${attrs}>${html}`
+    + (note && `<span class="sr"> (${h(note)})</span>`) + "</a>";
 }
 
 /* Markdown: only what the items use */

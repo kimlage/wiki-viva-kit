@@ -49,7 +49,7 @@ prepare. The page never writes a recommendation that is not in the wiki.
 |---|---|
 | `←` `→` or `J` `K` | Previous and next item |
 | `1` to `9` | Copy that answer |
-| `O` | Open the main link |
+| `O` | Open the main link, or copy an address that a browser cannot open |
 | `/` | Search |
 | `Z` | Remove the last mark |
 | `Esc` | Go back |

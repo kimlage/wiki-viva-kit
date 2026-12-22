@@ -709,9 +709,37 @@ test("a page kept on this computer has its path copied, because the browser cann
   const page = await desk("/", (day) => { day.items[0].page.url = "/home/example/wiki/memories/my page.md"; });
   await page.getByRole("link", { name: /^Page in the wiki/ }).click();
   expect(await copied(page)).toBe("/home/example/wiki/memories/my page.md");
-  await expect(page.locator("#notice")).toContainText("Path copied");
+  await expect(page.locator("#notice")).toContainText("Address copied");
   await expect(page.locator(".stop.marked")).toHaveCount(0);
 });
+
+test("an address that a browser cannot open is copied, and the page says so", async ({ desk }) => {
+  const page = await desk("/", (day) => Object.assign(day.items[0], {
+    resolve: { label: "Resolve: chat with the shop", url: "chat-thread://example/12%20a", text: null },
+    verify: { label: "Verify", url: "https://example.org/log", text: null }
+  }));
+  const main = page.locator("#card .links a").first();
+  await expect(main).toHaveText("Resolve: chat with the shop (Copy)");
+  await expect(main).not.toHaveClass(/first/);
+  await expect(page.locator("#card .links a").last()).toHaveText("Verify (opens in a new tab)");
+  await main.click();
+  expect(await copied(page)).toBe("chat-thread://example/12%20a");
+  await expect(page.locator("#notice")).toContainText("Address copied");
+  await expect(page.locator("#notice")).toContainText("Paste it in the app that opens it.");
+  await expect(page.locator(".stop.marked")).toHaveCount(0);
+});
+
+for (const [language, here, said] of [
+  ["en", "answer here", "In the conversation: copy an answer and paste it there"],
+  ["es", "Responder aquí", "En la conversación: copia una respuesta y pégala allí"],
+  ["pt", "responder aqui.", "Na conversa: copie uma resposta e cole lá"]
+] as const) {
+  test(`the page never asks for an answer on itself: ${language}`, async ({ desk }) => {
+    const page = await desk("/", (day) => { day.language = language; day.items[0].resolve = { label: "Resolve", url: null, text: here }; });
+    await expect(page.locator("#card .would")).toContainText(said);
+    await expect(page.locator("#card .would")).not.toContainText(here.slice(1));
+  });
+}
 
 test("without the clipboard the text is shown and selected", async ({ desk, page }) => {
   await page.addInitScript(() => {

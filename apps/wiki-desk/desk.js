@@ -166,8 +166,10 @@ function question(i) {
 }
 
 /* One item */
-const main = (l, name, cls) => address(l?.url) ? anchor(l.url,
-  `${icon(/^tel:/i.test(l.url) ? "phone" : /^(?:file:|\/)/i.test(l.url) ? "page" : "out")}<span>${esc(plain(l.label) || t(name))}</span>`, `class="link ${cls}" title="O" data-main`) : "";
+function main(l, name, cls) {
+  const to = address(l?.url), ic = !OPENS.test(to) ? "copy" : /^tel:/i.test(to) ? "phone" : /^file:/i.test(to) ? "page" : "out";
+  return to && anchor(to, `${icon(ic)}<span>${esc(plain(l.label) || t(name))}</span>`, `class="link ${ic === "copy" ? "" : cls}" title="O" data-main`);
+}
 const banner = (ic, text, buttons = "", cls = "") => `<div class="say"><p>${icon(ic, cls)}<span>${text}</span></p>${buttons}</div>`;
 const unfold = (k, n, cls = "unfold") => act(`unfold:${k}`, h(S.open[k] ? "less" : "more", { n }), cls, `aria-expanded="${!!S.open[k]}"`);
 const linkList = l => arr(l).map(x => anchor(x.url, esc(plain(x.label) || x.url))).join(" ");
@@ -197,7 +199,8 @@ function card(i) {
   const why = (has("why") ? `${label("whyNow", "h3", aged)}<p>${inline(i.why)}</p>` : "")
     + (ready || !i.text || has("why") && plain(i.text) === plain(i.why) ? "" : `${label("fullText", "h3", has("why") ? "" : aged)}<div class="md">${markdown(i.text)}</div>`)
     + (next ? `${label("nextStep")}<p class="next">${inline(next)}</p>` : "");
-  const line = (k, text) => text ? `<p>${label(k, "b")}${inline(cap(text))}</p>` : "", told = line("iWould", has("recommendation")) + line("where", i.resolve?.text);
+  const line = (k, text) => text ? `<p>${label(k, "b")}${inline(cap(text))}</p>` : "", told = line("iWould", has("recommendation"))
+    + line("where", /^(?:answer|reply|respond\w+) (?:here|aqui)\W*$/.test(fold(i.resolve?.text)) ? t("inChat") : i.resolve?.text);
   const links = main(i.resolve, "resolve", "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
   const origin = `<code>${esc(i.code)}</code>${i.since ? `<span>${h("since", { date: brief(i.since) })}${i.days_open > 0 ? `, ${many("days", i.days_open)}` : ""}</span>` : ""}`
     + (address(i.page?.url) ? anchor(i.page.url, h("page")) : "")
@@ -457,7 +460,10 @@ const DO = {
     if (await copy(l.map(([k, m]) => `${k}: ${m.text}`).join("\n"))) { set("notice", { title, note: t("copiedNote") }); say(`${t("copied")}. ${title}`); }
   },
   more: () => { S.front = S.more = nextBatch().map(i => i.code); go("today", S.front[0]); },
-  path: async url => { if (await copy(decode(url.replace(/^file:\/\/(?:localhost)?/i, "")))) { set("notice", { title: t("pathCopied"), note: t("pathCopiedNote") }); say(t("pathCopied")); } }
+  path: async url => {
+    const title = url.replace(/^file:\/\/(?:localhost)?(.+)/i, (_, file) => decode(file)), note = t("pathCopied");
+    if (await copy(title)) { set("notice", { title, note }); say(note); }
+  }
 };
 on("click", e => {
   const b = e.target.closest("[data-do]"), [, name, arg] = /^(\w+):?(.*)$/s.exec(b?.dataset.do) || [];
