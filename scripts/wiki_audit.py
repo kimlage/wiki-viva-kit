@@ -44,7 +44,7 @@ from wiki_core.action_adoption import (
 from wiki_core.action_queue import pointer_errors
 from wiki_core.action_state import resolve_action_state
 from wiki_core.action_transition import action_transition_diagnostics
-from wiki_core.detectors import detector_scan_cache, scan_file
+from wiki_core.detectors import contains_secret_structure, detector_scan_cache, scan_file
 from wiki_core.experience_packs import PackError
 from wiki_core.freshness import is_stale, is_stale_exempt
 from wiki_core.frontmatter import frontmatter_parsing_cache, frontmatter_problem, parse_frontmatter_flat_with_errors
@@ -54,7 +54,7 @@ from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_out
 from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import is_partial_clone
 from wiki_core.git_safety import GitSafetyError
-from wiki_core.information_relations import body_link_cache, missing_reference_messages
+from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
     load_page_type_registry,
@@ -1866,6 +1866,12 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
 def audit_relations(errors: list[str], config: WikiConfig) -> None:
     catalog = page_catalog(errors, config)
     page_ids = set(catalog)
+
+    def report_missing(rel: str, key: str, target: str, said: str = "references missing page_id") -> None:
+        shown = f"references {SECRET_REFERENCE}" if contains_secret_structure(target) else f"{said} `{target}`"
+        if f"{rel}: {key} {shown}" not in errors:
+            errors.append(f"{rel}: {key} {shown}")
+
     for rel in markdown_files():
         if not ontology_dir_for(rel, config):
             continue
@@ -1873,9 +1879,7 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
         for key, prefixes in RELATION_PREFIXES.items():
             for target in list_values(values, key):
                 if target not in page_ids:
-                    missing = f"{rel}: {key} references missing page_id `{target}`"
-                    if missing not in errors:
-                        errors.append(missing)
+                    report_missing(rel, key, target)
                 elif prefixes and not target.startswith(prefixes):
                     errors.append(f"{rel}: {key} target `{target}` has unexpected prefix")
         for target in list_values(values, "evidence_refs"):
@@ -1883,8 +1887,8 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
                 continue  # URL or external/machine absolute path (unversioned)
             if target.startswith(GITIGNORED_LINK_PREFIXES):
                 continue  # unversioned cache (data/raw, data/derived)
-            if not (ROOT / target).exists():
-                errors.append(f"{rel}: evidence_refs path does not exist: `{target}`")
+            if not os.path.exists(ROOT / target):  # A token may be too long for a file name.
+                report_missing(rel, "evidence_refs", target, "path does not exist:")
 
         # Claim conflict/supersede vocabulary (consolidation): optional fields,
         # but when present they must point at real claim pages — and supersede
@@ -1892,13 +1896,13 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
         for key in ("supersedes", "conflicts_with"):
             for target in list_values(values, key):
                 if target not in page_ids:
-                    errors.append(f"{rel}: {key} references missing page_id `{target}`")
+                    report_missing(rel, key, target)
                 elif not target.startswith("claim-"):
                     errors.append(f"{rel}: {key} target `{target}` has unexpected prefix")
         superseded_by = str(values.get("superseded_by") or "").strip()
         if superseded_by:
             if superseded_by not in page_ids:
-                errors.append(f"{rel}: superseded_by references missing page_id `{superseded_by}`")
+                report_missing(rel, "superseded_by", superseded_by)
             elif not superseded_by.startswith("claim-"):
                 errors.append(f"{rel}: superseded_by target `{superseded_by}` has unexpected prefix")
         this_id = str(values.get("page_id") or "")
@@ -1907,9 +1911,10 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
                 other_rel, other_values = catalog[target]
                 other_back = str(other_values.get("superseded_by") or "").strip()
                 if other_back and other_back != this_id:
+                    shown = SECRET_REFERENCE if contains_secret_structure(other_back) else f"`{other_back}`"
                     errors.append(
                         f"{rel}: supersedes `{target}` but {other_rel} declares "
-                        f"superseded_by `{other_back}` (non-reciprocal supersede)"
+                        f"superseded_by {shown} (non-reciprocal supersede)"
                     )
 
     # The fields above are read in the folders of the ontology. The relations

@@ -273,6 +273,23 @@ def test_a_reference_that_looks_like_a_secret_is_not_repeated(wiki):
     assert SYNTHETIC_TOKEN not in wiki.output + wiki.error_stream
 
 
+@pytest.mark.parametrize("settings", ["", IMPACT])
+@pytest.mark.parametrize("token", [SYNTHETIC_TOKEN, SYNTHETIC_TOKEN + "/" + "x" * 300])
+@pytest.mark.parametrize("field", ["source_refs", "evidence_refs", "supersedes", "conflicts_with", "superseded_by"])
+def test_a_page_of_the_ontology_does_not_repeat_a_secret_either(wiki, field, token, settings):
+    """Its own checks read these fields too, and repeated the value that the graph had hidden."""
+    value = f" {token}" if field == "superseded_by" else f"\n- {token}"
+    claims = {"memories/claims/one.md": page("claim-one", f"{field}:{value}"),
+              "memories/claims/two.md": page("claim-two", "supersedes:\n- claim-one")}
+    wiki.write({name: text.replace("page_type: concept", "page_type: claim") for name, text in claims.items()}, settings)
+    hidden = "a value that looks like an access secret instead of a page"
+    assert wiki.errors("freshness_budget,relations") == [
+        f"memories/claims/one.md: {field} references {hidden}",
+        *([f"memories/claims/two.md: supersedes `claim-one` but memories/claims/one.md declares superseded_by "
+           f"{hidden} (non-reciprocal supersede)"] if field == "superseded_by" else [])]
+    assert token not in wiki.output + wiki.error_stream
+
+
 def test_only_the_report_that_a_wiki_may_publish_stays_opaque(wiki):
     """Its digests are those of the versions that published them before."""
     wiki.write({"memories/one.md": page("one", "source_refs: [source-absent]"),

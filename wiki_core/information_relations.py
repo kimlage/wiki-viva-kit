@@ -280,10 +280,14 @@ def relation_problem_messages(root: Path, pages: Sequence[AuthoredPage],
     return messages
 
 
+# Shown in place of a reference that must not be repeated.
+SECRET_REFERENCE = "a value that looks like an access secret instead of a page"
+
+
 def _missing_target(root: Path, page: str, ref: str) -> str:
     """Quote a reference that is not a page, and say what else it is, if anything."""
     if contains_secret_structure(ref):
-        return "a value that looks like an access secret instead of a page"
+        return SECRET_REFERENCE
     shown = " ".join(ref.split())
     shown = f"`{shown if len(shown) <= 200 else shown[:200] + '...'}`"
     if "://" in ref:
