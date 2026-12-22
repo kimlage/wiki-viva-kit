@@ -54,7 +54,7 @@ from wiki_core.action_state import (
     valid_action_transition,
 )
 from wiki_core.detectors import scan_text
-from wiki_core.frontmatter import FRONTMATTER_RE
+from wiki_core.frontmatter import FRONTMATTER_RE, parse_yaml_block
 
 
 ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v4"
@@ -222,7 +222,7 @@ def _parse_document(text: str) -> tuple[dict[str, Any], str]:
     if match is None:
         raise ActionTransitionError("missing_frontmatter")
     try:
-        loaded = yaml.safe_load(match.group(1))
+        loaded = parse_yaml_block(match.group(1))
     except (yaml.YAMLError, RecursionError, ValueError, OverflowError) as exc:
         raise ActionTransitionError("invalid_frontmatter") from exc
     if not isinstance(loaded, dict):

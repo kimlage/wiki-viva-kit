@@ -28,6 +28,7 @@ from scripts._common import ROOT
 from wiki_core.traversal import require_wiki_boundaries
 from wiki_core.config import freshness_for, load_config
 from wiki_core.freshness import is_stale_exempt
+from wiki_core.frontmatter import parse_yaml_block
 from wiki_core.paths import WikiPaths
 from wiki_core.source_recipe import extract_recipe_mapping
 
@@ -124,7 +125,7 @@ def read_frontmatter(path: Path) -> dict[str, object]:
     if end == -1:
         return {}
     try:
-        return yaml.safe_load(text[4:end]) or {}
+        return parse_yaml_block(text[4:end]) or {}
     except yaml.YAMLError:
         return {}
 
@@ -140,7 +141,7 @@ def _read_registry_frontmatter(path: Path) -> dict[str, object]:
     if end < 0:
         raise ValueError("source registry frontmatter is missing or invalid")
     try:
-        values = yaml.safe_load(text[4:end])
+        values = parse_yaml_block(text[4:end])
     except yaml.YAMLError:
         raise ValueError("source registry frontmatter is invalid") from None
     if not isinstance(values, dict):

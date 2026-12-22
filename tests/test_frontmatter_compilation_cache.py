@@ -99,3 +99,24 @@ def test_yaml_types_aliases_and_invalid_tags_preserve_safe_loader_semantics():
         assert values["a"] is values["b"]
         assert body == "body\n"
         assert frontmatter.parse_frontmatter(invalid) == ({}, "body\n")
+
+
+def test_the_flat_reading_of_a_text_is_shared_without_sharing_its_lists(monkeypatch):
+    read = []
+    original = frontmatter._parse_flat_header
+    monkeypatch.setattr(frontmatter, "_parse_flat_header", lambda text: read.append(text) or original(text))
+    page = "---\ntitle: first\nsource_refs:\n  - source-a\nno separator\n---\nbody\n"
+    expected = ({"title": "first", "source_refs": ["source-a"]}, ["invalid frontmatter line: no separator"])
+    with frontmatter.frontmatter_parsing_cache():
+        values, errors = frontmatter.parse_frontmatter_flat_with_errors(page)
+        values["source_refs"].append("caller mutation")
+        errors.append("caller mutation")
+        assert frontmatter.parse_frontmatter_flat_with_errors(page) == expected
+        assert frontmatter.parse_frontmatter_flat_with_errors(page, required_keys=("page_id",))[1] == [
+            *expected[1], "missing keys: page_id"]
+        assert frontmatter.parse_frontmatter_flat(page) == expected[0]
+        assert read == [page]
+        for text, error in (("body\n", "missing frontmatter block"), ("---\na: b\n", "unterminated frontmatter block")):
+            assert frontmatter.parse_frontmatter_flat_with_errors(text, required_keys=("page_id",)) == ({}, [error])
+    frontmatter.parse_frontmatter_flat(page)
+    assert read.count(page) == 2

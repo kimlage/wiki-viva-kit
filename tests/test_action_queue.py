@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from wiki_core import action_queue
 from wiki_core.action_queue import DERIVED_POINTER, read_queue
 from wiki_core.action_transition import transition_action_page
 from wiki_core.frontmatter import parse_frontmatter
@@ -102,6 +103,24 @@ def test_check_rejects_duplicate_deleted_actions_and_missing_base(tmp_path):
     action.unlink()
     assert any('action missing' in error for error in read_queue(tmp_path, base=base)[1])
     assert read_queue(tmp_path, base='nonexistent')[1][-1] == 'base action inventory unavailable'
+
+
+def test_base_actions_are_read_together(tmp_path, monkeypatch):
+    setup_repo(tmp_path)
+    for number in range(40):
+        (tmp_path / f'memories/actions/ação-{number}.md').write_text(
+            f'---\npage_type: action\npage_id: extra-{number}\ntitle: Extra\naction_state: open\n'
+            'next_action: work\n---\n\n# Action\n', encoding='utf-8')
+    git(tmp_path, 'add', '.')
+    git(tmp_path, 'commit', '-qm', 'more')
+    asked = []
+    original = action_queue.local_git_tree
+    monkeypatch.setattr(action_queue, 'local_git_tree',
+                        lambda root, *args, **kw: asked.append(args) or original(root, *args, **kw))
+    (tmp_path / 'memories/actions/ação-7.md').unlink()
+    _, errors = read_queue(tmp_path, base='HEAD')
+    assert errors == ['memories/actions/ação-7.md: action missing from current inventory']
+    assert len(asked) == 3  # the tree, the sizes and the texts
 
 
 def test_check_uses_common_base_when_main_advances(tmp_path, monkeypatch):

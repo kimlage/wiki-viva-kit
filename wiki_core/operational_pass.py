@@ -19,6 +19,7 @@ from .action_state import (
 )
 from .config import WikiConfig, freshness_for
 from .freshness import is_stale, parse_updated_date
+from .frontmatter import parse_yaml_block
 from .paths import WikiPaths
 
 H1_RE = re.compile(r"^#\s+(.*\S)\s*$")
@@ -274,7 +275,7 @@ def read_markdown_page(path: Path, root: Path, default_context: str) -> PageReco
         end = text.find("\n---", 4)
         if end != -1:
             try:
-                frontmatter = yaml.safe_load(text[4:end]) or {}
+                frontmatter = parse_yaml_block(text[4:end]) or {}
             except yaml.YAMLError:
                 frontmatter = {}
             body = text[text.find("\n", end + 4) + 1 :]
