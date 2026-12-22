@@ -719,6 +719,17 @@ def test_a_list_whose_header_never_closes_keeps_its_requests_and_says_so(wiki: W
     assert "the header of this list page could not be read" in render_check(payload)[0]
 
 
+@pytest.mark.parametrize("marker", ["1. ", "+ "], ids=["number", "plus"])
+def test_requests_that_make_a_valid_header_are_still_requests(wiki: Wiki, marker: str) -> None:
+    listed = "".join(f"{marker}**{title}: see to it.** `{title.lower()}`, since 2026-03-10\n" for title in ("Lease", "Rent"))
+    wiki.write("memories/home/requests.md", f"---\nupdated_at: 2026-03-17\n\n# Requests\n\n{listed}\n---\n\n## Closed\n")
+    payload = wiki.today()
+    assert [(row["code"], row["page"]["line"]) for row in payload["items"]] == [("lease", 6), ("rent", 7)]
+    assert problems(payload) == [("unreadable_list", "requests.md")]
+    assert "Part of a list could not be read, and requests may be missing here." in render_list(payload)
+    assert render_check(payload)[1] is False
+
+
 def test_a_day_that_fits_two_years_is_named_in_the_short_list(tmp_path: Path) -> None:
     wiki = Wiki(tmp_path, "pt")
     wiki.requests("- **07/10 · Pagar.** `gas`, desde 2027-03-01", updated_at="2028-05-15")

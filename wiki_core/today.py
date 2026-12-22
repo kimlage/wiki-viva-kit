@@ -232,6 +232,8 @@ class _Pages:
                 values, _rest = parse_frontmatter(f"---\n{block}\n---\n")
             except (ValueError, RecursionError):  # such as November 31
                 break
+            if any(" " in str(name) for name in values):
+                break  # nobody closed the header, and "1. **Lease: sign it.**" of the page was read as a field
             if values:
                 return values, body
         if header.strip():
