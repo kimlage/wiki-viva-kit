@@ -6,7 +6,8 @@
   question asked almost every day: what do I have for today? It reads the
   active actions and the one-line requests of the pages in `today.lists`, in
   English, Spanish and Portuguese, puts what is due first and never drops a
-  line it could not read. `--json` prints the `wiki_today.v1` payload.
+  line it could not read. `--ref origin/main` reads the approved pages when the
+  folder is on another branch, and `--json` prints the `wiki_today.v1` payload.
 - Let `due_at` of an action carry an hour with its offset in the page contract,
   the cockpit snapshot and the page reader, and add the optional fields
   `snoozed_until`, `waiting_on` and `resolve_ref`.
@@ -43,6 +44,8 @@ revision. Exclusions do not reauthorize historical evidence.
 To use the list of the day, add the `today` section to your `wiki.config.yaml`
 and the new action fields to your `wiki.page-types.yaml` and action template,
 which the sync does not change; see [Today](docs/references/guides/today.md#adopting-it).
+Every wiki that syncs lists `wiki_today.py` and `wiki_desk.py` in its page of
+commands, because the audit fails on a command that is not there.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

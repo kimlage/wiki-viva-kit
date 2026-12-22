@@ -224,6 +224,8 @@ The sync brings the commands, the desk and the guides. Each wiki adds its own pa
 1. the `today` section of `wiki.config.yaml`, with the list pages in `lists`;
 2. the fields of the `action` type in `wiki.page-types.yaml`, before using them:
    `due_at: date_or_instant`, `snoozed_until: date`, `waiting_on: string` and
-   `resolve_ref: string`, and the same fields in its action template.
+   `resolve_ref: string`, and the same fields in its action template;
+3. a line for `wiki_today.py` and one for `wiki_desk.py` in the page that lists
+   its commands, `paths.command_reference_page`. The audit fails without them.
 
 Then run `--check`.
