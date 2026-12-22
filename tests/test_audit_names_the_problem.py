@@ -8,6 +8,7 @@ the report now sees, and that a reason never repeats the text of a page.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -18,9 +19,13 @@ import yaml
 import scripts.wiki_audit as audit
 from wiki_core.config import load_config
 from wiki_core.frontmatter import FrontmatterProblem, frontmatter_problem
+from wiki_core.semantic_inventory import InventoryProblem, _opaque, build_semantic_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = "Orquidea Synthetic"
+IMPACT = ("audit:\n  freshness_scope: impact\n  freshness_base: main\n  information_impact: use_scoped\n")
+# Assembled here, so that no scanner takes this file for a leak.
+SYNTHETIC_TOKEN = "gh" + "p_" + "A1b2C3d4" * 5
 
 
 def git(root: Path, *args: str) -> str:
@@ -151,3 +156,72 @@ def test_a_page_is_not_updated_in_the_future(wiki, written, accused):
     wiki.write({"memories/one.md": page("one", updated_at=written.format(*days))})
     expected = [f"memories/one.md:6: updated_at {days[2]} is in the future (today is {today})"] if accused else []
     assert wiki.errors("page_headers") == expected
+
+
+# References that lead nowhere -------------------------------------------------
+
+def test_the_audit_names_the_field_and_the_reference(wiki):
+    wiki.write({
+        "memories/index.md": page("root"),
+        "memories/one.md": page("one", "source_refs: [source-absent]", "related_pages: [memories/absent.md]",
+                                "relation_cases:\n  - type: supports"),
+        "memories/two.md": page("two", "source_refs: [one]"),
+        "memories/deep/copy.md": page("two"),
+        "README.md": "Synthetic\n",
+        "memories/three.md": page("three", "related_pages: [README.md, 'https://example.invalid/a', ../README.md]"),
+    }, IMPACT)
+    expected = {
+        "memories/one.md: source_refs references missing page_id `source-absent`",
+        "memories/one.md: related_pages references missing page `memories/absent.md`",
+        "memories/one.md: relation_cases[0] is incomplete or its target is not a page",
+        "memories/two.md: duplicate page_id `two` also in memories/deep/copy.md",
+        "memories/three.md: related_pages references `README.md`, which is not a page of the memory",
+        "memories/three.md: related_pages references `https://example.invalid/a`, "
+        "which is an address and not a page of the memory",
+        "memories/three.md: related_pages references `../README.md`, which is not written from the root of the repository",
+    }
+    errors = wiki.errors("freshness_budget,relations")
+    assert expected <= set(errors)
+    # The impact graph and the relation check answer for the same mistake once.
+    assert len(errors) == len(set(errors))
+
+
+def test_a_wiki_without_impact_freshness_also_learns_of_a_missing_reference(wiki):
+    wiki.write({
+        "memories/one.md": page("one", "source_refs: [source-absent, two]",
+                                "related_pages: [README.md, 'https://example.invalid/a', data/raw/absent.pdf, "
+                                "/outside/file.md, memories/two.md, ../memories/two.md]"),
+        "memories/two.md": page("two"),
+        "README.md": "Synthetic\n",
+    })
+    assert wiki.errors("relations") == ["memories/one.md: source_refs references missing page_id `source-absent`"]
+
+
+def test_references_to_an_unreadable_page_are_one_error_on_that_page(wiki):
+    pages = {f"memories/reader-{number}.md": page(f"reader-{number}", "source_refs: [origin]") for number in range(5)}
+    wiki.write({**pages, "memories/origin.md": page("origin", "title: a: b")}, IMPACT)
+    assert wiki.errors("page_headers,freshness_budget,relations") == [
+        "memories/origin.md:8: invalid YAML header: mapping values are not allowed here",
+        "memories/origin.md: 5 reference(s) to `origin` cannot be followed until the header of this page can be read",
+    ]
+
+
+def test_a_reference_that_looks_like_a_secret_is_not_repeated(wiki):
+    wiki.write({"memories/one.md": page("one", f"source_refs: ['https://example.invalid/?k={SYNTHETIC_TOKEN}']",
+                                        f"related_pages: [{SYNTHETIC_TOKEN}]")}, IMPACT)
+    assert ("memories/one.md: related_pages references a value that looks like an access secret instead of a page"
+            in wiki.errors("freshness_budget,relations"))
+    assert SYNTHETIC_TOKEN not in wiki.output + wiki.error_stream
+
+
+def test_only_the_report_that_a_wiki_may_publish_stays_opaque(wiki):
+    """Its digests are those of the versions that published them before."""
+    wiki.write({"memories/one.md": page("one", "source_refs: [source-absent]"),
+                "memories/two.md": page("one")})
+    report = build_semantic_inventory(wiki.path, load_config(wiki.path), {
+        name: {} for name in ("ingestion.json", "temporal_graph.json", "graph.json")})
+    assert report["relations"]["unresolved"]["count"] == 1
+    text = json.dumps(report)
+    assert "source-absent" not in text and "memories/one.md" not in text
+    problem = InventoryProblem("unresolved_relation", ("memories/one.md", "source_refs", "source-absent"), ("memories/one.md",))
+    assert problem.digest() == _opaque("unresolved_relation", "memories/one.md", "source_refs", "source-absent")

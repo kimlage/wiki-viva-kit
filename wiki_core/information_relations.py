@@ -13,8 +13,8 @@ import posixpath
 from urllib.parse import unquote, urlsplit
 import re
 from bisect import bisect_left, bisect_right
-from collections import defaultdict, deque
-from collections.abc import Iterator
+from collections import Counter, defaultdict, deque
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -22,13 +22,14 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from wiki_core.config import WikiConfig
+from wiki_core.detectors import contains_secret_structure
 from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.freshness import freshness_state, is_stale_exempt
-from wiki_core.frontmatter import list_values, parse_frontmatter
+from wiki_core.frontmatter import frontmatter_problem, list_values, parse_frontmatter, parse_frontmatter_flat
 from wiki_core.graph.page_graph import FRONTMATTER_REF_FIELDS, MARKDOWN_LINK_RE
 from wiki_core.markdown_link_roles import parse_role_markdown, project_link_role
 from wiki_core.semantic_inventory import (
-    RELATION_DIRECTIONS, _authored_pages, _expected_relations, _page_indexes,
+    RELATION_DIRECTIONS, AuthoredPage, InventoryProblem, _authored_pages, _expected_relations, _page_indexes,
 )
 
 # These are relation semantics, never exemptions for whole pages or contexts.
@@ -241,6 +242,91 @@ def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[
         yield project_link_role(edge, deepcopy(link.role))
 
 
+def relation_problem_messages(root: Path, pages: Sequence[AuthoredPage],
+                              problems: Iterable[InventoryProblem]) -> list[str]:
+    """Name the page, the field and the reference of each unusable declaration.
+
+    This is private evidence for whoever repairs the page; the report that a
+    wiki may publish carries the digests. References to a page whose header
+    cannot be read fail for that single reason, so they are reported once, on
+    the page to repair.
+    """
+    unreadable: dict[str, str] = {}
+    for page in pages:
+        if not page.values and frontmatter_problem(root / page.path):
+            page_id = parse_frontmatter_flat(root / page.path).get("page_id")
+            if isinstance(page_id, str) and page_id:
+                unreadable[page_id] = page.path
+    waiting: Counter[str] = Counter()
+    messages = []
+    for problem in problems:
+        path = problem.pages[0]
+        if problem.kind == "duplicate_page_id":
+            named = sorted(problem.pages)
+            messages.extend(f"{page}: duplicate page_id `{problem.detail[0]}` also in {previous}"
+                            for previous, page in zip(named, named[1:]))
+        elif problem.kind == "unresolved_relation":
+            _path, field, ref = problem.detail
+            if str(ref) in unreadable:
+                waiting[str(ref)] += 1
+            else:
+                messages.append(f"{path}: {field} references {_missing_target(root, path, str(ref))}")
+        elif problem.kind == "invalid_relation_case":
+            messages.append(f"{path}: relation_cases[{problem.detail[1]}] is incomplete or its target is not a page")
+        else:
+            messages.append(f"{path}: {problem.kind.replace('_', ' ')} in {problem.detail[1]}")
+    messages.extend(f"{unreadable[page_id]}: {count} reference(s) to `{page_id}` cannot be followed "
+                    "until the header of this page can be read" for page_id, count in sorted(waiting.items()))
+    return messages
+
+
+def _missing_target(root: Path, page: str, ref: str) -> str:
+    """Quote a reference that is not a page, and say what else it is, if anything."""
+    if contains_secret_structure(ref):
+        return "a value that looks like an access secret instead of a page"
+    shown = " ".join(ref.split())
+    shown = f"`{shown if len(shown) <= 200 else shown[:200] + '...'}`"
+    if "://" in ref:
+        return f"{shown}, which is an address and not a page of the memory"
+    if _repository_file(root, "", ref):
+        return f"{shown}, which is not a page of the memory"
+    if _repository_file(root, page, ref):
+        return f"{shown}, which is not written from the root of the repository"
+    return f"missing {'page' if '/' in ref else 'page_id'} {shown}"
+
+
+def _repository_file(root: Path, page: str, ref: str) -> bool:
+    """Whether a reference written from the root, or from a page, is a file here."""
+    try:
+        relative = _path_from_link(root, page, ref)
+        return relative is not None and (root / relative).exists()
+    except (OSError, ValueError):
+        return False  # Not a name that a file could have.
+
+
+def missing_reference_messages(root: Path, config: WikiConfig) -> list[str]:
+    """References of the current pages that lead nowhere.
+
+    ``authored_graph`` accepts only pages as targets, and only a wiki with impact
+    freshness builds it. This answers for every wiki, so here a file of the
+    repository, an address and a path outside it also count as found, and so does
+    a local cache, which Git does not carry.
+    """
+    pages = _authored_pages(root, config)
+    _unique_by_id, by_path, _duplicates = _page_indexes(pages)
+    _relations, problems = _expected_relations(pages, {page.page_id: page for page in pages}, by_path, {})
+    caches = tuple(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root"))
+
+    def leads_nowhere(problem: InventoryProblem) -> bool:
+        if problem.kind != "unresolved_relation":
+            return False
+        ref = str(problem.detail[2])
+        return not (ref.startswith(("/", *caches)) or "://" in ref
+                    or _repository_file(root, "", ref) or _repository_file(root, problem.pages[0], ref))
+
+    return relation_problem_messages(root, pages, filter(leads_nowhere, problems))
+
+
 @body_link_cache()
 def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, normative_revision=None) -> dict[str, Any]:
     """Project the existing semantic-inventory model plus real Markdown body links."""
@@ -274,7 +360,7 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
     # the inventory's optional event expansion is unnecessary for this closure.
     relations, unresolved = _expected_relations(pages, by_id, by_path, {})
     edges = []
-    errors = list(duplicates) + list(unresolved)
+    errors = relation_problem_messages(root, pages, [*duplicates, *unresolved])
     for source, target, kind, direction, basis, _pid, path, field in sorted(relations):
         if direction != RELATION_DIRECTIONS[kind]:
             errors.append(f"{path}: invalid relation direction in {field}")
@@ -327,6 +413,11 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
                 lambda ref: [ref] if ref in by_path else paths_by_id.get(ref, []),
                 resolve_normative=normative_ref))
             edges.extend(projection_input_edges(page.path,page.values,node_values,default_context=config.default_context))
+        except RequirementTargetError as exc:
+            target = str(exc.target)
+            errors.append(f"{page.path}: information_requirements references "
+                          + (f"page_id `{target}`, which several pages use" if len(paths_by_id.get(target, ())) > 1
+                             else _missing_target(root, page.path, target)))
         except ValueError as exc:
             errors.append(f"{page.path}: {exc}")
         navigation_targets = {
@@ -465,6 +556,14 @@ def dependency_edges(graph: dict, *, origin: str = "current") -> tuple[list[dict
     return dependencies, contextual
 
 
+class RequirementTargetError(ValueError):
+    """A requirement names no page, or more than one; the message does not repeat it."""
+
+    def __init__(self, target: Any) -> None:
+        super().__init__('information requirement target is missing or ambiguous')
+        self.target = target
+
+
 def information_requirements(values: dict, resolve, *, resolve_normative=None) -> list[dict]:
     """Normalize authored current/historical consumption into the same edges.
 
@@ -514,7 +613,7 @@ def information_requirements(values: dict, resolve, *, resolve_normative=None) -
         resolver = resolve_normative if entry.get('source_kind') == 'mandatory' and resolve_normative else resolve
         targets = resolver(entry['target'])
         if len(targets) != 1:
-            raise ValueError('information requirement target is missing or ambiguous')
+            raise RequirementTargetError(entry['target'])
         result.append({**entry, 'target': targets[0]})
     return result
 

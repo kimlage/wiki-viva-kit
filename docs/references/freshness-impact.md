@@ -39,6 +39,11 @@ provenance and content hashes: retain it at the consumer's privacy boundary,
 not as a public fixture. `--only freshness_budget` is diagnostic, not a complete
 release gate. `freshness_budget` keeps its registry name for compatibility.
 
+An authored relation that leads nowhere is an error that names the page, the
+field and the reference, both in the audit and in this evidence. Only the report
+of [wiki_semantic_inventory.py](../../scripts/wiki_semantic_inventory.py), which
+a private wiki may publish, shows digests instead.
+
 ## Dependency semantics
 
 The [scope evaluator](../../wiki_core/freshness_impact.py) reuses the authored

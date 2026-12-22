@@ -51,7 +51,7 @@ from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatt
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
 from wiki_core.graph.page_graph import is_context_instruction
-from wiki_core.information_relations import body_link_cache
+from wiki_core.information_relations import body_link_cache, missing_reference_messages
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
     load_page_type_registry,
@@ -1326,7 +1326,9 @@ def page_catalog(errors: list[str], config: WikiConfig) -> dict[str, tuple[str, 
         if not isinstance(page_id, str) or not page_id:
             continue
         if page_id in catalog:
-            errors.append(f"{rel}: duplicate page_id `{page_id}` also in {catalog[page_id][0]}")
+            duplicate = f"{rel}: duplicate page_id `{page_id}` also in {catalog[page_id][0]}"
+            if duplicate not in errors:  # The impact graph may have named it already.
+                errors.append(duplicate)
         catalog[page_id] = (rel, values)
     return catalog
 
@@ -1511,7 +1513,7 @@ def audit_freshness_budget(
             return
         for row in report["blockers"]:
             errors.append(f"{row['path']}: {row['state']} in freshness impact ({row['reason']}; seed={row['seed']})")
-        errors.extend(f"freshness relation integrity: {error}" for error in report["relation_errors"])
+        errors.extend(report["relation_errors"])
         for row in report.get("pending_reviews", []):
             if row.get("reason") == "legacy_query_retired":
                 warnings.append(f"{row['path']}: obsolete historical query retired; no revalidation performed")
@@ -1814,7 +1816,9 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
         for key, prefixes in RELATION_PREFIXES.items():
             for target in list_values(values, key):
                 if target not in page_ids:
-                    errors.append(f"{rel}: {key} references missing page_id `{target}`")
+                    missing = f"{rel}: {key} references missing page_id `{target}`"
+                    if missing not in errors:
+                        errors.append(missing)
                 elif prefixes and not target.startswith(prefixes):
                     errors.append(f"{rel}: {key} target `{target}` has unexpected prefix")
         for target in list_values(values, "evidence_refs"):
@@ -1850,6 +1854,10 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
                         f"{rel}: supersedes `{target}` but {other_rel} declares "
                         f"superseded_by `{other_back}` (non-reciprocal supersede)"
                     )
+
+    # The fields above are read in the folders of the ontology. The relations
+    # that any other page declares are held to the same rule.
+    errors.extend(message for message in missing_reference_messages(ROOT, config) if message not in errors)
 
 
 # Retired pre-wiki layout of this project family. `docs/memories/` is the
