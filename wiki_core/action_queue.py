@@ -13,6 +13,7 @@ from wiki_core.action_transition import (
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.git_env import git_tree_blobs, local_git_tree, read_git_blobs
 from wiki_core.git_safety import GitSafetyError
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
 DERIVED_POINTER = """# Pending actions
@@ -46,7 +47,7 @@ def pointer_errors(root: Path, paths: WikiPaths) -> list[str]:
         return []
     rel = relative.as_posix()
     try:
-        fm, body = _parse_document(path.read_text(encoding='utf-8'))
+        fm, body = _parse_document(read_page_text(path))
     except ActionTransitionError:
         return [f'{rel}: invalid queue frontmatter']
     if set(fm) - POINTER_METADATA_KEYS or any(isinstance(v, (list, dict, set)) for v in fm.values()):
@@ -98,7 +99,7 @@ def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None
     """Read all configured action collections; optionally audit against a Git base."""
     root = root.resolve()
     paths = WikiPaths(root, config or load_config(root))
-    docs = {p.relative_to(root).as_posix(): p.read_text(encoding='utf-8')
+    docs = {p.relative_to(root).as_posix(): read_page_text(p)
             for p in paths.action_files() if p != paths.pending_actions_file}
     current, errors = _inventory(docs, allow_legacy=allow_legacy)
     if base is not None:

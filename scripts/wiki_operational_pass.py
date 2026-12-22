@@ -20,6 +20,7 @@ from wiki_core.operational_pass import (
     read_markdown_page,
     report_to_dict,
 )
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
 
@@ -75,7 +76,7 @@ def main() -> int:
             contexts=contexts,
             target_path=target_path,
         )
-        actual = target.read_text(encoding="utf-8")
+        actual = read_page_text(target)
         if expected != actual:
             print(f"{paths.rel(target)}: operational pass out of date; run wiki_operational_pass.py --write", file=sys.stderr)
             return 1

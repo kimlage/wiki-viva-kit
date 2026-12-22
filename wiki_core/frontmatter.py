@@ -65,6 +65,8 @@ from typing import Any
 
 import yaml
 
+from wiki_core.page_reads import read_page_text
+
 __all__ = [
     "FRONTMATTER_RE",
     "FrontmatterProblem",
@@ -73,9 +75,9 @@ __all__ = [
     "list_values",
     "parse_frontmatter",
     "parse_frontmatter_flat",
+    "parse_yaml_block",
     "split_frontmatter",
     "unquote",
-    "parse_yaml_block",
 ]
 
 # Matches a leading YAML fence with either LF or CRLF line endings. Snapshot
@@ -94,10 +96,10 @@ _MAX_PARSE_CACHE_ENTRIES = 2048
 class _ParseCache:
     values: dict[str, dict[str, Any]] = field(default_factory=dict)
     bytes: int = 0
-
-
     # The flat reading of whole texts, by digest of the text.
     flat: dict[bytes, _FlatHeader] = field(default_factory=dict)
+
+
 _parse_cache: ContextVar[_ParseCache | None] = ContextVar("frontmatter_parse_cache", default=None)
 
 
@@ -174,7 +176,7 @@ def parse_yaml_block(block: str) -> Any:
 
 def _read_text(source: str | Path) -> str:
     if isinstance(source, Path):
-        return source.read_text(encoding="utf-8", errors="replace")
+        return read_page_text(source, errors="replace")
     return source
 
 

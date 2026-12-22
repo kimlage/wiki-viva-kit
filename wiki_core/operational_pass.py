@@ -20,6 +20,7 @@ from .action_state import (
 from .config import WikiConfig, freshness_for
 from .freshness import is_stale, parse_updated_date
 from .frontmatter import parse_yaml_block
+from .page_reads import read_page_text
 from .paths import WikiPaths
 
 H1_RE = re.compile(r"^#\s+(.*\S)\s*$")
@@ -268,7 +269,7 @@ def _repo_local_target(root: Path, target: Path) -> Path:
 
 
 def read_markdown_page(path: Path, root: Path, default_context: str) -> PageRecord:
-    text = path.read_text(encoding="utf-8")
+    text = read_page_text(path)
     frontmatter: dict[str, Any] = {}
     body = text
     if text.startswith("---\n"):

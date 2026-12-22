@@ -21,6 +21,7 @@ from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
 from wiki_core.graph import build_page_graph
 from wiki_core.graph.page_graph import DEFAULT_ORPHAN_EXEMPT_TYPES, PageGraph, is_context_instruction
 from wiki_core.llm.context_pass import CONTEXT_PASS_SCHEMA_VERSION, read_matching_result
+from wiki_core.page_reads import read_page_text
 from wiki_core.page_types import PageTypeRegistry, load_page_type_registry
 from wiki_core.paths import WikiPaths
 from wiki_core.templates import instantiate_template, resolve_template
@@ -373,7 +374,6 @@ def operational_coverage(
     }
 
 
-def build_quality_report(
 # The counters that a wiki may limit: the key of ``audit`` that holds the limit,
 # and the limit without it. ``None`` means that the counter is only reported.
 QUALITY_LIMITS: dict[str, tuple[str | None, int | None]] = {
@@ -402,6 +402,7 @@ def quality_limit(config: WikiConfig, metric: str, override: int | None = None) 
         raise ValueError(f"invalid quality limit for {metric}") from None
 
 
+def build_quality_report(
     root: Path, config: WikiConfig, *, graph: PageGraph | None = None,
 ) -> dict[str, Any]:
     paths = WikiPaths(root, config)
@@ -418,7 +419,7 @@ def quality_limit(config: WikiConfig, metric: str, override: int | None = None) 
         page_path = root / rel
         values = parse_frontmatter(page_path)
         frontmatter_by_rel[rel] = values
-        text = page_path.read_text(encoding="utf-8", errors="replace")
+        text = read_page_text(page_path, errors="replace")
         body = strip_frontmatter(text)
         body_words = len(words(body))
         useful = useful_lines(body)
@@ -625,7 +626,7 @@ def quality_limit(config: WikiConfig, metric: str, override: int | None = None) 
         consolidated = _list_values(values.get("consolidated_into"))
         if not consolidated:
             events_without_consolidated_into.append(rel)
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = read_page_text(path, errors="replace")
         if "affected_pages:" in text and "impact_closure:" not in text:
             events_without_impact_closure.append(rel)
 

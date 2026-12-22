@@ -24,6 +24,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from wiki_core.page_reads import read_page_bytes
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -179,7 +181,7 @@ def scan_file(path: str | Path, *, reject_binary: bool = False) -> list[Finding]
     file instead. Decoding uses UTF-8 with ``errors="replace"``.
     """
     path = Path(path)
-    raw = path.read_bytes()
+    raw = read_page_bytes(path)
     if b"\x00" in raw:
         if reject_binary:
             raise ValueError("selected text is unavailable")

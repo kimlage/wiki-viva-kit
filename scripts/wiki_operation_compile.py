@@ -47,6 +47,7 @@ from wiki_core.frontmatter import (
     parse_frontmatter as parse_structured_frontmatter,
     parse_frontmatter_flat as parse_frontmatter,
 )
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.score import compute_karma, load_events, record_event, resolve_events_path
@@ -463,7 +464,7 @@ def collect_decisions(paths: WikiPaths) -> list[Decision]:
     for path in sorted(decisions_dir.glob("*.md")):
         if path.name in NON_ITEM_BASENAMES:
             continue
-        text = path.read_text(encoding="utf-8")
+        text = read_page_text(path)
         fm = parse_frontmatter(text)
         page_type = fm.get("page_type")
         # Accept decision pages (and untyped files); skip indexes/other types.
@@ -496,7 +497,7 @@ def collect_actions(paths: WikiPaths) -> list[Action]:
     for path in paths.action_files():
         if path.name in skip:
             continue
-        text = path.read_text(encoding="utf-8")
+        text = read_page_text(path)
         fm = parse_frontmatter(text)
         if fm.get("page_type") != "action":
             continue
@@ -568,7 +569,7 @@ def collect_context_vitality(paths: WikiPaths, today: dt.date) -> list[ContextVi
         return rows
     indexes = [path for path in wiki_markdown_files(paths.memory_root, wiki_root=paths.root) if path.name == "index.md"]
     for index_path in sorted(indexes):
-        fm = parse_frontmatter(index_path.read_text(encoding="utf-8"))
+        fm = parse_frontmatter(read_page_text(index_path))
         if fm.get("page_type") != CONTEXT_HUB_TYPE:
             continue
         updated_at = fm.get("updated_at", "")
@@ -876,7 +877,7 @@ def main() -> int:
         if not target.exists():
             print(f"{rel_target}: missing", file=sys.stderr)
             return 1
-        committed = target.read_text(encoding="utf-8")
+        committed = read_page_text(target)
         if stable_cockpit_view(page) != stable_cockpit_view(committed):
             print(
                 f"{rel_target} out of date: recompile with "

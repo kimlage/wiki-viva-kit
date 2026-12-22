@@ -57,6 +57,7 @@ from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
+from wiki_core.page_reads import read_page_bytes, read_page_text
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
     load_page_type_registry,
@@ -142,12 +143,12 @@ def _failure_reason(exc: BaseException) -> str:
     return ': '.join(dict.fromkeys(reasons))
 
 
-def _audit_read_text(path: Path, *args, **kwargs) -> str:
-    return _guard_audit_path(path).read_text(*args, **kwargs)
+def _audit_read_text(path: Path, *, errors: str = "strict") -> str:
+    return read_page_text(_guard_audit_path(path), errors=errors)
 
 
 def _audit_read_bytes(path: Path) -> bytes:
-    return _guard_audit_path(path).read_bytes()
+    return read_page_bytes(_guard_audit_path(path))
 
 
 def _audit_glob(path: Path, pattern: str):
@@ -904,7 +905,7 @@ def _action_adoption_baseline(
         return None, False
 
     try:
-        receipt = yaml.safe_load(_audit_read_text(path, encoding="utf-8")) or {}
+        receipt = yaml.safe_load(_audit_read_text(path)) or {}
     except yaml.YAMLError:
         receipt = {}
     if not isinstance(receipt, dict):
@@ -981,7 +982,7 @@ def audit_action_state_transitions(errors: list[str]) -> None:
         if not rel.endswith(".md") or not (ROOT / rel).is_file():
             continue
         values, _body = canonical_parse_frontmatter(
-            _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+            _audit_read_text(ROOT / rel, errors="replace")
         )
         if str(values.get("page_type") or "") != "action":
             continue
@@ -1089,7 +1090,7 @@ def audit_source_lifecycle_transitions(errors: list[str]) -> None:
         current_path = ROOT / rel
         if not current_path.is_file():
             continue
-        current_text = _audit_read_text(current_path, encoding="utf-8", errors="replace")
+        current_text = _audit_read_text(current_path, errors="replace")
         current_values, _body = canonical_parse_frontmatter(current_text)
         if str(current_values.get("page_type") or "") != "source":
             continue
@@ -1423,7 +1424,7 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     for rel in markdown_files():
         if rel.startswith(exempt):
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+        text = _audit_read_text(ROOT / rel, errors="replace")
         in_memory = rel.startswith(memory)
         if not in_memory and not HEADER_START_RE.match(text):
             continue
@@ -1637,7 +1638,7 @@ def audit_command_reference(errors: list[str], config: WikiConfig) -> None:
                 f"({len(tracked_clis)} tracked wiki CLI(s) to document)"
             )
         return
-    text = _audit_read_text(ref_path, encoding="utf-8")
+    text = _audit_read_text(ref_path)
     mentioned = set(re.findall(r"\b(wiki_[a-z0-9_]+\.py)\b", text))
     for name in sorted(tracked_clis - mentioned):
         errors.append(f"{ref_rel}: undocumented CLI: {name}")
@@ -1665,7 +1666,7 @@ def audit_drive_artifact_links(warnings: list[str], config: WikiConfig) -> None:
         page_type = str(values.get("page_type", ""))
         if page_type in DRIVE_ARTIFACT_LINK_EXEMPT_PAGE_TYPES:
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8")
+        text = _audit_read_text(ROOT / rel)
         count = 0
         for match in LOCAL_ARTIFACT_LINK_RE.finditer(text):
             target = re.sub(r"^\]\(", "", match.group(0)).rstrip(")")
@@ -1980,7 +1981,7 @@ def audit_old_paths(errors: list[str], config: WikiConfig) -> None:
         path = ROOT / rel
         if is_in_nested_git(path, wiki_root=ROOT):
             continue
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         if any(marker in text for marker in markers) and rel not in allowed:
             errors.append(f"{rel}: old docs path reference outside migration history")
 
@@ -2233,7 +2234,7 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
     for rel in files:
         instruction = is_context_instruction(rel, memory_prefix(config), known_paths)
         path = ROOT / rel
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         for lineno, line in body_lines_without_frontmatter(text):
             for match in MARKDOWN_LINK_RE.finditer(line):
                 href = match.group(1)
@@ -2286,7 +2287,7 @@ def audit_obsidian_directory_links(warnings: list[str], config: WikiConfig) -> N
         if page_type in DIRECTORY_LINK_EXEMPT_PAGE_TYPES or rel.startswith(events_prefix):
             continue
         path = ROOT / rel
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         count = 0
         for _lineno, line in body_lines_without_frontmatter(text):
             for match in MARKDOWN_LINK_RE.finditer(line):
@@ -2338,7 +2339,7 @@ def _entity_alias_map(
 
 
 def _first_markdown_heading(path: Path) -> str:
-    for _lineno, line in body_lines_without_frontmatter(_audit_read_text(path, encoding="utf-8", errors="replace")):
+    for _lineno, line in body_lines_without_frontmatter(_audit_read_text(path, errors="replace")):
         stripped = line.strip()
         if stripped.startswith("# "):
             return stripped[2:].strip()
@@ -2415,7 +2416,7 @@ def audit_entity_mention_links(
     for rel in markdown_files():
         if not rel.startswith(prefix):
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+        text = _audit_read_text(ROOT / rel, errors="replace")
         found: dict[str, str] = {}
         for _lineno, line in body_lines_without_frontmatter(text):
             stripped = INLINE_CODE_RE.sub("", MARKDOWN_LINK_RE.sub("", line))
@@ -2525,7 +2526,7 @@ def audit_operational_concept_links(errors: list[str], config: WikiConfig) -> No
             continue
 
         offenders: dict[str, set[str]] = {}
-        text = _audit_read_text(page_path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(page_path, errors="replace")
         for _lineno, line in body_lines_without_frontmatter(text):
             if line.lstrip().startswith("#"):
                 continue
@@ -2609,7 +2610,7 @@ def _impact_ack_lines(config: WikiConfig) -> list[str]:
     if not ledger.exists() and not tracked:
         return []
     return (
-        _audit_read_text(ledger, encoding="utf-8", errors="replace").splitlines()
+        _audit_read_text(ledger, errors="replace").splitlines()
         if ledger.exists() and not tracked
         else _added_lines_for_path(ledger_rel)
     )
@@ -2747,7 +2748,7 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
             for field in structured_fields:
                 if field in structured_values:
                     shape_values[field] = structured_values[field]
-        errors.extend(validate_shape(ROOT, rel, shape_values, _audit_read_text(path, encoding="utf-8"), shape))
+        errors.extend(validate_shape(ROOT, rel, shape_values, _audit_read_text(path), shape))
 
     unused = sorted(set(registry.page_types) - used_types)
     for page_type in unused:
@@ -2871,7 +2872,7 @@ def audit_consolidation(errors: list[str], warnings: list[str], config: WikiConf
                 "integration requires at least one non-source target "
                 "[source_only_consolidation]"
             )
-        bullets = _claims_section_bullets(_audit_read_text(event, encoding="utf-8", errors="replace"))
+        bullets = _claims_section_bullets(_audit_read_text(event, errors="replace"))
         claims_linked = list_values(values, "claims")
         no_claim_reason = str(values.get("sem_claim") or values.get("no_claim") or "").strip()
         if bullets and not claims_linked and not no_claim_reason:
@@ -2936,7 +2937,7 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
         previous = {rel: _text_at_audit_base(rel, start) for rel in changed}
     for rel, line, holders in copied_paragraphs(
         wiki_paths(config), [rel for rel in markdown_files() if rel.startswith(prefix)],
-        lambda rel: _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace"),
+        lambda rel: _audit_read_text(ROOT / rel, errors="replace"),
         previous, min_pages=REPEATED_TEXT_MIN_PAGES,
     ):
         others = [other for other in holders if other != rel]
@@ -2992,7 +2993,7 @@ def audit_ingestion_events(errors: list[str], config: WikiConfig) -> None:
         rel = path.relative_to(ROOT).as_posix()
         if path.name == "README.md":
             continue
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         if not any(h in text for h in QUADRANTS_HEADERS):
             errors.append(f"{rel}: missing quadrants section")
         for variants in quadrant_concepts:
@@ -3018,7 +3019,7 @@ def audit_ingestion_absolute_paths(errors: list[str], config: WikiConfig) -> Non
         return
     for path in sorted(wiki_markdown_files(ingest_dir, wiki_root=ROOT)):
         rel = path.relative_to(ROOT).as_posix()
-        for lineno, line in body_lines_without_frontmatter(_audit_read_text(path, encoding="utf-8", errors="replace")):
+        for lineno, line in body_lines_without_frontmatter(_audit_read_text(path, errors="replace")):
             without_links = MARKDOWN_LINK_RE.sub("", line)
             for match in ABSOLUTE_USER_PATH_RE.finditer(without_links):
                 absolute = match.group(0).rstrip(".,)")
@@ -3044,7 +3045,7 @@ def audit_public_candidates(errors: list[str], config: WikiConfig) -> None:
         values, _ = parse_frontmatter(path)
         if values.get("visibility") != "public_candidate":
             continue
-        low = _audit_read_text(path, encoding="utf-8", errors="replace").lower()
+        low = _audit_read_text(path, errors="replace").lower()
         if not any(keyword in low for keyword in PUBLIC_CHECKLIST_KEYWORDS):
             errors.append(f"{rel}: public_candidate missing publication/redaction checklist")
         for finding in scan_file(_guard_audit_path(path)):
@@ -3116,7 +3117,7 @@ def audit_context_pass_gate(
                 from wiki_core.llm.context_pass import load_local_request
                 data = load_local_request(paths, path)
             else:
-                data = json.loads(_audit_read_text(path, encoding="utf-8"))
+                data = json.loads(_audit_read_text(path))
         except AuditPathBoundaryError:
             raise
         except (ValueError, OSError):
@@ -3180,7 +3181,7 @@ def audit_prompt_checksums(errors: list[str]) -> None:
             )
         return
     pinned: dict[str, str] = {}
-    for lineno, raw in enumerate(_audit_read_text(checksums_path, encoding="utf-8").splitlines(), 1):
+    for lineno, raw in enumerate(_audit_read_text(checksums_path).splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -3229,7 +3230,7 @@ def audit_llm_cache_metadata(errors: list[str], config: WikiConfig | None = None
         errors.append('local result cache unavailable or unsafe')
     for path in sorted(paths):
         rel = path.relative_to(ROOT).as_posix()
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         for required in ("prompt_version", "schema_version", "cache_key"):
             if required not in text:
                 errors.append(f"{rel}: cache result missing `{required}`")
@@ -3252,7 +3253,7 @@ def audit_perspective_coverage(errors: list[str], config: WikiConfig) -> None:
     for request_path in sorted(_audit_glob(req_dir, "*-llm-context-request.json")):
         rel = request_path.relative_to(ROOT).as_posix()
         try:
-            request = json.loads(_audit_read_text(request_path, encoding="utf-8"))
+            request = json.loads(_audit_read_text(request_path))
         except json.JSONDecodeError:
             continue
         required = [str(item) for item in request.get("perspectives_required") or []]
@@ -3274,7 +3275,7 @@ def audit_perspective_coverage(errors: list[str], config: WikiConfig) -> None:
             if not result_path.exists():
                 continue
             try:
-                result = json.loads(_audit_read_text(result_path, encoding="utf-8"))
+                result = json.loads(_audit_read_text(result_path))
             except json.JSONDecodeError:
                 errors.append(f"{result_path.relative_to(ROOT).as_posix()}: invalid JSON")
                 continue
@@ -3437,7 +3438,7 @@ def audit_source_recipes(warnings: list[str], config: WikiConfig) -> None:
         values, _ = parse_frontmatter(ROOT / rel)
         if str(values.get("page_type", "")) != "source_config":
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8")
+        text = _audit_read_text(ROOT / rel)
         mapping = extract_recipe_mapping(text)
         if mapping is None:
             continue

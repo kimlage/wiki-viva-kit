@@ -29,6 +29,7 @@ from wiki_core.traversal import require_wiki_boundaries
 from wiki_core.config import freshness_for, load_config
 from wiki_core.freshness import is_stale_exempt
 from wiki_core.frontmatter import parse_yaml_block
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 from wiki_core.source_recipe import extract_recipe_mapping
 
@@ -118,7 +119,7 @@ def _strings(language: str) -> dict[str, str]:
 
 
 def read_frontmatter(path: Path) -> dict[str, object]:
-    text = path.read_text(encoding="utf-8")
+    text = read_page_text(path)
     if not text.startswith("---\n"):
         return {}
     end = text.find("\n---", 4)
@@ -132,7 +133,7 @@ def read_frontmatter(path: Path) -> dict[str, object]:
 
 def _read_registry_frontmatter(path: Path) -> dict[str, object]:
     """Refuse to overwrite an existing registry whose identity cannot be read."""
-    text = path.read_text(encoding="utf-8")
+    text = read_page_text(path)
     if not text.startswith("---\n"):
         raise ValueError("source registry frontmatter is missing or invalid")
     end = text.find("\n---\n", 4)
@@ -174,7 +175,7 @@ def _cell(value: object) -> str:
 def _recipe_contract(path: Path | None) -> dict[str, object]:
     if path is None or not path.is_file():
         return {}
-    recipe = extract_recipe_mapping(path.read_text(encoding="utf-8"))
+    recipe = extract_recipe_mapping(read_page_text(path))
     if not isinstance(recipe, dict):
         return {}
     schedule = recipe.get("schedule") if isinstance(recipe.get("schedule"), dict) else {}
@@ -407,7 +408,7 @@ def main() -> int:
             print(f"ERROR: {paths.rel(target)} does not exist (run --write)", file=sys.stderr)
             return 1
         expected = build_registry(paths, config, _recorded_date(target, args.date))
-        actual = target.read_text(encoding="utf-8")
+        actual = read_page_text(target)
         if expected != actual:
             print(f"{paths.rel(target)}: registry is out of date — run wiki_source_registry.py --write", file=sys.stderr)
             return 1
