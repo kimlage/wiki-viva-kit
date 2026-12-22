@@ -417,14 +417,13 @@ def run_git(args: list[str]) -> str:
 
 def changed_paths_for_audit() -> set[str]:
     """Current diff against the likely PR base plus working tree changes."""
-    changed: set[str] = set()
+    diffs = [["--name-only"], ["--cached", "--name-only"]]
     for base in ("origin/main", "main"):
         if run_git(["rev-parse", "--verify", "--quiet", base]):
-            changed.update(run_git(["diff", "--name-only", f"{base}...HEAD"]).splitlines())
+            diffs.append(["--name-only", f"{base}...HEAD"])
             break
-    changed.update(run_git(["diff", "--name-only"]).splitlines())
-    changed.update(run_git(["diff", "--cached", "--name-only"]).splitlines())
-    return {path for path in changed if path}
+    # Without -z, Git would quote a name with an accent and no check would find the page.
+    return {path for args in diffs for path in run_git(["diff", "-z", *args]).split("\0") if path}
 
 
 @functools.lru_cache(maxsize=1)
@@ -973,9 +972,7 @@ def audit_action_state_transitions(errors: list[str]) -> None:
         for rel in changed_paths_for_audit()
         if rel.startswith(canonical_prefix)
     }
-    untracked = set(
-        run_git(["ls-files", "--others", "--exclude-standard"]).splitlines()
-    )
+    untracked = set(run_git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0"))
     untracked = {rel for rel in untracked if rel.startswith(canonical_prefix)}
     current_action_locations: dict[str, set[str]] = {}
     for rel in sorted(changed | untracked):
@@ -2893,14 +2890,8 @@ def audit_log_changed(errors: list[str], config: WikiConfig) -> None:
     paths = wiki_paths(config)
     prefix = memory_prefix(config)
     log_rel = paths.rel(paths.log_page)
-    changed_output = run_git(["diff", "--name-only", "main...HEAD"])
-    working_output = run_git(["diff", "--name-only"])
-    staged_output = run_git(["diff", "--cached", "--name-only"])
-    changed = (
-        set(changed_output.splitlines())
-        | set(working_output.splitlines())
-        | set(staged_output.splitlines())
-    )
+    changed = {path for args in (["main...HEAD"], [], ["--cached"])
+               for path in run_git(["diff", "-z", "--name-only", *args]).split("\0")}
     memory_changes = {p for p in changed if p.startswith(prefix) and p != log_rel}
     if memory_changes and log_rel not in changed:
         errors.append(f"{prefix.rstrip('/')} changed without updating {log_rel}")

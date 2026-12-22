@@ -330,6 +330,22 @@ def fail_with(monkeypatch, name: str, error: BaseException) -> None:
     monkeypatch.setattr(audit, "CHECKS", tuple((check, stop if check == name else run) for check, run in audit.CHECKS))
 
 
+def test_a_changed_page_with_an_accent_in_its_name_is_judged(wiki):
+    """Git quotes such a name in its ordinary output, and no check found the page."""
+    name = "memories/atividades/ação-de-teste.md"
+    action = "\n".join(("---", "page_id: action-synthetic", "page_type: action", "action_state: open",
+                        "next_action: Do it.", "updated_at: 2026-01-10", "---", "", "# Synthetic", ""))
+    wiki.write({name: action})
+    git(wiki.path, "switch", "-qc", "proposal")
+    (wiki.path / name).write_text(action.replace("state: open", "state: in_progress"), encoding="utf-8")
+    assert audit.changed_paths_for_audit() == {name}
+    loose = wiki.errors("action_state_transitions,log_changed")
+    assert len(loose) == 2 and loose[0].startswith(name) and loose[0].endswith("[missing_action_transition_receipt]")
+    assert loose[1] == "memories changed without updating memories/system/log.md"
+    git(wiki.path, "commit", "-qam", "synthetic change")
+    assert wiki.errors("action_state_transitions,log_changed") == loose
+
+
 def test_a_check_that_stops_says_which_and_why_and_the_others_run(wiki, monkeypatch):
     wiki.write({"memories/one.md": page("one", "source_refs: [source-absent]"),
                 "memories/two.md": page("two", "title: a: b")})
