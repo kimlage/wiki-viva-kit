@@ -2898,6 +2898,44 @@ def audit_log_changed(errors: list[str], config: WikiConfig) -> None:
         errors.append(f"{prefix.rstrip('/')} changed without updating {log_rel}")
 
 
+# Two pages of the same context and type are already refused by the quality
+# report. From three pages on, a paragraph is a copy wherever the pages are.
+REPEATED_TEXT_MIN_PAGES = 3
+
+
+def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
+    """A proposal does not copy one paragraph into several pages.
+
+    Only what the proposal adds counts, so text repeated before it stays as debt
+    of the quality report. A page that must repeat a text lists ``repetition``
+    in its ``quality_exempt``, with the reason, as it does for that report.
+    """
+    from wiki_core.quality import copied_paragraphs
+    base = _audit_base_ref()
+    if not base:
+        return
+    changed: set[str] = set()
+    for args in (["diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
+                 ["diff", "--name-only", "--no-renames", "-z", "HEAD"],
+                 ["ls-files", "--others", "--exclude-standard", "-z"]):
+        changed.update(run_git(args).split("\0"))
+    prefix = memory_prefix(config)
+    changed = {rel for rel in changed if rel.startswith(prefix) and rel.endswith(".md")}
+    if not changed:
+        return
+    with _audit_base_batch(changed):
+        previous = {rel: _text_at_audit_base(rel) for rel in changed}
+    for rel, line, holders in copied_paragraphs(
+        wiki_paths(config), [rel for rel in markdown_files() if rel.startswith(prefix)],
+        lambda rel: _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace"),
+        previous, min_pages=REPEATED_TEXT_MIN_PAGES,
+    ):
+        others = [other for other in holders if other != rel]
+        shown = ", ".join(others[:4]) + (f" and {len(others) - 4} more" if len(others) > 4 else "")
+        errors.append(f"{rel}:{line}: this paragraph is now in {len(holders)} pages (also {shown}); "
+                      "keep it in one and link to it from the others")
+
+
 def audit_operation_page(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
     rel = str(config.paths["operation_page"])
     path = ROOT / rel
@@ -3498,6 +3536,7 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("source_recipes", lambda ctx: audit_source_recipes(ctx.warnings, ctx.config)),
     ("impact_closure", lambda ctx: audit_impact_closure(ctx.errors, ctx.config)),
     ("log_changed", lambda ctx: audit_log_changed(ctx.errors, ctx.config)),
+    ("repeated_text", lambda ctx: audit_repeated_text(ctx.errors, ctx.config)),
 )
 
 # Ordered names only -- introspectable without building a context (used by

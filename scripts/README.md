@@ -251,6 +251,16 @@ other checks still run and the audit fails, with or without `--check`. The one
 exception is a partial clone whose approved version could not be read: the next
 checks would download it, so they do not run and are named.
 
+A proposal may not leave one paragraph in three or more pages. Only a copy that
+the proposal adds counts. A page that must repeat it lists `repetition` in
+`quality_exempt` and says why in `quality_exempt_reason`:
+
+```yaml
+quality_exempt:
+  - repetition
+quality_exempt_reason: "Both forms must carry the legal notice in full."
+```
+
 ## Privacy
 
 Private consumer PII is valid. Use `wiki_audit.py --public-export --check` at

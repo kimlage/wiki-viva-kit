@@ -2468,6 +2468,7 @@ EXPECTED_CHECK_ORDER = [
     "source_recipes",
     "impact_closure",
     "log_changed",
+    "repeated_text",
 ]
 
 

@@ -5,6 +5,7 @@ import os
 import re
 import stat
 from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9_]+")
 MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n?", re.DOTALL)
 CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+PARAGRAPH_RE = re.compile(r"(?:^[^\n]*\S[^\n]*(?:\n|\Z))+", re.MULTILINE)
 
 NAV_EXEMPT_TYPES = DEFAULT_ORPHAN_EXEMPT_TYPES | {"ingestion_event"}
 QUALITY_EXEMPT_ALL = "all"
@@ -90,13 +92,62 @@ def normalize_repeated_block(text: str) -> str:
 def repeated_blocks_for_page(body: str) -> set[str]:
     blocks: set[str] = set()
     for raw in re.split(r"\n\s*\n", strip_code_fences(body)):
-        block = " ".join(line.strip() for line in raw.splitlines() if line.strip())
-        if not block or block.startswith("#") or block.startswith("|"):
-            continue
-        normalized = normalize_repeated_block(block)
-        if len(normalized) >= 120:
+        normalized = _repeatable_block(raw)
+        if normalized:
             blocks.add(normalized)
     return blocks
+
+
+def _repeatable_block(raw: str) -> str:
+    """A paragraph as it is compared, or nothing when it is a heading, a table or short."""
+    block = " ".join(line.strip() for line in raw.splitlines() if line.strip())
+    if not block or block.startswith("#") or block.startswith("|"):
+        return ""
+    normalized = normalize_repeated_block(block)
+    return normalized if len(normalized) >= 120 else ""
+
+
+def copied_paragraphs(
+    paths: WikiPaths, pages: Iterable[str], read: Callable[[str], str],
+    previous: Mapping[str, str | None], *, min_pages: int,
+) -> list[tuple[str, int, list[str]]]:
+    """Paragraphs that a change copied until ``min_pages`` pages or more have them.
+
+    ``previous`` has the text of each changed page before the change, ``None``
+    when it did not exist. The report below refuses two pages of the same context
+    and type; a copy spread over several contexts was only counted there. Text
+    that was already repeated, or that only moved, is not answered. Each answer is
+    a page that received the paragraph, its line there and every page that has it.
+    """
+    known = set(pages)
+    memory_root = str(paths.config.paths["memory_root"])
+
+    def paragraphs(rel: str, text: str) -> set[str]:
+        values = parse_frontmatter(text)
+        if (_is_event_rel(paths, rel) or is_context_instruction(rel, memory_root, known)
+                or _is_quality_exempt(values, "repetition") or _is_quality_exempt(values, "bad_repetition")):
+            return set()
+        return repeated_blocks_for_page(strip_frontmatter(text))
+
+    before = {rel: paragraphs(rel, text) if text else set() for rel, text in previous.items()}
+    received = {rel: paragraphs(rel, read(rel)) - before[rel] for rel in sorted(before.keys() & known)}
+    copied = set().union(*received.values())
+    if not copied:
+        return []
+    holders: dict[str, list[str]] = defaultdict(list)
+    for rel in sorted(known):
+        for block in copied & paragraphs(rel, read(rel)):
+            holders[block].append(rel)
+    answers = []
+    for block, rels in holders.items():
+        earlier = sum(block in blocks for blocks in before.values()) + sum(rel not in before for rel in rels)
+        if len(rels) >= min_pages and len(rels) > earlier:
+            page = next(rel for rel, blocks in received.items() if block in blocks)
+            text = read(page)
+            line = next((text.count("\n", 0, found.start()) + 1 for found in PARAGRAPH_RE.finditer(text)
+                         if _repeatable_block(found.group()) == block), 1)
+            answers.append((page, line, rels))
+    return sorted(answers)
 
 
 def _quality_exemptions(values: dict[str, Any]) -> set[str]:
