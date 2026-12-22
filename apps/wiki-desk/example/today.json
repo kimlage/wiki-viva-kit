@@ -1,0 +1,1989 @@
+{
+  "schema_version": "wiki_today.v1",
+  "repo_id": "example-wiki",
+  "owner_label": "Example Owner",
+  "language": "en",
+  "now": "2026-03-18T07:00:00-03:00",
+  "today": "2026-03-18",
+  "today_label": "Wednesday, March 18",
+  "content": {
+    "newest": "2026-03-18",
+    "oldest_list": "2026-03-18",
+    "commit": "4c1d7e2",
+    "commit_at": "2026-03-18T06:52:00-03:00",
+    "behind": 0
+  },
+  "counts": {
+    "open": 20,
+    "front": 7,
+    "overdue": 1,
+    "due_today": 3,
+    "opens_today": 0,
+    "due_tomorrow": 2,
+    "undated": 5,
+    "incomplete": 9,
+    "snoozed": 2,
+    "waiting_on_others": 4,
+    "work": 5
+  },
+  "front": [
+    "kiln-inspection",
+    "storage-key",
+    "garden-permit",
+    "glaze-delivery",
+    "dentist-slot",
+    "van-insurance",
+    "photo-rights"
+  ],
+  "left_out_due": [],
+  "items": [
+    {
+      "code": "kiln-inspection",
+      "title": "Book the kiln inspection",
+      "question": "Book the kiln inspection, or stop firing for now?",
+      "why": "The safety certificate ended on March 16. The insurance does not cover a firing without it, and the new orders start on March 23.",
+      "text": "The safety certificate of the kiln ended on March 16. The insurance does not cover a firing without it, and the new orders start on March 23. Book on the [inspection page](https://example.org/inspections). The last [certificate](https://example.org/studio/certificate) is in the studio folder.",
+      "checked": [
+        {
+          "text": "Two inspectors have a slot this week: Thursday morning and Friday afternoon.",
+          "at": "2026-03-18T06:40",
+          "links": []
+        },
+        {
+          "text": "The visit costs $90, the same as last year.",
+          "at": "2026-03-18T06:41",
+          "links": []
+        },
+        {
+          "text": "The certificate shows March 16 as the last valid day.",
+          "at": "2026-03-17T16:20",
+          "links": [
+            {
+              "label": "certificate",
+              "url": "https://example.org/studio/certificate"
+            }
+          ]
+        }
+      ],
+      "recommendation": "Take tomorrow morning, and keep the kiln off until then.",
+      "answers": [
+        {
+          "label": "Book tomorrow",
+          "effect": "I write to the inspector and tell you when it is confirmed",
+          "asks": null
+        },
+        {
+          "label": "Stop firing",
+          "effect": "I move the new orders to April and draft the notice",
+          "asks": null
+        },
+        {
+          "label": "Another day",
+          "effect": "I look for a slot on the day you pick",
+          "asks": "date"
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-16",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Monday, March 16",
+        "label": "was due on Monday, March 16",
+        "unreadable": false,
+        "bucket": "overdue"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-09",
+      "days_open": 9,
+      "state": "waiting_human",
+      "priority": "high",
+      "kind": "action",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "studio",
+      "context_label": "Studio",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "Open the booking page",
+        "url": "https://example.org/inspections",
+        "text": null
+      },
+      "verify": {
+        "label": "Certificate",
+        "url": "https://example.org/studio/certificate"
+      },
+      "links": [
+        {
+          "label": "Booking page",
+          "url": "https://example.org/inspections"
+        },
+        {
+          "label": "certificate",
+          "url": "https://example.org/studio/certificate"
+        }
+      ],
+      "page": {
+        "path": "memories/studio/actions/kiln-inspection.md",
+        "line": 12,
+        "url": "https://example.org/wiki/blob/main/memories/studio/actions/kiln-inspection.md"
+      },
+      "action": {
+        "page_id": "action-kiln-inspection",
+        "path": "memories/studio/actions/kiln-inspection.md",
+        "state": "waiting_human",
+        "next_action": "Choose a slot with the inspector"
+      }
+    },
+    {
+      "code": "storage-key",
+      "title": "Renew the storage key",
+      "question": "Renew the storage key, or let it expire today?",
+      "why": "The key expires at 17:40. After that the nightly backup stops, and nobody gets a warning.",
+      "text": "The key expires at that time. After that the nightly backup stops, and nobody gets a warning.",
+      "checked": [
+        {
+          "text": "Last night's backup ran with this key.",
+          "at": "2026-03-18T06:45",
+          "links": [
+            {
+              "label": "backup log",
+              "url": "https://example.org/backup/log"
+            }
+          ]
+        },
+        {
+          "text": "No other job uses it.",
+          "at": "2026-03-18T06:47",
+          "links": []
+        },
+        {
+          "text": "Renewing takes one click and keeps the permissions.",
+          "at": null,
+          "links": []
+        },
+        {
+          "text": "The last renewal was in December.",
+          "at": "2025-12-18",
+          "links": []
+        }
+      ],
+      "recommendation": "Renew it now, and put the next date in the calendar.",
+      "answers": [
+        {
+          "label": "I renewed it",
+          "effect": "I check that tonight's backup used the new key",
+          "asks": null
+        },
+        {
+          "label": "Let it expire",
+          "effect": "I turn off the nightly backup and write down why",
+          "asks": null
+        },
+        {
+          "label": "Only for a month",
+          "effect": "I take the short term and note the next date",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-18",
+        "time": "17:40",
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Wednesday, 2026-03-18, 17:40",
+        "label": "today, 17:40",
+        "unreadable": false,
+        "bucket": "today"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-10",
+      "days_open": 8,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "work",
+      "context_label": "Work",
+      "section": "With a date",
+      "group": "This week",
+      "resolve": {
+        "label": "Open the key page",
+        "url": "https://example.org/keys",
+        "text": null
+      },
+      "verify": {
+        "label": "Backup log",
+        "url": "https://example.org/backup/log"
+      },
+      "links": [
+        {
+          "label": "Resolve",
+          "url": "https://example.org/keys"
+        },
+        {
+          "label": "Verify",
+          "url": "https://example.org/backup/log"
+        }
+      ],
+      "page": {
+        "path": "memories/work/requests.md",
+        "line": 42,
+        "url": "https://example.org/wiki/blob/main/memories/work/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "garden-permit",
+      "title": "Send the greenhouse permit form",
+      "question": "Do we ask the council to keep the greenhouse open until ten on market nights, or do we go back to closing it at six, as we did last year?",
+      "why": "The form closes today. Without it, the first market night, on April 4, closes at six.",
+      "text": "The council form for longer opening hours closes today.",
+      "checked": [
+        {
+          "text": "The form needs one signature and the plan of the exits. Both are ready.",
+          "at": "2026-03-17T18:12",
+          "links": [
+            {
+              "label": "form",
+              "url": "https://example.org/council/form"
+            },
+            {
+              "label": "plan of the exits",
+              "url": "https://example.org/garden/exits"
+            }
+          ]
+        }
+      ],
+      "recommendation": "Ask for the three market nights only, not for the whole season.",
+      "answers": [
+        {
+          "label": "Three nights",
+          "effect": "I fill in the form for you to sign",
+          "asks": null
+        },
+        {
+          "label": "Whole season",
+          "effect": "I add the noise plan that the council asks for",
+          "asks": null
+        },
+        {
+          "label": "Close at six",
+          "effect": "I tell the stall holders",
+          "asks": null
+        },
+        {
+          "label": "Change the text",
+          "effect": "I use your wording in the form",
+          "asks": "text"
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-18",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Wednesday, March 18",
+        "label": "today",
+        "unreadable": false,
+        "bucket": "today"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-03",
+      "days_open": 15,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "community",
+      "context_label": "Community",
+      "section": "With a date",
+      "group": "This week",
+      "resolve": {
+        "label": "Open the form",
+        "url": "https://example.org/council/form",
+        "text": null
+      },
+      "verify": {
+        "label": "Rules",
+        "url": "https://example.org/council/rules"
+      },
+      "links": [
+        {
+          "label": "Form",
+          "url": "https://example.org/council/form"
+        },
+        {
+          "label": "Rules",
+          "url": "https://example.org/council/rules"
+        }
+      ],
+      "page": {
+        "path": "memories/community/requests.md",
+        "line": 47,
+        "url": "https://example.org/wiki/blob/main/memories/community/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "glaze-delivery",
+      "title": "Chase the glaze delivery",
+      "question": "Shall I remind Northline Clay about the glaze?",
+      "why": "They promised an answer by today. The open jar lasts about ten more pieces.",
+      "text": "Two jars of clear glaze, order 118. They promised an answer by today. [Order](https://example.org/orders/118)",
+      "checked": [
+        {
+          "text": "No reply since March 11.",
+          "at": "2026-03-18T06:52",
+          "links": []
+        }
+      ],
+      "recommendation": "Send a short reminder and ask for a delivery date.",
+      "answers": [
+        {
+          "label": "Send the reminder",
+          "effect": "I show you the text before it goes out",
+          "asks": null
+        },
+        {
+          "label": "Wait until Friday",
+          "effect": "Comes back on March 20",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-18",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Follow up on 2026-03-18",
+        "label": "today",
+        "unreadable": false,
+        "bucket": "today"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-06",
+      "days_open": 12,
+      "state": "blocked",
+      "priority": "normal",
+      "kind": "both",
+      "waiting_on": "Northline Clay",
+      "snoozed_until": null,
+      "context": "studio",
+      "context_label": "Studio",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "Open the conversation",
+        "url": "https://example.org/messages/northline",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Order",
+          "url": "https://example.org/orders/118"
+        }
+      ],
+      "page": {
+        "path": "memories/studio/actions/glaze-delivery.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/studio/actions/glaze-delivery.md"
+      },
+      "action": {
+        "page_id": "action-glaze-delivery",
+        "path": "memories/studio/actions/glaze-delivery.md",
+        "state": "blocked",
+        "next_action": "Ask for a delivery date"
+      }
+    },
+    {
+      "code": "dentist-slot",
+      "title": "Go to the dentist",
+      "question": "What did the dentist say?",
+      "why": "The clinic is across the river, and the 7:50 ferry is the last one that arrives in time. The next opening is only on April 9.",
+      "text": "The clinic is across the river. [Call the clinic](tel:+15550100)",
+      "checked": [
+        {
+          "text": "It overlaps with the weekly meeting by fifteen minutes.",
+          "at": "2026-03-18T06:50",
+          "links": []
+        }
+      ],
+      "recommendation": "Take that ferry, and join the meeting late.",
+      "answers": [
+        {
+          "label": "All fine",
+          "effect": "I close it and note the next visit",
+          "asks": null
+        },
+        {
+          "label": "Another time",
+          "effect": "I ask the clinic for the time you prefer",
+          "asks": "time"
+        },
+        {
+          "label": "I did not go",
+          "effect": "I ask for the slot of April 9",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-19",
+        "time": "09:20",
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Thursday, March 19",
+        "label": "tomorrow, 09:20",
+        "unreadable": false,
+        "bucket": "tomorrow"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-12",
+      "days_open": 6,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "health",
+      "context_label": "Health",
+      "section": "With a date",
+      "group": "This week",
+      "resolve": {
+        "label": "Call (555) 0100",
+        "url": "tel:+15550100",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Call the clinic",
+          "url": "tel:+15550100"
+        }
+      ],
+      "page": {
+        "path": "memories/health/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/health/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "van-insurance",
+      "title": "Answer the van insurance letter",
+      "question": "Answer the van insurance letter",
+      "why": "The insurer asks for the current mileage and two photos of the left door. The letter says that the price stays the same if they get it by March 19.",
+      "text": "The insurer asks for the current mileage and two photos of the left door. The letter says that the price stays the same if they get it by March 19.\n\nThe photos from February are in the [van folder](https://example.org/van), but none of them shows the left door. The mileage was 41,200 at the last service.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-03-19",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Thursday, March 19",
+        "label": "tomorrow",
+        "unreadable": false,
+        "bucket": "tomorrow"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-15",
+      "days_open": 3,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "home",
+      "context_label": "Home",
+      "section": "With a date",
+      "group": "This week",
+      "resolve": {
+        "label": "Resolve",
+        "url": "https://example.org/insurer/messages",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "van folder",
+          "url": "https://example.org/van"
+        },
+        {
+          "label": "Resolve",
+          "url": "https://example.org/insurer/messages"
+        }
+      ],
+      "page": {
+        "path": "memories/home/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/home/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "photo-rights",
+      "title": "Choose the photo credit",
+      "question": "What credit line goes under the catalog photos?",
+      "why": "The printer closes the file on Monday, March 23. The photographer accepts any wording that has her full name.",
+      "text": "The printer closes the catalog file. [Verify](https://example.org/studio/photo-agreement)",
+      "checked": [],
+      "recommendation": "“Photos: Marta Quill”, on the last page.",
+      "answers": [
+        {
+          "label": "Use that line",
+          "effect": "I send the final file to you before the printer",
+          "asks": null
+        },
+        {
+          "label": "Other wording",
+          "effect": "I use your words as they are",
+          "asks": "text"
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-23",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Monday, March 23",
+        "label": "Monday, March 23",
+        "unreadable": false,
+        "bucket": "week"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-14",
+      "days_open": 4,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "studio",
+      "context_label": "Studio",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": {
+        "label": "Agreement",
+        "url": "https://example.org/studio/photo-agreement"
+      },
+      "links": [
+        {
+          "label": "Agreement",
+          "url": "https://example.org/studio/photo-agreement"
+        }
+      ],
+      "page": {
+        "path": "memories/studio/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/studio/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "call-plumber",
+      "title": "Call the plumber about the valve",
+      "question": "Can the plumber come while you are out?",
+      "why": "The valve under the sink drips again. He has a morning free on Monday and needs the water off for an hour.",
+      "text": "The valve under the sink drips again. He has a morning free on Monday and needs the water off for an hour. The last repair, in October, lasted four months.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [
+        {
+          "label": "Yes, with the neighbor",
+          "effect": "I ask the neighbor to open the door",
+          "asks": null
+        }
+      ],
+      "complete": false,
+      "missing": [
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-03-23",
+        "time": "09:00",
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Monday, March 23",
+        "label": "Monday, March 23, 09:00",
+        "unreadable": false,
+        "bucket": "week"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-07",
+      "days_open": 11,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "home",
+      "context_label": "Home",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "Call (555) 0142",
+        "url": "tel:+15550142",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Call the plumber",
+          "url": "tel:+15550142"
+        }
+      ],
+      "page": {
+        "path": "memories/home/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/home/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "team-day",
+      "title": "Pick the place for the team day",
+      "question": "Where do we hold the team day in April?",
+      "why": "The two rooms are held for us until Tuesday, March 24. Eleven people come, and two of them need step-free access.",
+      "text": "Two rooms are held for the team day.",
+      "checked": [
+        {
+          "text": "The river room has a ramp and holds sixteen.",
+          "at": "2026-03-17T11:05",
+          "links": []
+        },
+        {
+          "text": "The old mill has stairs at both doors.",
+          "at": "2026-03-17T11:20",
+          "links": []
+        }
+      ],
+      "recommendation": "Take the river room. It costs the same and has the ramp.",
+      "answers": [
+        {
+          "label": "River room",
+          "effect": "I confirm the room and send the invite",
+          "asks": null
+        },
+        {
+          "label": "Old mill",
+          "effect": "I ask how they solve the stairs",
+          "asks": null
+        },
+        {
+          "label": "At the office",
+          "effect": "I release both rooms",
+          "asks": null
+        },
+        {
+          "label": "Online",
+          "effect": "I split the program into two mornings",
+          "asks": null
+        },
+        {
+          "label": "Decide later",
+          "effect": "Comes back on the day you pick",
+          "asks": "date"
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-24",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Tuesday, March 24",
+        "label": "Tuesday, March 24",
+        "unreadable": false,
+        "bucket": "week"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-13",
+      "days_open": 5,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "work",
+      "context_label": "Work",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "Compare the rooms",
+        "url": "https://example.org/rooms",
+        "text": null
+      },
+      "verify": {
+        "label": "Guest list",
+        "url": "https://example.org/team/guests"
+      },
+      "links": [
+        {
+          "label": "Rooms",
+          "url": "https://example.org/rooms"
+        },
+        {
+          "label": "Guest list",
+          "url": "https://example.org/team/guests"
+        }
+      ],
+      "page": {
+        "path": "memories/work/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/work/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "choir-dates",
+      "title": "Choose the choir rehearsal",
+      "question": "Which rehearsal do you go to?",
+      "why": "There are two, and the seats for each are drawn up a week before.",
+      "text": "Two rehearsals before the concert.",
+      "checked": [],
+      "recommendation": "Go to the first one. The second falls on a market night.",
+      "answers": [
+        {
+          "label": "The first",
+          "effect": "I tell the conductor",
+          "asks": null
+        },
+        {
+          "label": "The second",
+          "effect": "I tell the conductor",
+          "asks": null
+        },
+        {
+          "label": "Neither",
+          "effect": "I ask for the recording",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-03-25",
+        "time": "19:00",
+        "opens": null,
+        "dates": [
+          "2026-03-25T19:00",
+          "2026-03-28T10:30"
+        ],
+        "approximate": false,
+        "raw": "Wednesday, March 25",
+        "label": "Wednesday, March 25, 19:00",
+        "unreadable": false,
+        "bucket": "week"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-16",
+      "days_open": 2,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "community",
+      "context_label": "Community",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/community/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/community/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "tax-forms",
+      "title": "Gather the tax forms",
+      "question": "Gather the tax forms",
+      "why": "The accountant starts on the files at the end of the month.",
+      "text": "The accountant starts on the files at the end of the month. Two of the five forms are in the folder: the bank and the studio. The clinic, the course and the van are missing.\n\nThe date is an estimate from last year's messages.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-03-25",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": true,
+        "raw": "Wednesday, 2026-03-25 (inferred)",
+        "label": "Wednesday, March 25",
+        "unreadable": false,
+        "bucket": "week"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-02-26",
+      "days_open": 20,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "home",
+      "context_label": "Home",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "Resolve",
+        "url": "https://example.org/tax",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Resolve",
+          "url": "https://example.org/tax"
+        }
+      ],
+      "page": {
+        "path": "memories/home/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/home/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "name-tags",
+      "title": "Print the volunteer name tags",
+      "question": "Print the volunteer name tags",
+      "why": "Eighteen volunteers so far. The list closes a week before.",
+      "text": "Eighteen volunteers so far. The list closes a week before.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-04-02",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Thursday, April 2",
+        "label": "Thursday, April 2",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-17",
+      "days_open": 1,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "community",
+      "context_label": "Community",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/community/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/community/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "course-choice",
+      "title": "Choose the materials course",
+      "question": "Evening course or weekend course?",
+      "why": "Enrollment opens on Monday, March 30 and usually fills in three days.",
+      "text": "Enrollment for the materials course.",
+      "checked": [],
+      "recommendation": "The weekend one: it includes the lab.",
+      "answers": [
+        {
+          "label": "Evening",
+          "effect": "I get the form ready for the opening day",
+          "asks": null
+        },
+        {
+          "label": "Weekend",
+          "effect": "I get the form ready for the opening day",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-04-10",
+        "time": null,
+        "opens": "2026-03-30",
+        "dates": [],
+        "approximate": false,
+        "raw": "From Monday, 2026-03-30, to Friday, 2026-04-10",
+        "label": "opens on Monday, March 30, until Friday, April 10",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-02-16",
+      "days_open": 30,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "learning",
+      "context_label": "Learning",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "Open the course page",
+        "url": "https://example.org/courses",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Courses",
+          "url": "https://example.org/courses"
+        }
+      ],
+      "page": {
+        "path": "memories/learning/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/learning/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "server-move",
+      "title": "Move the shared files to the new server",
+      "question": "Move the shared files in one night, or team by team?",
+      "why": "The old server is switched off on April 15. A full copy took four hours in the test.",
+      "text": "The old server is switched off. [Conversation about the move](chat-thread://example/4412) · [test report](file:///srv/example/copy-test.pdf)",
+      "checked": [
+        {
+          "text": "The test copy matched, file by file.",
+          "at": "2026-03-14",
+          "links": []
+        }
+      ],
+      "recommendation": "One night, on a Sunday.",
+      "answers": [
+        {
+          "label": "One night",
+          "effect": "I write the notice and the way back",
+          "asks": null
+        },
+        {
+          "label": "Team by team",
+          "effect": "I write the order of the teams",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": "2026-04-15",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Wednesday, April 15",
+        "label": "Wednesday, April 15",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-14",
+      "since": "2026-02-28",
+      "days_open": 18,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "action",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "work",
+      "context_label": "Work",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "Conversation about the move",
+        "url": "chat-thread://example/4412",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Conversation about the move",
+          "url": "chat-thread://example/4412"
+        },
+        {
+          "label": "test report",
+          "url": "file:///srv/example/copy-test.pdf"
+        }
+      ],
+      "page": {
+        "path": "memories/work/actions/server-move.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/work/actions/server-move.md"
+      },
+      "action": {
+        "page_id": "action-server-move",
+        "path": "memories/work/actions/server-move.md",
+        "state": "waiting_human",
+        "next_action": "Choose the night of the copy"
+      }
+    },
+    {
+      "code": "lease-renewal",
+      "title": "Answer the lease renewal",
+      "question": "Answer the lease renewal",
+      "why": "The lease of the flat ends on June 3. The owner sent the new contract by email and asks for an answer thirty days before.",
+      "text": "The lease of the flat ends on June 3. The owner sent the new contract by email and asks for an answer thirty days before.\n\n**What changes in the new contract**\n\n- The rent goes from $1,180 to $1,240 a month.\n- The garage space becomes a separate contract, with its own notice period of ninety days.\n- Small repairs of up to $150 are paid by the tenant. Today the limit is $80.\n- Painting on the way out is no longer required.\n\n**What the neighbors pay.** Two flats of the same size in the building were rented last year for $1,190 and $1,260. The one for $1,260 has the balcony closed. The numbers come from the [building minutes](https://example.org/building/minutes), page 4.\n\n**What the current contract says.** Clause 7 lets either side leave with sixty days of notice, without a penalty after the first year. Clause 12 says that the deposit is returned within thirty days, with the correction of the savings account. The new text drops the second half of clause 12, and the owner did not mention it in the message.\n\n**Repairs still open.** The bathroom window does not close all the way, the hall switch works only when pressed twice, and the kitchen tap was fixed by you in January for $64, with the receipt in the [house folder](https://example.org/home/receipts).\n\n1. Ask the owner to put clause 12 back.\n2. Ask who pays for the window.\n3. Compare the total for the year with the garage and without it.\n\nThe full text is in the [new contract](https://example.org/home/lease-2026) and the comparison, clause by clause, in the [notes](https://example.org/home/lease-notes). The owner answers faster by phone in the morning. Nobody has answered the message yet; the draft in the notes only says that it arrived.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-05-04",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Monday, May 4",
+        "label": "Monday, May 4",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-08",
+      "days_open": 10,
+      "state": "waiting_human",
+      "priority": "high",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "home",
+      "context_label": "Home",
+      "section": "With a date",
+      "group": null,
+      "resolve": {
+        "label": "New contract",
+        "url": "https://example.org/home/lease-2026",
+        "text": null
+      },
+      "verify": {
+        "label": "Notes",
+        "url": "https://example.org/home/lease-notes"
+      },
+      "links": [
+        {
+          "label": "building minutes",
+          "url": "https://example.org/building/minutes"
+        },
+        {
+          "label": "house folder",
+          "url": "https://example.org/home/receipts"
+        },
+        {
+          "label": "new contract",
+          "url": "https://example.org/home/lease-2026"
+        },
+        {
+          "label": "notes",
+          "url": "https://example.org/home/lease-notes"
+        }
+      ],
+      "page": {
+        "path": "memories/home/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/home/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "archive-shelves",
+      "title": "Decide which archive shelves stay",
+      "question": "Which of the twelve archive shelves can go?",
+      "why": "Nobody opened them in the last year, and they slow down every search.",
+      "text": "Twelve shelves that nobody opened in the last year: [Recipes](https://example.org/archive/1), [Trips](https://example.org/archive/2), [Old invoices](https://example.org/archive/3), [Manuals](https://example.org/archive/4), [Photo index](https://example.org/archive/5), [School papers](https://example.org/archive/6), [Garden log](https://example.org/archive/7), [Letters](https://example.org/archive/8), [Drawings](https://example.org/archive/9), [Maps](https://example.org/archive/10), [Warranties](https://example.org/archive/11), [Meeting notes](https://example.org/archive/12).\n\nThey slow down every search. All of them have a copy in the shared drive, so removing a shelf here loses nothing. The [search times](https://example.org/archive/times) were measured with and without them.",
+      "checked": [
+        {
+          "text": "All twelve have a copy in the shared drive.",
+          "at": "2026-03-16T15:30",
+          "links": []
+        }
+      ],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": null,
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "",
+        "label": "no deadline",
+        "unreadable": false,
+        "bucket": "undated"
+      },
+      "written_at": "2026-03-08",
+      "since": "2026-02-02",
+      "days_open": 44,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "both",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "wiki",
+      "context_label": "Wiki",
+      "section": "No date",
+      "group": null,
+      "resolve": {
+        "label": "Open the archive",
+        "url": "https://example.org/archive",
+        "text": null
+      },
+      "verify": {
+        "label": "Search times",
+        "url": "https://example.org/archive/times"
+      },
+      "links": [
+        {
+          "label": "Recipes",
+          "url": "https://example.org/archive/1"
+        },
+        {
+          "label": "Trips",
+          "url": "https://example.org/archive/2"
+        },
+        {
+          "label": "Old invoices",
+          "url": "https://example.org/archive/3"
+        },
+        {
+          "label": "Manuals",
+          "url": "https://example.org/archive/4"
+        },
+        {
+          "label": "Photo index",
+          "url": "https://example.org/archive/5"
+        },
+        {
+          "label": "School papers",
+          "url": "https://example.org/archive/6"
+        },
+        {
+          "label": "Garden log",
+          "url": "https://example.org/archive/7"
+        },
+        {
+          "label": "Letters",
+          "url": "https://example.org/archive/8"
+        },
+        {
+          "label": "Drawings",
+          "url": "https://example.org/archive/9"
+        },
+        {
+          "label": "Maps",
+          "url": "https://example.org/archive/10"
+        },
+        {
+          "label": "Warranties",
+          "url": "https://example.org/archive/11"
+        },
+        {
+          "label": "Meeting notes",
+          "url": "https://example.org/archive/12"
+        }
+      ],
+      "page": {
+        "path": "memories/wiki/actions/archive-shelves.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/wiki/actions/archive-shelves.md"
+      },
+      "action": {
+        "page_id": "action-archive-shelves",
+        "path": "memories/wiki/actions/archive-shelves.md",
+        "state": "waiting_human",
+        "next_action": "Mark the shelves that can go"
+      }
+    },
+    {
+      "code": "speaker-bio",
+      "title": "Send the speaker biography",
+      "question": "Send the speaker biography",
+      "why": "The organizers want about eighty words and a photo. They have not said by when.",
+      "text": "The organizers want about eighty words and a photo. They have not said by when.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": null,
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Deadline to be confirmed",
+        "label": "date to be confirmed",
+        "unreadable": false,
+        "bucket": "undated"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-11",
+      "days_open": 7,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "work",
+      "context_label": "Work",
+      "section": "No date",
+      "group": null,
+      "resolve": {
+        "label": "Resolve: reply to the organizers",
+        "url": "https://example.org/talk",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Resolve: reply to the organizers",
+          "url": "https://example.org/talk"
+        }
+      ],
+      "page": {
+        "path": "memories/work/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/work/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "boiler-noise",
+      "title": "Find out what the boiler noise is",
+      "question": "Find out what the boiler noise is",
+      "why": "It knocks for a minute after the shower, mostly in the evening.",
+      "text": "It knocks for a minute after the shower, mostly in the evening.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": null,
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "",
+        "label": "no deadline",
+        "unreadable": false,
+        "bucket": "undated"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-02-20",
+      "days_open": 26,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "home",
+      "context_label": "Home",
+      "section": "No date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/home/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/home/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "reading-group",
+      "title": "Pick the next book for the group",
+      "question": "Which book does the group read next?",
+      "why": "Everybody voted, and two books are tied.",
+      "text": "Two books are tied in the vote.",
+      "checked": [],
+      "recommendation": "The shorter one, because of the holidays.",
+      "answers": [
+        {
+          "label": "The shorter one",
+          "effect": "I tell the group",
+          "asks": null
+        },
+        {
+          "label": "The longer one",
+          "effect": "I tell the group",
+          "asks": null
+        },
+        {
+          "label": "Vote again",
+          "effect": "I open a vote with only the two",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "due": {
+        "date": null,
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "",
+        "label": "no deadline",
+        "unreadable": false,
+        "bucket": "undated"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-05",
+      "days_open": 13,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "learning",
+      "context_label": "Learning",
+      "section": "No date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/learning/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/learning/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "window-locks",
+      "title": "Ask about the window locks",
+      "question": "Ask about the window locks",
+      "why": "The new locks for the stairwell windows arrived in February. Nobody said who puts them in.",
+      "text": "The new locks for the stairwell windows arrived in February. Nobody said who puts them in.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": null,
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "",
+        "label": "no deadline",
+        "unreadable": false,
+        "bucket": "undated"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-02-13",
+      "days_open": 33,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "home",
+      "context_label": "Home",
+      "section": "No date",
+      "group": null,
+      "resolve": {
+        "label": "Resolve",
+        "url": null,
+        "text": "ask in the building group"
+      },
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/home/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/home/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "bike-parts",
+      "title": "Bike brake parts",
+      "question": "Bike brake parts",
+      "why": "Ordered on the counter. They call when the part arrives.",
+      "text": "Ordered on the counter. They call when the part arrives.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-03-26",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Follow up on 2026-03-26",
+        "label": "Thursday, March 26",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-09",
+      "days_open": 9,
+      "state": "blocked",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": "Pedal & Co",
+      "snoozed_until": null,
+      "context": "home",
+      "context_label": "Home",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/home/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/home/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "grant-reply",
+      "title": "Answer about the seed grant",
+      "question": "Answer about the seed grant",
+      "why": "The application went out in February. The rules give them forty days.",
+      "text": "The application went out in February. The rules give them forty days.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": null,
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "",
+        "label": "no deadline",
+        "unreadable": false,
+        "bucket": "undated"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-02-25",
+      "days_open": 21,
+      "state": "blocked",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": "River Fund",
+      "snoozed_until": null,
+      "context": "community",
+      "context_label": "Community",
+      "section": "No date",
+      "group": null,
+      "resolve": null,
+      "verify": {
+        "label": "Rules",
+        "url": "https://example.org/fund/rules"
+      },
+      "links": [
+        {
+          "label": "Rules",
+          "url": "https://example.org/fund/rules"
+        }
+      ],
+      "page": {
+        "path": "memories/community/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/community/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "lab-results",
+      "title": "Blood test results",
+      "question": "Blood test results",
+      "why": "They come by email. If nothing arrives, the clinic answers by phone after two.",
+      "text": "They come by email. If nothing arrives, the clinic answers by phone after two.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-03-20",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Friday, March 20",
+        "label": "Friday, March 20",
+        "unreadable": false,
+        "bucket": "week"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-13",
+      "days_open": 5,
+      "state": "blocked",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": "Harbor Clinic",
+      "snoozed_until": null,
+      "context": "health",
+      "context_label": "Health",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/health/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/health/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "podcast-cut",
+      "title": "Listen to the podcast cut",
+      "question": "Listen to the podcast cut",
+      "why": "Twenty-two minutes. The editor wants to know if the opening is too long.",
+      "text": "Twenty-two minutes. The editor wants to know if the opening is too long.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": null,
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "",
+        "label": "no deadline",
+        "unreadable": false,
+        "bucket": "undated"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-02",
+      "days_open": 16,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": "2026-03-25",
+      "context": "studio",
+      "context_label": "Studio",
+      "section": "No date",
+      "group": null,
+      "resolve": {
+        "label": "Listen",
+        "url": "https://example.org/podcast/cut",
+        "text": null
+      },
+      "verify": null,
+      "links": [
+        {
+          "label": "Listen",
+          "url": "https://example.org/podcast/cut"
+        }
+      ],
+      "page": {
+        "path": "memories/studio/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/studio/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "old-laptop",
+      "title": "Return the old laptop",
+      "question": "Return the old laptop",
+      "why": "The office takes it back in the first week of the month, with the charger.",
+      "text": "The office takes it back in the first week of the month, with the charger.",
+      "checked": [],
+      "recommendation": null,
+      "answers": [],
+      "complete": false,
+      "missing": [
+        "question",
+        "why",
+        "recommendation",
+        "answers"
+      ],
+      "due": {
+        "date": "2026-04-09",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Thursday, April 9",
+        "label": "Thursday, April 9",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-02-21",
+      "days_open": 25,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": "2026-04-01",
+      "context": "work",
+      "context_label": "Work",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/work/requests.md",
+        "line": 40,
+        "url": "https://example.org/wiki/blob/main/memories/work/requests.md"
+      },
+      "action": null
+    }
+  ],
+  "with_others": [
+    "glaze-delivery",
+    "bike-parts",
+    "grant-reply",
+    "lab-results"
+  ],
+  "snoozed": [
+    "podcast-cut",
+    "old-laptop"
+  ],
+  "undated": [
+    "archive-shelves",
+    "speaker-bio",
+    "boiler-noise",
+    "reading-group",
+    "window-locks"
+  ],
+  "work": [
+    {
+      "page_id": "action-catalog-photos",
+      "title": "Photos for the new catalog",
+      "state": "in_progress",
+      "next_action": "Retouch the last nine and send them to the printer",
+      "owner": "Catalog agent",
+      "updated_at": "2026-03-18",
+      "due": "2026-03-23",
+      "url": "https://example.org/wiki/blob/main/memories/studio/actions/catalog-photos.md",
+      "context": "studio",
+      "context_label": "Studio"
+    },
+    {
+      "page_id": "action-volunteer-guide",
+      "title": "New guide for the volunteers",
+      "state": "in_progress",
+      "next_action": "Rewrite the part about the tools",
+      "owner": "Writing agent",
+      "updated_at": "2026-03-17",
+      "due": null,
+      "url": "https://example.org/wiki/blob/main/memories/community/actions/volunteer-guide.md",
+      "context": "community",
+      "context_label": "Community"
+    },
+    {
+      "page_id": "action-report-template",
+      "title": "Weekly report in one page",
+      "state": "in_progress",
+      "next_action": "Test it with the numbers from February",
+      "owner": "Report agent",
+      "updated_at": "2026-03-18",
+      "due": null,
+      "url": "https://example.org/wiki/blob/main/memories/work/actions/report-template.md",
+      "context": "work",
+      "context_label": "Work"
+    },
+    {
+      "page_id": "action-garden-map",
+      "title": "Map of the garden plots",
+      "state": "blocked",
+      "next_action": "Measure the two plots by the fence when the rain stops",
+      "owner": "Map agent",
+      "updated_at": "2026-03-12",
+      "due": null,
+      "url": "https://example.org/wiki/blob/main/memories/community/actions/garden-map.md",
+      "context": "community",
+      "context_label": "Community"
+    },
+    {
+      "page_id": "action-course-notes",
+      "title": "Notes from the materials course",
+      "state": "open",
+      "next_action": "Join the notes of lessons four to seven",
+      "owner": "Study agent",
+      "updated_at": "2026-03-06",
+      "due": null,
+      "url": "https://example.org/wiki/blob/main/memories/learning/actions/course-notes.md",
+      "context": "learning",
+      "context_label": "Learning"
+    }
+  ],
+  "sources": [
+    {
+      "page_id": "source-email",
+      "title": "Email",
+      "group": "Messages",
+      "last_read": "2026-03-18",
+      "days": 0,
+      "state": "read",
+      "needs": null,
+      "url": "https://example.org/wiki/blob/main/memories/sources/email.md"
+    },
+    {
+      "page_id": "source-phone-messages",
+      "title": "Phone messages",
+      "group": "Messages",
+      "last_read": "2026-03-18",
+      "days": 0,
+      "state": "read",
+      "needs": null,
+      "url": "https://example.org/wiki/blob/main/memories/sources/phone-messages.md"
+    },
+    {
+      "page_id": "source-team-chat",
+      "title": "Team chat",
+      "group": "Messages",
+      "last_read": "2026-03-18",
+      "days": 0,
+      "state": "read",
+      "needs": null,
+      "url": "https://example.org/wiki/blob/main/memories/sources/team-chat.md"
+    },
+    {
+      "page_id": "source-calendar",
+      "title": "Personal calendar",
+      "group": "Calendar",
+      "last_read": "2026-03-18",
+      "days": 0,
+      "state": "read",
+      "needs": null,
+      "url": "https://example.org/wiki/blob/main/memories/sources/calendar.md"
+    },
+    {
+      "page_id": "source-work-calendar",
+      "title": "Work calendar",
+      "group": "Calendar",
+      "last_read": "2026-03-18",
+      "days": 0,
+      "state": "read",
+      "needs": null,
+      "url": "https://example.org/wiki/blob/main/memories/sources/work-calendar.md"
+    },
+    {
+      "page_id": "source-shared-drive",
+      "title": "Shared drive",
+      "group": "Files",
+      "last_read": "2026-03-17",
+      "days": 1,
+      "state": "read",
+      "needs": null,
+      "url": "https://example.org/wiki/blob/main/memories/sources/shared-drive.md"
+    },
+    {
+      "page_id": "source-photo-archive",
+      "title": "Photo archive",
+      "group": "Files",
+      "last_read": "2026-02-05",
+      "days": 41,
+      "state": "due",
+      "needs": "Say which album or period to read",
+      "url": "https://example.org/wiki/blob/main/memories/sources/photo-archive.md"
+    },
+    {
+      "page_id": "source-bank-statements",
+      "title": "Bank statements",
+      "group": "Money",
+      "last_read": "2026-03-18",
+      "days": 0,
+      "state": "read",
+      "needs": null,
+      "url": "https://example.org/wiki/blob/main/memories/sources/bank-statements.md"
+    },
+    {
+      "page_id": "source-card-invoices",
+      "title": "Card invoices",
+      "group": "Money",
+      "last_read": "2026-03-09",
+      "days": 9,
+      "state": "due",
+      "needs": "The March invoice is not out yet",
+      "url": "https://example.org/wiki/blob/main/memories/sources/card-invoices.md"
+    },
+    {
+      "page_id": "source-clinic-portal",
+      "title": "Clinic portal",
+      "group": "Health",
+      "last_read": "2026-03-15",
+      "days": 3,
+      "state": "blocked",
+      "needs": "Needs you to sign in again",
+      "url": "https://example.org/wiki/blob/main/memories/sources/clinic-portal.md"
+    },
+    {
+      "page_id": "source-voice-notes",
+      "title": "Voice notes",
+      "group": "Work",
+      "last_read": null,
+      "days": null,
+      "state": "never",
+      "needs": "Never read since it was added",
+      "url": "https://example.org/wiki/blob/main/memories/sources/voice-notes.md"
+    }
+  ],
+  "resolved": [
+    {
+      "code": "fair-stall",
+      "title": "Stall at the ceramics fair",
+      "closed_at": "2026-03-18",
+      "evidence": "Confirmed by email at 6:31, stall 14."
+    },
+    {
+      "code": "hose",
+      "title": "Hose for the greenhouse",
+      "closed_at": "2026-03-17",
+      "evidence": "Bought. [Receipt](https://example.org/garden/receipt)"
+    },
+    {
+      "code": "timesheet",
+      "title": "February timesheet",
+      "closed_at": "2026-03-15",
+      "evidence": "Approved in the system."
+    },
+    {
+      "code": "vaccine",
+      "title": "Flu vaccine",
+      "closed_at": "2026-03-13",
+      "evidence": "Taken at the health center."
+    }
+  ],
+  "warnings": [
+    {
+      "code": "unparsed_item",
+      "path": "memories/home/requests.md",
+      "line": 61,
+      "severity": "error",
+      "message": "Line looks like an item but has no title in bold"
+    },
+    {
+      "code": "date_mismatch",
+      "path": "memories/studio/actions/glaze-delivery.md",
+      "line": 9,
+      "severity": "warning",
+      "message": "The page and the list disagree about the date; the nearest one is used"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -71,6 +72,12 @@ for _karma_table in ("BADGE_DISPLAY", "LEVEL_DISPLAY"):
     _table = getattr(karma_module, _karma_table, None)
     if isinstance(_table, dict) and all(language in _table for language in ("en", "es", "pt")):
         TABLES[f"karma.{_karma_table}"] = _table
+
+# The desk keeps its languages side by side, as JSON, in one script of the page.
+_desk = json.loads((ROOT / "apps/wiki-desk/strings.js").read_text(encoding="utf-8").split("=", 1)[1].rstrip().removesuffix(";"))
+TABLES["DESK_STRINGS"] = {
+    language: {key: texts[at] for key, texts in _desk.items()} for at, language in enumerate(("en", "es", "pt"))
+}
 
 
 def _flatten(value: object, prefix: str = "") -> dict[str, str]:

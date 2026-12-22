@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark light">
+<title>Desk</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="desk.css">
+<script src="strings.js" defer></script>
+<script src="text.js" defer></script>
+<script src="figures.js" defer></script>
+<script src="desk.js" defer></script>
+</head>
+<body>
+<a class="skip" id="skip" href="#center" data-do="skip"></a>
+<header class="top">
+<div class="brand">
+<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M16 3l11 6.5v13L16 29 5 22.5v-13z"/><path class="amber" stroke-width="2" stroke-linecap="round" d="M10 13l6 3.5 6-3.5M16 16.5v7"/></svg>
+<div id="date"></div>
+</div>
+<form class="box" id="box" role="search"></form>
+<nav class="nav" id="nav"></nav>
+</header>
+<main class="desk" id="desk">
+<canvas id="ground" width="0" height="0" aria-hidden="true"></canvas>
+<section class="queue" id="queue"></section>
+<section class="center" id="center" tabindex="-1"></section>
+<aside class="side" id="side"></aside>
+</main>
+<p class="facts" id="pin" aria-hidden="true"></p>
+<p class="sr" id="live" role="status"></p>
+<noscript><p>This page needs JavaScript to show the list.</p></noscript>
+</body>
+</html>
