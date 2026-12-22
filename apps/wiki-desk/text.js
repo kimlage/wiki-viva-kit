@@ -10,7 +10,7 @@ function speak(code) {
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const t = (key, values = {}) => (DESK_STRINGS[key]?.[LANGUAGES.indexOf(lang)] ?? key).replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
 const h = (key, values) => esc(t(key, values)), many = (key, n) => t(`${key}_${n === 1 ? "one" : "other"}`, { n });
-const cap = s => s.charAt(0).toUpperCase() + s.slice(1), low = s => s.charAt(0).toLowerCase() + s.slice(1);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1), low = s => /^(?!To|Yes)\w+day\b/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
 const join = list => list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} ${t("and")} ${list.at(-1)}`;
 const fold = text => String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const decode = text => { try { return decodeURIComponent(text); } catch { return text; } };
@@ -92,6 +92,7 @@ function wall(value) {
 }
 const day = iso => new Date(`${iso.slice(0, 10)}T12:00:00Z`), shift = (iso, n) => new Date(+day(iso) + n * 864e5).toISOString().slice(0, 10);
 const gap = iso => Math.round((day(iso) - day(today)) / 864e5);
+// Takes an hour, or a date with one
 function hour(time) {
   const m = /(\d\d?):(\d\d)/.exec(time || "");
   return !m ? "" : lang === "pt" ? `${+m[1]}h${m[2] === "00" ? "" : m[2]}` : `${lang === "en" ? m[1] : +m[1]}:${m[2]}`;

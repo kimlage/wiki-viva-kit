@@ -1,4 +1,4 @@
-/* Icons, block figures and the ground, drawn by code. The shape of a figure says what the item is about, the color says the area. */
+/* Icons, block figures and the ground, drawn by code. The shape says what the item is about, the color says the area. */
 "use strict";
 const LINES = {
   check: "M5 12.5l4.5 4.5L19 7.5", clock: "M20 12a8 8 0 11-16 0 8 8 0 0116 0zM12 7.5V12l3 2",
@@ -114,7 +114,7 @@ function draw(name, color, s, options = {}) {
   const id = JSON.stringify([name, color, s, options]), { light, base, ticks = 0, leaves = [], radius = 7 } = options;
   if (cache.has(id)) return cache.get(id);
   const map = cells(name, leaves), set = (x, y, k) => map.set(`${x},${y},-1`, [x, y, -1, k]), marks = min(ticks, 6);
-  if (base) for (let x = -radius - 1; x <= radius + 1; x++) for (let y = -radius - 1; y <= radius + 1; y++) if (hypot(x, y) <= radius + .4) set(x, y, "p");
+  if (base) for (let x = -radius; x <= radius; x++) for (let y = -radius; y <= radius; y++) if (hypot(x, y) <= radius + .4) set(x, y, "p");
   for (let k = 0; k < marks; k++) for (let q = -2; q <= 2; q++) { const a = PI / 4 + (k - (marks - 1) / 2) * .52 + q * .085; set(round(cos(a) * radius), round(sin(a) * radius), "g"); }
   const voxels = [...map.values()].sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]), X = ([x, y]) => (x - y) * s, Y = ([x, y, z]) => (x + y) * s / 2 - z * s;
   const xs = voxels.map(X), ys = voxels.map(Y), x0 = min(...xs) - s * 2.6, y0 = min(...ys) - s * 2.1, width = max(...xs) + s * 2.6 - x0, height = max(...ys) + s * 3.1 - y0;
@@ -123,7 +123,7 @@ function draw(name, color, s, options = {}) {
   const shades = light
     ? { l: color, m: mix(color, "#1d3650", .3), d: mix(color, "#12263a", .62), h: mix(color, "#ffffff", .7), w: "#f6fafd", n: "#22303e", v: "#8fb6d6", g: "#25a566", p: "#c6d4e2" }
     : { l: color, m: mix(color, "#0a1a2b", .42), d: mix(color, "#07131f", .78), h: mix(color, "#ffffff", .72), w: "#d5e6f5", n: "#0b1522", v: "#7fa9c9", g: "#5fe3a1", p: "#13263a" };
-  const has = (x, y, z) => map.has(`${x},${y},${z}`), face = (points, fill) => shape(g, points, fill, light ? "rgba(16,42,68,.2)" : "rgba(3,10,18,.34)", s * .07);
+  const has = (x, y, z) => map.has(`${x},${y},${z}`), face = (points, fill) => shape(g, points, fill, light ? "#102a4433" : "#030a1257", s * .07);
   for (const v of voxels) {
     const [x, y, z, k] = v, a = X(v), b = Y(v), q = shades[k] || k;
     if (!has(x, y, z + 1)) face([[a, b - s / 2], [a + s, b], [a, b + s / 2], [a - s, b]], mix(q, "#ffffff", k === "p" ? (light ? .25 : .03) : light ? .3 : .22));
@@ -139,8 +139,8 @@ function draw(name, color, s, options = {}) {
 function ground(canvas, { width, height, stops, stage, wide, light }) {
   const g = canvas.getContext("2d"); canvas.width = width * 2; canvas.height = height * 2; canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; g.scale(2, 2);
   const look = light
-    ? { base: "#d3dfea", left: ["#8ea6bd", .32], right: ["#7d97b0", .5], top: ["#ffffff", .3], line: "rgba(92,122,150,.28)", dot: "#9ab0c6", island: .55, rim: .8, plain: .24, loose: .5 }
-    : { base: "#0d1d2e", left: ["#050a12", .3], right: ["#050a12", .55], top: ["#8fb8dc", .05], line: "rgba(3,9,17,.55)", dot: "#33506b", island: .15, rim: .34, plain: .1, loose: .75 };
+    ? { base: "#d3dfea", left: ["#8ea6bd", .32], right: ["#7d97b0", .5], top: ["#ffffff", .3], line: "#5c7a9647", dot: "#9ab0c6", island: .55, rim: .8, plain: .24, loose: .5 }
+    : { base: "#0d1d2e", left: ["#050a12", .3], right: ["#050a12", .55], top: ["#8fb8dc", .05], line: "#0309118c", dot: "#33506b", island: .15, rim: .34, plain: .1, loose: .75 };
   const road = stops.map(s => [s.x, s.y]).reverse(), first = stops[0], A = 13, B = 6.5, H = 8;
   if (stage && first) road.push(...wide ? [[first.x, first.y - 52], [first.x + 34, first.y - 69], [stage.x - stage.r * 1.12, first.y - 69], [stage.x - stage.r * .45, stage.y - stage.r * .28]] : [[stage.x - stage.r * .7, stage.y - stage.r * .1]]);
   const away = (x, y) => min(...road.slice(1).map(([c, d], k) => { const [a, b] = road[k], dx = c - a, dy = d - b, t = max(0, min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1))); return hypot(x - a - dx * t, (y - b - dy * t) * 1.7); }));

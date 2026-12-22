@@ -34,6 +34,7 @@ prepare. The page never writes a recommendation that is not in the wiki.
   often about how it went; after that hour the question leads.
 - **The queue**, with everything overdue or due today, and one square for each of
   the others. An item due now that did not fit in the short list is announced.
+  So is a part of the wiki that could not be read, because it may hide an item.
 - **All of them**, with a search and filters by date and by area.
 - **With others, snoozed and resolved**, and two sections with the time of their
   last reading: **Work** and **Sources**.

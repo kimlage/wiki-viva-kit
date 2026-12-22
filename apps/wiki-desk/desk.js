@@ -20,8 +20,10 @@ function apply(data) {
   const first = here(data.front), more = here(S.more);
   Object.assign(S, {
     data, by, items: [...by.values()], fresh: data.today === today, first: new Set(first), front: more.length ? more : first,
-    others: codes("with_others"), snoozed: codes("snoozed"), late: codes("left_out_due"), tones: new Map()
+    others: codes("with_others"), snoozed: codes("snoozed"), late: codes("left_out_due"), tones: new Map(),
+    broken: arr(data.warnings).filter(w => w.severity === "error").length
   });
+  S.mine = S.items.filter(waits);
   // The color comes from the name of the area, so it is the same tomorrow; it repeats only when the colors run out
   for (const id of [...new Set([...S.items, ...arr(data.work)].map(i => i.context).filter(Boolean))].sort()) {
     const from = hash(id) % 7, n = [0, 1, 2, 3, 4, 5, 6].map(k => (from + k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
@@ -53,10 +55,10 @@ function when(i, short) {
 // Until its hour an item is led by its title: the question is often about what comes after
 const lead = i => i.due.time && `${i.due.date}T${i.due.time}` > now() ? i.name : i.ask;
 function copiedAt(m) {
-  const at = wall(m.at), time = hour(at.slice(11));
+  const at = wall(m.at), time = hour(at);
   return at.startsWith(today) ? t("copiedAt", { time }) : t("copiedOn", { date: brief(at), time });
 }
-const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: near(at), time: hour(at.slice(11)) }); };
+const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: near(at), time: hour(at) }); };
 
 /* Pieces. A part of the page is painted again only when its own text changes */
 const paint = (el, html) => { if (el && el.shown !== html) el.innerHTML = el.shown = html; };
@@ -74,10 +76,10 @@ const picture = (i, size, cls, options) => figure(subject(`${i.name} ${i.code}`.
 
 function header() {
   const c = S.data.content || {}, commit = wall(c.commit_at), from = c.oldest_list || c.newest || commit.slice(0, 10), old = !S.fresh || from && from !== today;
-  const line = !S.fresh ? readAt() : old ? t("contentFrom", { date: near(from) }) : t("contentToday") + (commit.startsWith(today) ? `, ${hour(commit.slice(11))}` : "");
+  const line = !S.fresh ? readAt() : old ? t("contentFrom", { date: near(from) }) : t("contentToday") + (commit.startsWith(today) ? `, ${hour(commit)}` : "");
   const date = S.fresh && S.data.today_label || heading(today), on = S.view === "all" ? "today" : S.view;
   const facts = `class="${old ? "old" : ""}">${esc(line)}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
-    + (c.behind > 0 ? `<span class="old">${esc(many("behind", c.behind))}</span>` : "");
+    + (c.behind > 0 ? `<span class="old">${many("behind", c.behind)}</span>` : "");
   paint($("#date"), `<b>${esc(date)}</b><p class="facts"><span id="content-date" ${facts}</p>`); paint($("#pin"), `<span ${facts}`);
   paint($("#nav"), ["today", "work", "sources"].map(v => act(`view:${v}`, icon(v) + h(v), "", v === on ? 'aria-current="page"' : "")).join(""));
   paint($("#box"), input("find", "search"));
@@ -86,8 +88,8 @@ function header() {
 }
 
 function queue() {
-  const mine = S.items.filter(waits), left = mine.filter(i => !S.front.includes(i.code)), hidden = left.filter(urgent).length;
-  const counts = BANDS.slice(0, 3).map(b => [b, mine.filter(i => band(i) === b).length]).filter(([, n]) => n).map(([b, n]) => `<span>${h(`n_${b}`, { n })}</span>`).join("");
+  const { mine } = S, left = mine.filter(i => !S.front.includes(i.code)), hidden = left.filter(urgent).length;
+  const counts = BANDS.slice(0, 3).map(b => [b, mine.filter(i => band(i) === b).length]).filter(([, n]) => n).map(([b, n]) => `<span>${n} ${low(h(b))}</span>`).join("");
   const stops = S.front.map(k => {
     const i = S.by.get(k), m = S.marks[k], on = S.view === "today" && S.key === k, date = m ? copiedAt(m) : when(i);
     const words = `<span class="when ${!m && urgent(i) ? "hot" : ""}">${esc(m || wide() ? date : when(i, true))}</span><span class="short">${esc(i.name)}</span>`;
@@ -100,6 +102,7 @@ function queue() {
   }).join("");
   paint($("#queue"), `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p></div>`
     + (stops && `<ol class="trail">${stops}</ol>`)
+    + (S.broken ? act("all:all", `${icon("alert")}<span>${h("warnings", { n: S.broken })}</span>`, "left-out bad") : "")
     + (hidden ? act("all:all", `${icon("alert")}<span>${h("leftOut", { n: hidden })}</span>${icon("right", "turn")}`, "left-out") : "")
     + (S.items.length ? act("all:all", `${icon("list")}<span>${h("seeAll")}</span><b>${S.items.length}</b>`, `see-all ${S.view === "all" ? "on" : ""}`) : "")
     + `<div class="rest">${rest}</div>`);
@@ -126,7 +129,7 @@ function answers(i) {
   if (S.panel) return question(i);
   const list = arr(i.answers), n = list.length, text = S.marks[i.code]?.text || "", on = name => text === name || text.startsWith(`${name}, `) || text.startsWith(`${name}: `);
   const own = list.map((a, k) => tile(k + 1, `answer:${k}`, plain(a.label), plain(a.effect), ASKS[a.asks] || "copy", on(plain(a.label)))).join("");
-  const any = Object.keys(GENERAL).map((k, x) => {
+  const any = Object.keys(GENERAL).filter(k => !list.some(a => plain(a.label) === t(`a_${k}`))).map((k, x) => {
     const name = t(`a_${k}`), note = t(`a_${k}_note`), at = n + x + 1, what = `general:${k}`;
     return n ? act(what, `${icon(GENERAL[k])}<span>${two(name, note)}</span>`, "", at < 10 ? `data-n="${at}"` : "") : tile(at, what, name, note, GENERAL[k], on(name));
   }).join("");
@@ -156,21 +159,22 @@ function question(i) {
 const main = (l, name, cls) => address(l?.url) ? anchor(l.url,
   `${icon(/^tel:/i.test(l.url) ? "phone" : /^(?:file:|\/)/i.test(l.url) ? "page" : "out")}<span>${esc(plain(l.label) || t(name))}</span>`, `class="link ${cls}" title="O" data-main`) : "";
 const banner = (ic, text, buttons = "", cls = "") => `<div class="say"><p>${icon(ic, cls)}<span>${text}</span></p>${buttons}</div>`;
+const unfold = (k, n, cls = "unfold") => act(`unfold:${k}`, h(S.open[k] ? "less" : "more", { n }), cls, `aria-expanded="${!!S.open[k]}"`);
 const linkList = l => arr(l).map(x => anchor(x.url, esc(plain(x.label) || x.url))).join(" ");
 function checks(i, list) {
   const times = list.map(c => wall(c.at)), last = times.filter(x => x.startsWith(today) && x[15]).sort().at(-1), open = !!S.open[i.code];
   const rows = list.map((c, k) => {
-    const at = times[k], time = at.startsWith(today) && at[15] ? hour(at.slice(11)) : at && brief(at);
+    const at = times[k], time = at.startsWith(today) && at[15] ? hour(at) : at && brief(at);
     return `<li>${time ? `<time>${esc(time)}</time>` : icon("check")}<span>${inline(c.text)} ${linkList(c.links)}</span></li>`;
   }).join("");
   return `<div class="checked ${open ? "open" : ""}">${label("checked")}`
-    + act(`unfold:${i.code}`, `${icon("check")}<span>${many("checked", list.length)}${last ? `, ${hour(last.slice(11))}` : ""}</span>${icon("right", "turn")}`, "fold", `aria-expanded="${open}"`) + `<ul>${rows}</ul></div>`;
+    + act(`unfold:${i.code}`, `${icon("check")}<span>${many("checked", list.length)}${last ? `, ${hour(last)}` : ""}</span>${icon("right", "turn")}`, "fold", `aria-expanded="${open}"`) + `<ul>${rows}</ul></div>`;
 }
 function card(i) {
-  const m = S.marks[i.code], d = i.due, ready = i.complete === true, gone = arr(i.missing), has = k => i[k] && !gone.includes(k);
+  const m = S.marks[i.code], d = i.due, ready = i.complete === true, gone = arr(i.missing), has = k => gone.includes(k) ? "" : i[k];
   const checked = arr(i.checked), who = S.others.has(i.code) && plain(i.waiting_on), next = !ready && i.action?.next_action, head = lead(i), length = head.length;
   const seen = new Set([i.resolve?.url, i.verify?.url, i.page?.url]), more = arr(i.links).filter(l => address(l?.url) && !seen.has(l.url) && seen.add(l.url));
-  const dates = arr(d.dates).filter(x => !x.startsWith(d.date)).slice(0, 2).map(x => `<span>${esc(cap(near(x)))}${x[15] ? `, ${hour(x.slice(11))}` : ""}</span>`).join("");
+  const dates = arr(d.dates).filter(x => x > d.date + (d.time ? `T${d.time}` : "")).slice(0, 2).map(x => `<span>${esc(cap(near(x)))}${x[15] ? `, ${hour(x)}` : ""}</span>`).join("");
   const meta = (i.area ? `<span><i class="dot"></i>${esc(i.area)}</span>` : "")
     + `<span class="${urgent(i) ? "hot" : ""}">${icon(starts(i) ? "clock" : "calendar")}${esc(when(i))}${d.approximate ? ` (${h("approximate")})` : ""}</span>${dates}`
     + (ready ? "" : `<span class="amber">${icon("alert")}${h("notReady")}</span>`);
@@ -184,12 +188,12 @@ function card(i) {
   const why = (has("why") ? `${label("whyNow", "h3", aged)}<p>${inline(i.why)}</p>` : "")
     + (ready || !i.text || has("why") && plain(i.text) === plain(i.why) ? "" : `${label("fullText", "h3", has("why") ? "" : aged)}<div class="md">${markdown(i.text)}</div>`)
     + (next ? `${label("nextStep")}<p class="next">${inline(next)}</p>` : "");
-  const told = (has("recommendation") ? `<p>${label("iWould", "b")}${inline(i.recommendation)}</p>` : "") + (i.resolve?.text ? `<p>${label("where", "b")}${inline(i.resolve.text)}</p>` : "");
+  const line = (k, text) => text ? `<p>${label(k, "b")}${inline(cap(text))}</p>` : "", told = line("iWould", has("recommendation")) + line("where", i.resolve?.text);
   const links = main(i.resolve, "resolve", "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
-  const origin = `<code>${esc(i.code)}</code>${i.since ? `<span>${h("since", { date: brief(i.since) })}${i.days_open > 0 ? `, ${esc(many("days", i.days_open))}` : ""}</span>` : ""}`
+  const origin = `<code>${esc(i.code)}</code>${i.since ? `<span>${h("since", { date: brief(i.since) })}${i.days_open > 0 ? `, ${many("days", i.days_open)}` : ""}</span>` : ""}`
     + (address(i.page?.url) ? anchor(i.page.url, h("page")) : "")
     + (ready && plain(i.text).length > plain(i.why).length + 40 ? `<details><summary>${h("fullText")}</summary><div class="md">${markdown(i.text)}</div></details>` : "")
-    + (more.length ? `<details><summary>${esc(many("links", more.length))}</summary><div class="more">${linkList(more)}</div></details>` : "");
+    + (more.length ? `<details><summary>${many("links", more.length)}</summary><div class="more">${linkList(more)}</div></details>` : "");
   return `<article class="card" id="card" data-tone="${tone(i)}" aria-labelledby="card-title"><div class="card-head">`
     + `<div class="stage">${picture(i, phone() ? 5 : 7.4, "big", { base: 1, ticks: checked.length })}</div><div class="card-title"><p class="meta">${meta}</p>`
     + `<h1 id="card-title" tabindex="-1" class="${length > 130 ? "longer" : length > 62 ? "long" : ""}">${esc(head)}</h1>${head === i.ask ? "" : `<p class="ask">${esc(i.ask)}</p>`}</div></div>`
@@ -200,15 +204,15 @@ function card(i) {
 }
 
 /* The end of the queue */
-const nextBatch = () => S.items.filter(i => waits(i) && !S.front.includes(i.code) && !S.marks[i.code]).slice(0, S.first.size || 7);
+const nextBatch = () => S.mine.filter(i => !S.front.includes(i.code) && !S.marks[i.code]).slice(0, S.first.size || 7);
 function receipt() {
-  const mine = S.items.filter(waits), n = mine.length, keys = Object.keys(S.marks), all = keys.length, some = n && all, more = nextBatch().length, due = mine.find(i => starts(i) && !S.marks[i.code]);
+  const { mine } = S, n = mine.length, keys = Object.keys(S.marks), all = keys.length, some = n && all, more = nextBatch().length, due = mine.find(i => starts(i) && !S.marks[i.code]);
   const rows = keys.map(k => {
     const i = S.by.get(k), m = S.marks[k];
     return `<li>${picture(i, 2.6)}<div class="grow">${two(`${i.name}: ${m.text}`, copiedAt(m))}</div>${act(`unmark:${k}`, h("unmark"), "mini")}</li>`;
   }).join("");
   const image = n ? figure("tree", 0, phone() ? 3.8 : 4.8, "", { base: 1, radius: 5, leaves: mine.slice(0, 66).map(i => color(tone(i))) }) : figure("plant", 6, 8, "", { base: 1 });
-  return `<div class="receipt" id="receipt"><div class="picture">${image}</div><h1 tabindex="-1">${some ? esc(many("receipt", all)) : h("emptyTitle")}</h1>`
+  return `<div class="receipt" id="receipt"><div class="picture">${image}</div><h1 tabindex="-1">${some ? many("receipt", all) : h("emptyTitle")}</h1>`
     + (some ? `<p class="lead">${h("receiptLead", { n })} ${due ? h("nextDue", { date: low(when(due)), title: due.name }) : ""}</p><ul>${rows}</ul>` : "") + '<div class="foot">'
     + (some ? act("together", icon("copy") + (all > 1 ? h("copyAll", { n: all }) : h("copyAgain")), "cta") : "") + (some && more ? act("more", h("keepGoing", { n: more }), "sec") : "")
     + (S.items.length ? act("all:all", h("seeAll"), "sec") : "") + "</div></div>";
@@ -238,11 +242,13 @@ const VIEWS = {
       return (x && p === place(l[x - 1]) ? "" : label(p, "h2")) + act(`open:${i.code}`, `${picture(i, 1.8)}<span class="grow">${two(head, sub)}</span><span class="aside">${aside}</span>`, "row", `data-tone="${tone(i)}"`);
     }).join("");
     const byDate = ["all", ...PLACES, "notReady", "copied"].map(b => [b, pick(b, S.area).length]).filter(([b, n]) => n || b === S.band || BANDS.includes(b));
+    // What could not be read may be hiding an item, so it comes before the rows
+    const notes = bad.length ? `<details class="reads" ${S.broken ? "open" : ""}><summary>${h("warnings", { n: bad.length })}</summary><ul>${bad.map(w => `<li>${esc(w.message)} <span class="muted">${esc([w.path, w.line].filter(Boolean).join(":"))}</span></li>`).join("")}</ul></details>` : "";
+    const list = `<div id="rows">${rows || none("noMatch", act("all:all", h("seeAll"), "sec"))}</div>`;
     return [t("of", { n: l.length, total: S.items.length }), chips("byDate", byDate.map(([b, n]) => chip(`band:${b}`, S.band === b, h(b), b === "all" ? undefined : n)))
       + (names.length > 1 ? chips("byArea", areas.map(([id, name]) => chip(`area:${id}`, S.area === id, dot(S.tones.get(id)) + esc(name), pick(S.band, id).length))
-        .concat(lots ? act("unfold:areas", S.open.areas ? h("less") : h("more", { n: names.length - areas.length }), "", `aria-expanded="${!!S.open.areas}"`) : [])) : "")
-      + `<div id="rows">${rows || none("noMatch", act("all:all", h("seeAll"), "sec"))}</div>`
-      + (bad.length ? `<details class="reads"><summary>${h("warnings", { n: bad.length })}</summary><ul>${bad.map(w => `<li>${esc(w.message)} <span class="muted">${esc([w.path, w.line].filter(Boolean).join(":"))}</span></li>`).join("")}</ul></details>` : "")];
+        .concat(lots ? unfold("areas", names.length - areas.length, "") : [])) : "")
+      + (S.broken ? notes + list : list + notes)];
   }],
   work: () => [view("workTitle"), () => [readAt(), arr(S.data.work).map(w => {
     const [ic, cls] = STATE[w.state] || ["clock", ""], n = tone(w), name = plain(w.title);
@@ -265,8 +271,7 @@ const VIEWS = {
 /* The side. No data, no box */
 function side() {
   const D = S.data, work = arr(D.work), src = arr(D.sources), off = src.filter(s => !fresh(s)), max = wide() ? 4 : 5, trays = [], those = set => S.items.filter(i => set.has(i.code));
-  const lines = (id, l, make) => `<ul class="lines">${l.slice(0, S.open[id] ? 999 : max).map(make).join("")}</ul>`
-    + (l.length > max ? act(`unfold:${id}`, S.open[id] ? h("less") : h("more", { n: l.length - max }), "unfold", `aria-expanded="${!!S.open[id]}"`) : "");
+  const lines = (id, l, make) => `<ul class="lines">${l.slice(0, S.open[id] ? 999 : max).map(make).join("")}</ul>` + (l.length > max ? unfold(id, l.length - max) : "");
   const line = (i, name, note) => `<li>${dot(tone(i))}${act(`open:${i.code}`, two(name, note), "grow")}</li>`, tray = (head, body) => trays.push(`<div class="tray"><h2>${head}</h2>${body}</div>`);
   if (work.length && S.view !== "work") tray(act("view:work", `${h("workTitle")}<b>${work.length}</b>${icon("right", "turn")}`, "wide"),
     lines("work", work, w => `<li>${dot(tone(w))}<div class="grow">${two(plain(w.title), plain(w.next_action) || t("noNextStep"))}</div></li>`));
@@ -280,8 +285,10 @@ function side() {
     ["withOthers", those(S.others), i => line(i, plain(i.waiting_on) || i.name, `${i.waiting_on ? `${i.name}, ` : ""}${low(when(i))}`)],
     ["snoozed", those(S.snoozed), i => line(i, i.name, i.snoozed_until ? t("comesBack", { date: near(i.snoozed_until) }) : when(i))],
     ["resolved", arr(D.resolved), r => {
-      const name = plain(r.title), proof = String(r.evidence ?? ""), same = plain(proof) === name, more = same ? "" : proof.startsWith(name) ? proof.slice(name.length).replace(/^[\s.,:;]+/, "") : proof;
-      return `<li>${icon("check")}<div class="grow"><b>${same ? inline(proof) : esc(name)}</b><span>${r.closed_at ? esc(cap(near(wall(r.closed_at)))) + (more ? ". " : "") : ""}${inline(more)}</span></div></li>`;
+      // The title may be the first sentence of the proof, which is then shown once, with its links
+      const proof = String(r.evidence ?? ""), bare = text => plain(text).replace(/\.$/, "");
+      const at = [...proof.matchAll(/[.!?](?!\S)|$/g)].map(m => m.index + 1).find(n => bare(proof.slice(0, n)) === bare(r.title)), more = proof.slice(at).trim();
+      return `<li>${icon("check")}<div class="grow"><b>${at ? inline(proof.slice(0, at)) : esc(plain(r.title))}</b><span>${r.closed_at ? esc(cap(near(wall(r.closed_at)))) + (more ? ". " : "") : ""}${inline(more)}</span></div></li>`;
     }]
   ].filter(x => x[1].length), on = (tabs.find(x => x[0] === S.tab) || tabs[0] || [])[0], heads = tabs.map(([k, l]) => chip(`tab:${k}`, k === on, h(k), l.length)).join("");
   for (const [id, l, make] of tabs) trays.push(`<div class="tray ${id === on ? "" : "off"}" data-tab="${id}"><div class="tabs" role="group">${heads}</div><h2>${h(id)}<b>${l.length}</b></h2>${lines(id, l, make)}</div>`);
@@ -380,7 +387,7 @@ async function answer(text) {
   if (leaving === big) leaving = null;
   if (S.view !== "today" || S.key !== key) { fly?.remove(); return render(); }
   Object.assign(S, {
-    panel: null, listed: false, last: key, notice: { key, title: line, note: t("copiedNote") }, view: listed ? "all" : "today",
+    panel: null, listed: false, notice: { key, title: line, note: t("copiedNote") }, view: listed ? "all" : "today",
     key: S.front.slice(S.front.indexOf(key) + 1).concat(S.front).find(k => !S.marks[k]) || null
   });
   const next = !listed && nodeOf(S.key); render(); trace(); settle();
@@ -434,8 +441,8 @@ const DO = {
   general: k => k === "later" || k === "drop" ? openPanel({ general: k }) : answer(t(`a_${k}`)),
   day: d => { const { name, general } = asking(); answer(`${name}${general ? "" : ","} ${exact(d)}`); }, again: () => answer(S.marks[S.key].text),
   unmark: k => {
-    k = k || S.last || byTime().at(-1)?.[0]; if (!S.marks[k]) return;
-    delete S.marks[k]; keep(); S.last = null; go("today", k, !S.front.includes(k)); say(t("unmarked"));
+    k = k || byTime().at(-1)?.[0]; if (!S.marks[k]) return;
+    delete S.marks[k]; keep(); go("today", k, !S.front.includes(k)); say(t("unmarked"));
   },
   together: async () => {
     const l = byTime(), title = many("receipt", l.length);

@@ -319,8 +319,58 @@ test("what is with others, snoozed or resolved has its place", async ({ desk }) 
     await expect(page.locator(`.tray[data-tab="${name}"]`)).toBeVisible();
   }
   await expect(page.locator('.tray[data-tab="resolved"]')).toContainText("Yesterday. Bought. Receipt");
+  // A day of the week keeps its capital in English, also in the middle of a line.
+  await expect(page.locator('.tray[data-tab="withOthers"]')).toContainText("Bike brake parts, Thursday, March 26");
   await show(page, "podcast-cut");
   await expect(page.locator("#card .say").first()).toContainText("Comes back");
+});
+
+test("a closed item whose title is the start of its proof is told once, with its links", async ({ desk }) => {
+  const page = await desk("/", (day) => {
+    day.resolved = [
+      { code: "tent", title: "The tent was ordered at 9.30 from the shop", closed_at: "2026-03-18", evidence: "The tent was **ordered** at 9.30 from [the shop](https://example.org/shop). It arrives on Friday, [order 7](https://example.org/order)." },
+      { code: "lamp", title: "Lamp for the porch", closed_at: "2026-03-17", evidence: "Lamp for the porch." }
+    ];
+  });
+  if (isWide(page)) await page.locator('.tray:visible [data-do="tab:resolved"]').click();
+  const rows = page.locator('.tray[data-tab="resolved"] li');
+  await expect(rows.first().locator("b").first()).toHaveText(/^The tent was ordered at 9\.30 from the shop/);
+  await expect(rows.first().locator(".grow > span")).toHaveText(/^Today\. It arrives on Friday, order 7/);
+  await expect(rows.first().getByRole("link")).toHaveCount(2);
+  await expect(rows.last().locator(".grow > span")).toHaveText("Yesterday");
+});
+
+test("an item with more dates shows the ones that are still ahead", async ({ desk }) => {
+  const page = await desk("/", (day) => {
+    const first = day.items.find((each: { code: string }) => each.code === "dentist-slot");
+    first.due.dates = ["2026-03-12", first.due.date + "T" + first.due.time, first.due.date + "T17:45", "2026-04-01", "2026-04-02"];
+  });
+  await show(page, "dentist-slot");
+  await expect(page.locator("#card .meta span").filter({ hasText: /\d/ })).toHaveText([/09:20/, "Tomorrow, 17:45", "Wednesday, April 1"]);
+});
+
+test("an answer of the item is not offered again among the general ones", async ({ desk }) => {
+  const page = await desk("/", (day) => { day.items.find((each: { code: string }) => each.code === "kiln-inspection").answers[2].label = "I already did it"; });
+  const general = page.locator("#card [data-do^='general:']");
+  await expect(general).toHaveCount(3);
+  await expect(page.locator("#card").getByRole("button", { name: /^I already did it/ })).toHaveCount(1);
+  await expect(general.first()).toHaveAttribute("data-n", "4");
+});
+
+test("a line of the wiki that could not be read is announced next to the queue", async ({ desk }) => {
+  const page = await desk(), alarm = page.locator("#queue .bad"), notes = page.locator(".reads"), rows = page.locator("#rows");
+  await expect(alarm).toHaveText("Notes from the reading: 1");
+  await alarm.click();
+  await expect(notes).toHaveAttribute("open", "");
+  await expect(notes).toContainText("Line looks like an item but has no title in bold memories/home/requests.md:61");
+  expect((await notes.boundingBox())!.y).toBeLessThan((await rows.boundingBox())!.y);
+});
+
+test("notes that hide no item wait at the end of the list", async ({ desk }) => {
+  const page = await desk("/#/all", (day) => { day.warnings = day.warnings.filter((each: { severity: string }) => each.severity === "warning"); });
+  await expect(page.locator("#queue .bad")).toHaveCount(0);
+  await expect(page.locator(".reads")).not.toHaveAttribute("open", "");
+  expect((await page.locator(".reads").boundingBox())!.y).toBeGreaterThan((await page.locator("#rows").boundingBox())!.y);
 });
 
 test("work and sources say when each one was last touched", async ({ desk }) => {
@@ -368,7 +418,8 @@ test("the date of the content stays in sight while the page scrolls", async ({ d
   const [focus, end, top] = await page.evaluate(() => [document.activeElement!, document.querySelector("#side .lines, #side p")!, document.querySelector("#pin")!].map((element) => element.getBoundingClientRect()));
   expect(focus.bottom).toBeLessThanOrEqual(top.top);
   expect(end.top).toBeLessThan(top.top);
-  await page.evaluate(() => scrollTo(0, 0));
+  // By wheel, because the browser may still be scrolling to the focus, and would go on after scrollTo().
+  await page.mouse.wheel(0, -5000);
   await expect(pin).not.toBeInViewport();
 });
 
@@ -387,8 +438,9 @@ test("what is due now and did not fit in front is still announced", async ({ des
   const page = await desk("/", (day) => { day.front = ["kiln-inspection"]; day.left_out_due = ["storage-key", "garden-permit", "glaze-delivery"]; });
   if (isWide(page)) await expect(page.locator('.band.hot[data-do="all:today"]')).toHaveText("Today3");
   else {
-    await expect(page.locator(".left-out")).toHaveText("3 more due now");
-    await page.locator(".left-out").click();
+    const more = page.locator(".left-out", { hasText: "more due now" });
+    await expect(more).toHaveText("3 more due now");
+    await more.click();
     await expect(page.locator("#rows .hot")).toHaveCount(4);
   }
 });
