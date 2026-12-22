@@ -397,6 +397,26 @@ def test_a_code_block_that_never_closes_is_an_error_where_it_opens() -> None:
     assert read(f"{item}\n```text\n{item}```\n").problems == []
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # Below an item, a code block may open right after its bullet.
+        ("- **First.** `first`, since 2026-03-10\n  - ```sh\n    echo one\n    ```\n", "  - ```sh\n    echo two\n    ```\n"),
+        ("1. ~~~\n   one\n   ~~~\n", "1. ~~~\n   two\n   ~~~\n"),
+        # Code in a line is not a block, and only a clean fence closes one.
+        ("```one``` is a command\n\n", "\n```two``` is another\n"),
+        ("```\n```sh is how it opens\n```\n", "```\ntwo\n```\n"),
+        # A comment mark inside code hides nothing after it, and a comment may talk about code.
+        ("```\n<!-- one\n```\n", "```\ntwo -->\n```\n"),
+        ("<!--\n```\n-->\n", "<!-- ~~~ -->\n"),
+    ],
+)
+def test_code_and_comments_never_take_the_items_between_them(before: str, after: str) -> None:
+    found = read(f"{before}- **Today · Pay.** `pay`, since 2026-03-10\n{after}- **Read.** `read`, since 2026-03-10\n")
+    assert [item.code for item in found.items if item.code != "first"] == ["pay", "read"]
+    assert found.problems == []
+
+
 UNREAD = {
     "en": {
         "Today – pay": ("Today", "pay"), "March 20: pay": ("March 20", "pay"), "Tonight · pay": ("Tonight", "pay"),

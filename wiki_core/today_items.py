@@ -28,7 +28,8 @@ _TOKEN = "[\ue000-\uf8ff]"
 _CODE_RE = re.compile(r"[^\W_][\w.-]{0,159}")
 _BULLET_RE = re.compile(r"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[ \][ \t]+)?(?P<text>\S.*)$")  # "- [ ] " too
 _HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
-_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+# A code block may open right after a bullet, and "```x```" is code in a line and opens nothing.
+_FENCE_RE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?=[^`]*$)|~{3,})")
 _TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 
 # Everything below is what an author writes; every language is always accepted.
@@ -439,24 +440,28 @@ def _lines(body: str, first_line: int, unclosed: list[int] | None = None):
     """Number, text and whether the line is code; HTML comment blocks become blank.
 
     Only a closed comment that opens a line counts: a stray ``<!--`` in a
-    sentence must not hide the items after it. A code block that never closes
-    hides the rest of the page, as in every reader; its line goes to ``unclosed``.
+    sentence must not hide the items after it, and one inside code is code. A
+    code block that never closes hides the rest of the page, as in every reader;
+    its line goes to ``unclosed``.
     """
-    visible = re.sub(r"^[ \t]*<!--.*?-->", lambda match: "\n" * match.group().count("\n"), body,
-                     flags=re.DOTALL | re.MULTILINE)
-    fence, opened = None, first_line
-    for number, line in enumerate(visible.split("\n"), first_line):
-        line = line.rstrip("\r")
-        match = _FENCE_RE.match(line)
+    lines = [line.rstrip("\r") for line in body.split("\n")]
+    last_end = max((number for number, line in enumerate(lines, first_line) if "-->" in line), default=0)
+    fence, opened, comment = "", first_line, False
+    for number, line in enumerate(lines, first_line):
         if fence:
             yield number, line, True
-            if match and match.group(1).startswith(fence):
-                fence = None
-        elif match:
+            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):
+                fence = ""
+            continue
+        before, mark, rest = line.partition("<!--")
+        if not comment and mark and not before.strip() and ("-->" in rest or number < last_end):
+            comment, line = True, rest
+        if comment:
+            _hidden, end, line = line.partition("-->")
+            comment = not end
+        if match := _FENCE_RE.match(line):
             fence, opened = match.group(1), number
-            yield number, line, True
-        else:
-            yield number, line, False
+        yield number, line, bool(match)
     if fence and unclosed is not None:
         unclosed.append(opened)
 
