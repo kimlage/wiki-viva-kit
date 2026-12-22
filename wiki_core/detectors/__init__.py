@@ -8,6 +8,7 @@ Public surface:
 - :class:`Finding` -- frozen dataclass describing a single detection.
 - :func:`scan_text` -- run every detector over a string.
 - :func:`scan_file` -- read a file as text and run :func:`scan_text`.
+- :func:`detector_scan_cache` -- scan equal texts once within one run.
 
 Security note: a :class:`Finding` never carries a raw secret. The ``excerpt``
 field is always redacted via :func:`redact` so logs/reports stay safe to share.
@@ -15,7 +16,11 @@ field is always redacted via :func:`redact` so logs/reports stay safe to share.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 
@@ -71,12 +76,45 @@ def line_of(text: str, index: int) -> int:
     return text.count("\n", 0, index) + 1
 
 
+_scans: ContextVar[dict[bytes, tuple[Finding, ...]] | None] = ContextVar("detector_scans", default=None)
+
+
+@contextmanager
+def detector_scan_cache() -> Iterator[None]:
+    """Scan each text once within this call's execution context.
+
+    An audit asks the same detectors about the same page for secrets, for
+    personal data and again when the page is a public candidate. Files are still
+    read every time: findings are remembered by a digest of the current text,
+    never by path. Nested scopes share them and leaving the outer one discards
+    them.
+    """
+    if _scans.get() is not None:
+        yield
+        return
+    token = _scans.set({})
+    try:
+        yield
+    finally:
+        _scans.reset(token)
+
+
 def scan_text(text: str) -> list[Finding]:
     """Aggregate every detector over ``text``.
 
     Combines secrets, sensitive terms (PII) and entities, then de-duplicates
     by ``(kind, line, excerpt)`` while preserving first-seen order.
     """
+    scans = _scans.get()
+    if scans is None:
+        return _scan_text(text)
+    key = hashlib.sha256(text.encode("utf-8", errors="surrogatepass")).digest()
+    if key not in scans:
+        scans[key] = tuple(_scan_text(text))
+    return list(scans[key])
+
+
+def _scan_text(text: str) -> list[Finding]:
     # Imported lazily to keep module import order simple and avoid cycles.
     from .entities import scan_entities
     from .secrets import scan_secrets
@@ -150,4 +188,4 @@ def scan_file(path: str | Path, *, reject_binary: bool = False) -> list[Finding]
     return scan_text(text)
 
 
-__all__ = ["Finding", "redact", "line_of", "scan_text", "scan_file", "contains_secret_structure"]
+__all__ = ["Finding", "redact", "line_of", "scan_text", "scan_file", "detector_scan_cache", "contains_secret_structure"]

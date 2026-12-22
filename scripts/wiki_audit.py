@@ -19,7 +19,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path, PureWindowsPath
@@ -33,7 +33,7 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
-from wiki_core.traversal import is_in_nested_git, reject_nested_git, wiki_markdown_files
+from wiki_core.traversal import is_in_nested_git, nested_git_boundary_cache, reject_nested_git, wiki_markdown_files
 from wiki_core.llm.context_pass import read_matching_result, is_local_folder_request, result_cache_for_request
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.action_adoption import (
@@ -43,14 +43,15 @@ from wiki_core.action_adoption import (
 from wiki_core.action_queue import pointer_errors
 from wiki_core.action_state import resolve_action_state
 from wiki_core.action_transition import action_transition_diagnostics
-from wiki_core.detectors import scan_file
+from wiki_core.detectors import detector_scan_cache, scan_file
 from wiki_core.experience_packs import PackError
 from wiki_core.freshness import is_stale, is_stale_exempt
+from wiki_core.frontmatter import frontmatter_parsing_cache, parse_frontmatter_flat_with_errors
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
-from wiki_core.frontmatter import parse_frontmatter_flat_with_errors
 from wiki_core.gate import STATES as GATE_STATES
-from wiki_core.graph import build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
+from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
 from wiki_core.graph.page_graph import is_context_instruction
+from wiki_core.information_relations import body_link_cache
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
     load_page_type_registry,
@@ -2370,8 +2371,9 @@ def audit_operational_concept_links(errors: list[str], config: WikiConfig) -> No
             )
 
 
-def audit_page_graph(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
-    graph = build_page_graph(ROOT, config)
+def audit_page_graph(errors: list[str], warnings: list[str], config: WikiConfig,
+                     page_graph: Callable[[], PageGraph] | None = None) -> None:
+    graph = page_graph() if page_graph else build_page_graph(ROOT, config)
     known_paths = set(graph.nodes)
     instruction_paths = {rel for rel in graph.nodes if is_context_instruction(rel, graph.memory_root, known_paths)}
     audit_config = config.audit
@@ -2448,13 +2450,14 @@ def _impact_ack_added(config: WikiConfig, affected_rel: str) -> bool:
     return False
 
 
-def audit_impact(errors: list[str], config: WikiConfig) -> None:
+def audit_impact(errors: list[str], config: WikiConfig,
+                 page_graph: Callable[[], PageGraph] | None = None) -> None:
     if config.audit.get('information_impact') == 'use_scoped':
         return audit_freshness_budget(errors, [], config,
             base_ref=str(config.audit.get('freshness_base') or ''))
     if not config.audit.get("impact_check", False):
         return
-    graph = build_page_graph(ROOT, config)
+    graph = page_graph() if page_graph else build_page_graph(ROOT, config)
     changed_all = changed_paths_for_audit()
     changed = _impact_relevant_changed_paths()
     result = compute_impact(
@@ -3161,7 +3164,8 @@ def audit_impact_closure(errors: list[str], config: WikiConfig) -> None:
                 errors.append(f"{rel}: impact_closure.blocked `{page}` missing reason")
 
 
-def audit_templates_registry(warnings: list[str], config: WikiConfig) -> None:
+def audit_templates_registry(warnings: list[str], config: WikiConfig,
+                             page_graph: Callable[[], PageGraph] | None = None) -> None:
     """WARN if wiki.templates.yaml composes a primitive outside the fixed
     vocabulary, an unknown facet, or a dangling `extends`. Template authoring
     is not data corruption — a typo here should nudge, never block the gate."""
@@ -3186,7 +3190,7 @@ def audit_templates_registry(warnings: list[str], config: WikiConfig) -> None:
     except Exception:  # noqa: BLE001 - module optional in older repos
         return
     try:
-        world = load_block_world(ROOT, config)
+        world = load_block_world(ROOT, config, graph=page_graph() if page_graph else None)
     except Exception as exc:  # noqa: BLE001 - never block the gate on a load error
         warnings.append(f"wiki.templates.yaml blocks: could not load ({exc})")
         return
@@ -3230,9 +3234,10 @@ class AuditContext:
     positional/keyword arguments the old hand-written main() used.
     """
 
-    __slots__ = ("errors", "warnings", "config", "public_export", "freshness_base", "freshness_report", "documentary_only", "freshness_reviews", "information_audited", "query_context", "query_policy_revision", "query_head")
+    __slots__ = ("errors", "warnings", "config", "public_export", "freshness_base", "freshness_report", "documentary_only", "freshness_reviews", "information_audited", "query_context", "query_policy_revision", "query_head", "_page_graph")
 
     def __init__(self, config: WikiConfig, public_export: bool = False) -> None:
+        self._page_graph: PageGraph | None = None
         self.information_audited = False
         self.query_context = self.query_policy_revision = self.query_head = None
         self.errors: list[str] = []
@@ -3243,6 +3248,12 @@ class AuditContext:
         self.freshness_report: Path | None = None
         self.documentary_only: dict[str, str] = {}
         self.freshness_reviews: dict[str, dict[str, str]] = {}
+
+    def page_graph(self) -> PageGraph:
+        """The link graph of the audited tree, built once for the checks that use it."""
+        if self._page_graph is None:
+            self._page_graph = build_page_graph(ROOT, self.config)
+        return self._page_graph
 
 
 def _run_freshness_check(ctx):
@@ -3262,7 +3273,7 @@ def _run_impact_check(ctx):
         # The same authority also runs with --only impact. No backlinks/ACK
         # fallback can bypass or contradict scoped information obligations.
         return _run_freshness_check(ctx)
-    return audit_impact(ctx.errors, ctx.config)
+    return audit_impact(ctx.errors, ctx.config, ctx.page_graph)
 
 
 # Declarative audit registry: ordered (name, runner) pairs. The order and the
@@ -3291,7 +3302,7 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("pii", lambda ctx: audit_pii(ctx.errors, ctx.warnings, ctx.config, public_export=ctx.public_export)),
     ("clickable_local_links", lambda ctx: audit_clickable_local_links(ctx.errors, ctx.config)),
     ("obsidian_directory_links", lambda ctx: audit_obsidian_directory_links(ctx.warnings, ctx.config)),
-    ("page_graph", lambda ctx: audit_page_graph(ctx.errors, ctx.warnings, ctx.config)),
+    ("page_graph", lambda ctx: audit_page_graph(ctx.errors, ctx.warnings, ctx.config, ctx.page_graph)),
     ("page_type_registry", lambda ctx: audit_page_type_registry(ctx.errors, ctx.config)),
     ("duplicate_entity_names", lambda ctx: audit_duplicate_entity_names(ctx.errors, ctx.config)),
     ("entity_mention_links", lambda ctx: audit_entity_mention_links(ctx.warnings, ctx.config, ctx.errors)),
@@ -3309,7 +3320,7 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("llm_cache_metadata", lambda ctx: audit_llm_cache_metadata(ctx.errors, ctx.config)),
     ("source_config_perspectives", lambda ctx: audit_source_config_perspectives(ctx.errors, ctx.config)),
     ("perspective_coverage", lambda ctx: audit_perspective_coverage(ctx.errors, ctx.config)),
-    ("templates_registry", lambda ctx: audit_templates_registry(ctx.warnings, ctx.config)),
+    ("templates_registry", lambda ctx: audit_templates_registry(ctx.warnings, ctx.config, ctx.page_graph)),
     ("source_recipes", lambda ctx: audit_source_recipes(ctx.warnings, ctx.config)),
     ("impact_closure", lambda ctx: audit_impact_closure(ctx.errors, ctx.config)),
     ("log_changed", lambda ctx: audit_log_changed(ctx.errors, ctx.config)),
@@ -3447,6 +3458,17 @@ def main() -> int:
     if any(query_options) and not any(name in {"freshness_budget", "impact"} for name, _ in selected):
         parser.error("query audit requires the freshness_budget or impact check")
 
+    return _run_global_audit(parser, args, selected)
+
+
+# Most checks ask about the same pages. During one run each text is interpreted
+# once and each folder is checked once; nothing is remembered after the run. The
+# guarded routes above keep checking their boundaries before every read.
+@frontmatter_parsing_cache()
+@body_link_cache()
+@detector_scan_cache()
+@nested_git_boundary_cache()
+def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace, selected) -> int:
     global STRICT_LOCAL, LIST_STALE_GAPS
     STRICT_LOCAL = args.strict_local
     LIST_STALE_GAPS = args.list_stale_gaps

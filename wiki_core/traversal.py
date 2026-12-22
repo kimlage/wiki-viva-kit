@@ -8,9 +8,38 @@ and directories are never followed. This controls discovery, not permissions.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 PROTECTED_ARTIFACT_COMPONENT = '.wiki-viva-protected'
+
+# Folders one run already checked, by wiki root and folder: where the folder is,
+# or None when the way to it crosses a symlink or another repository.
+_checked_folders: ContextVar[dict[tuple[str, str], Path | None] | None] = ContextVar(
+    'wiki_checked_folders', default=None)
+
+
+@contextmanager
+def nested_git_boundary_cache() -> Iterator[None]:
+    """Check the folders above selected paths once within this call's context.
+
+    An audit asks about every page in most of its checks, and each question used
+    to inspect all folders above the page again. Whether the selected path is
+    itself a symlink is still read every time. A folder that becomes another
+    repository during the run is noticed by the next run. Nested scopes share
+    the memory, leaving the outer one discards it, and without a scope nothing
+    is remembered.
+    """
+    if _checked_folders.get() is not None:
+        yield
+        return
+    token = _checked_folders.set({})
+    try:
+        yield
+    finally:
+        _checked_folders.reset(token)
 
 
 def is_protected_artifact(path: Path) -> bool:
@@ -21,19 +50,31 @@ def is_protected_artifact(path: Path) -> bool:
 def is_in_nested_git(path: Path, *, wiki_root: Path) -> bool:
     """Check a selected path without crossing a nested Git or symlink boundary."""
     path, wiki_root = Path(path), Path(wiki_root)
+    checked = _checked_folders.get()
+    key = None
+    # Relative paths depend on the working directory; `..` is refused below.
+    if checked is not None and path.is_absolute() and wiki_root.is_absolute() and path.name != '..':
+        folder, name = os.path.split(path)
+        key = (str(wiki_root), folder)
+        if key in checked:
+            return checked[key] is None or (checked[key] / name).is_symlink()
     try:
         relative = path.absolute().relative_to(wiki_root.absolute())
     except ValueError:
         raise ValueError('discovery path outside wiki root') from None
     if '..' in relative.parts:
         raise ValueError('unsafe discovery path')
-    root = wiki_root.resolve()
-    current = root
+    if not relative.parts:
+        return False
+    current = wiki_root.resolve()
     for part in relative.parts[:-1]:
         current /= part
         if current.is_symlink() or os.path.lexists(current / '.git'):
-            return True
-    return bool(relative.parts and (root / relative).is_symlink())
+            current = None
+            break
+    if key is not None:
+        checked[key] = current
+    return current is None or (current / relative.name).is_symlink()
 
 
 def require_wiki_boundaries(wiki_root: Path, *, directories=(), files=(), allow_protected: bool = False) -> None:

@@ -14,6 +14,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+import wiki_core.frontmatter as frontmatter
 import wiki_core.information_relations as relations
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.freshness_impact import repository_report
@@ -158,10 +159,15 @@ def test_a_graph_parses_each_page_once_and_types_links_by_its_own_relations(wiki
     }
 
 
-def test_a_report_parses_only_the_texts_that_differ_from_its_base(wiki, parses):
+def test_a_report_parses_only_the_texts_that_differ_from_its_base(wiki, parses, monkeypatch):
     root, base = wiki
+    headers = []
+    original = frontmatter._safe_load
+    monkeypatch.setattr(frontmatter, '_safe_load', lambda text: headers.append(text) or original(text))
     target = root / 'memories/two.md'
     target.write_text(target.read_text().replace('See [One]', 'Read [One]'))
     report = repository_report(root, WikiConfig(paths={'memory_root': 'memories'}), base)
     assert report['seeds'] == ['memories/two.md']
+    # Three pages and two versions of one body, whose header did not change.
     assert len(parses) == 4
+    assert len(headers) == 3
