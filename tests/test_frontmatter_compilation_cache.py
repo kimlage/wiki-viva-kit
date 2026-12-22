@@ -13,13 +13,13 @@ def document(value="first", body="body"):
 @pytest.fixture
 def loads(monkeypatch):
     calls = []
-    original = frontmatter.yaml.safe_load
+    original = frontmatter._load_yaml
 
     def tracked(block):
         calls.append(block)
         return original(block)
 
-    monkeypatch.setattr(frontmatter.yaml, "safe_load", tracked)
+    monkeypatch.setattr(frontmatter, "_load_yaml", tracked)
     return calls
 
 

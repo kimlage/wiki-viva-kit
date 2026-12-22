@@ -23,6 +23,9 @@
 - Document the existing parent read ceilings and exact bilateral connections:
   a broad child requires broad enough ancestors, and `read: ["."]` alone does
   not authorize foreign document bodies. No permission semantics are widened.
+- Read ordinary page headers with the C reader of PyYAML, when it is installed.
+  It gives the same values about twenty times sooner, and a header with a rarer
+  or broken sign still goes to the Python reader.
 
 ### Upgrading
 

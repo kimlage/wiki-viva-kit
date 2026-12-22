@@ -109,11 +109,31 @@ def frontmatter_parsing_cache() -> Iterator[None]:
         _parse_cache.reset(token)
 
 
+# The rarer signs of YAML. The two readers of PyYAML disagree about some broken uses.
+_RARER_SIGNS = re.compile("[\t!?&*%|>{}\ufeff\ud800-\udfff]")
+
+
+def _load_yaml(block: str) -> Any:
+    """Read as ``yaml.safe_load``, with the C reader of the same library where both agree.
+
+    The C reader is about twenty times faster. ``scripts/wiki_desk.py`` asked for
+    it, because it reads the pages again on every request. A block with a rarer
+    sign, or one that the C reader refuses, is for the Python reader to decide, so
+    no page becomes valid or invalid.
+    """
+    if not _RARER_SIGNS.search(block):
+        try:
+            return yaml.load(block, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+        except yaml.YAMLError:
+            pass
+    return yaml.safe_load(block)
+
+
 def _parse_yaml_block(block: str) -> Any:
     cache = _parse_cache.get()
     if cache is not None and block in cache.values:
         return deepcopy(cache.values[block])
-    data = yaml.safe_load(block)
+    data = _load_yaml(block)
     if cache is not None and isinstance(data, dict):
         size = len(block.encode("utf-8"))
         if (
