@@ -577,10 +577,11 @@ def render_all(payload: dict[str, Any]) -> str:
 
 
 def render_item(payload: dict[str, Any], code: str) -> str | None:
-    """One item in full, or ``None`` when no open item has that code."""
+    """One item in full, by its code or by the ``page_id`` of its action, or ``None`` when no open item has it."""
     writer = _Writer(payload)
     strings = writer.strings
-    item = next((row for row in payload["items"] if row["code"] == code), None)
+    named = [row for row in payload["items"] if code in (row["code"], (row["action"] or {}).get("page_id"))]
+    item = min(named, key=lambda row: row["code"] != code, default=None)
     if item is None:
         return None
     notes = [writer.due(item), *writer.notes(item)]

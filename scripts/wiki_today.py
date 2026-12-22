@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--all", action="store_true", help="everything open, by date")
-    output.add_argument("--item", metavar="CODE", help="one item in full")
+    output.add_argument("--item", metavar="CODE", help="one item in full, by its code or the page_id of its action")
     output.add_argument("--json", action="store_true", help="the wiki_today.v1 payload")
     output.add_argument("--check", action="store_true", help="reading errors and what is still to prepare")
     parser.add_argument("--now", type=_moment, metavar="ISO", help="moment of the list (default: now)")

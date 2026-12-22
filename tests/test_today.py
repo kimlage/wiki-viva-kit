@@ -977,6 +977,20 @@ def test_one_item_in_full(wiki: Wiki) -> None:
     assert render_item(payload, "nothing") is None
 
 
+def test_an_item_is_also_found_by_the_page_id_of_its_action(wiki: Wiki) -> None:
+    wiki.requests(
+        line("Glaze the bowls", "bowls", "", "[Verify](actions/glaze.md) ·"), line("Paint", "action-paint", "2026-03-18"),
+        line("Paint the door", "door", "2026-03-17", "[Verify](actions/paint.md) ·"),
+    )
+    wiki.action("glaze")
+    wiki.action("paint")
+    payload = wiki.today()
+    assert "**Glaze the bowls**" in render_item(payload, "action-glaze")
+    # A code comes first, and it may be the page_id of the action of another item.
+    assert "**Paint**" in render_item(payload, "action-paint")
+    assert render_item(payload, "action-boat") is None
+
+
 def test_an_appointment_is_led_by_its_title_until_its_hour(wiki: Wiki) -> None:
     card = "\n  - **Question:** What did the architect say?"
     wiki.requests(
