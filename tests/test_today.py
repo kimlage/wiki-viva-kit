@@ -801,6 +801,26 @@ def test_an_access_secret_stays_in_its_page(wiki: Wiki) -> None:
 
 
 @pytest.mark.parametrize(
+    "written",
+    [
+        "- **Open the map.** See the [map]({0}) first. `map`, since 2026-03-10",
+        "- **Open the map.** `map`, since 2026-03-10\n  - **Already checked:** It opens. (today, [map]({0}))",
+        "- **Open the map.** [Resolve]({0}) · [Verify]({0}) · `map`, since 2026-03-10",
+    ],
+    ids=["text", "checked", "resolve"],
+)
+def test_an_item_is_shown_in_full_without_an_address_that_was_hidden(wiki: Wiki, written: str) -> None:
+    secret = "gh" + "p_" + "A1b2" * 9
+    wiki.requests(written.format(f"https://maps.example/js?key={secret}"))
+    payload = wiki.today()
+    assert problems(payload) == [("secret_hidden", "requests.md")]
+    text = render_item(payload, "map")
+    assert text.startswith("**Open the map**") and "](None" not in text and "]()" not in text
+    for written_out in (text, render_list(payload), render_all(payload)):
+        assert "A1b2" not in written_out
+
+
+@pytest.mark.parametrize(
     ("written", "codes"),
     [
         ("- Rotate {0}. `key`, since 2026-03-10", ["unparsed_item"]),

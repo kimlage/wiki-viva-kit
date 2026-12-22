@@ -363,8 +363,9 @@ def _md(text: str) -> str:
     return re.sub(r"^(\d*)([-+#>.)])(?=\s)", r"\1\\\2", text)
 
 
-def _link(label: str, url: str) -> str:
-    return f"[{_md(label)}]({markdown_href(url)})"
+def _link(label: str, url: str | None) -> str:
+    """A link, or its label alone when the address was hidden."""
+    return f"[{_md(label)}]({markdown_href(url)})" if url else _md(label)
 
 
 def _counted(strings: dict[str, Any], key: str, count: int, **values: str) -> str:
@@ -616,7 +617,7 @@ def render_item(payload: dict[str, Any], code: str) -> str | None:
         parts.append(f"**{strings['next_step']}** {item['action']['next_action']}")
     if item["missing"]:
         parts.append(strings["missing"].format(parts=", ".join(strings["parts"][name] for name in item["missing"])))
-    elsewhere = [_link(link["label"], link["url"]) for link in item["links"] if link["url"] not in item["text"]]
+    elsewhere = [_link(link["label"], link["url"]) for link in item["links"] if (link["url"] or "") not in item["text"]]
     if elsewhere:
         parts.append(f"{strings['links']} " + " · ".join(elsewhere))
     handles, page = writer.handles(item), item["page"]["url"]
