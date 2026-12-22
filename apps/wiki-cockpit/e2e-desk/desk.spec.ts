@@ -26,6 +26,16 @@ const isWide = (page: Page) => page.viewportSize()!.width >= 1100;
 // The queue of a wide window is narrower under 1340 pixels.
 const widths = (page: Page) => isWide(page) ? [1440, 1280, 1100] : [page.viewportSize()!.width];
 const find = (day: Day, code: string) => day.items.find((each: { code: string }) => each.code === code);
+// The page is left open until another moment, when its person comes back to it. The service may have another reading by then.
+const comeBack = async (page: Page, now: string, change?: (day: Day) => void) => {
+  if (change) {
+    const day = structuredClone(EXAMPLE);
+    change(day);
+    await page.route("**/today.json", (route) => route.fulfill({ json: day }));
+  }
+  await page.clock.setFixedTime(new Date(now));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+};
 
 // Opens the desk at the hour of the example, with the example or a changed copy of it. A test fails
 // if the page breaks, if its own policy refuses something or if it asks for anything elsewhere.
@@ -73,8 +83,11 @@ test("opens on the first item, says that it only reads and dates the content", a
 });
 
 test("nothing is wider than the window", async ({ desk }) => {
-  const page = await desk(), { width } = page.viewportSize()!;
-  for (const address of ["", "all", "work", "sources", "item/garden-permit", "item/archive-shelves", "item/lease-renewal", "item/van-insurance"]) {
+  const page = await desk("/", (day) => {
+    find(day, "storage-key").title = "Renew the storage key, tell the neighbours of the studio and then ask for the two copies that never came back";
+  });
+  for (const width of widths(page)) for (const address of ["", "all", "work", "sources", "item/garden-permit", "item/archive-shelves", "item/lease-renewal", "item/van-insurance"]) {
+    await page.setViewportSize({ ...page.viewportSize()!, width });
     await page.goto(`/#/${address}`);
     for (const summary of await page.locator("#card summary").all()) await summary.click();
     // A phone zooms out to fit a page that is too wide, so its own inner width is no measure.
@@ -497,16 +510,37 @@ test("what is due now and did not fit in front is still announced", async ({ des
 
 test("the phone says on arrival what is due and at what time", async ({ desk }) => {
   const page = await desk(), counts = page.locator(".queue-head p"), soon = page.locator(".soon");
+  await expect(soon).toBeVisible({ visible: isPhone(page) });
   await expect(counts).toHaveText("1 overdue3 today2 tomorrow");
   await expect(counts).toBeInViewport({ ratio: 1 });
+  await expect(soon).toHaveText("17:40 Renew the storage key");
   test.skip(!isPhone(page), "the queue already has the hour of each item");
-  await expect(soon).toHaveText("17:40Renew the storage key");
   await expect(soon).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.elementFromPoint(195, document.querySelector(".queue-head p")!.getBoundingClientRect().y + 8)!.closest(".queue-head") !== null)).toBe(true);
   await soon.click();
   await expect(page.locator("#card-title")).toHaveText(headline("storage-key"));
   // Once its hour has gone, or its answer is copied, it is not next any more.
   await page.locator('[data-do="answer:0"]').click();
+  await expect(soon).toHaveCount(0);
+});
+
+test("the next hour of today is in sight when its item is not in the short list", async ({ desk }) => {
+  const page = await desk("/", (day) => {
+    day.front = day.front.filter((code: string) => code !== "storage-key"); day.left_out_due = ["storage-key"];
+    find(day, "storage-key").title = "Renew the storage key, tell the neighbours of the studio and then ask for the two copies that never came back";
+  }), soon = page.locator(".soon"), title = page.locator("#card-title");
+  for (const width of widths(page)) {
+    await page.setViewportSize({ ...page.viewportSize()!, width });
+    await expect(soon).toBeInViewport({ ratio: 1 });
+    await expect(soon).toContainText("17:40 Renew the storage key");
+    const [head, line] = [await page.locator(".queue-head").boundingBox(), await soon.boundingBox()];
+    expect(line!.x + line!.width, String(width)).toBeLessThanOrEqual(head!.x + head!.width + 0.5);
+    expect(line!.height).toBeLessThan(isPhone(page) ? 32 : 84);
+  }
+  await soon.click();
+  await expect(title).toHaveText(/^Renew the storage key/);
+  // Once its hour has gone it is not next any more.
+  await comeBack(page, "2026-03-18T17:41:00-03:00");
   await expect(soon).toHaveCount(0);
 });
 

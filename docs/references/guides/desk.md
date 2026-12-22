@@ -35,8 +35,9 @@ prepare. The page never writes a recommendation that is not in the wiki.
 - **The queue**, with everything overdue or due today, and one square for each of
   the others. An item due now that did not fit in the short list is announced.
   So are a snoozed item whose deadline has come, and a part of the wiki that
-  could not be read, because it may hide an item. The phone says above the queue
-  how many are due, and which hour comes next today.
+  could not be read, because it may hide an item. The page says above the queue
+  how many are due. The phone adds the next hour of today, and so does a wider
+  window when its item is not in the queue.
 - **All of them**, with a search and filters by date and by area.
 - **With others, snoozed and resolved**, and two sections: **Work**, with the day
   each one was updated, and **Sources**, with the day each one was last read.

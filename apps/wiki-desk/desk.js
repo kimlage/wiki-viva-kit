@@ -111,7 +111,7 @@ function queue() {
     return `<div>${act(`all:${b}`, `<span>${h(b)}</span><b>${l.length}</b>`, `band ${urgent(l[0]) ? "hot" : ""}`)}<div class="dots">${dots}</div></div>`;
   }).join("");
   const warn = (to, k, n, cls = "bad") => n ? act(`all:${to}`, `${icon("alert")}<span>${h(k, { n })}</span>`, `left-out ${cls}`) : "";
-  paint("#queue", `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p>${next ? act(`go:${next.code}`, `<b>${hour(next.due.time)}</b>${esc(next.name)}`, "soon") : ""}</div>`
+  paint("#queue", `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p>${next ? act(`go:${next.code}`, `<span><b>${hour(next.due.time)}</b> ${esc(next.name)}</span>`, `soon ${ahead(next.code) ? "shown" : ""}`) : ""}</div>`
     + (stops && `<ol class="trail">${stops}</ol>`)
     + warn("all", "warnings", S.broken) + warn("snoozed", "snoozedDue", late.length) + warn("all", "leftOut", left.filter(urgent).length, "")
     + (S.items.length ? act("all:all", `${icon("list")}<span>${h("seeAll")}</span><b>${S.items.length}</b>`, `see-all ${S.view === "all" ? "on" : ""}`) : "")
