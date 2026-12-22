@@ -278,6 +278,64 @@ def _validated_action_queue(raw_value: Any) -> dict[str, str]:
     return {"history_page": path}
 
 
+def _validated_today(raw_value: Any) -> dict[str, Any]:
+    """Strict `today:` parsing (see docs/references/guides/today.md).
+
+    The section only says where requests to the owner live and how to show them.
+    A typo here would hide a request, so unknown keys and unusable values fail.
+    """
+    from wiki_core.context_policy import safe_path
+
+    today = dict(WikiConfig().today)
+    if raw_value in (None, {}, ""):
+        return today
+    if not isinstance(raw_value, dict):
+        raise ValueError(f"config: invalid 'today' section: {raw_value!r} (expected a mapping)")
+    unknown = sorted(set(map(str, raw_value)) - set(today))
+    if unknown:
+        raise ValueError(f"config: unknown today key(s) {unknown} (known: {sorted(today)})")
+
+    if "max_items" in raw_value:
+        today["max_items"] = _as_bounded_int(
+            raw_value["max_items"], field_name="today.max_items", low=1, high=100
+        )
+    timezone = str(raw_value.get("timezone") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_+\-/]*", timezone):
+        raise ValueError(
+            f"config: invalid today.timezone: {timezone!r} (use a name such as Europe/Madrid)"
+        )
+    today["timezone"] = timezone
+
+    pages: list[str] = []
+    raw_lists = raw_value.get("lists")
+    if raw_lists is not None and not isinstance(raw_lists, (list, tuple)):
+        raise ValueError(f"config: invalid today.lists: {raw_lists!r} (use a YAML list)")
+    for item in raw_lists or ():
+        try:
+            page = safe_path(item)
+        except ValueError:
+            raise ValueError(f"config: invalid today.lists page: {item!r}") from None
+        if not page.endswith(".md") or page in pages:
+            raise ValueError(f"config: invalid or repeated today.lists page: {item!r}")
+        pages.append(page)
+    today["lists"] = tuple(pages)
+
+    raw_owners = raw_value.get("owner_refs")
+    if raw_owners is not None and not isinstance(raw_owners, (list, tuple)):
+        raise ValueError(f"config: invalid today.owner_refs: {raw_owners!r} (use a YAML list)")
+    owners = tuple(str(item or "").strip() for item in raw_owners or ())
+    if not all(owners):
+        raise ValueError("config: invalid today.owner_refs: empty reference")
+    today["owner_refs"] = owners
+
+    link_base = str(raw_value.get("link_base") or "").strip().rstrip("/")
+    # No credentials in a link that is printed in every answer.
+    if link_base and not re.fullmatch(r"https?://[^\s/@<>\"]+(?:/[^\s<>\"]*)?", link_base):
+        raise ValueError("config: invalid today.link_base (use an http(s) address without credentials)")
+    today["link_base"] = link_base
+    return today
+
+
 @dataclass(frozen=True)
 class WikiConfig:
     repo_id: str = "wiki-repo"
@@ -319,6 +377,20 @@ class WikiConfig:
         }
     )
     action_queue: dict[str, str] = field(default_factory=dict)
+    # What the owner has to answer today (wiki_today.py). Parsed STRICTLY.
+    today: dict[str, Any] = field(
+        default_factory=lambda: {
+            "max_items": 7,
+            # IANA name; empty uses the local time of the machine.
+            "timezone": "",
+            # Pages that keep one request per line, beside the action pages.
+            "lists": (),
+            # page_id of the owner; empty means every action with owner_kind human.
+            "owner_refs": (),
+            # Base of page links in the chat; empty deduces it from the Git origin.
+            "link_base": "",
+        }
+    )
     # Methodology-coverage gate targets (wiki_check_methodology_coverage.py).
     # required_templates are filenames under <references_root>/templates/wiki.
     coverage: dict[str, Any] = field(
@@ -517,6 +589,7 @@ def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
         default_context=default_context,
         paths={**WikiConfig().paths, **dict(raw.get("paths", {}))},
         action_queue=_validated_action_queue(raw.get("action_queue")),
+        today=_validated_today(raw.get("today")),
         approval={**WikiConfig().approval, **dict(raw.get("approval", {}))},
         llm={**WikiConfig().llm, **dict(raw.get("llm", {}))},
         coverage={**WikiConfig().coverage, **dict(raw.get("coverage", {}))},

@@ -1,0 +1,215 @@
+# Today
+
+`scripts/wiki_today.py` answers the question an owner asks almost every day:
+what do I have for today? It reads the pages, puts what is due first and prints
+a short list to paste in a conversation. The owner answers with the code of an
+item. It needs no index and no model, and it writes nothing.
+
+```bash
+python3 scripts/wiki_today.py               # the short list
+python3 scripts/wiki_today.py --all         # everything open, by date, and the work in progress
+python3 scripts/wiki_today.py --item CODE   # one item in full
+python3 scripts/wiki_today.py --json        # the wiki_today.v1 payload
+python3 scripts/wiki_today.py --check       # reading errors, and what is still to prepare
+```
+
+Each one accepts `--now 2026-03-18T07:00`, `--max-items 5`, `--root FOLDER` and
+`--links web|local|raw`. The exit code is 1 when `--check` finds an error and 2
+for a wrong option, a folder without a wiki, a broken configuration or an
+unknown code.
+
+## Configuration
+
+```yaml
+today:
+  max_items: 7      # size of the short list
+  timezone: ""      # a name such as Europe/Madrid; empty uses the machine
+  lists: []         # pages with one request per line
+  owner_refs: []    # page_id of the owner; empty means any human owner
+  link_base: ""     # address of the pages; empty takes it from a GitHub origin
+```
+
+An unknown key is an error. The output is in the `language` of the wiki.
+
+## Who enters
+
+- **Waits for the owner:** an action in `waiting_human`, an active action whose
+  `waiting_on` is the owner, an active action of the owner with `due_at`, and
+  every open line of a list page.
+- **Waits for someone else:** `waiting_on` names another person. It comes to the
+  front only on its date, which is the day to chase the answer.
+- **Snoozed:** `snoozed_until` is after today.
+- **Work in progress:** every other active action, with its next step.
+
+A list line whose `Verify` or `Resolve` link points to an action page, or whose
+code is the `page_id` of one, is that action, and appears once. If the two dates
+or hours disagree, the earlier one counts.
+
+What is overdue or due today comes first, then tomorrow, the next seven days,
+later dates and what has no date. Inside each group the order is date and hour,
+`priority`, the oldest and the title. A range enters on the day it opens. The
+last line of the short list says what was left out, with the code of everything
+overdue or due today that did not fit.
+
+## Fields of an action
+
+All four are optional.
+
+| Field | What it keeps |
+|---|---|
+| `due_at` | A day, or an instant with its offset: `2026-03-18T17:40:00-05:00` |
+| `snoozed_until` | The day a snoozed action comes back |
+| `waiting_on` | Who has to act now: a page id, a link to a page or a name. `owner_ref` still answers for the action |
+| `resolve_ref` | Where it is resolved: a link, a phone number, a conversation, a page or a short text |
+
+## One line per request
+
+A list page is any page named in `today.lists`. Each request is one bullet: the
+date and the title in bold, a text, where to resolve it, where to verify it, its
+code and the day it was opened. Only the title and the code are required.
+
+```markdown en
+## With a date
+
+- **Wednesday, 2026-03-18, 17:40 · Paid plan.** It renews by itself. [Resolve](https://example.org/plan) · [Verify](../sources/plan.md) · `paid-plan`, since 2026-03-10
+  - **Question:** Keep the paid plan or go back to the free one?
+  - **Why now:** It renews at that time for $40.
+  - **Already checked:** 3 of 12 months used. (2026-03-18, 09:10, [usage](https://example.org/usage))
+  - **I would:** cancel, and export the files first.
+  - **Answers:**
+    - **Cancel.** I export the files, and you confirm on the site.
+    - **Keep.** Closes the item.
+    - **Decide later.** Comes back on the day you pick. (asks: date)
+
+## Without a date
+
+- **Colour of the kitchen.** Two samples are on the wall. Resolve: answer here · `kitchen-colour`, since 2026-03-12
+
+## Closed
+
+| Code | Item | Closed | Evidence |
+|---|---|---|---|
+| `lease` | Send the lease | 2026-03-17 | [Receipt](../sources/lease.md) |
+```
+
+```markdown es
+## Con fecha
+
+- **Miércoles, 18/03, 17:40 · Plan de pago.** Se renueva solo. [Resolver](https://example.org/plan) · [Verificar](../sources/plan.md) · `plan-de-pago`, desde 10/03
+  - **Pregunta:** ¿Seguir con el plan de pago o volver al gratuito?
+  - **Por qué ahora:** Se renueva a esa hora por 40 dólares.
+  - **Ya comprobé:** Se usaron 3 de 12 meses. (18/03, 9:10, [uso](https://example.org/usage))
+  - **Yo haría:** cancelar, y antes exportar los archivos.
+  - **Respuestas:**
+    - **Cancelar.** Exporto los archivos, y tú confirmas en el sitio.
+    - **Seguir.** Cierra el asunto.
+    - **Decidir después.** Vuelve el día que elijas. (pide: fecha)
+
+## Sin fecha
+
+- **Color de la cocina.** Hay dos muestras en la pared. Resolver: responder aquí · `color-cocina`, desde 12/03
+
+## Cerrados
+
+| Código | Asunto | Cerrado | Evidencia |
+|---|---|---|---|
+| `contrato` | Enviar el contrato | 17/03/2026 | [Recibo](../sources/lease.md) |
+```
+
+```markdown pt
+## Com prazo
+
+- **Quarta-feira, 18/03, 17h40 · Plano pago.** Renova sozinho. [Resolver](https://example.org/plan) · [Verificar](../sources/plan.md) · `plano-pago`, desde 10/03
+  - **Pergunta:** Manter o plano pago ou voltar ao grátis?
+  - **Por que agora:** Ele renova nessa hora por 40 dólares.
+  - **Já conferi:** Foram usados 3 de 12 meses. (18/03, 9h10, [uso](https://example.org/usage))
+  - **Eu faria:** cancelar, e antes exportar os arquivos.
+  - **Respostas:**
+    - **Cancelar.** Exporto os arquivos, e você confirma no site.
+    - **Manter.** Encerra o item.
+    - **Decidir depois.** Pergunto de novo na data marcada. (pede: dia)
+
+## Sem prazo
+
+- **Cor da cozinha.** Há duas amostras na parede. Resolver: responder aqui · `cor-cozinha`, desde 12/03
+
+## Encerrados
+
+| Código | Item | Encerrado | Evidência |
+|---|---|---|---|
+| `contrato` | Enviar o contrato | 17/03/2026 | [Recibo](../sources/lease.md) |
+```
+
+The headings above a line are kept as its section and group. Rows closed in the
+last seven days are listed as resolved.
+
+### Dates
+
+| Meaning | English | Spanish | Portuguese |
+|---|---|---|---|
+| Day and hour | `2026-03-18, 17:40` or `March 18, 6 p.m.` | `Miércoles, 18/03, 17:40` | `Quarta-feira, 18/03, 17h40` |
+| Counted from the page | `Today`, `Tomorrow, 9:20`, `This week` | `Hoy`, `Mañana, 9:20`, `Esta semana` | `Hoje`, `Amanhã, 9h20`, `Esta semana` |
+| Approximate | `2026-03-20 (inference)` | `20/03 (inferencia)` | `20/03 (inferência)` |
+| Opens and ends | `From March 30 to April 10` | `Del 30/03 al 10/04` | `De 30/03 a 10/04` |
+| Two dates, the first still ahead counts | `March 25 and March 27` | `25/03 y 27/03` | `25/03 e 27/03` |
+| Not known yet | `Deadline to be confirmed` | `Fecha por confirmar` | `Data-limite a confirmar` |
+
+`Today` is the day in `updated_at` of the page, not the day of the run, so keep
+that field true. `This week` is its Friday, marked as approximate. A day without
+a year is the next one after `updated_at`, or one up to 60 days before it. An
+English page writes the month by name or in ISO, because `03/04` is ambiguous.
+Any other note in parentheses, such as `(Lisbon time)`, stays beside the date.
+
+### The card
+
+The bullets below the line are the card, and they are optional. An item is
+complete with a question, why now, what I would do and at least two answers.
+Without them it still appears: its title is the question, its first sentences
+are the reason, and `missing` says what to prepare. An action page has the same
+bullets in a `## Card` section (`## Tarjeta`, `## Cartão`).
+
+## Check
+
+`--check` fails on anything that could hide or mix up a request: a line, a date,
+a closed row or a card line that could not be read, an item without a code or
+with a repeated one, a list page or an action that could not be read, an action
+in `waiting_human` that is nowhere, and text that looks like an access secret,
+which is hidden. The rest is advice: two dates that disagree, an action still
+active after its date, or an item due within ten days without a complete card.
+In the payload each warning has a `severity`, `error` or `warning`.
+
+## The payload
+
+`wiki_core.today.build_today` returns what `--json` prints. A few things are not
+obvious from the names:
+
+- `items` has first what waits for the owner, exactly `counts.open` items in
+  order, and then what waits for others and what is snoozed.
+- `text`, `next_action` and `evidence` are Markdown with full links. Every other
+  text is plain.
+- `due.date` is the deadline and `due.opens` the opening day. `due.label` is
+  written for the moment of the run. It leaves out the approximate mark and the
+  second date, which are in `due.approximate` and `due.dates`. When a date could
+  not be read, `due.unreadable` is true and the item has no date.
+- `written_at` is the day of the page the text comes from. The Markdown adds it
+  to an older text that says `tomorrow` or the like.
+- `counts.opens_today` counts the ranges that open today, which are not in
+  `counts.due_today`.
+- `content.behind` counts the commits of the approved branch that are on this
+  disk and not in the folder. The last line of the list says so.
+- `last_read` of a source comes only from a recorded reading. A page that was
+  edited, generated or tried without success does not count.
+
+A service that shows another revision exports it to a folder and passes
+`repository_facts(clone, ref)`, so the commit and the page links stay right.
+
+## Adopting it
+
+The sync brings the command and this guide. Each wiki adds its own part:
+
+1. the `today` section of `wiki.config.yaml`, with the list pages in `lists`;
+2. the fields of the `action` type in `wiki.page-types.yaml`, before using them:
+   `due_at: date_or_instant`, `snoozed_until: date`, `waiting_on: string` and
+   `resolve_ref: string`, and the same fields in its action template.
+
+Then run `--check`.

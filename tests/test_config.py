@@ -151,3 +151,53 @@ def test_nested_maps_intact(tmp_path):
     assert cfg.root_entity["page"] == "memories/root/example.md"
     assert cfg.root_entity["entity_type"] == "team"
     assert cfg.root_entity["perspective_bundle"]["required"] == ["perspective-identity-intent"]
+
+
+# ---------------------------------------------------------------------------
+# today: strict, because a typo there would hide a request (wiki_today.py)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("body", ["", "today:\n", "today: {}\n"])
+def test_today_defaults(tmp_path, body):
+    cfg = load_config(_write(tmp_path, f"repo_id: r\nlanguage: en\n{body}"))
+    assert cfg.today == {"max_items": 7, "timezone": "", "lists": (), "owner_refs": (), "link_base": ""}
+
+
+def test_today_reads_every_key(tmp_path):
+    body = (
+        "today:\n  max_items: 5\n  timezone: Europe/Madrid  # inline comment\n"
+        "  lists:\n    - memories/home/requests.md\n    - memories/studio/requests.md\n"
+        "  owner_refs: [person-dana]\n  link_base: https://wiki.example.org/pages/\n"
+    )
+    assert load_config(_write(tmp_path, f"repo_id: r\nlanguage: en\n{body}")).today == {
+        "max_items": 5,
+        "timezone": "Europe/Madrid",
+        "lists": ("memories/home/requests.md", "memories/studio/requests.md"),
+        "owner_refs": ("person-dana",),
+        "link_base": "https://wiki.example.org/pages",
+    }
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("[memories/home/requests.md]", "expected a mapping"),
+        ("{list: [memories/home/requests.md]}", "unknown today key"),
+        ("{max_items: 0}", "today.max_items"),
+        ("{max_items: many}", "today.max_items"),
+        ("{timezone: Madrid time}", "today.timezone"),
+        ("{lists: memories/home/requests.md}", "today.lists"),
+        ("{lists: [../requests.md]}", "today.lists"),
+        ("{lists: [/tmp/requests.md]}", "today.lists"),
+        ("{lists: [memories/home]}", "today.lists"),
+        ("{lists: [memories/a.md, memories/a.md]}", "today.lists"),
+        ("{owner_refs: person-dana}", "today.owner_refs"),
+        ("{owner_refs: ['']}", "today.owner_refs"),
+        ("{link_base: wiki.example.org}", "today.link_base"),
+        ("{link_base: 'https://name:" + "word@wiki.example.org'}", "today.link_base"),
+    ],
+)
+def test_today_refuses_what_would_hide_a_request(tmp_path, value, message):
+    with pytest.raises(ValueError, match=message):
+        load_config(_write(tmp_path, f"repo_id: r\nlanguage: en\ntoday: {value}\n"))
