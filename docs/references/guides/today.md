@@ -8,7 +8,7 @@ item. It needs no index and no model, and it writes nothing.
 ```bash
 python3 scripts/wiki_today.py               # the short list
 python3 scripts/wiki_today.py --all         # everything open, by date, and the work in progress
-python3 scripts/wiki_today.py --item CODE   # one item in full
+python3 scripts/wiki_today.py --item CODE   # one item in full, by its code or the page_id of its action
 python3 scripts/wiki_today.py --json        # the wiki_today.v1 payload
 python3 scripts/wiki_today.py --check       # reading errors, and what is still to prepare
 ```
@@ -208,11 +208,11 @@ A request is read only from its own bullet, and one that is somewhere else is
 reported: below plain text or below another item, in a quote, a paragraph, a
 heading or a table, or without the bold. The signs are a code with its `since`, a
 `Resolve` or `Verify` link, and a day before a title. In a title, a day to come
-that is not in the form above, such as `Today: pay`, `Pay · March 20`, `This
-Friday · pay` or `18-03 · pay`, is reported too, and the item says that its date
-is to be checked. A title about a past day, such as `Bill of March 2`, is only a
-title. When a title has to name a
-day and there is no deadline yet, start it with `Deadline to be confirmed ·`.
+that is not in the form above, such as `Today: pay`, `Pay · March 20`,
+`This Friday · pay` or `18-03 · pay`, is reported too, and the item says that its
+date is to be checked. A title about a past day, such as `Bill of March 2`, is
+only a title. When a title has to name a day and there is no deadline yet, start
+it with `Deadline to be confirmed ·`.
 
 ## The payload
 
@@ -251,4 +251,6 @@ The sync brings the commands, the desk and the guides. Each wiki adds its own pa
 3. a line for `wiki_today.py` and one for `wiki_desk.py` in the page that lists
    its commands, `paths.command_reference_page`. The audit fails without them.
 
-Then run `--check`.
+Then run `--check`. With `--ref`, here and in the desk, the configuration is also
+the one of that revision: the `today` section counts only after it is there, and
+before that the list has the actions and none of the list pages.
