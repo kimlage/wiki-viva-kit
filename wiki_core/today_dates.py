@@ -307,14 +307,17 @@ def _deadline_day(
     Near the day of the page there is no doubt. Farther away, the deadline may be
     long overdue or be next year's: the weekday decides, of the end or of the
     ``start`` of the range, and then the day the item was opened, because nothing
-    is due before that.
+    is due before that. February 29 may be years ahead, and who wrote it seldom
+    meant that.
     """
-    ahead = written.since(page_date - dt.timedelta(days=DEADLINE_NEAR_DAYS))
+    near = page_date - dt.timedelta(days=DEADLINE_NEAR_DAYS)
+    ahead = written.since(near)
     if written.year or (ahead - page_date).days <= DEADLINE_NEAR_DAYS:
         return ahead, False
+    skipped = (ahead - near).days > 366
     behind = written.until(ahead - dt.timedelta(days=1))
     if opened and opened > behind:
-        return ahead, False
+        return ahead, skipped
 
     def fits(day: dt.date) -> bool:
         said = [(written.weekday, day)] + ([(start.weekday, start.until(day))] if start else [])
@@ -328,7 +331,7 @@ def _deadline_day(
     if fits(behind):
         return behind, False
     if opened is None:
-        return ahead, nearer
+        return ahead, nearer or skipped
     return (behind, False) if nearer else (ahead, True)
 
 

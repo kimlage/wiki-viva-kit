@@ -164,7 +164,7 @@ def test_the_first_of_two_dates_still_ahead_counts(language: str, text: str) -> 
         # Up to sixty days back it is an overdue date of this year.
         ("2026-12-22", "2026-10-23", "October 23", "23/10", "23/10"),
         ("2026-12-22", "2027-10-22", "October 22", "22/10", "22/10"),
-        ("2027-02-10", "2028-02-29", "February 29", "29/02", "29/02"),
+        ("2027-12-22", "2028-02-29", "February 29", "29/02", "29/02"),
         # A written year is never changed.
         ("2026-12-22", "2026-01-01", "January 1, 2026", "01/01/2026", "01/01/2026"),
     ],
@@ -242,6 +242,26 @@ def test_a_deadline_long_past_is_overdue_and_not_a_year_away(
     text: str, opened: str | None, expected: str, doubtful: bool
 ) -> None:
     found = read(text, "pt", YEAR_END, opened=dt.date.fromisoformat(opened) if opened else None)
+    assert (found.moments[-1].iso(), found.doubtful_year) == (expected, doubtful)
+
+
+@pytest.mark.parametrize(
+    ("page_date", "text", "opened", "expected", "doubtful"),
+    [
+        # Who writes February 29 in a year without one means the end of that February, and not years later.
+        ("2027-01-20", "29/02", None, "2028-02-29", True),
+        ("2027-01-20", "29/02", "2027-01-10", "2028-02-29", True),
+        ("2027-03-10", "29/02", "2027-02-01", "2028-02-29", True),
+        ("2028-05-10", "29/02", None, "2032-02-29", True),
+        ("2028-05-10", "29/02", "2028-02-10", "2028-02-29", False),
+        ("2027-01-20", "Terça-feira, 29/02", None, "2028-02-29", False),
+        ("2027-01-20", "29/02/2028", None, "2028-02-29", False),
+    ],
+)
+def test_a_leap_day_that_is_years_ahead_is_to_be_checked(
+    page_date: str, text: str, opened: str | None, expected: str, doubtful: bool
+) -> None:
+    found = read(text, "pt", dt.date.fromisoformat(page_date), opened=dt.date.fromisoformat(opened) if opened else None)
     assert (found.moments[-1].iso(), found.doubtful_year) == (expected, doubtful)
 
 

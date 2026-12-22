@@ -181,7 +181,8 @@ that day. Farther away, it may be long overdue or be next year's, so three thing
 decide, in this order: the item was opened after the past day; the weekday
 matches only one of the two years; the past day is the nearer one, and the item
 was already open. When they do not decide, `--check` asks for the year, and the
-list says that the date is to be checked. A range takes its year from its end,
+list says that the date is to be checked. It does the same for a February 29
+that would be years ahead. A range takes its year from its end,
 and began the last time its first day came.
 
 ### The card
