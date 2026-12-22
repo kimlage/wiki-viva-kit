@@ -59,7 +59,13 @@ function copiedAt(m) {
   return at.startsWith(today) ? t("copiedAt", { time }) : t("copiedOn", { date: brief(at), time });
 }
 const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: near(at), time: hour(at) }); };
+// How far the content can be trusted: the day of its oldest list
+const contentDay = () => { const c = S.data.content || {}; return c.oldest_list || c.newest || wall(c.commit_at).slice(0, 10); };
 const dots = (...parts) => parts.filter(Boolean).join(" · ");
+function contentLine() {
+  const from = contentDay(), at = wall(S.data.content?.commit_at), time = S.fresh && from === today && at.startsWith(today) ? `, ${hour(at)}` : "";
+  return cap(dots(from && t("contentFrom", { date: near(from) }) + time, (!from || !S.fresh) && low(readAt())));
+}
 
 /* Pieces. A part is painted again only when its own text changes */
 const paint = (q, html) => { const el = $(q); if (el && el.shown !== html) el.innerHTML = el.shown = html; };
@@ -76,11 +82,10 @@ function figure(name, n, size, cls = "", options = {}) {
 const picture = (i, size, cls, options) => figure(subject(`${i.name} ${i.code}`.replace(/-/g, " "), i.ask, i.code), tone(i), size, cls, options);
 
 function header() {
-  const c = S.data.content || {}, commit = wall(c.commit_at), from = c.oldest_list || c.newest || commit.slice(0, 10), old = !S.fresh || from && from !== today;
-  const line = !S.fresh ? readAt() : old ? t("contentFrom", { date: near(from) }) : t("contentToday") + (commit.startsWith(today) ? `, ${hour(commit)}` : "");
+  const from = contentDay(), behind = S.data.content?.behind, old = !S.fresh || from && from !== today;
   const date = S.fresh && S.data.today_label || heading(today), on = S.view === "all" ? "today" : S.view;
-  const facts = `class="${old ? "old" : ""}">${esc(line)}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
-    + (c.behind > 0 ? `<span class="old">${many("behind", c.behind)}</span>` : "");
+  const facts = `class="${old ? "old" : ""}">${esc(contentLine())}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
+    + (behind > 0 ? `<span class="old">${many("behind", behind)}</span>` : "");
   paint("#date", `<b>${esc(date)}</b><p class="facts"><span id="content-date" ${facts}</p>`); paint("#pin", `<span ${facts}`);
   paint("#nav", ["today", "work", "sources"].map(v => act(`view:${v}`, icon(v) + h(v), "", v === on ? 'aria-current="page"' : "")).join(""));
   paint("#box", input("find", "search"));
@@ -249,7 +254,7 @@ const VIEWS = {
         .concat(lots ? unfold("areas", names.length - areas.length, "") : [])) : "")
       + (S.broken ? notes + list : list + notes)];
   }],
-  work: () => [view("workTitle"), () => [readAt(), arr(S.data.work).map(w => {
+  work: () => [view("workTitle"), () => [contentLine(), arr(S.data.work).map(w => {
     const [ic, cls] = STATE[w.state] || ["clock", ""], n = tone(w), name = plain(w.title);
     const fine = dots(w.owner && t("withWho", { who: plain(w.owner) }), w.due && t("due", { date: near(w.due) }), w.updated_at && t("updated", { date: near(w.updated_at) }));
     return `<article data-tone="${n}">${figure(subject(name, w.next_action, w.page_id), n, 2.9, "", { base: 1 })}<div><p class="state ${cls}">${icon(ic)}${h(`state_${w.state}`)}</p><h2>${esc(name)}</h2>`
@@ -262,7 +267,7 @@ const VIEWS = {
       const body = `<span class="badge">${esc([...name][0]?.toUpperCase())}</span><span class="grow">${two(name, plain(s.needs), "amber")}</span><span class="aside">${s.last_read ? esc(cap(near(s.last_read))) : h("neverRead")}</span>`;
       return (s.group && s.group !== l[x - 1]?.group ? `<h2 class="label">${esc(s.group)}</h2>` : "") + (address(s.url) ? anchor(s.url, body, cls) : `<div ${cls}>${body}</div>`);
     }).join("");
-    return [`${t("sourcesRead", { n: all.length - off, total: all.length })} · ${low(readAt())}`,
+    return [t("sourcesRead", { n: all.length - off, total: all.length }),
       chips("sources", [chip("behind:1", S.behind, h("notReadToday"), off), chip("behind:", !S.behind, h("allSources"), all.length)]) + (rows || none(S.sq ? "noMatch" : "allRead"))];
   }]
 };
@@ -416,7 +421,7 @@ async function read() {
 async function refresh() {
   if (S.busy || S.panel) return;
   S.busy = true; S.readAt = Date.now();
-  try { const next = await read(), was = S.key; S.offline = false; if (!S.panel) { apply(next); if (was && !S.key) S.key = nextOpen(); } } catch { S.offline = true; }
+  try { const next = await read(), was = S.key; S.offline = false; if (!S.panel) { apply(next); if (was && !S.key) S.key = nextOpen(); } } catch { S.offline = true; if (!S.panel) apply(S.data); }
   S.busy = false; if (!S.panel) render();
 }
 async function boot() {

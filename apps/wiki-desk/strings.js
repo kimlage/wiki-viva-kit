@@ -7,7 +7,6 @@ const DESK_STRINGS = {
 "loading":["Reading the wiki","Leyendo la wiki","Lendo a wiki"],
 "readOnly":["Read only","Solo lectura","Só leitura"],
 "readOnlyHint":["This page reads and copies. It never writes to the wiki.","Esta pantalla lee y copia. Nunca escribe en la wiki.","Esta tela lê e copia. Ela nunca escreve na wiki."],
-"contentToday":["Content from today","Contenido de hoy","Conteúdo de hoje"],
 "contentFrom":["Content from {date}","Contenido: {date}","Conteúdo de {date}"],
 "behind_one":["1 approved change is missing","Falta 1 cambio aprobado","Falta 1 mudança aprovada"],
 "behind_other":["{n} approved changes are missing","Faltan {n} cambios aprobados","Faltam {n} mudanças aprovadas"],

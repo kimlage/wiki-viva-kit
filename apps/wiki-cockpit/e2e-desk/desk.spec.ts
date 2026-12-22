@@ -377,10 +377,10 @@ test("work and sources say when each one was last touched", async ({ desk }) => 
   const page = await desk();
   await page.locator('#nav [data-do="view:work"]').click();
   await expect(page.locator("#part article")).toHaveCount(EXAMPLE.work.length);
-  await expect(page.locator("#count")).toHaveText("Read today, 07:00");
+  await expect(page.locator("#count")).toHaveText("Content from today, 06:52");
   await expect(page.locator("#part article").first()).toContainText("Updated today");
   await page.locator('#nav [data-do="view:sources"]').click();
-  await expect(page.locator("#count")).toHaveText("6 of 11 sources read today · read today, 07:00");
+  await expect(page.locator("#count")).toHaveText("6 of 11 sources read today");
   await expect(page.locator(".source")).toHaveCount(5);
   await page.locator('[data-do="behind:"]').click();
   await expect(page.locator(".source")).toHaveCount(11);
@@ -399,10 +399,24 @@ test("content that is not from today stands out, and its dates are worded again"
   await page.clock.setFixedTime(new Date("2026-03-19T06:30:00-03:00"));
   await page.reload();
   await expect(page.locator("#date b")).toHaveText("Thursday, March 19");
-  await expect(page.locator("#content-date")).toHaveText("Read yesterday, 07:00");
+  await expect(page.locator("#content-date")).toHaveText("Content from Monday, March 16 · read yesterday, 07:00");
   await expect(page.locator("#content-date")).toHaveClass(/old/);
   await expect(page.locator('.stop[data-do="go:storage-key"]')).toHaveAttribute("aria-label", /Was due yesterday/);
   await expect(page.locator('.stop[data-do="go:dentist-slot"]')).toHaveAttribute("aria-label", /Today, 09:20/);
+});
+
+test("work and sources never call an old content today's", async ({ desk }) => {
+  const page = await desk("/#/work", (day) => { day.content.oldest_list = "2026-03-17"; });
+  await expect(page.locator("#count")).toHaveText("Content from yesterday");
+  await page.clock.setFixedTime(new Date("2026-03-19T06:30:00-03:00"));
+  await page.goto("/#/sources");
+  await page.reload();
+  await expect(page.locator("#count")).toHaveText("0 of 11 sources read today");
+});
+
+test("content without a date of its own shows when it was read", async ({ desk }) => {
+  const page = await desk("/", (day) => { day.content = { newest: null, oldest_list: null, commit: null, commit_at: null, behind: 0 }; });
+  await expect(page.locator("#content-date")).toHaveText("Read today, 07:00");
 });
 
 test("the date of the content stays in sight while the page scrolls", async ({ desk }) => {
@@ -680,6 +694,13 @@ test("a reading that fails is explained and can be tried again", async ({ page }
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
   await expect(page.locator(".notice.bad")).toContainText("The local service is not answering.");
   await expect(page.locator("#card-title")).toHaveText(item("kiln-inspection").question);
+  // The day turns with the service still stopped, and the screen follows the day.
+  await page.clock.setFixedTime(new Date("2026-03-19T06:30:00-03:00"));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await expect(page.locator("#date b")).toHaveText("Thursday, March 19");
+  await expect(page.locator("#content-date")).toHaveText("Content from yesterday · read yesterday, 07:00");
+  await expect(page.locator('.stop[data-do="go:storage-key"]')).toHaveAttribute("aria-label", /Was due yesterday/);
+  await expect(page.locator(".notice.bad")).toContainText("Read yesterday, 07:00");
 });
 
 test("the exported file opens without the service", async ({ page }) => {
@@ -703,7 +724,7 @@ test("the exported file opens without the service", async ({ page }) => {
     await page.clock.setFixedTime(new Date("2026-03-19T06:30:00-03:00"));
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
     await expect(page.locator("#date b")).toHaveText("Thursday, March 19");
-    await expect(page.locator("#content-date")).toHaveText("Read yesterday, 07:00");
+    await expect(page.locator("#content-date")).toHaveText("Content from yesterday · read yesterday, 07:00");
     expect(new Set(asked)).toEqual(new Set([pathToFileURL(file).href]));
     expect(problems).toEqual([]);
   } finally {

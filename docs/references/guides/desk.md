@@ -36,11 +36,12 @@ prepare. The page never writes a recommendation that is not in the wiki.
   the others. An item due now that did not fit in the short list is announced.
   So is a part of the wiki that could not be read, because it may hide an item.
 - **All of them**, with a search and filters by date and by area.
-- **With others, snoozed and resolved**, and two sections with the time of their
-  last reading: **Work** and **Sources**.
+- **With others, snoozed and resolved**, and two sections: **Work**, with the day
+  each one was updated, and **Sources**, with the day each one was last read.
 - **The date of the content**, always. It stands out when it is not today's, and
-  also when approved changes on this disk are missing from what is shown. An
-  older text says when it was written.
+  also when approved changes on this disk are missing from what is shown. When
+  the reading is from another day, its date comes beside the date of the content.
+  An older text says when it was written.
 
 | Key | What it does |
 |---|---|
