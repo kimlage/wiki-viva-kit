@@ -1,12 +1,11 @@
-/* The desk: reads today.json, or the data inside the file, one item at a time. It never writes: an answer
-   goes to the clipboard, and its mark stays in this browser. */
+/* The desk never writes: an answer goes to the clipboard, and its mark stays in this browser. */
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
 const calm = matchMedia("(prefers-reduced-motion: reduce)"), light = matchMedia("(prefers-color-scheme: light)");
 const phone = () => innerWidth <= 640, wide = () => innerWidth >= 1100, arr = v => Array.isArray(v) ? v : [];
 const BANDS = ["overdue", "today", "tomorrow", "week", "later", "undated"], PLACES = [...BANDS, "withOthers", "snoozed"];
-const S = { view: "today", key: null, band: "all", area: "", q: "", sq: "", behind: true, drafts: {}, open: {}, readAt: 0 };
+const S = { view: "today", key: null, band: "all", area: "", q: "", sq: "", behind: true, drafts: {}, open: {} };
 
 /* The reading */
 function apply(data) {
@@ -43,7 +42,7 @@ function band(i) {
   if (S.fresh && BANDS.includes(i.due.bucket)) return i.due.bucket;
   return !start ? "undated" : n < 0 ? "overdue" : n < 1 ? "today" : n < 2 ? "tomorrow" : n < 8 ? "week" : "later";
 }
-const urgent = i => S.late.has(i.code) || ["overdue", "today"].includes(band(i)), nextOpen = () => S.front.find(k => !S.marks[k]) || null;
+const urgent = i => S.late.has(i.code) || ["overdue", "today"].includes(band(i)), ahead = k => S.front.includes(k), nextOpen = () => S.front.find(k => !S.marks[k]) || null;
 // The label of the reading serves only its own day
 function when(i, short) {
   const d = i.due, start = starts(i), date = start && (short ? brief : near)(start);
@@ -97,16 +96,17 @@ function header() {
 }
 
 function queue() {
-  const { mine } = S, left = mine.filter(i => !S.front.includes(i.code)), late = S.items.filter(i => place(i) === "snoozed" && urgent(i));
+  const { mine } = S, left = mine.filter(i => !ahead(i.code)), late = S.items.filter(i => place(i) === "snoozed" && urgent(i));
   const next = mine.find(i => band(i) === "today" && i.due.time && lead(i) === i.name && !S.marks[i.code]);
-  const counts = BANDS.slice(0, 3).map(b => [b, mine.filter(i => band(i) === b).length]).filter(([, n]) => n).map(([b, n]) => `<span>${n} ${low(h(b))}</span>`).join("");
+  const lots = (l, bands) => bands.map(b => [b, l.filter(i => band(i) === b)]).filter(([, l]) => l.length);
+  const counts = lots(mine, BANDS.slice(0, 3)).map(([b, l]) => `<span>${l.length} ${low(h(b))}</span>`).join("");
   const stops = S.front.map(k => {
     const i = S.by.get(k), m = S.marks[k], on = S.view === "today" && S.key === k, date = m ? copiedAt(m) : when(i);
     const words = `<span class="when ${m ? "" : hot(i)}">${esc(m || wide() ? date : when(i, true))}</span><span class="short">${esc(i.name)}</span>`;
     return `<li>${act(`go:${k}`, `<span class="node">${picture(i, 2.7)}${m ? `<span class="tick">${icon("check")}</span>` : ""}</span><span class="words">${words}</span>`,
       `stop ${on ? "on" : ""} ${m ? "marked" : ""}`, `data-tone="${tone(i)}" ${on ? 'aria-current="step"' : ""} aria-label="${esc(`${i.name}. ${date}`)}"`)}</li>`;
   }).join("");
-  const rest = BANDS.map(b => [b, left.filter(i => band(i) === b)]).filter(([, l]) => l.length).map(([b, l]) => {
+  const rest = lots(left, BANDS).map(([b, l]) => {
     const dots = l.map(i => act(`go:${i.code}`, "<i></i>", S.marks[i.code] ? "marked" : "", `data-tone="${tone(i)}" aria-label="${esc(i.name)}"`)).join("");
     return `<div>${act(`all:${b}`, `<span>${h(b)}</span><b>${l.length}</b>`, `band ${urgent(l[0]) ? "hot" : ""}`)}<div class="dots">${dots}</div></div>`;
   }).join("");
@@ -141,7 +141,7 @@ function answers(i) {
   const own = list.map((a, k) => tile(k + 1, `answer:${k}`, plain(a.label), plain(a.effect), ASKS[a.asks] || "copy", on(plain(a.label)))).join("");
   const any = Object.keys(GENERAL).filter(k => !list.some(a => plain(a.label) === t(`a_${k}`))).map((k, x) => {
     const name = t(`a_${k}`), note = t(`a_${k}_note`), at = n + x + 1, what = `general:${k}`;
-    return n ? act(what, `${icon(GENERAL[k])}<span>${two(name, note)}</span>`, "", at < 10 ? `data-n="${at}"` : "") : tile(at, what, name, note, GENERAL[k], on(name));
+    return n ? act(what, icon(GENERAL[k]) + two(name, note), "", at < 10 ? `data-n="${at}"` : "") : tile(at, what, name, note, GENERAL[k], on(name));
   }).join("");
   return `<p class="label asks" id="asks">${h("answers")} <span>· ${h("hint")}</span></p>`
     + `<div class="answers ${n ? "" : "quick"} ${n === 3 || n > 4 ? "" : "two"}" role="group" aria-labelledby="asks">${own || any}</div>${n ? `<div class="general">${any}</div>` : ""}`
@@ -165,7 +165,6 @@ function question(i) {
       : `<form class="foot" data-form="${asks}"><label class="other">${h(asks === "date" ? "otherDay" : "whichTime")}<input type="${asks}" id="asked" ${asks === "date" ? `min="${today}"` : ""} required></label>${send}</form>`) + "</div>";
 }
 
-/* One item */
 function main(l, name, cls) {
   const to = address(l?.url), ic = !OPENS.test(to) ? "copy" : /^tel:/i.test(to) ? "phone" : /^file:/i.test(to) ? "page" : "out";
   return to && anchor(to, `${icon(ic)}<span>${esc(plain(l.label) || t(name))}</span>`, `class="link ${ic === "copy" ? "" : cls}" title="O" data-main`);
@@ -212,11 +211,10 @@ function card(i) {
     + `<div class="body">${banners}<div class="cols ${checked.length ? "" : "one"}"><div class="why ${ready ? "asked" : ""}">${why}</div>${checked.length ? checks(i, checked) : ""}</div>`
     + `<div class="low">${told || links ? `<div class="would"><div>${told || label("where", "b")}</div>${links ? `<div class="links">${links}</div>` : ""}</div>` : ""}`
     + `${answers(i)}<div class="origin muted">${origin}</div></div></div></article>`
-    + (S.front.length > 1 && S.front.includes(i.code) ? `<div class="phone-foot">${act("step:-1", icon("left") + h("previous"), "sec")}${act("step:1", h("next") + icon("right"), "sec")}</div>` : "");
+    + (S.front.length > 1 && ahead(i.code) ? `<div class="phone-foot">${act("step:-1", icon("left") + h("previous"), "sec")}${act("step:1", h("next") + icon("right"), "sec")}</div>` : "");
 }
 
-/* The end of the queue */
-const nextBatch = () => S.mine.filter(i => !S.front.includes(i.code) && !S.marks[i.code]).slice(0, S.first.size || 7);
+const nextBatch = () => S.mine.filter(i => !ahead(i.code) && !S.marks[i.code]).slice(0, S.first.size || 7);
 function receipt() {
   const { mine } = S, n = mine.length, keys = Object.keys(S.marks), all = keys.length, some = n && all, more = nextBatch().length, due = mine.find(i => starts(i) && !S.marks[i.code]);
   const rows = keys.map(k => {
@@ -230,7 +228,6 @@ function receipt() {
     + (S.items.length ? act("all:all", h("seeAll"), "sec") : "") + "</div></div>";
 }
 
-/* Everything open, work and sources */
 const source = s => plain(s.title).replace(/^(?:source|fonte|fuente)\s*[-–—:]\s+/i, "");
 const place = i => waits(i) ? band(i) : S.others.has(i.code) ? "withOthers" : "snoozed", matches = (q, ...parts) => fold(q).split(/\s+/).every(w => fold(parts.join(" ")).includes(w));
 const inBand = (i, b) => ({ all: true, notReady: i.complete !== true, copied: !!S.marks[i.code], withOthers: S.others.has(i.code) })[b] ?? place(i) === b;
@@ -335,7 +332,6 @@ function pave() {
   ground(canvas, { stops, stage, wide: wide(), light: light.matches, width: Math.round(width), height: Math.round(height) });
 }
 
-/* Moving around */
 const nodeOf = k => k && rect($(`.stop[data-do="go:${CSS.escape(k)}"] .node`)), mid = r => [r.left + r.width / 2, r.top + r.height / 2];
 function trace() {
   const to = S.view !== "today" ? `#/${S.view}` : S.key ? `#/item/${encodeURIComponent(S.key)}` : "#/";
@@ -365,12 +361,11 @@ function step(by) {
 function route() {
   const [, name, code] = /^#\/(all|work|sources|item)(?:\/(.+))?$/.exec(location.hash) || [], key = decode(code || ""), known = S.by.has(key);
   Object.assign(S, {
-    view: VIEWS[name] ? name : "today", key: known ? key : nextOpen(), panel: null, listed: !!history.state?.listed || known && !S.front.includes(key),
+    view: VIEWS[name] ? name : "today", key: known ? key : nextOpen(), panel: null, listed: !!history.state?.listed || known && !ahead(key),
     notice: name === "item" && !known ? { title: t("gone"), bad: true } : null
   });
 }
 
-/* Copying */
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* the older way below */ }
   const area = document.createElement("textarea"), back = document.activeElement; let ok = false;
@@ -439,12 +434,11 @@ async function boot() {
   }
 }
 
-/* Events */
 const on = addEventListener;
 const set = (k, v) => { S[k] = v; render(); };
 const DO = {
-  boot, refresh, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !S.front.includes(k)),
-  view: v => go(v, v === "today" && (S.marks[S.key] || !S.front.includes(S.key)) ? nextOpen() : S.key),
+  boot, refresh, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !ahead(k)),
+  view: v => go(v, v === "today" && (S.marks[S.key] || !ahead(S.key)) ? nextOpen() : S.key),
   all: b => { if (b !== "keep") Object.assign(S, { band: b, area: "", q: "" }); go("all"); },
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },
   unfold: k => { S.open[k] = !S.open[k]; render(); }, close: () => { set("panel", null); focusOn($("#card .answers button")); },
@@ -453,7 +447,7 @@ const DO = {
   day: d => { const { name, general } = asking(); answer(`${name}${general ? "" : ","} ${exact(d)}`); }, again: () => answer(S.marks[S.key].text),
   unmark: k => {
     k = k || byTime().at(-1)?.[0]; if (!S.marks[k]) return;
-    delete S.marks[k]; keep(); go("today", k, !S.front.includes(k)); say(t("unmarked"));
+    delete S.marks[k]; keep(); go("today", k, !ahead(k)); say(t("unmarked"));
   },
   together: async () => {
     const l = byTime(), title = many("receipt", l.length);
@@ -488,19 +482,19 @@ on("input", ({ target: { id, value } }) => {
   if (S.view === "all") center(); else { Object.assign(S, { view: "all", band: "all", area: "", notice: null, panel: null, listed: false }); render(); trace(); }
 });
 on("keydown", e => {
-  const at = document.activeElement, field = at.matches("input,textarea");
-  if (e.repeat && field && !at.value && !e.key[1]) e.preventDefault(); // held since it opened the field, it types nothing there
+  const at = document.activeElement, field = at.matches("input,textarea"), hold = () => e.preventDefault();
+  if (e.repeat && field && !at.value && !e.key[1]) hold(); // held since it opened the field, it types nothing there
   if (!S.data || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
   const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
   if (field) {
-    if (k === "Escape") { if (S.view === "all") DO.view("today"); else at.blur(); } else if (k === "ArrowDown" && rows.length) { e.preventDefault(); rows[0].focus(); }
-  } else if (k === "/") { e.preventDefault(); if (phone() && S.view === "today") go("all"); $(S.view === "sources" ? "#sq" : "#find").focus(); }
+    if (k === "Escape") { if (S.view === "all") DO.view("today"); else at.blur(); } else if (k === "ArrowDown" && rows.length) { hold(); rows[0].focus(); }
+  } else if (k === "/") { hold(); if (phone() && S.view === "today") go("all"); $(S.view === "sources" ? "#sq" : "#find").focus(); }
   else if (k === "Escape") { if (S.panel) DO.close(); else if (S.view !== "today") DO.view("today"); else if (S.listed) go("all"); }
   else if (k === "z") DO.unmark(); else if (k === "o") $("#card [data-main]")?.click();
-  else if (/^[1-9]$/.test(k)) { e.preventDefault(); $(`#card [data-n="${k}"]`)?.click(); }
+  else if (/^[1-9]$/.test(k)) { hold(); $(`#card [data-n="${k}"]`)?.click(); }
   else if (!/^(Arrow\w+|[jk])$/.test(k)) return;
-  else if (S.view === "today") { e.preventDefault(); step(down ? 1 : -1); }
-  else if (rows.length && !/Left|Right/.test(k)) { e.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }
+  else if (S.view === "today") { hold(); step(down ? 1 : -1); }
+  else if (rows.length && !/Left|Right/.test(k)) { hold(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }
 });
 let width = innerWidth;
 const again = () => S.data && render(), anew = () => { if (S.data) { apply(S.data); render(); } };

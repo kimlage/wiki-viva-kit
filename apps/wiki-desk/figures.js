@@ -17,26 +17,26 @@ const LINES = {
 };
 const icon = (name, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name]}"/></svg>`;
 
-// Front views: the depth, then the rows from the top, where a number repeats the letter after it.
+// Front views: the depth, then the rows from the top, where a number repeats the letter after it, and 3* the row.
 // l color, m darker, d darkest, h highlight, w white, n black
 const FRONT = {
-  calendar: "2 .ll5.ll. 11l 11l 11l l9wl lwdwdwdwdwl l9wl lwdwllwdwwl l3wll4wl lwdwdwd3wl 11l",
-  tooth: "2 .3l3.3l. l3wl.l3wl l4wl4wl l9wl l9wl .l7wl. .l3wl3wl. .lwwl.lwwl. .lwl3.lwl. ..l5.l..",
-  lock: "4 3.5l3. ..3l.3l.. ..ll3.ll.. ..ll3.ll.. ..ll3.ll.. 11l 11l 4l3n4l 4l3n4l 5ln5l 11l 11l",
+  calendar: "2 .ll5.ll. 3*11l l9wl lwdwdwdwdwl l9wl lwdwllwdwwl l3wll4wl lwdwdwd3wl 11l",
+  tooth: "2 .3l3.3l. l3wl.l3wl l4wl4wl 2*l9wl .l7wl. .l3wl3wl. .lwwl.lwwl. .lwl3.lwl. ..l5.l..",
+  lock: "4 3.5l3. ..3l.3l.. 3*..ll3.ll.. 2*11l 2*4l3n4l 5ln5l 2*11l",
   coin: "2 3.5l3. ..l5dl.. .ldd3hddl. l3dh5dl l3d3h3dl l5dh3dl .ldd3hddl. ..l5dl.. 3.5l3.",
   heart: "3 ..3l.3l.. .lh7l. lh9l 11l .9l. ..7l.. 3.5l3. 4.3l4. 5.l5.",
-  house: "6 5.l5. 4.3l4. 3.5l3. ..7l.. .9l. 11l .9m. .mhhmm3dm. .mhhmm3dm. .5m3dm. .5m3dm.",
+  house: "6 5.l5. 4.3l4. 3.5l3. ..7l.. .9l. 11l .9m. 2*.mhhmm3dm. 2*.5m3dm.",
   book: "2 ll7.ll lwll3.llwl l3wl.l3wl lwddwlwddwl l4wl4wl lwddwlwddwl l4wl4wl 3lwwlww3l ..7l.. 4.3l4.",
-  people: "3 ..hh3.hh.. ..hh3.hh.. .4l.4m. .4l.4m. .4l.4m. .4l.4m. ..ll3.mm.. ..ll3.mm.. ..ll3.mm..",
+  people: "3 2*..hh3.hh.. 4*.4l.4m. 3*..ll3.mm..",
   microphone: "3 3.5l3. 3.lhlhl3. 3.5l3. 3.lhlhl3. 3.5l3. .m.5l.m. .m..3l..m. .mm5.mm. ..7m.. 5.m5. 3.5m3.",
-  folder: "3 4.3l4. 3.l3.l3. 11l 11l 4l3h4l 4d3h4d 11m 11m 11m",
-  letter: "2 11l ld7wdl lwd5wdwl lwwd3wdwwl l3wdwd3wl l4wd4wl l9wl l9wl 11l",
+  folder: "3 4.3l4. 3.l3.l3. 2*11l 4l3h4l 4d3h4d 3*11m",
+  letter: "2 11l ld7wdl lwd5wdwl lwwd3wdwwl l3wdwd3wl l4wd4wl 2*l9wl 11l",
   server: "5 .9l. .l5dhdl. .9l. .l5dhdl. .9l. .l5dhdl. .9l. .l3dhdhdl. .9l. .9m.",
-  camera: "4 .3m7. 11l lhh5lhhl 4l3w4l 3lw3dw3l 3lw3dw3l 3lw3dw3l 4l3w4l 11l",
+  camera: "4 .3m7. 11l lhh5lhhl 4l3w4l 3*3lw3dw3l 4l3w4l 11l",
   sheet: "2 .7l3. .l5wll.. .lwdd3wll. .l7wl. .lw5dwl. .l7wl. .lw5dwl. .l7wl. .lwddwwhhl. .l5whhl. .9l.",
-  hammer: "3 .9l. 10lh 10lh .3l3mll.. 4.3w4. 4.3w4. 4.3w4. 4.3w4. 4.3w4. 4.3w4. 4.3w4.",
+  hammer: "3 .9l. 2*10lh .3l3mll.. 7*4.3w4.",
   flame: "3 5.l5. 5.ll4. ..l.3l4. ..5l.l.. .8l.. .3lhh3l.. 4l3h4l 3lhhwhh3l llhh3whhll .lh5whl. ..h5wh..",
-  plant: "3 .3l3.3l. 5l.5l lh3l.3lhl .llhl.lhll. 3.lhlhl3. 5.h5. 5.h5. .9w. ..7d.. ..7d.. 3.5d3."
+  plant: "3 .3l3.3l. 5l.5l lh3l.3lhl .llhl.lhll. 3.lhlhl3. 2*5.h5. .9w. 2*..7d.. 3.5d3."
 };
 // Words that pick a shape, without accents. With no match the shape is abstract, and claims no subject
 const WORDS = {
@@ -100,7 +100,7 @@ function cells(name, leaves) {
     }
   };
   if (coded[name]) coded[name](); else {
-    const [depth, ...rows] = FRONT[name].split(" ").map((row, i) => i ? row.replace(/(\d+)(\D)/g, (_, n, k) => k.repeat(n)) : +row);
+    const [depth, ...rows] = FRONT[name].replace(/(\d)\*(\S+) ?/g, (_, n, row) => `${row} `.repeat(n)).trim().split(" ").map((row, i) => i ? row.replace(/(\d+)(\D)/g, (_, n, k) => k.repeat(n)) : +row);
     rows.forEach((row, i) => [...row].forEach((k, x) => { if (k !== ".") for (let y = 0; y < depth; y++) put(x - 5, (depth >> 1) - y, rows.length - 1 - i, "hwd".includes(k) && y && y < depth - 1 ? "m" : k); }));
   }
   return map;
