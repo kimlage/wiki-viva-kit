@@ -296,9 +296,9 @@ def _missing_target(root: Path, page: str, ref: str) -> str:
 
 
 def _repository_file(root: Path, page: str, ref: str) -> bool:
-    """Whether a reference written from the root, or from a page, is a file here."""
+    """Whether a reference written from the root, or from a page, is a file or a folder here."""
     try:
-        relative = _path_from_link(root, page, ref)
+        relative = _path_from_link(root, page, ref.rstrip("/"))
         return relative is not None and (root / relative).exists()
     except (OSError, ValueError):
         return False  # Not a name that a file could have.
@@ -308,9 +308,9 @@ def missing_reference_messages(root: Path, config: WikiConfig) -> list[str]:
     """References of the current pages that lead nowhere.
 
     ``authored_graph`` accepts only pages as targets, and only a wiki with impact
-    freshness builds it. This answers for every wiki, so here a file of the
-    repository, an address and a path outside it also count as found, and so does
-    a local cache, which Git does not carry.
+    freshness builds it. This answers for every wiki, so here a file or folder of
+    the repository, an address and a path outside it also count as found, and so
+    does a local cache, which Git does not carry.
     """
     pages = _authored_pages(root, config)
     _unique_by_id, by_path, _duplicates = _page_indexes(pages)

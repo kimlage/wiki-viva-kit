@@ -243,6 +243,19 @@ def test_a_wiki_without_impact_freshness_also_learns_of_a_missing_reference(wiki
     assert wiki.errors("relations") == ["memories/one.md: source_refs references missing page_id `source-absent`"]
 
 
+@pytest.mark.parametrize("settings", ["", IMPACT])
+def test_a_folder_of_the_repository_is_not_a_missing_reference(wiki, settings):
+    action = page("one", "evidence_refs:", "- docs/", "- docs/absent/", "- ../../docs/", "- ../../../outside/")
+    wiki.write({"memories/notes/one.md": action.replace("page_type: concept", "page_type: action"),
+                "docs/guide.md": "Synthetic\n"}, settings)
+    missing = [f"memories/notes/one.md: evidence_refs references missing page `{ref}`"
+               for ref in ("docs/absent/", "../../../outside/")]
+    other = ["memories/notes/one.md: evidence_refs references `docs/`, which is not a page of the memory",
+             "memories/notes/one.md: evidence_refs references `../../docs/`, "
+             "which is not written from the root of the repository"]
+    assert sorted(wiki.errors("freshness_budget,relations")) == sorted(missing + (other if settings else []))
+
+
 def test_references_to_an_unreadable_page_are_one_error_on_that_page(wiki):
     pages = {f"memories/reader-{number}.md": page(f"reader-{number}", "source_refs: [origin]") for number in range(5)}
     wiki.write({**pages, "memories/origin.md": page("origin", "title: a: b")}, IMPACT)
