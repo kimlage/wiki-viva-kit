@@ -34,7 +34,9 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
-from wiki_core.traversal import is_in_nested_git, nested_git_boundary_cache, reject_nested_git, wiki_markdown_files
+from wiki_core.traversal import (
+    is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
+)
 from wiki_core.llm.context_pass import read_matching_result, is_local_folder_request, result_cache_for_request
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.action_adoption import (
@@ -1315,9 +1317,8 @@ def local_link_target_path(source_rel: str, href: str) -> Path | None:
         target = ROOT / href.lstrip("/")
     else:
         target = (ROOT / source_rel).parent / href
-    try:
-        rel = target.resolve().relative_to(ROOT.resolve()).as_posix()
-    except ValueError:
+    rel = repository_relative(target, ROOT)
+    if rel is None:
         # Link points outside the repo (e.g. ~/Downloads): it is not a versioned
         # artifact, so the auditor does not validate its existence. (The non-
         # portability of these links is handled in separate content cleanup.)
@@ -2468,9 +2469,8 @@ def _line_links_target(source_rel: str, line: str, target_rel: str) -> bool:
         target = local_link_target_path(source_rel, match.group(1))
         if target is None:
             continue
-        try:
-            rel = target.resolve().relative_to(ROOT.resolve()).as_posix()
-        except ValueError:
+        rel = repository_relative(target, ROOT)
+        if rel is None:
             continue
         if rel == target_rel:
             return True

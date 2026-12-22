@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from collections import deque
 from dataclasses import dataclass, field
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from wiki_core.traversal import wiki_markdown_files
+from wiki_core.traversal import nested_git_boundary_cache, repository_relative, wiki_markdown_files
 from wiki_core.config import WikiConfig
 from wiki_core.frontmatter import list_values as _fm_list_values
 from wiki_core.frontmatter import parse_frontmatter_flat
@@ -124,13 +125,6 @@ def _is_external(href: str) -> bool:
     return bool(parsed.scheme) or href.startswith("#") or href.startswith("mailto:")
 
 
-def _repo_rel(root: Path, path: Path) -> str | None:
-    try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        return None
-
-
 def _markdown_files(root: Path, memory_root: str) -> list[Path]:
     base = root / memory_root.rstrip("/")
     if not base.exists():
@@ -157,11 +151,8 @@ def _path_from_link(root: Path, source_rel: str, href: str) -> str | None:
     href = unquote(href.split("#", 1)[0]).strip()
     if not href or _is_external(href):
         return None
-    if href.startswith("/"):
-        candidate = root / href.lstrip("/")
-    else:
-        candidate = (root / source_rel).parent / href
-    rel = _repo_rel(root, candidate)
+    folder = "" if href.startswith("/") else os.path.dirname(source_rel)
+    rel = repository_relative(os.path.join(root, folder, href.lstrip("/")), root)
     if rel and rel.endswith(".md"):
         return rel
     return None
@@ -229,6 +220,8 @@ def resolve_existing_page_reference(root: Path, config: WikiConfig, reference: s
     return target if target in frontmatter else None
 
 
+# Many links lead to the same few folders.
+@nested_git_boundary_cache()
 def build_page_graph(root: Path, config: WikiConfig) -> PageGraph:
     memory_root = _memory_prefix(config)
     files = _markdown_files(root, memory_root)
