@@ -21,8 +21,10 @@ try:
 except ModuleNotFoundError:  # `python3 scripts/wiki_today.py`
     from _common import ROOT
 
+from wiki_core.config import load_config  # noqa: E402
 from wiki_core.revision_folder import RevisionFolder  # noqa: E402
 from wiki_core.today import build_revision_today, build_today  # noqa: E402
+from wiki_core.today_history import lost_answers, only_answers  # noqa: E402
 from wiki_core.today_text import render_all, render_answers, render_check, render_item, render_list, today_strings  # noqa: E402
 
 
@@ -39,6 +41,14 @@ def _limit(text: str) -> int:
     return int(text)
 
 
+def _only_answers(root: Path, revisions: str) -> int:
+    came, went, others = only_answers(root, revisions)
+    strings = today_strings(load_config(root).language)
+    said = strings["not_only_answers" if others else "only_answers"]
+    print(said.format(range=revisions, added=came, removed=went, pages=", ".join(others)))
+    return 1 if others else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     output = parser.add_mutually_exclusive_group()
@@ -47,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     output.add_argument("--json", action="store_true", help="the wiki_today.v1 payload")
     output.add_argument("--check", action="store_true", help="reading errors and what is still to prepare")
     output.add_argument("--answers", action="store_true", help="the answers of the owner that wait for an agent")
+    output.add_argument("--only-answers", metavar="A..B", help="whether nothing but answers changed between two revisions")
     parser.add_argument("--now", type=_moment, metavar="ISO", help="moment of the list (default: now)")
     parser.add_argument("--max-items", type=_limit, metavar="N", help="size of the short list (default: today.max_items)")
     parser.add_argument("--root", type=Path, default=ROOT, help="content folder with a wiki.config.yaml")
@@ -59,8 +70,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--root is not a folder: {args.root}")
     options = {"now": args.now, "max_items": args.max_items, "links": args.links, "with_sources": args.json}
     try:
+        if args.only_answers:
+            return _only_answers(args.root, args.only_answers)
         with nullcontext() if args.ref is None else RevisionFolder(args.root, args.ref) as revision:
             payload = build_revision_today(revision, **options) if revision else build_today(args.root, **options)
+            if args.check and payload["content"]["commit"]:
+                folder, commit = (revision.path, revision.commit) if revision else (args.root, "HEAD")
+                payload["warnings"] += lost_answers(folder, args.root, commit)
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2

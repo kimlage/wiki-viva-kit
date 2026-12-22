@@ -1,0 +1,162 @@
+"""What Git tells about the answers in a list: a range that only has answers, and an answer that is gone."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from test_today import Wiki, line, run
+from test_today_answers import HANDLED, said
+from wiki_core.today_history import ANSWER_TRAILER, only_answers
+
+VIOLIN, HOSE = line("Violin", "violin"), line("Hose", "hose")
+YES, NO = said("yes"), said("no", "Keep it")
+
+
+class Repository(Wiki):
+    """The small invented wiki, with its commits."""
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgSign=false", *args],
+            cwd=self.root, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    def commit(self, message: str = "change") -> str:
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--allow-empty", "--message", message)
+        return self.git("rev-parse", "HEAD")
+
+    def answers(self, *lines: str, message: str = "change") -> str:
+        self.requests(*lines)
+        return self.commit(message)
+
+
+@pytest.fixture
+def wiki(tmp_path: Path) -> Repository:
+    made = Repository(tmp_path)
+    made.git("init", "--quiet", "--initial-branch=main")
+    made.answers(VIOLIN, HOSE)
+    return made
+
+
+# --- a range that only has answers --------------------------------------------
+
+
+def test_a_range_with_answers_and_nothing_else(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
+    first = wiki.git("rev-parse", "HEAD")
+    wiki.answers(VIOLIN, YES, HOSE)
+    second = wiki.answers(VIOLIN, YES, HOSE, said("[a](b.md)\n& c"), NO)
+    assert only_answers(wiki.root, f"{first}..{second}") == (3, 0, [])
+    third = wiki.answers(VIOLIN, HOSE, NO)
+    assert only_answers(wiki.root, f"{second}..{third}") == (0, 2, [])
+    assert only_answers(wiki.root, f"{first}..main") == (1, 0, []) and only_answers(wiki.root, "main..main") == (0, 0, [])
+    assert run(wiki, capsys, "--only-answers", f"{first}..main") == (
+        0, f"Between {first}..main there is nothing but answers: 1 in and 0 out.\n", "",
+    )
+
+
+@pytest.mark.parametrize("change", [
+    lambda wiki: wiki.requests(line("Violin", "violin", "2026-03-20"), YES, HOSE),
+    lambda wiki: wiki.requests(VIOLIN, YES, HANDLED, HOSE),
+    lambda wiki: wiki.requests(VIOLIN, YES + " and more", HOSE),
+    lambda wiki: wiki.requests(VIOLIN, YES, HOSE, updated_at="2026-03-19"),
+    lambda wiki: (wiki.requests(VIOLIN, YES, HOSE), (wiki.root / "memories/home/requests.md").chmod(0o755)),
+    lambda wiki: (wiki.root / "memories/home/requests.md").unlink(),
+])
+def test_any_other_change_to_a_list_is_named(wiki: Repository, change) -> None:
+    change(wiki)
+    wiki.commit()
+    came, went, others = only_answers(wiki.root, "HEAD~1..HEAD")
+    assert others == ["memories/home/requests.md"]
+
+
+def test_a_change_to_any_other_file_is_named(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
+    wiki.page("home/notes.md", "page_type: context_note", YES + "\n")
+    wiki.write("wiki.config.yaml", (wiki.root / "wiki.config.yaml").read_text(encoding="utf-8") + "# note\n")
+    wiki.answers(VIOLIN, YES, HOSE)
+    assert only_answers(wiki.root, "HEAD~1..HEAD") == (1, 0, ["memories/home/notes.md", "wiki.config.yaml"])
+    code, out, _err = run(wiki, capsys, "--only-answers", "HEAD~1..HEAD")
+    assert code == 1 and "memories/home/notes.md, wiki.config.yaml" in out
+
+
+def test_the_lists_are_the_ones_of_the_last_commit(wiki: Repository) -> None:
+    # A page that stops being a list cannot take answers, whatever the files of this folder say.
+    config = (wiki.root / "wiki.config.yaml").read_text(encoding="utf-8")
+    wiki.write("wiki.config.yaml", config.replace("home/requests.md", "home/other.md"))
+    wiki.commit()
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.write("wiki.config.yaml", config)
+    assert only_answers(wiki.root, "HEAD~1..HEAD")[2] == ["memories/home/requests.md"]
+
+
+@pytest.mark.parametrize("revisions", ["HEAD..HEAD~1", "HEAD~1...HEAD", "HEAD", "..HEAD", "HEAD..", "HEAD..none", "--all..HEAD", "a..b..c"])
+def test_a_range_that_does_not_say_what_came_after_is_refused(
+    wiki: Repository, capsys: pytest.CaptureFixture[str], revisions: str
+) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    code, out, err = run(wiki, capsys, f"--only-answers={revisions}")
+    assert (code, out) == (2, "") and err.startswith("ERROR: ")
+
+
+# --- an answer that is gone ---------------------------------------------------
+
+
+def check(wiki: Repository, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, list[str]]:
+    code, out, _err = run(wiki, capsys, "--check", *args)
+    return code, [row for row in out.splitlines() if "nobody undid it" in row]
+
+
+def test_an_answer_that_is_gone_from_an_open_item_is_an_error(
+    wiki: Repository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.answers(VIOLIN, YES, HOSE, NO)
+    assert check(wiki, capsys) == (0, [])
+    wiki.answers(VIOLIN, HOSE, NO)
+    lost = ["ERROR memories/home/requests.md:7: an answer that was in this open item is gone, and nobody undid it: Violin"]
+    assert check(wiki, capsys) == (1, lost) == check(wiki, capsys, "--ref", "main")
+    # The words of the owner cannot be written again by somebody else.
+    wiki.answers(VIOLIN, said("yes, but later"), HOSE, NO)
+    assert check(wiki, capsys) == (1, lost)
+    # It counts for the item, wherever the item is now, and it is enough to put the line back.
+    wiki.answers("## This week", "", HOSE, NO, line("The old violin", "violin", "2026-03-20"), YES, said("yes, but later"))
+    assert check(wiki, capsys) == (0, [])
+
+
+def test_an_answer_may_go_with_its_item_or_be_undone(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
+    wiki.answers(VIOLIN, YES, HOSE, NO)
+    wiki.answers(HOSE, NO, "", "| Code | Item | Closed | Evidence |", "|---|---|---|---|", "| `violin` | Violin | 2026-03-18 | Seen. |")
+    assert check(wiki, capsys) == (0, [])
+    wiki.answers(HOSE, message=f"Undo\n\n{ANSWER_TRAILER}: desk")
+    assert check(wiki, capsys) == (0, [])
+
+
+def test_an_answer_on_its_way_out_of_the_folder_is_seen_before_the_commit(
+    wiki: Repository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.requests(VIOLIN, HOSE)
+    assert check(wiki, capsys)[0] == 1 and check(wiki, capsys, "--ref", "main")[0] == 0
+
+
+def test_an_answer_lost_in_a_conflict_is_found(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
+    wiki.git("switch", "--quiet", "--create", "wiki/title")
+    wiki.answers(line("Old violin", "violin"), HOSE)
+    wiki.git("switch", "--quiet", "main")
+    wiki.answers(VIOLIN, YES, HOSE)
+    # The merge keeps the side of the proposal, and so the answer is gone from the approved branch.
+    wiki.git("merge", "--quiet", "--strategy-option=theirs", "wiki/title", "--message", "Merge")
+    wiki.requests(line("Old violin", "violin"), HOSE)
+    wiki.git("add", "--all")
+    wiki.git("commit", "--quiet", "--amend", "--no-edit")
+    code, lost = check(wiki, capsys)
+    assert code == 1 and lost[0].endswith("Old violin")
+
+
+def test_a_folder_without_git_is_still_checked(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    wiki = Wiki(tmp_path)
+    wiki.requests(VIOLIN, YES)
+    code, out, err = run(wiki, capsys, "--check")
+    assert (code, err) == (0, "") and "1 item" in out
