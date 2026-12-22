@@ -264,7 +264,7 @@ def test_due_items_beyond_the_limit_are_never_silent(wiki: Wiki) -> None:
     assert payload["left_out_due"] == ["overdue-4", "due-today"]
     closing = render_list(payload).splitlines()[-1]
     assert closing == (
-        "Left out: 2 overdue or due today (`overdue-4`, `due-today`), 1 tomorrow, 1 due later, 1 without a date. "
+        "Not in this list: 2 overdue or due today (`overdue-4`, `due-today`), 1 tomorrow, 1 due later, 1 without a date. "
         "Set aside: 1 snoozed. Snoozed, but already due: `action-snoozed-due`. "
         "Content read up to Wednesday, March 18. Answer with the code."
     )
@@ -664,7 +664,7 @@ SHORT = {
    Two strings are worn.
    Resolve: answer here · [Page](https://github.com/example/wiki/blob/main/memories/home/requests.md) · `violin`
 
-Left out: 1 due later, 1 without a date. The oldest list is from Tuesday, March 17, 1 day ago. Answer with the code.
+Not in this list: 1 due later, 1 without a date. The oldest list is from Tuesday, March 17, 1 day ago. Answer with the code.
 """,
     "es": """**Miércoles, 18 de marzo.** 5 asuntos abiertos: 1 venció, 1 vence hoy, 1 mañana.
 
@@ -678,7 +678,7 @@ Left out: 1 due later, 1 without a date. The oldest list is from Tuesday, March 
    Dos cuerdas están gastadas.
    Resolver: responder aquí · [Página](https://github.com/example/wiki/blob/main/memories/home/requests.md) · `violin`
 
-Faltó: 1 vence más adelante, 1 sin plazo. La lista más antigua es del martes, 17/03, hace 1 día. Responde con el código.
+Fuera de esta lista: 1 vence más adelante, 1 sin plazo. La lista más antigua es del martes, 17/03, hace 1 día. Responde con el código.
 """,
     "pt": """**Quarta-feira, 18 de março.** 5 itens abertos: 1 venceu, 1 vence hoje, 1 amanhã.
 
@@ -692,7 +692,7 @@ Faltó: 1 vence más adelante, 1 sin plazo. La lista más antigua es del martes,
    Duas cordas estão gastas.
    Resolver: responder aqui · [Página](https://github.com/example/wiki/blob/main/memories/home/requests.md) · `violin`
 
-Faltou: 1 vence mais adiante, 1 sem prazo. A lista mais antiga é de terça-feira, 17/03, há 1 dia. Responda pelo código.
+Fora desta lista: 1 vence mais adiante, 1 sem prazo. A lista mais antiga é de terça-feira, 17/03, há 1 dia. Responda pelo código.
 """,
 }
 LINES = {
@@ -850,7 +850,7 @@ def test_command_outputs_and_exit_codes(wiki: Wiki, capsys: pytest.CaptureFixtur
     code, out, _err = run(wiki, capsys)
     assert code == 0 and out.startswith("**Wednesday, March 18.** 2 open items: 1 due today.\n")
     code, out, _err = run(wiki, capsys, "--max-items", "1")
-    assert code == 0 and "Left out: 1 without a date." in out
+    assert code == 0 and "Not in this list: 1 without a date." in out
     code, out, _err = run(wiki, capsys, "--all")
     assert code == 0 and "### Overdue and today (1)" in out and "### Without a date (1)" in out
     code, out, _err = run(wiki, capsys, "--item", "`violin`")

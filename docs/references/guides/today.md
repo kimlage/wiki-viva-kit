@@ -48,7 +48,7 @@ or hours disagree, the earlier one counts.
 What is overdue or due today comes first, then tomorrow, the next seven days,
 later dates and what has no date. Inside each group the order is date and hour,
 `priority`, the oldest and the title. A range enters on the day it opens. The
-last line of the short list says what was left out, with the code of everything
+last line of the short list says what is not in it, with the code of everything
 overdue or due today that did not fit.
 
 ## Fields of an action
