@@ -237,6 +237,15 @@ Build the cockpit first, then run `--demo --out tmp/vercel-preview` with a new
 directory. See the [deployment template guide](../docs/references/templates/deploy/web-cockpit/README.md)
 for the routing contract and separate provider-protection checks.
 
+## Audit messages
+
+[wiki_audit.py](wiki_audit.py) names the page and, when it can, the line. An
+invalid YAML header is an error in every Markdown file of the repository, except
+source captures and tests: until it is fixed the page has no identity and no
+relations. The message gives the line and the reason of the YAML reader without
+repeating the text of the page. `updated_at` may be at most one day ahead, for
+pages written in another time zone.
+
 ## Privacy
 
 Private consumer PII is valid. Use `wiki_audit.py --public-export --check` at

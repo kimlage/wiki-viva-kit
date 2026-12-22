@@ -46,7 +46,7 @@ from wiki_core.action_transition import action_transition_diagnostics
 from wiki_core.detectors import detector_scan_cache, scan_file
 from wiki_core.experience_packs import PackError
 from wiki_core.freshness import is_stale, is_stale_exempt
-from wiki_core.frontmatter import frontmatter_parsing_cache, parse_frontmatter_flat_with_errors
+from wiki_core.frontmatter import frontmatter_parsing_cache, frontmatter_problem, parse_frontmatter_flat_with_errors
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
@@ -1329,6 +1329,54 @@ def page_catalog(errors: list[str], config: WikiConfig) -> dict[str, tuple[str, 
             errors.append(f"{rel}: duplicate page_id `{page_id}` also in {catalog[page_id][0]}")
         catalog[page_id] = (rel, values)
     return catalog
+
+
+HEADER_START_RE = re.compile(r"\A---\n[A-Za-z_][\w-]*[ \t]*:")
+UPDATED_AT_LINE_RE = re.compile(r"^updated_at[ \t]*:", re.MULTILINE)
+
+
+def _calendar_day(value: object) -> dt.date | None:
+    """The day that a header value states, or None when it does not state one."""
+    if isinstance(value, dt.datetime):
+        return value.date()
+    if isinstance(value, dt.date):
+        return value
+    try:
+        return dt.date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        return None
+
+
+def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
+    """Every page header can be read, and no page was updated in the future.
+
+    Every reader of the kit takes an invalid header for an empty one, so the
+    page would lose its identity, its relations and its freshness in silence.
+    Outside the memory, a Markdown file may open with a horizontal rule and a
+    template has ``{{placeholders}}``; neither is a mistake. Source captures are
+    kept as they came and test fixtures may be wrong on purpose.
+    """
+    memory = memory_prefix(config)
+    exempt = ("tests/", *(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root")))
+    today = dt.date.today()
+    for rel in markdown_files():
+        if rel.startswith(exempt):
+            continue
+        text = _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+        in_memory = rel.startswith(memory)
+        if not in_memory and not HEADER_START_RE.match(text):
+            continue
+        problem = frontmatter_problem(text, template=not in_memory)
+        if problem:
+            errors.append(f"{rel}:{problem.line}: invalid YAML header: {problem.reason}")
+            continue
+        values, _body = canonical_parse_frontmatter(text)
+        updated_at = _calendar_day(values.get("updated_at"))
+        # It may already be tomorrow where the page was written.
+        if updated_at and updated_at > today + dt.timedelta(days=1):
+            found = UPDATED_AT_LINE_RE.search(text)
+            line = text.count("\n", 0, found.start()) + 1 if found else 1
+            errors.append(f"{rel}:{line}: updated_at {updated_at} is in the future (today is {today})")
 
 
 def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
@@ -3349,6 +3397,7 @@ def _run_impact_check(ctx):
 # accumulators, preserving the errors-vs-warnings separation (warnings never
 # block).
 CHECKS: tuple[tuple[str, "callable"], ...] = (
+    ("page_headers", lambda ctx: audit_page_headers(ctx.errors, ctx.config)),
     ("frontmatter", lambda ctx: audit_frontmatter(ctx.errors, ctx.warnings, ctx.config)),
     ("action_state_transitions", lambda ctx: audit_action_state_transitions(ctx.errors)),
     ("source_lifecycle_transitions", lambda ctx: audit_source_lifecycle_transitions(ctx.errors)),

@@ -66,7 +66,9 @@ import yaml
 
 __all__ = [
     "FRONTMATTER_RE",
+    "FrontmatterProblem",
     "frontmatter_parsing_cache",
+    "frontmatter_problem",
     "list_values",
     "parse_frontmatter",
     "parse_frontmatter_flat",
@@ -233,6 +235,96 @@ def parse_frontmatter(source: str | Path) -> tuple[dict[str, Any], str]:
         return {}, text[match.end():]
     values = data if isinstance(data, dict) else {}
     return values, text[match.end():]
+
+
+@dataclass(frozen=True)
+class FrontmatterProblem:
+    """Why a header cannot be read, and the line of the file where reading stopped."""
+
+    line: int
+    reason: str
+
+
+# A template carries ``{{owner_id}}`` where a page will have a value.
+_PLACEHOLDER_RE = re.compile(r"\{\{[^{}\r\n]*\}\}")
+_LINE_BREAK_RE = re.compile(r"\r\n|\r|\n")
+_QUOTED_RE = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\"""")
+# What the reader quotes from its own grammar: one character or the name of a token.
+_READER_WORD_RE = re.compile(r"""["'](?:|[^\\]|\\(?:x..|u.{4}|U.{8}|.)|<[a-z ]+>)["']""")
+
+
+def frontmatter_problem(source: str | Path, *, template: bool = False) -> FrontmatterProblem | None:
+    """Say why the header of a page cannot be read; ``None`` when it can.
+
+    :func:`parse_frontmatter` answers ``{}`` for a header that is not valid YAML,
+    so the page loses its identity and its relations without a word. The reason
+    here is the one of ``yaml.safe_load``, without any text it quotes from the
+    page. A page without a header has no problem to report. With ``template``, a
+    ``{{placeholder}}`` stands for the value that a page will have.
+    """
+    text = _read_text(source)
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        lines = text.splitlines()
+        if lines and lines[0] == "---" and "---" not in lines[1:]:
+            return FrontmatterProblem(1, "the block opened by --- is never closed")
+        return None
+    block = match.group(1)
+    if template:
+        block = _PLACEHOLDER_RE.sub(lambda found: "x" * len(found.group()), block)
+
+    def line_at(offset: int) -> int:
+        return len(_LINE_BREAK_RE.findall(text, 0, match.start(1) + offset)) + 1
+
+    try:
+        data = _parse_yaml_block(block)
+    except yaml.MarkedYAMLError as exc:
+        mark = exc.problem_mark or exc.context_mark
+        reasons = [_reader_words(exc.problem or "")]
+        if exc.context:
+            opened = f" (line {line_at(exc.context_mark.index)})" if exc.context_mark else ""
+            reasons.insert(0, _reader_words(exc.context) + opened)
+        return FrontmatterProblem(line_at(mark.index) if mark else 2, ": ".join(filter(None, reasons)))
+    except yaml.reader.ReaderError as exc:
+        return FrontmatterProblem(line_at(exc.position), "a character that YAML does not allow")
+    except RecursionError:
+        return FrontmatterProblem(2, "values nested too deeply to be read")
+    except Exception:
+        # The constructors of dates and numbers raise their own errors, which
+        # may quote the value.
+        return FrontmatterProblem(line_at(_unfit_value_offset(block)),
+                                  "a value does not fit its type, such as a date that does not exist")
+    if data is not None and not isinstance(data, dict):
+        return FrontmatterProblem(2, "expected `field: value` lines")
+    return None
+
+
+def _reader_words(message: str) -> str:
+    """A message of the YAML reader without the names it quotes from the text."""
+    return _QUOTED_RE.sub(
+        lambda found: found.group() if _READER_WORD_RE.fullmatch(found.group()) else "'...'", message)
+
+
+def _unfit_value_offset(block: str) -> int:
+    """Where the first scalar that its own type refuses starts."""
+    loader = yaml.SafeLoader(block)
+    pending = [loader.get_single_node()]
+    seen: set[int] = set()
+    while pending:
+        node = pending.pop()
+        if node is None or id(node) in seen:
+            continue  # YAML aliases can share nodes or form a cycle.
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            pending.extend(part for pair in reversed(node.value) for part in reversed(pair))
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(reversed(node.value))
+        else:
+            try:
+                loader.construct_object(node)
+            except Exception:
+                return node.start_mark.index
+    return 0
 
 
 def split_frontmatter(source: str | Path) -> tuple[dict[str, Any] | None, str]:
