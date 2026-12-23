@@ -416,7 +416,7 @@ class Answers:
         self._config = WikiConfig()
         self.problem: GitProblem | None = None
         self._failures, self._not_before = 0, 0.0
-        self._asked, self._downloaded, self._looks = True, 0.0, 0
+        self._asked, self._again, self._downloaded, self._looks = True, False, 0.0, 0
         self._closing, self._thread = False, threading.Thread(target=self._work, name="desk-answers", daemon=True)
         self._person: Any = pages
         self._pages, self._own = self._person, RevisionFolder(self.clone.path, self.clone.ref)
@@ -637,8 +637,9 @@ class Answers:
                     self._go_on(entries)
 
     def retry(self) -> None:
-        """Send now what waits."""
+        """Send now what waits, also after a try that is failing now."""
         with self._bell:
+            self._again = True
             self._go_on({key: replace(entry, queued=0.0) if entry.state in TO_SEND else entry for key, entry in self._entries.items()})
 
     def _go_on(self, entries: dict[str, Entry]) -> None:
@@ -822,12 +823,14 @@ class Answers:
 
     def attempt(self, step: Callable[[], Any], sending: bool = True) -> None:
         """Send or download, and note what went wrong and when to try again."""
-        self._asked = False  # whoever asks from here on is about the next try, because this one may have failed already
+        self._asked = self._again = False  # whoever asks from here on is about the next try, because this one may have failed already
         problem, mended = _try(step), []
         if problem and problem.code in ("failed", "offline"):
             problem = _try(lambda: mended.append(self.clone.mend())) or (_try(step) if mended[0] else problem)
         with self._bell:
-            if problem:
+            if problem and self._again:
+                self._asked = True  # the next try begins now, and only that one says what is wrong
+            elif problem:
                 self._failures = 1 if problem.code == "late" else self._failures + 1  # the remote answers, so it is asked soon
                 pause = min(LONGEST_PAUSE_SECONDS, 15 * 2 ** self._failures)
                 self._not_before = float("inf") if problem.code in STOPS else time.time() + pause

@@ -1609,3 +1609,40 @@ def test_a_reading_at_the_end_of_a_try_that_failed_gets_another_try(place: Place
         answers.start()
         until(lambda: answers.status()["list"] is None)
         assert answers.status()["problem"] is None
+
+
+@pytest.mark.parametrize("waits", [True, False])
+@pytest.mark.parametrize("back", [True, False])
+def test_to_try_again_while_a_try_fails_gets_another_try(place: Place, monkeypatch: pytest.MonkeyPatch, waits: bool, back: bool) -> None:
+    """Also when no answer waits. If the network is not back, the next try says so."""
+    monkeypatch.setattr(desk_answers, "QUIET_SECONDS", 0)
+    away = place.base / "away.git"
+    with place.desk() as answers:
+        answers.start()
+        until(lambda: answers.clone.ready and not answers._asked)
+        place.remote.rename(away)
+        mend, asked, looks = answers.clone.mend, threading.Event(), []
+
+        def slow() -> bool:
+            """The person tries again while the desk still looks at its copy."""
+            monkeypatch.setattr(answers.clone, "mend", mend)
+            if back:
+                away.rename(place.remote)
+            answers.retry()
+            looks.append(answers._looks)
+            asked.set()
+            return mend()
+
+        monkeypatch.setattr(answers.clone, "mend", slow)
+        if waits:
+            ask(answers)
+        else:
+            answers._downloaded = 0
+            answers.read()
+        assert asked.wait(20)
+        until(lambda: answers._looks > looks[0])
+        if back:
+            until(lambda: answers.status()["waiting"] == 0 and answers.status()["problem"] is None)
+            assert rows(answers) == ({"paid-plan": ("in_wiki", None)} if waits else {})
+        else:
+            until(lambda: answers.problem and answers.problem.code == "offline")
