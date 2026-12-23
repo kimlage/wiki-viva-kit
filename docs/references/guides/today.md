@@ -285,7 +285,9 @@ repeated one, a list page, a source or an action that could not be read, and tex
 that looks like an access secret, which is hidden. It also fails when an item
 that is still open had an answer in the commits of the last 90 days and has it no
 more, as when a conflict is solved with the wrong side. A commit that ends with
-`Answer-Via: desk` is the owner undoing an answer, and is no error.
+`Answer-Via: desk` is the owner undoing an answer, and is no error. Neither is an
+answer that left with its item, even if another item takes the code later. When this
+copy of the repository does not have that history, the check says so and goes on.
 
 The rest is advice: an answer that no agent handled in two days, two dates that
 disagree, an action still active after its date, a second `Resolve` link or one

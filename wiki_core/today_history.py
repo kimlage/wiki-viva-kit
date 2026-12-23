@@ -51,13 +51,13 @@ def _blobs(root: Path, names: Iterable[str]) -> dict[str, str]:
     texts, at = {}, 0
     for name in wanted:
         header, start = found[at:found.index(b"\n", at)].split(), found.index(b"\n", at) + 1
+        if len(header) != 3:
+            raise ValueError("this copy of the repository does not have its whole history")
         at = start + int(header[2]) + 1
         texts[name] = found[start:at - 1].decode("utf-8", "surrogateescape")
     return texts
 
 
-def only_answers(root: Path, revisions: str) -> tuple[int, int, list[str]]:
-    """How many answers came in and went out from ``A`` to ``B``, and the pages with any other change.
 def _split(page: str, language: str) -> tuple[Counter[tuple[str, str]], object]:
     """The answers in a list, each with the code of its item, and all the rest of the page."""
     read = read_request_list(page, language=language, page_date=dt.date.today())
@@ -68,6 +68,8 @@ def _split(page: str, language: str) -> tuple[Counter[tuple[str, str]], object]:
     return answers, (rest, loose, without_answers(read.items), [(problem.code, problem.excerpt) for problem in read.problems])
 
 
+def only_answers(root: Path, revisions: str) -> tuple[int, int, list[str]]:
+    """How many answers came in and went out from ``A`` to ``B``, and the pages with any other change.
 
     ``revisions`` is ``A..B``, and ``B`` has to come after ``A``. Only the pages
     in ``today.lists`` may change, and only by whole lines that
@@ -100,10 +102,12 @@ def _split(page: str, language: str) -> tuple[Counter[tuple[str, str]], object]:
 def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object]]:
     """A warning for each open item in ``folder`` that had an answer in the commits up to ``commit`` and has it no more.
 
-    An answer that the owner undid is not lost: that commit has the trailer of the desk.
+    An answer that the owner undid is not lost: that commit has the trailer of the
+    desk. Neither is one that left with its item, whose code may open again later.
     """
     config = load_config(folder)
     lists = [rel for rel in config.today["lists"] if (folder / rel).is_file()]
+    messages = today_strings(config.language)["messages"]
 
     @cache
     def items(page: str) -> list[ListItem]:
@@ -121,25 +125,31 @@ def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object
                 item.append(line)
         return found
 
-    # Both sides of a merge count, because an answer is lost with the side that was not kept.
-    history = _git(
-        root, "log", "--full-history", "--no-renames", "--raw", "--no-abbrev", f"--since={HISTORY_DAYS}.days",
-        r"-G^ +- \*\*(Answered|Respondido):\*\*", f"--format=%x01%(trailers:key={ANSWER_TRAILER},valueonly)", commit, "--", *lists,
-    ) if lists else ""
-    commits = [
-        (entry.split("\n")[0], re.findall(r"^:\d+ \d+ (\w+) (\w+) ", entry, re.MULTILINE)) for entry in history.split("\x01")
-    ]
-    pages_then = _blobs(root, (name for _via, pairs in commits for pair in pairs for name in pair))
+    try:
+        # Both sides of a merge count, because an answer is lost with the side that was not kept.
+        history = _git(
+            root, "log", "--full-history", "--no-renames", "--raw", "--no-abbrev", f"--since={HISTORY_DAYS}.days", "--pickaxe-all",
+            r"-G^ +- \*\*(Answered|Respondido):\*\*", f"--format=%x01%(trailers:key={ANSWER_TRAILER},valueonly)", commit, "--", *lists,
+        ) if lists else ""
+        commits = [
+            (entry.split("\n")[0], re.findall(r"^:\d+ \d+ (\w+) (\w+) ", entry, re.MULTILINE)) for entry in history.split("\x01")
+        ]
+        pages_then = _blobs(root, (name for _via, pairs in commits for pair in pairs for name in pair))
+    except ValueError:  # such as a partial clone: the other problems of the list are still worth telling
+        return [{"code": "unread_history", "path": lists[0], "line": 1, "message": messages["unread_history"], "severity": "warning"}]
     stored = {name: answers(page) for name, page in pages_then.items()}
     had = set().union(*stored.values())
-    undone: set[tuple[str, str]] = set()
+    settled: set[tuple[str, str]] = set()  # undone by the owner, or gone with its item
     for via, pairs in commits:
-        for old, new in pairs if via else ():
-            undone |= stored.get(old, set()) - stored.get(new, set())
-    message = today_strings(config.language)["messages"]["lost_answer"]
+        before, after = (set().union(*(stored.get(pair[side], ()) for pair in pairs)) for side in (0, 1))
+        went = before - after
+        if went and not via:
+            still = {item.code for _old, new in pairs for item in items(pages_then.get(new, ""))}
+            went = {(code, line) for code, line in went if code not in still}
+        settled |= went
     pages = {rel: (folder / rel).read_text(encoding="utf-8", errors="replace") for rel in lists}
-    lost = {code for code, _line in (had - undone).difference(*map(answers, pages.values()))}
+    lost = {code for code, _line in (had - settled).difference(*map(answers, pages.values()))}
     return [
-        {"code": "lost_answer", "path": rel, "line": item.line, "message": message.format(text=item.title), "severity": "error"}
+        {"code": "lost_answer", "path": rel, "line": item.line, "message": messages["lost_answer"].format(text=item.title), "severity": "error"}
         for rel, page in pages.items() for item in items(page) if item.code in lost
     ]

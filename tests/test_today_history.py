@@ -163,6 +163,32 @@ def test_an_answer_may_go_with_its_item_or_be_undone(wiki: Repository, capsys: p
     assert check(wiki, capsys) == (0, [])
 
 
+def test_an_item_that_was_closed_may_open_again_with_the_same_code(
+    wiki: Repository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.answers(VIOLIN, YES, HANDLED, HOSE)
+    closed = ["", "| Code | Item | Closed | Evidence |", "|---|---|---|---|", "| `violin` | Violin | 2026-03-18 | Seen. |"]
+    wiki.answers(HOSE, *closed)
+    wiki.answers(HOSE, line("Violin again", "violin"), *closed)
+    assert check(wiki, capsys) == (0, [])
+    # What was said about the new one is looked for like any other.
+    wiki.answers(HOSE, line("Violin again", "violin"), NO, *closed)
+    wiki.answers(HOSE, line("Violin again", "violin"), *closed)
+    assert check(wiki, capsys)[0] == 1
+
+
+def test_an_item_that_goes_to_another_list_is_not_closed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    wiki = Repository(tmp_path, lists=["memories/home/requests.md", "memories/studio/requests.md"])
+    wiki.git("init", "--quiet", "--initial-branch=main")
+    wiki.requests(HOSE, path="studio/requests.md")
+    wiki.answers(VIOLIN, YES)
+    wiki.requests(HOSE, VIOLIN, path="studio/requests.md")
+    wiki.answers("Nothing here.")
+    code, lost = check(wiki, capsys)
+    assert code == 1 and "memories/studio/requests.md" in lost[0]
+
+
 def test_an_answer_on_its_way_out_of_the_folder_is_seen_before_the_commit(
     wiki: Repository, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -183,6 +209,22 @@ def test_an_answer_lost_in_a_conflict_is_found(wiki: Repository, capsys: pytest.
     wiki.git("commit", "--quiet", "--amend", "--no-edit")
     code, lost = check(wiki, capsys)
     assert code == 1 and lost[0].endswith("Old violin")
+
+
+def test_a_history_that_is_not_all_here_does_not_hide_the_other_problems(
+    wiki: Repository, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.answers(VIOLIN, YES, HOSE, "- **No code.** Text.")
+    wiki.git("config", "uploadpack.allowFilter", "true")
+    part = Repository.__new__(Repository)
+    part.root = tmp_path / "part"
+    wiki.git("clone", "--quiet", "--filter=blob:none", f"file://{wiki.root}", str(part.root))
+    code, out, err = run(part, capsys, "--check")
+    assert (code, err) == (1, "") and "this item has no code" in out
+    assert "WARNING memories/home/requests.md:1: the history of this list could not be read" in out
+    code, out, err = run(part, capsys, "--only-answers", "HEAD~2..HEAD~1")
+    assert (code, out) == (2, "") and err.startswith("ERROR: ")
 
 
 def test_a_folder_without_git_is_still_checked(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
