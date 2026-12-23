@@ -18,7 +18,7 @@ import yaml
 
 import scripts.wiki_audit as audit
 from wiki_core.config import load_config
-from wiki_core.frontmatter import FrontmatterProblem, frontmatter_problem
+from wiki_core.frontmatter import FrontmatterProblem, frontmatter_problem, parse_frontmatter, parse_frontmatter_flat
 from wiki_core.semantic_inventory import InventoryProblem, _opaque, build_semantic_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,7 +116,22 @@ def test_a_header_after_a_wrong_opening_is_not_a_page_without_header(opening, li
     assert frontmatter_problem(opening + page("example")[4:]) == FrontmatterProblem(line, OPENING)
 
 
+CLOSING = "the closing --- must be a whole line, without a space or any other text after it"
+
+
+@pytest.mark.parametrize("closing", ["--- ", "---\t", "---\u00a0", "----", "--- draft", "---draft"])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_a_header_closed_by_more_than_the_mark_has_a_problem(closing, newline):
+    """One reader of the kit ended the header there, and the other read none or went on over the body."""
+    text = page("example").replace("\n---\n", f"\n{closing}\n", 1).replace("\n", newline)
+    assert parse_frontmatter(text)[0]["page_id"] == "example"
+    assert parse_frontmatter_flat(text) == {}
+    assert frontmatter_problem(text) == FrontmatterProblem(8, CLOSING)
+    assert frontmatter_problem(f"---{newline}page_id: example{newline}{closing}") == FrontmatterProblem(3, CLOSING)
+
+
 @pytest.mark.parametrize("text", [
+    "---\npage_id: example\n---", "---\r\npage_id: example\r\n---",
     "", "\n\n", "\ufeffBody only\n", "\n--- draft\n", "----\n\nBody\n", "\nBody\n\n---\n",
     "Body only\n", "---\n---\n\nBody\n", "---\n# only a comment\n---\n", page("example"),
     "---\npage_id: example\nsummary: |\n  a: b: c\n---\n", "---\na: &x [1]\nb: *x\nc: &l [*l]\n---\n",
@@ -165,11 +180,13 @@ def test_the_audit_reports_a_header_that_no_reader_finds(wiki):
         "memories/blank.md": "\n---\n" + header,
         "memories/mark.md": "\ufeff---\n" + header,
         "memories/space.md": "--- \n" + header,
+        "memories/closed.md": page("closed").replace("\n---\n", "\n--- \n", 1),
         "memories/without.md": "Synthetic body.\n\n---\n",
         "docs/ruler.md": "\n--- \n\nA text under a ruler\n",
     })
-    assert wiki.errors("page_headers") == [f"memories/{name}: invalid YAML header: {OPENING}"
-                                           for name in ("blank.md:2", "mark.md:1", "space.md:1")]
+    assert wiki.errors("page_headers") == [
+        f"memories/{name}: invalid YAML header: {reason}" for name, reason in (
+            ("blank.md:2", OPENING), ("closed.md:8", CLOSING), ("mark.md:1", OPENING), ("space.md:1", OPENING))]
     assert PRIVATE not in wiki.output + wiki.error_stream
 
 

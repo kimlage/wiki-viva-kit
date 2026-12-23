@@ -278,6 +278,11 @@ def frontmatter_problem(source: str | Path, *, template: bool = False) -> Frontm
                 "the opening --- must be the whole first line, without a space, a blank line "
                 "or an invisible byte order mark around it")
         return None
+    if match.group().endswith("---") and match.end() < len(text):
+        # The other reader does not stop there: it finds no header, or takes the body for one.
+        return FrontmatterProblem(
+            len(_LINE_BREAK_RE.findall(match.group())) + 1,
+            "the closing --- must be a whole line, without a space or any other text after it")
     block = match.group(1)
     if template:
         block = _PLACEHOLDER_RE.sub(lambda found: "x" * len(found.group()), block)
