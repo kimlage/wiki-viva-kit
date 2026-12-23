@@ -14,11 +14,13 @@ from pathlib import Path
 import pytest
 
 import scripts.wiki_audit as audit
+from wiki_core.markdown_link_roles import declare_link_role
 
 COPIED = ("The synthetic greenhouse opens its north gate at seven, closes it at noon and\n"
           "keeps the watering plan of the season pinned next to the door, so that every\n"
           "volunteer can read it before starting.")
 OTHER = COPIED.replace("greenhouse", "workshop").replace("watering", "cleaning")
+WAY_OUT = "keep it in one and link to it from the others"
 
 
 def git(root: Path, *args: str) -> str:
@@ -78,7 +80,7 @@ def test_a_paragraph_copied_into_several_contexts_is_refused(wiki, state):
         git(wiki.path, "commit", "-qm", "synthetic proposal")
     assert wiki.errors() == [
         "memories/a/page.md:12: this paragraph is now in 3 pages (also memories/b/page.md, memories/new/page.md); "
-        "keep it in one and link to it from the others"]
+        + WAY_OUT]
 
 
 def test_two_pages_are_left_to_the_quality_report(wiki):
@@ -96,7 +98,7 @@ def test_text_that_was_already_repeated_is_not_an_error_of_the_proposal(wiki):
     wiki.write(copies("d"))
     assert wiki.errors() == [
         "memories/d/page.md:12: this paragraph is now in 4 pages (also memories/a/page.md, memories/b/page.md, "
-        "memories/c/page.md); keep it in one and link to it from the others"]
+        "memories/c/page.md); " + WAY_OUT]
 
 
 def test_a_moved_or_renamed_page_does_not_copy(wiki):
@@ -144,7 +146,7 @@ def test_a_copy_beside_a_correction_is_still_refused(wiki):
     wiki.write(copies("a", "b", "c", "d", body=corrected))
     assert wiki.errors() == [
         "memories/d/page.md:12: this paragraph is now in 4 pages (also memories/a/page.md, memories/b/page.md, "
-        "memories/c/page.md); keep it in one and link to it from the others"]
+        "memories/c/page.md); " + WAY_OUT]
     new = ("Every volunteer signs the paper list at the entrance, takes one pair of clean gloves and leaves the\n"
            "phone in the wooden box until the end of the shift.")
     wiki.write({**copies("a", "b", "c", body=f"{corrected}\n\n{new}"), "memories/d/page.md": page("d")})
@@ -171,11 +173,36 @@ def test_what_may_repeat_is_not_accused(wiki):
     short = "A short synthetic sentence."
     wiki.write({f"memories/{name}/page.md": page(name, f"{table}\n{code}\n\n{short}") for name in "abcd"})
     assert wiki.errors() == []
+    tilde = f"~~~text\n{COPIED}\n\n```\n{COPIED}\n~~~~"
+    legend = f"The beds of the season:\n{table}"
+    bare = "Bed | What to do\n:--- | ---:\nNorth | " + COPIED.replace("\n", " ")
+    wiki.write({f"memories/{name}/page.md": page(name, f"{tilde}\n\n{legend}\n{bare}") for name in "abcd"})
+    assert wiki.errors() == []
     exempt = "quality_exempt:\n- repetition"
     wiki.write({f"memories/{name}/page.md": page(name, COPIED, *([exempt] if name in "ab" else [])) for name in "abcd"})
     assert wiki.errors() == []
     wiki.write({f"memories/system/ingestion/events/{name}.md": page(name, COPIED) for name in ("one", "two", "three")})
     assert wiki.errors() == []
+
+
+def test_the_text_around_a_block_that_may_repeat_is_still_compared(wiki):
+    wiki.approve({})
+    wiki.write(copies("a", "b", "c", body=f"~~~\n{OTHER}\n~~~\n{COPIED}\n| Bed | Row |\n| --- | --- |\n| 1 | 2 |"))
+    assert [error.split(" (")[0] for error in wiki.errors()] == ["memories/a/page.md:17: this paragraph is now in 3 pages"]
+
+
+def test_a_comment_that_nobody_sees_is_not_text(wiki):
+    """The mark of the role of a link has more letters than the link."""
+    link = declare_link_role("[The garden](../garden.md)", "navigation")
+    hidden = f"<!-- {COPIED}\n\n{COPIED} -->"
+    assert len(link) > 120
+    wiki.approve({})
+    wiki.write({f"memories/{name}/page.md": page(name, f"{link}\n\n{hidden}") for name in "abcd"})
+    assert wiki.errors() == []
+    # A comment does not hide the copy of the text that is around it, nor its line.
+    wiki.write({f"memories/{name}/page.md": page(name, f"{hidden}\n<!-- {name} -->\n{COPIED} <!-- {name} -->")
+                for name in "abc"})
+    assert [error.split(" (")[0] for error in wiki.errors()] == ["memories/a/page.md:18: this paragraph is now in 3 pages"]
 
 
 def test_a_wiki_without_an_approved_version_has_nothing_to_compare(wiki):

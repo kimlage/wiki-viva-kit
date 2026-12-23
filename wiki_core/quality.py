@@ -5,7 +5,7 @@ import os
 import re
 import stat
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,10 @@ MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n?", re.DOTALL)
 CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 PARAGRAPH_RE = re.compile(r"(?:^[^\n]*\S[^\n]*(?:\n|\Z))+", re.MULTILINE)
+# What is not the text of a paragraph: a comment, which nobody sees on the page, and a block of code.
+NOT_PROSE_RE = re.compile(
+    r"<!--.*?-->|```.*?```|^[ \t]*(?P<fence>~{3,})[^\n]*\n.*?^[ \t]*(?P=fence)~*[ \t]*$", re.DOTALL | re.MULTILINE)
+TABLE_RULE_RE = re.compile(r"(?=.*-)(?=.*\|)[|:\-\s]+")
 
 NAV_EXEMPT_TYPES = DEFAULT_ORPHAN_EXEMPT_TYPES | {"ingestion_event"}
 QUALITY_EXEMPT_ALL = "all"
@@ -90,17 +94,23 @@ def normalize_repeated_block(text: str) -> str:
 
 
 def repeated_blocks_for_page(body: str) -> set[str]:
-    blocks: set[str] = set()
-    for raw in re.split(r"\n\s*\n", strip_code_fences(body)):
-        normalized = _repeatable_block(raw)
-        if normalized:
-            blocks.add(normalized)
-    return blocks
+    return {block for _line, block in _paragraphs(body)}
+
+
+def _paragraphs(body: str) -> Iterator[tuple[int, str]]:
+    """Each paragraph that may be a copy, as it is compared, and its line in ``body``."""
+    prose = NOT_PROSE_RE.sub(lambda found: "\n" * found.group().count("\n"), body)
+    for found in PARAGRAPH_RE.finditer(prose):
+        block = _repeatable_block(found.group())
+        if block:
+            yield prose.count("\n", 0, found.start()) + 1, block
 
 
 def _repeatable_block(raw: str) -> str:
     """A paragraph as it is compared, or nothing when it is a heading, a table or short."""
-    block = " ".join(line.strip() for line in raw.splitlines() if line.strip())
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    rule = next((number for number, line in enumerate(lines) if TABLE_RULE_RE.fullmatch(line)), 0)
+    block = " ".join(lines[:rule - 1] if rule else lines)  # A table may have its caption on the line above it.
     if not block or block.startswith("#") or block.startswith("|"):
         return ""
     normalized = normalize_repeated_block(block)
@@ -150,8 +160,9 @@ def copied_paragraphs(
         if len(rels) - (len(receivers) - len(copies)) > earlier:
             page = copies[0]
             text = read(page)
-            line = next((text.count("\n", 0, found.start()) + 1 for found in PARAGRAPH_RE.finditer(text)
-                         if _repeatable_block(found.group()) == block), 1)
+            body = strip_frontmatter(text)
+            header = text.count("\n") - body.count("\n")
+            line = next((header + line for line, found in _paragraphs(body) if found == block), 1)
             answers.append((page, line, rels))
     return sorted(answers)
 
