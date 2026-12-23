@@ -87,11 +87,14 @@ which the sync does not change; see [Today](docs/references/guides/today.md#adop
 Every wiki that syncs lists `wiki_today.py` and `wiki_desk.py` in its page of
 commands, because the audit fails on a command that is not there.
 
-In a copy without the commit where the change left the main branch, `log_changed` and
-`repeated_text` of `wiki_audit.py --check` now stop, where they used to find nothing.
-Ask for the whole history, such as `fetch-depth: 0` in `actions/checkout`. The audit
-may also name a page that a field cites by its path and that no longer exists:
-correct the path, or take it out of the field.
+In a copy that has the main branch and not the commit where the change left it,
+`log_changed` and `repeated_text` of `wiki_audit.py --check` now stop, where they used
+to find nothing. In a copy without any main branch, such as the usual checkout of a pull
+request, the audit still compares nothing and passes, and only `wiki_check.py` stops. Ask
+for the whole history in both, such as `fetch-depth: 0` in `actions/checkout`. The audit
+may also name a page that a field cites by its path and that no longer exists: correct
+the path, or take it out of the field. `wiki_check.py` names an event that has only
+`source_id`: confirm its source and put the page of the source in `source_refs`.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

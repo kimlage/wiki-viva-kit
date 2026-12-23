@@ -43,8 +43,10 @@ older pages. They stop, and the command fails; the others work.
 
 In a wiki with 500 pages or more, the checks that take longest run in one or two copies
 of the process while the others go on, if the computer has processors for that. The
-answer is the same. Where a process cannot be copied, as on Windows, one check runs
-after the other and the command takes longer.
+answer is the same. The copies take memory while they run: in a wiki of some thousands
+of pages, about 500 MB for the two, beside 190 MB of the first process. If only that one
+is killed, they finish their part, find nobody to answer and end. Where a process cannot
+be copied, as on Windows, one check runs after the other and the command takes longer.
 
 ## What it checks
 
@@ -109,9 +111,9 @@ of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` an
 
 - `related_pages`, `source_refs`, `moc_parent`, `consolidated_into`, `collection_refs`,
   `participants`, `previous_refs`, `proposal_ids`, and in an action also `blocked_by`,
-  `owner_ref` and the evidence, have to name a page. In a wiki without impact
-  freshness, a file or folder of the repository, an address and a local cache are
-  accepted too.
+  `owner_ref` and the evidence, always have to name a page of the memory.
+  `wiki_audit.py` accepts more in a wiki without impact freshness: also a file or
+  folder of the repository, an address and a local cache.
 - In the folders of the ontology, such as `claims`, `sources` or `decisions`, the
   fields `owner`, `roles`, `responsibilities`, `related_holons`, `claims`, `decisions`,
   `actions`, `supersedes`, `superseded_by` and `conflicts_with` have to name the

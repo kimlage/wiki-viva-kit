@@ -450,7 +450,7 @@ def _git_diff(args: list[str]) -> str:
     """``run_git`` for a comparison whose failure is not an empty answer."""
     result = subprocess.run(["git", *args], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     if result.returncode:
-        raise AuditPathBoundaryError("git diff could not read the audit base")
+        raise AuditPathBoundaryError("git diff could not read the audit base; it takes a copy with the whole history")
     return result.stdout
 
 

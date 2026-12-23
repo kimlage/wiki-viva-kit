@@ -1257,6 +1257,19 @@ def test_a_copy_without_the_history_is_not_a_change_that_touches_nothing(wiki, t
     assert copy.check(*filter(None, [option]))["complete"]
 
 
+def test_the_audit_stops_in_a_copy_that_has_the_main_branch_without_the_common_commit(wiki, tmp_path, monkeypatch, capsys):
+    """Without any main branch, as in the usual copy of a pull request, only the new check says what is missing."""
+    wiki.add(GARDEN + "beds.md", "\nOne more line.\n")
+    copy = _copy_without_history(wiki, tmp_path / "copy", monkeypatch)
+    for name in ("log_changed", "repeated_text"):
+        assert copy.old(audit, "--check", "--only", name) == 1
+        assert f"check {name} stopped: " in (told := capsys.readouterr().out) and "the whole history" in told
+    git(copy.path, "update-ref", "-d", "refs/remotes/origin/main")
+    for name in ("log_changed", "repeated_text"):
+        assert copy.old(audit, "--check", "--only", name) == 0
+    assert _stopped(copy.check()).keys() == set(COMPARED)
+
+
 def test_an_open_action_that_disappeared_is_not_hidden_by_a_copy_without_the_history(wiki, tmp_path, monkeypatch):
     MISTAKES["an open action that disappeared"].plant(wiki)
     wiki.add("memories/system/log.md", TOLD)
