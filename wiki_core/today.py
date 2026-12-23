@@ -795,7 +795,7 @@ class _Today:
         if entry.item:
             deadline = entry.item.deadline
             dates += [entry.item.resolve_text, str(deadline.opens), *(moment.iso() for moment in deadline.moments)]
-            dates += [] if deadline.moments else [deadline.raw]
+            dates += [deadline.note, deadline.approximate] if deadline.moments else [deadline.raw]
         asked = [entry.title, text, card.question, card.why, card.recommendation, *map(astuple, card.answers), *dates]
         return item_mark(asked, [record.raw for record in entry.history if record.raw not in self.own_answers])
 

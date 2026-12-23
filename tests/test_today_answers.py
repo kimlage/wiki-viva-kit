@@ -281,6 +281,7 @@ def test_the_mark_changes_with_what_is_asked_and_not_with_its_place(wiki: Wiki) 
     for other in (
         mark("  - **Question:** White or blue?"), mark(question, title="Paint it"), mark(question, when="2026-03-21"),
         mark(question, when=""), mark(question, more="Two rooms."), mark(question, "  - **I would:** white"),
+        mark(question, when="2026-03-20 (Lisbon time)"), mark(question, when="2026-03-20 (inference)"),
         mark(question, "  - **Answers:**", "    - **White.** I buy it."),
     ):
         assert other.split("-")[0] != content
@@ -351,7 +352,6 @@ def test_the_answers_in_every_language(tmp_path: Path, language: str) -> None:
     assert problems(done) == [] and done["to_handle"] == [] and done["items"][0]["history"][1]["at"] == "2026-03-18T07:00"
 
 
-def test_the_command_lists_the_answers(wiki: Wiki, capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_an_answer_that_could_not_be_read_is_not_left_out_in_silence(tmp_path: Path, language: str) -> None:
     wiki = Wiki(tmp_path, language)
@@ -376,6 +376,7 @@ def test_a_list_that_is_not_there_is_said_with_the_answers(wiki: Wiki) -> None:
     assert "1 answered item is waiting" in text and "Part of a list could not be read" in text and "requests.md:9`" in text
 
 
+def test_the_command_lists_the_answers(wiki: Wiki, capsys: pytest.CaptureFixture[str]) -> None:
     answers_wiki(wiki)
     code, out, _err = run(wiki, capsys, "--answers")
     assert code == 0 and out.startswith("**This does not authorize") and "`violin`" in out
