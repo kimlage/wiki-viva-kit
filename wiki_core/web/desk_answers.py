@@ -410,7 +410,7 @@ class Answers:
     def _go_on(self, entries: dict[str, Entry]) -> None:
         """Whatever the person does is a reason to try again, even after a problem that stopped it."""
         self._save(entries)
-        self._not_before = 0.0
+        self.problem, self._not_before = None, 0.0
         self._bell.notify_all()
 
     def status(self) -> dict[str, Any]:

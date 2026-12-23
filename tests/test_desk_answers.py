@@ -372,7 +372,7 @@ def test_a_protected_branch_stops_and_explains(place: Place) -> None:
         assert answers.status()["problem"]["code"] == "protected"
         place.protect(False)
         answers.retry()
-        assert answers._due() <= time.time()
+        assert answers._due() <= time.time() and answers.status()["problem"] is None  # until this try fails too
         answers.attempt(answers.send)
         assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
         assert place.page().count(read_answer_line(place)) == 1 and git(place.remote, "log", "--format=%B").count(key) == 1
