@@ -38,6 +38,7 @@ from wiki_core.traversal import wiki_markdown_files
 from wiki_core.llm.context_pass import read_matching_result
 from wiki_core.config import WikiConfig, config_from_mapping, load_config
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
 
@@ -45,7 +46,7 @@ class _LocalReads:
     """Legacy reader; the guarded path supplies an admitted reader instead."""
 
     def exists(self, path): return path.exists()
-    def read_text(self, path, *, errors='strict'): return path.read_text(encoding='utf-8', errors=errors)
+    def read_text(self, path, *, errors='strict'): return read_page_text(path, errors=errors)
     def glob(self, path, pattern): return sorted(path.glob(pattern))
     def markdown(self, path, root): return sorted(wiki_markdown_files(path, wiki_root=root))
 

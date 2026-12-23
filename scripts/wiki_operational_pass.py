@@ -24,10 +24,10 @@ from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
 
-def _recorded_date(path: Path, fallback: str) -> str:
+def _recorded_date(path: Path, root: Path, fallback: str) -> str:
     if not path.exists():
         return fallback
-    page = read_markdown_page(path, ROOT, "system")
+    page = read_markdown_page(path, root, "system")
     return page.updated_at or fallback
 
 
@@ -38,7 +38,7 @@ def page_problem(root: Path, config: WikiConfig, *, date: str, contexts: tuple[s
     target = root / target_path if target_path is not None else paths.operational_pass_page
     if not target.exists():
         return f"{paths.rel(target)}: missing (run wiki_operational_pass.py --write)"
-    expected = build_operational_pass_page(root, config, updated_at=_recorded_date(target, date),
+    expected = build_operational_pass_page(root, config, updated_at=_recorded_date(target, root, date),
                                            contexts=contexts, target_path=target_path)
     if expected != read_page_text(target):
         return f"{paths.rel(target)}: operational pass out of date; run wiki_operational_pass.py --write"

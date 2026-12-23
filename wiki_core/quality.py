@@ -123,6 +123,13 @@ def _repeatable_block(raw: str) -> str:
     return normalized if len(normalized) >= 120 else ""
 
 
+def paragraph_line(text: str, start: str) -> int:
+    """The line of the first paragraph that, as it is compared, starts like this."""
+    body = strip_frontmatter(text)
+    header = text.count("\n") - body.count("\n")
+    return next((header + line for line, block in _paragraphs(body) if block.startswith(start)), 1)
+
+
 def copied_paragraphs(
     paths: WikiPaths, pages: Iterable[str], read: Callable[[str], str],
     previous: Mapping[str, str | None], *, min_pages: int,
@@ -171,11 +178,7 @@ def copied_paragraphs(
         copies = [rel for rel in receivers if not _mostly_from(block, before[rel] - after[rel])]
         if len(rels) - (len(receivers) - len(copies)) > earlier:
             page = copies[0]
-            text = read(page)
-            body = strip_frontmatter(text)
-            header = text.count("\n") - body.count("\n")
-            line = next((header + line for line, found in _paragraphs(body) if found == block), 1)
-            answers.append((page, line, rels))
+            answers.append((page, paragraph_line(read(page), block), rels))
     return sorted(answers)
 
 

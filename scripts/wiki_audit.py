@@ -1133,6 +1133,29 @@ def tracked_files() -> list[str]:
     return [rel for rel in _audit_git_inventory() if (ROOT / rel).exists()]
 
 
+# The files that the checks of one page at a time look at, or None for all.
+_judged_paths: ContextVar[frozenset[str] | None] = ContextVar('wiki_audit_judged_paths', default=None)
+
+
+@contextmanager
+def judging_only(paths: Iterable[str] | None) -> Iterator[None]:
+    """Limit the checks that judge each file by itself to these files.
+
+    A check that compares pages, or follows what leads from one to another,
+    still sees every page: a change may break what it did not touch.
+    """
+    token = _judged_paths.set(None if paths is None else frozenset(paths))
+    try:
+        yield
+    finally:
+        _judged_paths.reset(token)
+
+
+def _judged(files: list[str]) -> list[str]:
+    only = _judged_paths.get()
+    return files if only is None else [rel for rel in files if rel in only]
+
+
 def audit_nested_repository_boundary(errors: list[str]) -> None:
     """Reject selected working-tree paths crossing a boundary before body reads."""
     try:
@@ -1418,7 +1441,7 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     memory = memory_prefix(config)
     exempt = ("tests/", *(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root")))
     today = dt.date.today()
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if rel.startswith(exempt):
             continue
         text = _audit_read_text(ROOT / rel, errors="replace")
@@ -1456,7 +1479,7 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
             pointer_diagnostics = [f"{pointer_rel}: invalid queue path"]
         errors.extend(pointer_diagnostics)
         pointer_valid = not pointer_diagnostics
-    for rel in sorted(pages):
+    for rel in _judged(sorted(pages)):
         path = ROOT / rel
         try:
             nested = is_in_nested_git(path, wiki_root=ROOT)
@@ -1999,7 +2022,7 @@ def audit_secrets(errors: list[str], config: WikiConfig) -> None:
     """Credentials/secrets can never be versioned (absolute block, any file)."""
     if not config.audit.get("forbid_access_secrets", True):
         return
-    for rel in _scannable_text_files():
+    for rel in _judged(_scannable_text_files()):
         for finding in scan_file(_guard_audit_path(ROOT / rel)):
             if finding.category == "secret":
                 errors.append(f"{rel}:{finding.line}: possible {finding.kind} secret ({finding.excerpt})")
@@ -2203,7 +2226,7 @@ def audit_pii(errors: list[str], warnings: list[str], config: WikiConfig, public
     PUBLIC BOUNDARY: public/public_candidate page or export (`--public-export`). Access
     secrets are handled separately (audit_secrets), with an absolute block everywhere."""
     prefix = memory_prefix(config)
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
         values, _ = parse_frontmatter(ROOT / rel)
@@ -2410,7 +2433,7 @@ def audit_entity_mention_links(
         r"(?<![\w-])(" + "|".join(re.escape(a) for a in sorted(alias_map, key=len, reverse=True)) + r")(?![\w-])",
         re.IGNORECASE,
     )
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
         text = _audit_read_text(ROOT / rel, errors="replace")
@@ -2716,7 +2739,7 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
 
     prefix = memory_prefix(config)
     used_types: set[str] = set()
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
         path = ROOT / rel
