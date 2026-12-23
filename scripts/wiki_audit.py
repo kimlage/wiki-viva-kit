@@ -432,9 +432,9 @@ def _audit_base_ref() -> str | None:
     return None
 
 
-# What changed pages were at the audit base, read together. ``None`` is a page
-# that the base does not have; a path that is not here is asked by itself.
-_base_page_bodies: ContextVar[Mapping[str, bytes | None]] = ContextVar(
+# What changed pages were at the audit base, or at another commit, read together.
+# ``None`` is a page that it does not have; what is not here is asked by itself.
+_base_page_bodies: ContextVar[Mapping[tuple[str, str], bytes | None]] = ContextVar(
     'wiki_audit_base_page_bodies', default=MappingProxyType({}))
 
 
@@ -445,7 +445,7 @@ def _is_plain_git_name(rel: str) -> bool:
 
 
 @contextmanager
-def _audit_base_batch(paths: Iterable[str]) -> Iterator[None]:
+def _audit_base_batch(paths: Iterable[str], base: str | None = None) -> Iterator[None]:
     """Prepare ``_text_at_audit_base`` for the changed pages with few processes.
 
     Each answer equals the one of the single commands. They still run for a name
@@ -458,16 +458,17 @@ def _audit_base_batch(paths: Iterable[str]) -> Iterator[None]:
         return subprocess.run(["git", *args], cwd=ROOT, input=input_bytes, check=True,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
-    base = _audit_base_ref()
+    base = base or _audit_base_ref()
     selected = [rel for rel in paths if _is_plain_git_name(rel)]
-    bodies: dict[str, bytes | None] = {}
+    bodies: dict[tuple[str, str], bytes | None] = {}
     if base and selected:
         try:
             if not read(["rev-parse", "--show-prefix"], None).strip():
                 blobs = git_tree_blobs(read(["ls-tree", "-r", "-z", base], None))
                 present = [rel for rel in selected if rel in blobs]
                 contents = list(read_git_blobs(read, [blobs[rel] for rel in present]))
-                bodies = {**dict.fromkeys(selected), **dict(zip(present, contents))}
+                texts = {**dict.fromkeys(selected), **dict(zip(present, contents))}
+                bodies = {(base, rel): text for rel, text in texts.items()}
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
     token = _base_page_bodies.set(bodies)
@@ -478,13 +479,13 @@ def _audit_base_batch(paths: Iterable[str]) -> Iterator[None]:
 
 
 @functools.lru_cache(maxsize=None)
-def _text_at_audit_base(rel: str) -> str | None:
-    base = _audit_base_ref()
+def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
+    base = base or _audit_base_ref()
     if not base:
         return None
     prepared = _base_page_bodies.get()
-    if rel in prepared:
-        raw = prepared[rel]
+    if (base, rel) in prepared:
+        raw = prepared[base, rel]
         return None if raw is None else raw.decode("utf-8")
     # Without -z, Git would quote a name with an accent and the page would look new.
     if rel not in run_git(["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
@@ -2929,8 +2930,10 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
     changed = {rel for rel in changed if rel.startswith(prefix) and rel.endswith(".md")}
     if not changed:
         return
-    with _audit_base_batch(changed):
-        previous = {rel: _text_at_audit_base(rel) for rel in changed}
+    # What the main branch took out after that is not a copy that the proposal made.
+    start = run_git(["merge-base", base, "HEAD"]) or base
+    with _audit_base_batch(changed, start):
+        previous = {rel: _text_at_audit_base(rel, start) for rel in changed}
     for rel, line, holders in copied_paragraphs(
         wiki_paths(config), [rel for rel in markdown_files() if rel.startswith(prefix)],
         lambda rel: _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace"),

@@ -246,6 +246,22 @@ def test_a_template_is_compared_as_the_page_received_it(wiki):
     assert len(wiki.errors()) == 2
 
 
+@pytest.mark.parametrize("change", ["took the copies out", "renamed a page"])
+def test_a_change_is_compared_with_the_version_it_started_from(wiki, change):
+    """The main branch goes on, and what it changed is not a copy that the proposal made."""
+    wiki.approve(copies("a", "b", "c", "d"))
+    git(wiki.path, "checkout", "-q", "main")
+    if change == "renamed a page":
+        git(wiki.path, "mv", "memories/a", "memories/moved")
+    else:
+        wiki.write({f"memories/{name}/page.md": page(name, f"Intro of {name}.") for name in "abc"})
+    git(wiki.path, "commit", "-qam", "synthetic change of the main branch")
+    git(wiki.path, "checkout", "-q", "proposal")
+    wiki.write({name: text.replace("Intro of", "Another intro of") for name, text in copies("a", "b", "c", "d").items()})
+    git(wiki.path, "commit", "-qam", "synthetic proposal")
+    assert wiki.errors() == []
+
+
 def test_a_wiki_without_an_approved_version_has_nothing_to_compare(wiki):
     git(wiki.path, "checkout", "-qb", "first-proposal")
     wiki.write({"wiki.config.yaml": "paths:\n  memory_root: memories\n", **copies("a", "b", "c")})
