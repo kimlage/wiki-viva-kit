@@ -7,7 +7,9 @@ python3 scripts/wiki_check.py --changed  # what changed since the main branch
 
 [wiki_check.py](../../../scripts/wiki_check.py) runs in one go what used to take
 a dozen commands. It opens each page once, writes nothing and prints one line for
-each problem, together by file, in the `language` of `wiki.config.yaml`:
+each problem, together by file, in the `language` of `wiki.config.yaml`. Only the words
+of the YAML reader and of the operating system stay in English, and the whole answer
+does when that file cannot be read:
 
 ```text
 memories/garden/beds.md:24 · the link leads to a file that does not exist: `seeds.md` · correct the path, or take the link out
