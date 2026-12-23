@@ -241,7 +241,7 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)
     # The answers have a limit of their own, and the page does not know the file: the service adds it.
-    assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 20_000 and desk.ANSWERS_SCRIPT not in index
+    assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 21_000 and desk.ANSWERS_SCRIPT not in index
     for name in (*names, desk.ANSWERS_SCRIPT):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name

@@ -141,6 +141,18 @@ class Desk:
         away = self.place.remote.with_name("away")
         away.rename(self.place.remote) if on else self.place.remote.rename(away)
 
+    def lose(self, on: bool) -> None:
+        """The connection falls while the answers go, and nobody says whether they arrived."""
+
+        def push(commit: str) -> bool:
+            raise desk_answers.GitProblem("offline", "the remote did not answer")
+
+        desk_answers.DOWNLOAD_SECONDS = 60  # as it is, because to read the page is a reason to try again
+        if on:
+            self.answers.clone.push = push
+        else:
+            del self.answers.clone.push
+
     def kept(self) -> str:
         """Everything that the desk has on the disk, and the approved branch."""
         kept = self.place.base / "state/answers.json"

@@ -110,7 +110,8 @@ branch and the index of whoever works in the wiki are never touched.
 - Without the network it waits longer each time. When the password of Git or the
   protection of the branch refuses it, it stops and says why.
 - A push may go in after its connection was lost. Its answer is looked for in the
-  branch before it is sent again or forgotten.
+  branch before it is sent again or forgotten. To undo one of those waits until the
+  branch has it or goes on without it, for ten minutes at most, and the page says so.
 - What looks like a password, a code or a key is refused before it reaches the disk.
   An ordinary sentence with one of these words and a number may be refused too.
 - An answer can be taken back until an agent handles it, with one more commit. When it
@@ -221,9 +222,10 @@ The other three return what `GET /answers.json` does:
 - `waiting` counts what is still on its way. While it is not zero, ask again every
   few seconds. When `commit` is not the one in `content` of `/today.json`, the list
   has something new.
-- `problem` is why the last try failed: `offline`, `busy`, `failed`, `credential`,
-  `protected` or `off`, with a `message` in English. `stopped` says that it waits for
-  the person to try again. It is `null` again when another try begins.
+- `problem` is why the last try failed: `offline`, `busy`, `late`, `failed`,
+  `credential`, `protected` or `off`, with a `message` in English. `late` is an answer that
+  was undone and may still arrive. `stopped` says that it waits for the person to try
+  again. It is `null` again when another try begins.
 - `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`,
   `no_git`, `no_remote`, `no_identity`, `other_desk`, `state` or `system`.
 

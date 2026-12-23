@@ -127,6 +127,7 @@ class Entry:
     with the ``problem``, until the owner puts it away. One that was answered again
     while it was being sent is ``replaced``. ``sent`` is when the remote was last
     offered the line, and it is 0 when the approved branch surely does not have it.
+    ``base`` is the commit under it then.
     """
 
     key: str
@@ -142,6 +143,7 @@ class Entry:
     queued: float
     state: str = "saved"
     sent: float = 0.0
+    base: str = ""
     problem: str | None = None
     in_wiki_at: str | None = None
 
@@ -502,16 +504,16 @@ class Answers:
                 others = only_answers(self.clone.path, f"{parent}..{commit}")[2]
                 if others:
                     raise GitProblem("failed", f"the commit would change more than answers: {', '.join(others)}")
-                if not self._offered(batch, True):
+                if not self._offered(batch, parent):
                     continue  # one of them was taken back meanwhile
                 try:
                     taken = self.clone.push(commit)
                 except GitProblem as problem:
                     if problem.code in STOPS:  # any other may have left the commit there
-                        self._offered(batch, False)
+                        self._offered(batch)
                     raise
                 if not taken:
-                    self._offered(batch, False)
+                    self._offered(batch)
                     continue
                 self._download()
             if not self.clone.has(commit):
@@ -523,7 +525,7 @@ class Answers:
         """What goes now, and the pages with it. What cannot go says why, and does not hold the others."""
         if not self._waiting(*TO_SEND):
             return [], {}
-        late, held = time.time() - LATE_SECONDS, False
+        held = False
         with self._reading:
             self._own_pages()
             self._index()
@@ -531,11 +533,12 @@ class Answers:
                 raise GitProblem("off", "answers are off in the approved branch")
             waiting = self._waiting(*TO_SEND)
             there = self.clone.recorded(entry.key for entry in waiting)
+            late = {entry.key for entry in waiting if self._may_arrive(entry)}
             with self._bell:
                 for entry in [self._entries[found.key] for found in waiting if found.key in self._entries]:
                     if there.get(entry.key) and entry.state in ("saved", "replaced"):
                         self._in_wiki(entry)
-                    elif entry.sent >= late:
+                    elif entry.key in late:
                         held = held or entry.state == "replaced"
                     elif entry.state == "replaced":
                         del self._entries[entry.key]
@@ -552,7 +555,7 @@ class Answers:
                     nowhere = why in ("absent", "gone")
                     if entry.state == "saved":
                         entry.state, entry.problem, entry.sent = "refused", why, 0.0  # the branch moved, so no push can bring it
-                    elif nowhere and entry.key not in there and entry.sent >= late:
+                    elif nowhere and entry.key not in there and entry.key in late:
                         held = True
                     elif why == "absent" or nowhere and not there.get(entry.key):
                         del self._entries[entry.key]
@@ -561,21 +564,29 @@ class Answers:
                 self._save()
         going = [entry for entry in waiting if entry.key not in refused]
         if held and not going:
-            raise GitProblem("offline", "an answer that was taken back may still arrive in the approved branch")
+            raise GitProblem("late", "an answer that was taken back may still arrive in the approved branch")
         return going, {path: text.encode("utf-8", "surrogateescape") for path, text in pages.items()}
 
-    def _offered(self, batch: list[Entry], sent: bool) -> bool:
-        """Note on the disk that the remote may have these answers, or that this time it surely did not take them.
+    def _may_arrive(self, entry: Entry) -> bool:
+        """Whether a push that did not say how it ended can still put this answer in the approved branch.
+
+        The remote takes a commit only while the branch is at the one under it. After the
+        branch went on from there, that push can do nothing.
+        """
+        return entry.sent >= time.time() - LATE_SECONDS and not (entry.base and self.clone.went_on(entry.base))
+
+    def _offered(self, batch: list[Entry], base: str = "") -> bool:
+        """Note on the disk that the remote may have these answers on top of ``base``, or that it surely did not take them.
 
         ``False``: they are others now.
         """
         with self._bell:
             now = [self._entries.get(entry.key) for entry in batch]
-            if sent and any(entry is None or entry.state != old.state for entry, old in zip(now, batch)):
+            if base and any(entry is None or entry.state != old.state for entry, old in zip(now, batch)):
                 return False
             for entry, old in zip(now, batch):
                 if entry and old.state == "saved":
-                    entry.sent = time.time() if sent else old.sent
+                    entry.sent, entry.base = (time.time(), base) if base else (old.sent, old.base)
             self._save()
             return True
 
@@ -623,7 +634,7 @@ class Answers:
         with self._bell:
             self._asked = False
             if problem:
-                self._failures += 1
+                self._failures = 1 if problem.code == "late" else self._failures + 1  # the remote answers, so it is asked soon
                 pause = min(LONGEST_PAUSE_SECONDS, 15 * 2 ** self._failures)
                 self._not_before = float("inf") if problem.code in STOPS else time.time() + pause
                 self.problem = problem

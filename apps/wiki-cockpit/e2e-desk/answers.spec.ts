@@ -318,6 +318,22 @@ for (const [what, why, title] of [
   });
 }
 
+test("an undo that waits for a lost try says so, and ends when the wiki goes on", async ({ page, wiki }) => {
+  await wiki.open();
+  await wiki.tell("lose", true);
+  await first(page).click();
+  await expect(news(page).locator("b")).toHaveText("The wiki did not answer. I will try again by myself.");
+  await wiki.tell("lose", false);
+  await undo(page).click();
+  await expect(news(page).locator("b")).toHaveText("The last try may still arrive. I will look again by myself.");
+  await expect(note(page)).toHaveText("Undone here. The wiki may still have it.");
+  await wiki.tell("replace", "Sell it or give it away?", "A museum asks for it.");
+  await news(page).locator('[data-do="retry"]').click();
+  await expect(news(page)).toHaveCount(0);
+  await expect(note(page)).toHaveText("Undone. The item is back.");
+  expect(await wiki.tell("kept")).not.toContain("**Answered:**");
+});
+
 test("an answer is undone also when an agent gave its item another code", async ({ page, wiki }) => {
   const before: string = await wiki.tell("page");
   await wiki.open();

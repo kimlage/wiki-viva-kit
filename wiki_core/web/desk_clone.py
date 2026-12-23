@@ -200,6 +200,10 @@ class Clone:
             return False
         return True
 
+    def went_on(self, commit: str) -> bool:
+        """Whether the approved branch, as it was last downloaded, has more commits after this one."""
+        return self.has(commit) and self._git("rev-parse", self.ref) != commit
+
     def recorded(self, keys: Iterable[str]) -> dict[str, bool]:
         """What the commits of the approved branch did with these answers: ``True`` put it there, ``False`` took it out."""
         wanted = set(keys)

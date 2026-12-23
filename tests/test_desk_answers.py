@@ -521,9 +521,11 @@ def test_a_push_that_outlives_the_desk(place: Place, monkeypatch: pytest.MonkeyP
         if then == "undo":
             answers.undo({"key": key})
             answers.attempt(answers.send)
-            # Nobody knows yet whether it will arrive, so it is not forgotten.
-            assert rows(answers) == {"paid-plan": ("undoing", None)} and answers.status()["problem"]["code"] == "offline"
-            assert answers._due() > time.time()
+            # Nobody knows yet whether it will arrive, so it is not forgotten. The wiki did answer, and is asked again soon.
+            for _ in range(3):
+                assert rows(answers) == {"paid-plan": ("undoing", None)} and answers.status()["problem"]["code"] == "late"
+                assert 0 < answers._not_before - time.time() <= 30
+                answers.attempt(answers.send)
         elif then:
             ask(answers, label="Keep")
         if arrives:
@@ -536,6 +538,59 @@ def test_a_push_that_outlives_the_desk(place: Place, monkeypatch: pytest.MonkeyP
         labels = [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())]
         assert labels == {"": ["Cancel"], "undo": [], "answer again": ["Cancel", "Keep"][not arrives:]}[then]
         assert answers.status()["problem"] is None and set(rows(answers).values()) <= {("in_wiki", None)}
+
+
+@pytest.mark.parametrize("then", ["undo", "answer again"])
+@pytest.mark.parametrize("who", ["an agent", "another answer"])
+def test_a_push_cannot_arrive_once_the_branch_went_on_without_it(
+    place: Place, monkeypatch: pytest.MonkeyPatch, then: str, who: str
+) -> None:
+    def lost(commit: str) -> bool:
+        pushed.append(commit)
+        raise GitProblem("offline", "nobody knows")
+
+    pushed: list[str] = []
+    with place.desk() as answers:
+        key = ask(answers)
+        with monkeypatch.context() as network:
+            network.setattr(answers.clone, "push", lost)
+            answers.attempt(answers.send)
+        if then == "undo":
+            answers.undo({"key": key})
+        else:
+            ask(answers, label="Keep")
+        if who == "an agent":
+            place.push({"notes.md": "more\n"})
+        else:
+            ask(answers, "old-lamp")
+            answers.attempt(answers.send)
+        answers.attempt(answers.send)
+        # What was taken back is not held any longer, and the page has nothing left to say about it.
+        assert answers.status()["problem"] is None and answers.status()["waiting"] == 0 and answers._due() == float("inf")
+        assert key not in answers._entries
+        late = subprocess.run(["git", "push", "--quiet", str(place.remote), f"{pushed[0]}:refs/heads/main"],
+                              cwd=place.base / "state/wiki.git", capture_output=True)
+        assert late.returncode != 0
+        answers._download()
+        labels = {read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())}
+        assert "Cancel" not in {row["label"] for row in answers.status()["answers"] if row["code"] == "paid-plan"}
+        assert labels == ({"Keep"} if then == "answer again" else set()) | ({"Cancel"} if who == "another answer" else set())
+
+
+def test_a_branch_that_went_back_does_not_say_that_a_push_is_lost(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    def lost(commit: str) -> bool:
+        raise GitProblem("offline", "nobody knows")
+
+    first = place.head()
+    place.push({"notes.md": "more\n"})
+    with place.desk() as answers:
+        key = ask(answers)
+        monkeypatch.setattr(answers.clone, "push", lost)
+        answers.attempt(answers.send)
+        answers.undo({"key": key})
+        git(place.remote, "update-ref", "refs/heads/main", first)  # whoever did it may put it forward again
+        answers.attempt(answers.send)
+        assert rows(answers) == {"paid-plan": ("undoing", None)} and answers.status()["problem"]["code"] == "late"
 
 
 @pytest.mark.parametrize("then", ["", "undo", "answer again"])
