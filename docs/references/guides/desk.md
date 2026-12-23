@@ -32,8 +32,8 @@ it, with what an agent did about it and the day the item comes back.
 An item without a complete card shows its whole text and what is still to
 prepare. The page never writes a recommendation that is not in the wiki.
 
-With `today.answers: true` in the approved branch the service also
-[records answers](#recording-answers). The page does not use that yet.
+With `today.answers: true` in the approved branch the page also
+[records answers](#recording-answers).
 
 ## What is on the page
 
@@ -59,10 +59,10 @@ With `today.answers: true` in the approved branch the service also
 | Key | What it does |
 |---|---|
 | `←` `→` or `J` `K` | Previous and next item |
-| `1` to `9` | Copy that answer |
+| `1` to `9` | Choose that answer |
 | `O` | Open the main link, or copy an address that a browser cannot open |
 | `/` | Search |
-| `Z` | Remove the last mark |
+| `Z` | Undo the answer just given, or remove the last mark |
 | `Esc` | Go back |
 
 ## Which pages it reads
@@ -108,6 +108,32 @@ branch and the index of whoever works in the wiki are never touched.
   protection of the branch refuses it, it stops and says why.
 - What looks like a password, a code or a key is refused before it reaches the disk.
 - An answer can be taken back until an agent handles it, with one more commit.
+
+### What the owner sees
+
+| When | What the page says |
+|---|---|
+| The answer is given | The item leaves the front. «Saved on this Mac. It goes to the wiki in a moment.», with **Undo** |
+| It is in the approved branch | «In the wiki at 07:12. Waiting for an agent.», with **Undo** until an agent handles it |
+| It could not be sent | The reason, with the text kept, **Try again** and **Copy** |
+| The item changed | «The item changed. Your answer did not go in.» One tap confirms it for the item as it is now |
+| It looks like a password or a code | It says so. The text stays in the field, and nowhere else |
+
+The top of the page counts the answers that are not in the wiki yet. **Answered**
+says how many wait for an agent, and **Copy request** copies them to paste in a
+conversation. «Do it for me» and an item that is only the page of an action are
+copied too, because an agent takes them from the conversation.
+
+Only a browser opened with `--open` can answer, for 90 days. Any other window says
+that it only reads, and copies. Keep a shortcut for it. On macOS, this makes one that
+opens with two clicks:
+
+```bash
+printf '#!/bin/sh\nexec /path/to/python3 /path/to/wiki/scripts/wiki_desk.py --open\n' > ~/Desktop/Desk.command
+chmod +x ~/Desktop/Desk.command
+```
+
+### What it needs
 
 The service needs macOS or Linux, a remote called `origin`, the `user.name` and
 `user.email` of Git, a way into the remote that asks nothing, and `--ref` with the
@@ -185,7 +211,7 @@ The other three return what `GET /answers.json` does:
   has something new.
 - `problem` is why the last try failed: `offline`, `busy`, `failed`, `credential`,
   `protected` or `off`, with a `message` in English. `stopped` says that it waits for
-  the person to try again.
+  the person to try again. It is `null` again when another try begins.
 - `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`,
   `no_git`, `no_remote`, `no_identity`, `other_desk`, `state` or `system`.
 

@@ -21,7 +21,8 @@
   `today.answers` is on. The answer is kept on the computer first, goes as one line
   in a commit made in a copy that only the service uses, and counts as recorded only
   when the branch is downloaded with it. Only a browser opened with
-  `wiki_desk.py --open` may answer. The page does not use it yet; see
+  `wiki_desk.py --open` may answer. The page says where each answer is, why one did
+  not go in, and undoes it with one tap; with answers off it does not change. See
   [Recording answers](docs/references/guides/desk.md#recording-answers).
 - Let `due_at` of an action carry an hour with its offset in the page contract,
   the cockpit snapshot and the page reader, and add the optional fields
