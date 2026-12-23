@@ -60,7 +60,7 @@ const CODE = /^#([\w-]{20,})$/.exec(location.hash)?.[1];
 if (CODE) history.replaceState(null, "", location.pathname);
 
 function withAnswers() {
-  const was = { header, queue, center, side, answers, record, notice, read, answer, unmark: DO.unmark }, KEY = "wiki-desk:session";
+  const was = { header, center, side, answers, record, notice, read, answer, unmark: DO.unmark }, KEY = "wiki-desk:session";
   // What the service said last, how often this page changed it, the answers that did not go in, and why the words of one stay in the field
   const A = { status: null, turn: 0, stuck: [], why: null, asked: "", size: 0, told: [] };
   let session = "", timer;
@@ -146,11 +146,6 @@ function withAnswers() {
     const why = closed(), n = all().filter(a => !/in_wiki|undoing/.test(a.state)).length;
     const html = why ? icon("lock") + esc(why) : n ? icon("turn") + esc(many("unsent", n)) : "";
     for (const el of $$(".lock")) if (el.told !== html) { el.innerHTML = el.told = html; el.title = ""; }
-  };
-  queue = () => {
-    was.queue();
-    // Answered is not snoozed
-    const due = $('#queue [data-do="all:answered"] span'); if (due) due.textContent = due.textContent.replace(t("snoozed"), t("answered"));
   };
   notice = () => {
     const n = S.notice, a = find(n.answer);

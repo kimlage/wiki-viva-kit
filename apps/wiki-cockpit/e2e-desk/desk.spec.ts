@@ -529,8 +529,8 @@ test("an answered item that is already due is announced", async ({ desk }) => {
   const page = await desk("/", (day) => {
     Object.assign(day.items.find((each: { code: string }) => each.code === "winter-coats").due, { date: "2026-03-18", bucket: "today", label: "today" });
   });
-  const alarm = page.locator("#queue .left-out", { hasText: "Snoozed" });
-  await expect(alarm).toHaveText("Snoozed, but due now: 1");
+  const alarm = page.locator("#queue .left-out", { hasText: "but due now" });
+  await expect(alarm).toHaveText("Answered, but due now: 1");
   await alarm.click();
   await expect(page.locator("#rows .row .hot")).toHaveText("Comes back Monday, April 6 · today");
 });
