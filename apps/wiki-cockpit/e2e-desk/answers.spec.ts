@@ -93,7 +93,7 @@ test("an answer is saved at once, and undone before it goes", async ({ page, wik
   await expect(page.locator("#card-title")).toHaveText("Keep the paid plan or go back to the free one?");
   await expect(stop(page, "paid-plan")).toHaveAttribute("aria-current", "step");
   await expect(state(page)).toHaveText("");
-  expect(await wiki.tell("kept")).not.toContain("**Cancel.**\n  - **Answered");
+  expect(await wiki.tell("kept")).not.toContain("**Answered:**");
   expect(await wiki.tell("page")).toBe(before);
 });
 
@@ -236,7 +236,7 @@ test("an item that left the list gives the text back", async ({ page, wiki }) =>
 const takeOut = async (page: Page, wiki: Wiki, code: string) => {
   const line = (await wiki.tell("page")).split("\n").find((each: string) => each.includes(`\`${code}\``));
   await wiki.tell("replace", `${line}\n`, "");
-  await expect.poll(async () => (await page.request.get(`${wiki.url}today.json`)).text()).not.toContain(`\`${code}\``);
+  await expect.poll(async () => (await (await page.request.get(`${wiki.url}today.json`)).json()).items.map((item: { code: string }) => item.code)).not.toContain(code);
   await comeBack(page, () => expect.poll(() => page.evaluate(`S.by.has('${code}')`), { timeout: 1000 }).toBe(false));
 };
 
@@ -565,7 +565,8 @@ test("an answer that the service took without saying so is found, and counts onc
   // This time the service takes it, and the page does not hear so
   await page.route("**/answers", async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
   await news(page).locator('[data-do^="resend:"]').click();
-  await expect(page.locator("#card .say .muted").first()).toHaveText(WAITING);
+  // The page asks again after ten seconds, and a busy computer may take longer to answer
+  await expect(page.locator("#card .say .muted").first()).toHaveText(WAITING, { timeout: 60_000 });
   await expect(news(page)).toHaveCount(0);
   await expect(state(page)).toHaveText("");
   expect(times(await wiki.tell("page"), "- **Answered:**")).toBe(1);
