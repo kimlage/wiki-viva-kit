@@ -317,9 +317,8 @@ def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: b
     started = time.monotonic()
     report = Report(changed_only=changed_only)
     # A text is read, interpreted and scanned once; nothing is remembered after the run.
-    with (page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(), detector_scan_cache(),
-          nested_git_boundary_cache()):
-        audit.forget_previous_run()
+    with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),
+          detector_scan_cache(), nested_git_boundary_cache()):
         _run(audit, report, public_export)
         report.pages = pages_read()
     report.seconds = time.monotonic() - started

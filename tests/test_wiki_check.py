@@ -767,3 +767,12 @@ def test_each_page_is_opened_once_and_nothing_is_kept_for_the_next_run(wiki, mon
     wiki.add("memories/system/log.md", TOLD)
     wiki.swap("memories/garden/beds.md", "title: Beds\n", "")
     assert [problem["code"] for problem in wiki.check()["errors"]] == ["field_missing"]
+
+
+@pytest.mark.parametrize("command", ["the new check", "the audit"])
+def test_the_audit_knows_no_file_of_a_wiki_after_the_run(wiki, command):
+    """Whoever asked the audit next, in the same process, got the files of this wiki."""
+    remembered = [value for value in vars(audit).values() if hasattr(value, "cache_info")]
+    assert len(remembered) > 5
+    assert wiki.check()["ok"] if command == "the new check" else wiki.old(audit, "--check") == 0
+    assert [function.__name__ for function in remembered if function.cache_info().currsize] == []
