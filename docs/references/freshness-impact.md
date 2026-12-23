@@ -66,6 +66,14 @@ freshness. Markdown citations between the same pages still transmit freshness:
 matching structural endpoints do not establish that a citation is navigation.
 No whole page type or domain is exempted.
 
+An ordinary link in an old entry of the log or of an ingestion event is a record of
+its day, and takes the role `review_record`: it does not carry a change of the cited
+page, or its end, to the entry. An entry is old when the page already had the line, word
+for word, in the base. A link that the change writes there still transmits freshness,
+and so do a role that the page declares for a use of today, such as
+`operational_prerequisite`, and the header of the event. The report lists in
+`old_entries` what these links cite and this change took away.
+
 An occurrence is navigation only when it repeats a locally declared structural
 or association target in a link-only, top-level list item immediately under a
 `Related`, `Relacionados`, `Navigation` or `Navegação` heading. The complete item,
