@@ -1930,8 +1930,10 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
 def audit_relations(errors: list[str], config: WikiConfig) -> None:
     catalog = page_catalog(errors, config)
     page_ids = set(catalog)
+    judged: set[tuple[str, str, str]] = set()
 
     def report_missing(rel: str, key: str, target: str, said: str = "references missing page_id") -> None:
+        judged.add((rel, key, target))
         shown = f"references {SECRET_REFERENCE}" if contains_secret_structure(target) else f"{said} `{target}`"
         if f"{rel}: {key} {shown}" not in errors:
             errors.append(f"{rel}: {key} {shown}")
@@ -1982,8 +1984,9 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
                     )
 
     # The fields above are read in the folders of the ontology. The relations
-    # that any other page declares are held to the same rule.
-    errors.extend(message for message in missing_reference_messages(ROOT, config) if message not in errors)
+    # that any other page declares are held to the same rule, and in the rest of
+    # the fields the path of a page that does not exist.
+    errors.extend(message for message in missing_reference_messages(ROOT, config, judged) if message not in errors)
 
 
 # Retired pre-wiki layout of this project family. `docs/memories/` is the

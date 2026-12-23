@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict, deque
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Container, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -341,18 +341,29 @@ def _repository_file(root: Path, page: str, ref: str) -> bool:
         return False  # Not a name that a file could have.
 
 
-def missing_reference_messages(root: Path, config: WikiConfig) -> list[str]:
+# The fields that may name a page. Most of them also take a person, a code, an
+# address or a sentence, so by itself a value that is no page says nothing.
+PAGE_FIELDS = (*FRONTMATTER_REF_FIELDS, "config_ref")
+
+
+def missing_reference_messages(root: Path, config: WikiConfig,
+                               judged: Container[tuple[str, str, str]] = frozenset()) -> list[str]:
     """References of the current pages that lead nowhere.
 
     ``authored_graph`` accepts only pages as targets, and only a wiki with impact
     freshness builds it. This answers for every wiki, so here a file or folder of
     the repository, an address and a path outside it also count as found, and so
     does a local cache, which Git does not carry.
+
+    A field that is not one of its relations is judged only where the value is
+    written as the path of a page of the memory. ``judged`` has what the caller
+    already read of those fields, as page, field and value.
     """
     pages = _authored_pages(root, config)
     _unique_by_id, by_path, _duplicates = _page_indexes(pages)
     _relations, problems = _expected_relations(pages, {page.page_id: page for page in pages}, by_path, {})
     caches = tuple(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root"))
+    memory = str(config.paths["memory_root"]).rstrip("/") + "/"
 
     def leads_nowhere(problem: InventoryProblem) -> bool:
         if problem.kind != "unresolved_relation":
@@ -361,7 +372,18 @@ def missing_reference_messages(root: Path, config: WikiConfig) -> list[str]:
         return not (ref.startswith(("/", *caches)) or "://" in ref
                     or _repository_file(root, "", ref) or _repository_file(root, problem.pages[0], ref))
 
-    return relation_problem_messages(root, pages, filter(leads_nowhere, problems))
+    said = {tuple(map(str, problem.detail)) for problem in problems if problem.kind == "unresolved_relation"}
+    named = (InventoryProblem("unresolved_relation", (page.path, field, ref), (page.path,))
+             for page in pages for field in PAGE_FIELDS for ref in list_values(page.values.get(field))
+             if _written_as_page(ref, memory))
+    others = [problem for problem in named if problem.detail not in said and problem.detail not in judged]
+    return relation_problem_messages(root, pages, filter(leads_nowhere, [*problems, *others]))
+
+
+def _written_as_page(ref: str, memory: str) -> bool:
+    """Whether a value has the form of the path of a page, and not of a sentence or a pattern."""
+    path = ref.partition("#")[0]
+    return path.startswith(memory) and path.endswith(".md") and not re.search(r"[\s<>{}*|`]", path)
 
 
 def authored_relation_errors(root: Path, config: WikiConfig) -> list[str]:

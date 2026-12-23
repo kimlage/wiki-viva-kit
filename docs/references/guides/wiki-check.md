@@ -105,6 +105,23 @@ end of the answer names the ones that leave something off:
 of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` and
 `wiki_core/detectors/`, which have invented keys as examples.
 
+`references` does not read every field in the same way:
+
+- `related_pages`, `source_refs`, `moc_parent`, `consolidated_into`, `collection_refs`,
+  `participants`, `previous_refs`, `proposal_ids`, and in an action also `blocked_by`,
+  `owner_ref` and the evidence, have to name a page. In a wiki without impact
+  freshness, a file or folder of the repository, an address and a local cache are
+  accepted too.
+- In the folders of the ontology, such as `claims`, `sources` or `decisions`, the
+  fields `owner`, `roles`, `responsibilities`, `related_holons`, `claims`, `decisions`,
+  `actions`, `supersedes`, `superseded_by` and `conflicts_with` have to name the
+  identity of a page of the right kind, and `evidence_refs` a path that exists.
+- In every other page those fields, and everywhere `config_ref`, `assignments` and
+  `backlinks_expected`, also take a person, a code, an address or a sentence. Only a
+  value written as the path of a page of the memory, such as
+  `memories/projects/greenhouse.md`, is a problem when the page does not exist. A name
+  such as `decision-greenhouse` is not looked up there.
+
 All checks read the files as they are in the folder. What `git add` took from an
 older version of a file is not read.
 

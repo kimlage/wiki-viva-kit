@@ -1389,6 +1389,44 @@ def test_no_instruction_asks_for_the_older_commands_one_by_one():
     assert asked == {}
 
 
+PAGE_FIELDS = ("decisions", "actions", "roles", "responsibilities", "evidence_refs", "related_holons", "owner",
+               "claims", "config_ref")
+
+
+@pytest.mark.parametrize("field", PAGE_FIELDS)
+def test_a_field_with_the_path_of_a_page_that_does_not_exist(wiki, field):
+    """These fields passed in silence in any page outside the folders of the ontology."""
+    wiki.swap(GARDEN + "beds.md", "context: garden", f"context: garden\n{field}: memories/garden/pond.md")
+    wiki.commit()
+    [found] = [item for item in wiki.check()["errors"] if item["check"] == "references"]
+    assert (found["path"], found["code"]) == (GARDEN + "beds.md", "reference_missing")
+    assert field in wiki.read(found["path"]).splitlines()[found["line"] - 1]
+    assert found["detail"] == f"{GARDEN}beds.md: {field} references missing page `memories/garden/pond.md`"
+
+
+@pytest.mark.parametrize("value", [
+    "Ana and Bruno decide together", "decision-not-written-yet", "https://example.invalid/memories/pond.md",
+    "memories/garden/water.md", "memories/garden/water.md#first", "../garden/water.md", "memories/garden/",
+    "other-wiki/memories/pond.md", "docs/pond.md", "memories/<name>.md", "memories/garden/*.md", "GH-12",
+    "memories/garden/pond.md in the older wiki", "/srv/memories/pond.md",
+])
+def test_the_same_fields_also_take_a_person_a_code_an_address_or_a_sentence(wiki, value):
+    fields = "\n".join(f'{name}: "{value}"' for name in PAGE_FIELDS)
+    wiki.swap(GARDEN + "beds.md", "context: garden", f"context: garden\n{fields}")
+    wiki.commit()
+    assert [item for item in wiki.check()["errors"] if item["check"] == "references"] == []
+
+
+def test_a_page_of_the_ontology_names_a_missing_page_once(wiki):
+    """There the audit already reads those fields, as identities of pages."""
+    missing = "memories/claims/pond.md"
+    wiki.write("memories/claims/reed.md", page("claim-reed", "claim", **{**RELATIONS, "claims": [missing],
+                                                                        "evidence_refs": [missing]}))
+    wiki.commit()
+    found = [item["what"] for item in wiki.check()["errors"] if missing in item["detail"]]
+    assert len(found) == 2, wiki.text
+
+
 # In a large wiki --------------------------------------------------------------
 
 @pytest.fixture
