@@ -47,6 +47,7 @@ from wiki_core.frontmatter import (
     parse_frontmatter as parse_structured_frontmatter,
     parse_frontmatter_flat as parse_frontmatter,
 )
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.score import compute_karma, load_events, record_event, resolve_events_path
@@ -463,7 +464,7 @@ def collect_decisions(paths: WikiPaths) -> list[Decision]:
     for path in sorted(decisions_dir.glob("*.md")):
         if path.name in NON_ITEM_BASENAMES:
             continue
-        text = path.read_text(encoding="utf-8")
+        text = read_page_text(path)
         fm = parse_frontmatter(text)
         page_type = fm.get("page_type")
         # Accept decision pages (and untyped files); skip indexes/other types.
@@ -496,7 +497,7 @@ def collect_actions(paths: WikiPaths) -> list[Action]:
     for path in paths.action_files():
         if path.name in skip:
             continue
-        text = path.read_text(encoding="utf-8")
+        text = read_page_text(path)
         fm = parse_frontmatter(text)
         if fm.get("page_type") != "action":
             continue
@@ -568,7 +569,7 @@ def collect_context_vitality(paths: WikiPaths, today: dt.date) -> list[ContextVi
         return rows
     indexes = [path for path in wiki_markdown_files(paths.memory_root, wiki_root=paths.root) if path.name == "index.md"]
     for index_path in sorted(indexes):
-        fm = parse_frontmatter(index_path.read_text(encoding="utf-8"))
+        fm = parse_frontmatter(read_page_text(index_path))
         if fm.get("page_type") != CONTEXT_HUB_TYPE:
             continue
         updated_at = fm.get("updated_at", "")
@@ -857,6 +858,20 @@ def build_page(root: Path, config: WikiConfig, *, generated_at: dt.datetime | No
     return "\n".join(lines)
 
 
+def page_problem(root: Path, config: WikiConfig) -> str | None:
+    """Why the committed cockpit is not the one of these pages, or ``None`` when it is."""
+    page = build_page(root, config)
+    paths = WikiPaths(root, config)
+    target = paths.operation_page
+    if not target.exists():
+        return f"{paths.rel(target)}: missing"
+    if stable_cockpit_view(page) != stable_cockpit_view(read_page_text(target)):
+        return (f"{paths.rel(target)} out of date: recompile with "
+                "`python3 scripts/wiki_operation_compile.py --write` "
+                "(the cockpit's deterministic content diverges from a recompile at HEAD).")
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
@@ -868,25 +883,17 @@ def main() -> int:
     )
     args = parser.parse_args()
     config = load_config(ROOT)
-    page = build_page(ROOT, config)
     paths = WikiPaths(ROOT, config)
     target = paths.operation_page
     rel_target = paths.rel(target)
     if args.check:
-        if not target.exists():
-            print(f"{rel_target}: missing", file=sys.stderr)
-            return 1
-        committed = target.read_text(encoding="utf-8")
-        if stable_cockpit_view(page) != stable_cockpit_view(committed):
-            print(
-                f"{rel_target} out of date: recompile with "
-                "`python3 scripts/wiki_operation_compile.py --write` "
-                "(the cockpit's deterministic content diverges from a recompile at HEAD).",
-                file=sys.stderr,
-            )
+        problem = page_problem(ROOT, config)
+        if problem:
+            print(problem, file=sys.stderr)
             return 1
         print(f"{rel_target}: cockpit deterministic content equal to a recompile at HEAD.")
         return 0
+    page = build_page(ROOT, config)
     if args.write:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page, encoding="utf-8")

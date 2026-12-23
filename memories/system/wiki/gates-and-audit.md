@@ -40,6 +40,11 @@ quality/hierarchy telemetry ([wiki_quality_report.py](../../../scripts/wiki_qual
 The audited contract itself is described in [operational wiki contract](../operational-wiki-contract.md);
 here we document how it is verified.
 
+[wiki_check.py](../../../scripts/wiki_check.py) runs all of them in one go, for the
+daily use: it opens each page once and prints the page, the line, what is wrong and
+how to fix it. Its [guide](../../../docs/references/guides/wiki-check.md) says what it
+covers and what stays in the commands below, which still work.
+
 Running the local gates (check mode, fails with code != 0):
 
 ```sh

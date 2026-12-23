@@ -20,6 +20,12 @@ The [gates and auditing](wiki/gates-and-audit.md) page tells of the checks of th
 page headers and of the repeated text, and that the check of relations reads every
 page of the memory. This change does not renew source dates.
 
+## [2026-12-22] Index the check of the whole wiki
+
+The [command reference](wiki/command-reference.md) and the
+[gates and auditing](wiki/gates-and-audit.md) page list the command that checks the
+whole wiki in one run. This change does not renew source dates.
+
 ## [2026-12-22] Index the desk
 
 The [command reference](wiki/command-reference.md) lists the local, read-only page

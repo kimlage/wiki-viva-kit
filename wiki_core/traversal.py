@@ -8,6 +8,7 @@ and directories are never followed. This controls discovery, not permissions.
 from __future__ import annotations
 
 import os
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -19,6 +20,8 @@ PROTECTED_ARTIFACT_COMPONENT = '.wiki-viva-protected'
 # or None when the way to it crosses a symlink or another repository.
 _checked_folders: ContextVar[dict[tuple[str, str], Path | None] | None] = ContextVar(
     'wiki_checked_folders', default=None)
+# Where each folder on the way to a link really is, in the same run.
+_real_folders: ContextVar[dict[str, str | None] | None] = ContextVar('wiki_real_folders', default=None)
 
 
 @contextmanager
@@ -28,18 +31,71 @@ def nested_git_boundary_cache() -> Iterator[None]:
     An audit asks about every page in most of its checks, and each question used
     to inspect all folders above the page again. Whether the selected path is
     itself a symlink is still read every time. A folder that becomes another
-    repository during the run is noticed by the next run. Nested scopes share
+    repository, or a symlink, during the run is noticed by the next run. Nested scopes share
     the memory, leaving the outer one discards it, and without a scope nothing
     is remembered.
     """
     if _checked_folders.get() is not None:
         yield
         return
-    token = _checked_folders.set({})
+    checked, real = _checked_folders.set({}), _real_folders.set({})
     try:
         yield
     finally:
-        _checked_folders.reset(token)
+        _checked_folders.reset(checked)
+        _real_folders.reset(real)
+
+
+def repository_relative(path: Path | str, root: Path) -> str | None:
+    """Where a path of this repository really is, seen from its root.
+
+    ``path.resolve().relative_to(root.resolve())`` in POSIX form, or ``None`` when
+    the path leaves the repository. An audit asks this for the target of every
+    link of the memory, and the folders above them are few: in a scope of
+    ``nested_git_boundary_cache`` each folder is followed once, while the last
+    component is still read every time.
+    """
+    folders = _real_folders.get()
+    # A name has more than one spelling on Windows.
+    if folders is not None and os.name != 'nt' and os.path.isabs(path) and os.path.isabs(root):
+        folder, name = os.path.split(path)
+        try:
+            base = _real_folder(os.fspath(root), folders)
+            real = _real_path(_real_folder(folder, folders), name)
+        except ValueError:  # Not a name that a file could have.
+            return None
+        if base is not None and real is not None:
+            if real == base:
+                return '.'
+            prefix = base.rstrip('/') + '/'
+            return real[len(prefix):] if real.startswith(prefix) else None
+    try:
+        return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def _real_folder(folder: str, folders: dict[str, str | None]) -> str | None:
+    if folder not in folders:
+        above, name = os.path.split(folder)
+        folders[folder] = folder if above == folder else _real_path(_real_folder(above, folders), name)
+    return folders[folder]
+
+
+def _real_path(folder: str | None, name: str) -> str | None:
+    """One more step of a path, or ``None`` past a symlink that leads to itself."""
+    if folder is None or name in ('', '.'):
+        return folder
+    if name == '..':
+        return os.path.dirname(folder)
+    path = os.path.join(folder, name)
+    try:
+        if not stat.S_ISLNK(os.lstat(path).st_mode):
+            return path
+    except OSError:
+        return path
+    path = os.path.realpath(path)
+    return None if os.path.islink(path) else path
 
 
 def is_protected_artifact(path: Path) -> bool:

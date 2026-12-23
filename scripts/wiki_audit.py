@@ -34,7 +34,9 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
-from wiki_core.traversal import is_in_nested_git, nested_git_boundary_cache, reject_nested_git, wiki_markdown_files
+from wiki_core.traversal import (
+    is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
+)
 from wiki_core.llm.context_pass import read_matching_result, is_local_folder_request, result_cache_for_request
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.action_adoption import (
@@ -47,7 +49,9 @@ from wiki_core.action_transition import action_transition_diagnostics
 from wiki_core.detectors import contains_secret_structure, detector_scan_cache, scan_file
 from wiki_core.experience_packs import PackError
 from wiki_core.freshness import is_stale, is_stale_exempt
-from wiki_core.frontmatter import frontmatter_parsing_cache, frontmatter_problem, parse_frontmatter_flat_with_errors
+from wiki_core.frontmatter import (
+    frontmatter_parsing_cache, frontmatter_problem, parse_frontmatter_flat_with_errors, yaml_problem,
+)
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
@@ -55,6 +59,7 @@ from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
+from wiki_core.page_reads import NotUtf8Error, read_page_bytes, read_page_text
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
     load_page_type_registry,
@@ -115,6 +120,14 @@ def _refused_download(exc: BaseException) -> bool:
         return False  # A Git that does not work downloads nothing either.
 
 
+def _file_of_the_wiki(name: str | bytes | int | None) -> str:
+    """The start of a reason when it is of a file of this wiki; the path of any other file is not told."""
+    try:
+        return f'{Path(name).relative_to(ROOT).as_posix()}: '
+    except (TypeError, ValueError):
+        return ''
+
+
 def _failure_reason(exc: BaseException) -> str:
     """Why a check stopped, in the words of the kit and never in those of a page.
 
@@ -130,9 +143,10 @@ def _failure_reason(exc: BaseException) -> str:
         elif isinstance(cause, subprocess.TimeoutExpired):
             reasons.append('Git did not answer in time')
         elif isinstance(cause, UnicodeError):
-            reasons.append('the text is not valid UTF-8')
+            place = f'{_shown_path(cause.path)}: ' if isinstance(cause, NotUtf8Error) else ''
+            reasons.append(f'{place}the text is not valid UTF-8')
         elif isinstance(cause, OSError):
-            reasons.append(cause.strerror or type(cause).__name__)
+            reasons.append(f'{_file_of_the_wiki(cause.filename)}{cause.strerror or type(cause).__name__}')
         elif any(Path(frame.filename).parent.name == 'yaml' for frame in traceback.extract_tb(cause.__traceback__)):
             reasons.append('a page header has a value that does not fit its type')
         elif cause is exc:
@@ -140,12 +154,12 @@ def _failure_reason(exc: BaseException) -> str:
     return ': '.join(dict.fromkeys(reasons))
 
 
-def _audit_read_text(path: Path, *args, **kwargs) -> str:
-    return _guard_audit_path(path).read_text(*args, **kwargs)
+def _audit_read_text(path: Path, *, errors: str = "strict") -> str:
+    return read_page_text(_guard_audit_path(path), errors=errors)
 
 
 def _audit_read_bytes(path: Path) -> bytes:
-    return _guard_audit_path(path).read_bytes()
+    return read_page_bytes(_guard_audit_path(path))
 
 
 def _audit_glob(path: Path, pattern: str):
@@ -412,16 +426,20 @@ def run_git(args: list[str]) -> str:
         return ""
 
 
-def changed_paths_for_audit() -> set[str]:
-    """Current diff against the likely PR base plus working tree changes."""
-    changed: set[str] = set()
+def changed_paths_for_audit(*, both_names: bool = False) -> set[str]:
+    """Current diff against the likely PR base plus working tree changes.
+
+    Of a file that moved, Git tells only the new name, unless ``both_names``.
+    """
+    diffs = [["--name-only"], ["--cached", "--name-only"]]
     for base in ("origin/main", "main"):
         if run_git(["rev-parse", "--verify", "--quiet", base]):
-            changed.update(run_git(["diff", "--name-only", f"{base}...HEAD"]).splitlines())
+            diffs.append(["--name-only", f"{base}...HEAD"])
             break
-    changed.update(run_git(["diff", "--name-only"]).splitlines())
-    changed.update(run_git(["diff", "--cached", "--name-only"]).splitlines())
-    return {path for path in changed if path}
+    # Without -z, Git would quote a name with an accent and no check would find the page. Without
+    # --relative, it would tell the paths of a wiki below the top of its repository from that top.
+    options = ["-z", "--relative", "--no-renames"] if both_names else ["-z", "--relative"]
+    return {path for args in diffs for path in run_git(["diff", *options, *args]).split("\0") if path}
 
 
 @functools.lru_cache(maxsize=1)
@@ -492,7 +510,7 @@ def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
         return None
     try:
         return subprocess.check_output(
-            ["git", "show", f"{base}:{rel}"],
+            ["git", "show", f"{base}:./{rel}"],  # The path of the lines above starts at the wiki, and not at the top.
             cwd=ROOT,
             stderr=subprocess.DEVNULL,
         ).decode("utf-8")
@@ -902,7 +920,7 @@ def _action_adoption_baseline(
         return None, False
 
     try:
-        receipt = yaml.safe_load(_audit_read_text(path, encoding="utf-8")) or {}
+        receipt = yaml.safe_load(_audit_read_text(path)) or {}
     except yaml.YAMLError:
         receipt = {}
     if not isinstance(receipt, dict):
@@ -970,16 +988,14 @@ def audit_action_state_transitions(errors: list[str]) -> None:
         for rel in changed_paths_for_audit()
         if rel.startswith(canonical_prefix)
     }
-    untracked = set(
-        run_git(["ls-files", "--others", "--exclude-standard"]).splitlines()
-    )
+    untracked = set(run_git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0"))
     untracked = {rel for rel in untracked if rel.startswith(canonical_prefix)}
     current_action_locations: dict[str, set[str]] = {}
     for rel in sorted(changed | untracked):
         if not rel.endswith(".md") or not (ROOT / rel).is_file():
             continue
         values, _body = canonical_parse_frontmatter(
-            _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+            _audit_read_text(ROOT / rel, errors="replace")
         )
         if str(values.get("page_type") or "") != "action":
             continue
@@ -1087,7 +1103,7 @@ def audit_source_lifecycle_transitions(errors: list[str]) -> None:
         current_path = ROOT / rel
         if not current_path.is_file():
             continue
-        current_text = _audit_read_text(current_path, encoding="utf-8", errors="replace")
+        current_text = _audit_read_text(current_path, errors="replace")
         current_values, _body = canonical_parse_frontmatter(current_text)
         if str(current_values.get("page_type") or "") != "source":
             continue
@@ -1133,6 +1149,36 @@ def tracked_files() -> list[str]:
     return [rel for rel in _audit_git_inventory() if (ROOT / rel).exists()]
 
 
+# The files that the checks of one page at a time look at, or None for all.
+_judged_paths: ContextVar[frozenset[str] | None] = ContextVar('wiki_audit_judged_paths', default=None)
+
+
+@contextmanager
+def judging_only(paths: Iterable[str] | None) -> Iterator[None]:
+    """Limit the checks that judge each file by itself to these files.
+
+    A check that compares pages, or follows what leads from one to another,
+    still sees every page: a change may break what it did not touch.
+    """
+    token = _judged_paths.set(None if paths is None else frozenset(paths))
+    try:
+        yield
+    finally:
+        _judged_paths.reset(token)
+
+
+def _judged(files: list[str]) -> list[str]:
+    only = _judged_paths.get()
+    return files if only is None else [rel for rel in files if rel in only]
+
+
+def _closed_folder(path: Path) -> str:
+    """What to say when nobody can follow a path to its end: the first folder that does not open."""
+    folders = [folder for folder in reversed(path.parents) if folder == ROOT or ROOT in folder.parents]
+    closed = next((folder for folder in folders if not os.access(folder, os.X_OK)), path)
+    return f'{_shown_path(closed)}: no permission to open it, so what it has was not read'
+
+
 def audit_nested_repository_boundary(errors: list[str]) -> None:
     """Reject selected working-tree paths crossing a boundary before body reads."""
     try:
@@ -1145,6 +1191,10 @@ def audit_nested_repository_boundary(errors: list[str]) -> None:
             nested = is_in_nested_git(ROOT / rel, wiki_root=ROOT)
         except ValueError:
             errors.append(f'{rel}: invalid path; audit coverage unavailable')
+            continue
+        except PermissionError:
+            if (closed := _closed_folder(ROOT / rel)) not in errors:
+                errors.append(closed)
             continue
         if nested:
             errors.append(f'{rel}: nested repository or symlink boundary limits audit coverage; inspect it separately')
@@ -1189,6 +1239,10 @@ def audit_configured_path_boundaries(errors: list[str], config: WikiConfig) -> N
         except ValueError:
             errors.append(f"{rel}: invalid configured path for audit")
             continue
+        except PermissionError:
+            if (closed := _closed_folder(ROOT / rel / '_audit_selection_')) not in errors:
+                errors.append(closed)
+            continue
         if nested:
             errors.append(f"{rel}: configured path crosses a nested repository or symlink boundary")
 
@@ -1219,6 +1273,9 @@ def audit_selected_path_boundaries(errors: list[str], config: WikiConfig, select
             _guard_audit_path(location)
         except AuditPathBoundaryError:
             errors.append(f'{_shown_path(location)}: selected audit path crosses a repository or symlink boundary')
+        except PermissionError:
+            if (closed := _closed_folder(location)) not in errors:
+                errors.append(closed)
 
 
 def markdown_files() -> list[str]:
@@ -1315,9 +1372,8 @@ def local_link_target_path(source_rel: str, href: str) -> Path | None:
         target = ROOT / href.lstrip("/")
     else:
         target = (ROOT / source_rel).parent / href
-    try:
-        rel = target.resolve().relative_to(ROOT.resolve()).as_posix()
-    except ValueError:
+    rel = repository_relative(target, ROOT)
+    if rel is None:
         # Link points outside the repo (e.g. ~/Downloads): it is not a versioned
         # artifact, so the auditor does not validate its existence. (The non-
         # portability of these links is handled in separate content cleanup.)
@@ -1419,10 +1475,10 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     memory = memory_prefix(config)
     exempt = ("tests/", *(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root")))
     today = dt.date.today()
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if rel.startswith(exempt):
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+        text = _audit_read_text(ROOT / rel, errors="replace")
         in_memory = rel.startswith(memory)
         if not in_memory and not HEADER_START_RE.match(text):
             continue
@@ -1457,7 +1513,7 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
             pointer_diagnostics = [f"{pointer_rel}: invalid queue path"]
         errors.extend(pointer_diagnostics)
         pointer_valid = not pointer_diagnostics
-    for rel in sorted(pages):
+    for rel in _judged(sorted(pages)):
         path = ROOT / rel
         try:
             nested = is_in_nested_git(path, wiki_root=ROOT)
@@ -1636,7 +1692,7 @@ def audit_command_reference(errors: list[str], config: WikiConfig) -> None:
                 f"({len(tracked_clis)} tracked wiki CLI(s) to document)"
             )
         return
-    text = _audit_read_text(ref_path, encoding="utf-8")
+    text = _audit_read_text(ref_path)
     mentioned = set(re.findall(r"\b(wiki_[a-z0-9_]+\.py)\b", text))
     for name in sorted(tracked_clis - mentioned):
         errors.append(f"{ref_rel}: undocumented CLI: {name}")
@@ -1664,7 +1720,7 @@ def audit_drive_artifact_links(warnings: list[str], config: WikiConfig) -> None:
         page_type = str(values.get("page_type", ""))
         if page_type in DRIVE_ARTIFACT_LINK_EXEMPT_PAGE_TYPES:
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8")
+        text = _audit_read_text(ROOT / rel)
         count = 0
         for match in LOCAL_ARTIFACT_LINK_RE.finditer(text):
             target = re.sub(r"^\]\(", "", match.group(0)).rstrip(")")
@@ -1979,7 +2035,7 @@ def audit_old_paths(errors: list[str], config: WikiConfig) -> None:
         path = ROOT / rel
         if is_in_nested_git(path, wiki_root=ROOT):
             continue
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         if any(marker in text for marker in markers) and rel not in allowed:
             errors.append(f"{rel}: old docs path reference outside migration history")
 
@@ -2000,7 +2056,7 @@ def audit_secrets(errors: list[str], config: WikiConfig) -> None:
     """Credentials/secrets can never be versioned (absolute block, any file)."""
     if not config.audit.get("forbid_access_secrets", True):
         return
-    for rel in _scannable_text_files():
+    for rel in _judged(_scannable_text_files()):
         for finding in scan_file(_guard_audit_path(ROOT / rel)):
             if finding.category == "secret":
                 errors.append(f"{rel}:{finding.line}: possible {finding.kind} secret ({finding.excerpt})")
@@ -2204,7 +2260,7 @@ def audit_pii(errors: list[str], warnings: list[str], config: WikiConfig, public
     PUBLIC BOUNDARY: public/public_candidate page or export (`--public-export`). Access
     secrets are handled separately (audit_secrets), with an absolute block everywhere."""
     prefix = memory_prefix(config)
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
         values, _ = parse_frontmatter(ROOT / rel)
@@ -2232,7 +2288,7 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
     for rel in files:
         instruction = is_context_instruction(rel, memory_prefix(config), known_paths)
         path = ROOT / rel
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         for lineno, line in body_lines_without_frontmatter(text):
             for match in MARKDOWN_LINK_RE.finditer(line):
                 href = match.group(1)
@@ -2285,7 +2341,7 @@ def audit_obsidian_directory_links(warnings: list[str], config: WikiConfig) -> N
         if page_type in DIRECTORY_LINK_EXEMPT_PAGE_TYPES or rel.startswith(events_prefix):
             continue
         path = ROOT / rel
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         count = 0
         for _lineno, line in body_lines_without_frontmatter(text):
             for match in MARKDOWN_LINK_RE.finditer(line):
@@ -2337,7 +2393,7 @@ def _entity_alias_map(
 
 
 def _first_markdown_heading(path: Path) -> str:
-    for _lineno, line in body_lines_without_frontmatter(_audit_read_text(path, encoding="utf-8", errors="replace")):
+    for _lineno, line in body_lines_without_frontmatter(_audit_read_text(path, errors="replace")):
         stripped = line.strip()
         if stripped.startswith("# "):
             return stripped[2:].strip()
@@ -2411,10 +2467,10 @@ def audit_entity_mention_links(
         r"(?<![\w-])(" + "|".join(re.escape(a) for a in sorted(alias_map, key=len, reverse=True)) + r")(?![\w-])",
         re.IGNORECASE,
     )
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+        text = _audit_read_text(ROOT / rel, errors="replace")
         found: dict[str, str] = {}
         for _lineno, line in body_lines_without_frontmatter(text):
             stripped = INLINE_CODE_RE.sub("", MARKDOWN_LINK_RE.sub("", line))
@@ -2468,9 +2524,8 @@ def _line_links_target(source_rel: str, line: str, target_rel: str) -> bool:
         target = local_link_target_path(source_rel, match.group(1))
         if target is None:
             continue
-        try:
-            rel = target.resolve().relative_to(ROOT.resolve()).as_posix()
-        except ValueError:
+        rel = repository_relative(target, ROOT)
+        if rel is None:
             continue
         if rel == target_rel:
             return True
@@ -2525,7 +2580,7 @@ def audit_operational_concept_links(errors: list[str], config: WikiConfig) -> No
             continue
 
         offenders: dict[str, set[str]] = {}
-        text = _audit_read_text(page_path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(page_path, errors="replace")
         for _lineno, line in body_lines_without_frontmatter(text):
             if line.lstrip().startswith("#"):
                 continue
@@ -2609,7 +2664,7 @@ def _impact_ack_lines(config: WikiConfig) -> list[str]:
     if not ledger.exists() and not tracked:
         return []
     return (
-        _audit_read_text(ledger, encoding="utf-8", errors="replace").splitlines()
+        _audit_read_text(ledger, errors="replace").splitlines()
         if ledger.exists() and not tracked
         else _added_lines_for_path(ledger_rel)
     )
@@ -2700,6 +2755,13 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
             f"({exc.code})"
         )
         return
+    except (yaml.YAMLError, ValueError, TypeError, AttributeError):
+        # The file is read by itself only to say what is wrong with it.
+        problem = yaml_problem(_audit_read_text(ROOT / 'wiki.page-types.yaml'))
+        if problem is None:
+            raise
+        errors.append(f"wiki.page-types.yaml:{problem.line}: invalid YAML: {problem.reason}")
+        return
     if registry is None:
         errors.append("wiki.page-types.yaml: missing page type registry")
         return
@@ -2718,7 +2780,7 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
 
     prefix = memory_prefix(config)
     used_types: set[str] = set()
-    for rel in markdown_files():
+    for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
         path = ROOT / rel
@@ -2747,7 +2809,7 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
             for field in structured_fields:
                 if field in structured_values:
                     shape_values[field] = structured_values[field]
-        errors.extend(validate_shape(ROOT, rel, shape_values, _audit_read_text(path, encoding="utf-8"), shape))
+        errors.extend(validate_shape(ROOT, rel, shape_values, _audit_read_text(path), shape))
 
     unused = sorted(set(registry.page_types) - used_types)
     for page_type in unused:
@@ -2871,7 +2933,7 @@ def audit_consolidation(errors: list[str], warnings: list[str], config: WikiConf
                 "integration requires at least one non-source target "
                 "[source_only_consolidation]"
             )
-        bullets = _claims_section_bullets(_audit_read_text(event, encoding="utf-8", errors="replace"))
+        bullets = _claims_section_bullets(_audit_read_text(event, errors="replace"))
         claims_linked = list_values(values, "claims")
         no_claim_reason = str(values.get("sem_claim") or values.get("no_claim") or "").strip()
         if bullets and not claims_linked and not no_claim_reason:
@@ -2892,14 +2954,7 @@ def audit_log_changed(errors: list[str], config: WikiConfig) -> None:
     paths = wiki_paths(config)
     prefix = memory_prefix(config)
     log_rel = paths.rel(paths.log_page)
-    changed_output = run_git(["diff", "--name-only", "main...HEAD"])
-    working_output = run_git(["diff", "--name-only"])
-    staged_output = run_git(["diff", "--cached", "--name-only"])
-    changed = (
-        set(changed_output.splitlines())
-        | set(working_output.splitlines())
-        | set(staged_output.splitlines())
-    )
+    changed = changed_paths_for_audit()
     memory_changes = {p for p in changed if p.startswith(prefix) and p != log_rel}
     if memory_changes and log_rel not in changed:
         errors.append(f"{prefix.rstrip('/')} changed without updating {log_rel}")
@@ -2922,8 +2977,8 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
     if not base:
         return
     changed: set[str] = set()
-    for args in (["diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
-                 ["diff", "--name-only", "--no-renames", "-z", "HEAD"],
+    for args in (["diff", "--name-only", "--relative", "--no-renames", "-z", f"{base}...HEAD"],
+                 ["diff", "--name-only", "--relative", "--no-renames", "-z", "HEAD"],
                  ["ls-files", "--others", "--exclude-standard", "-z"]):
         changed.update(run_git(args).split("\0"))
     prefix = memory_prefix(config)
@@ -2932,11 +2987,16 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
         return
     # What the main branch took out after that is not a copy that the proposal made.
     start = run_git(["merge-base", base, "HEAD"]) or base
+    previous = {}
     with _audit_base_batch(changed, start):
-        previous = {rel: _text_at_audit_base(rel, start) for rel in changed}
+        for rel in changed:
+            try:
+                previous[rel] = _text_at_audit_base(rel, start)
+            except UnicodeError as exc:
+                raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from exc
     for rel, line, holders in copied_paragraphs(
         wiki_paths(config), [rel for rel in markdown_files() if rel.startswith(prefix)],
-        lambda rel: _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace"),
+        lambda rel: _audit_read_text(ROOT / rel, errors="replace"),
         previous, min_pages=REPEATED_TEXT_MIN_PAGES,
     ):
         others = [other for other in holders if other != rel]
@@ -2992,7 +3052,7 @@ def audit_ingestion_events(errors: list[str], config: WikiConfig) -> None:
         rel = path.relative_to(ROOT).as_posix()
         if path.name == "README.md":
             continue
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         if not any(h in text for h in QUADRANTS_HEADERS):
             errors.append(f"{rel}: missing quadrants section")
         for variants in quadrant_concepts:
@@ -3018,7 +3078,7 @@ def audit_ingestion_absolute_paths(errors: list[str], config: WikiConfig) -> Non
         return
     for path in sorted(wiki_markdown_files(ingest_dir, wiki_root=ROOT)):
         rel = path.relative_to(ROOT).as_posix()
-        for lineno, line in body_lines_without_frontmatter(_audit_read_text(path, encoding="utf-8", errors="replace")):
+        for lineno, line in body_lines_without_frontmatter(_audit_read_text(path, errors="replace")):
             without_links = MARKDOWN_LINK_RE.sub("", line)
             for match in ABSOLUTE_USER_PATH_RE.finditer(without_links):
                 absolute = match.group(0).rstrip(".,)")
@@ -3044,7 +3104,7 @@ def audit_public_candidates(errors: list[str], config: WikiConfig) -> None:
         values, _ = parse_frontmatter(path)
         if values.get("visibility") != "public_candidate":
             continue
-        low = _audit_read_text(path, encoding="utf-8", errors="replace").lower()
+        low = _audit_read_text(path, errors="replace").lower()
         if not any(keyword in low for keyword in PUBLIC_CHECKLIST_KEYWORDS):
             errors.append(f"{rel}: public_candidate missing publication/redaction checklist")
         for finding in scan_file(_guard_audit_path(path)):
@@ -3116,7 +3176,7 @@ def audit_context_pass_gate(
                 from wiki_core.llm.context_pass import load_local_request
                 data = load_local_request(paths, path)
             else:
-                data = json.loads(_audit_read_text(path, encoding="utf-8"))
+                data = json.loads(_audit_read_text(path))
         except AuditPathBoundaryError:
             raise
         except (ValueError, OSError):
@@ -3180,7 +3240,7 @@ def audit_prompt_checksums(errors: list[str]) -> None:
             )
         return
     pinned: dict[str, str] = {}
-    for lineno, raw in enumerate(_audit_read_text(checksums_path, encoding="utf-8").splitlines(), 1):
+    for lineno, raw in enumerate(_audit_read_text(checksums_path).splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -3229,7 +3289,7 @@ def audit_llm_cache_metadata(errors: list[str], config: WikiConfig | None = None
         errors.append('local result cache unavailable or unsafe')
     for path in sorted(paths):
         rel = path.relative_to(ROOT).as_posix()
-        text = _audit_read_text(path, encoding="utf-8", errors="replace")
+        text = _audit_read_text(path, errors="replace")
         for required in ("prompt_version", "schema_version", "cache_key"):
             if required not in text:
                 errors.append(f"{rel}: cache result missing `{required}`")
@@ -3252,7 +3312,7 @@ def audit_perspective_coverage(errors: list[str], config: WikiConfig) -> None:
     for request_path in sorted(_audit_glob(req_dir, "*-llm-context-request.json")):
         rel = request_path.relative_to(ROOT).as_posix()
         try:
-            request = json.loads(_audit_read_text(request_path, encoding="utf-8"))
+            request = json.loads(_audit_read_text(request_path))
         except json.JSONDecodeError:
             continue
         required = [str(item) for item in request.get("perspectives_required") or []]
@@ -3274,7 +3334,7 @@ def audit_perspective_coverage(errors: list[str], config: WikiConfig) -> None:
             if not result_path.exists():
                 continue
             try:
-                result = json.loads(_audit_read_text(result_path, encoding="utf-8"))
+                result = json.loads(_audit_read_text(result_path))
             except json.JSONDecodeError:
                 errors.append(f"{result_path.relative_to(ROOT).as_posix()}: invalid JSON")
                 continue
@@ -3437,7 +3497,7 @@ def audit_source_recipes(warnings: list[str], config: WikiConfig) -> None:
         values, _ = parse_frontmatter(ROOT / rel)
         if str(values.get("page_type", "")) != "source_config":
             continue
-        text = _audit_read_text(ROOT / rel, encoding="utf-8")
+        text = _audit_read_text(ROOT / rel)
         mapping = extract_recipe_mapping(text)
         if mapping is None:
             continue

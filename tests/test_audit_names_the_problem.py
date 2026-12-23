@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,8 +18,11 @@ import pytest
 import yaml
 
 import scripts.wiki_audit as audit
+from wiki_core import information_relations
 from wiki_core.config import load_config
-from wiki_core.frontmatter import FrontmatterProblem, frontmatter_problem, parse_frontmatter, parse_frontmatter_flat
+from wiki_core.frontmatter import (
+    FrontmatterProblem, frontmatter_problem, parse_frontmatter, parse_frontmatter_flat, yaml_problem,
+)
 from wiki_core.semantic_inventory import InventoryProblem, _opaque, build_semantic_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +99,15 @@ def test_a_reason_has_the_line_and_never_the_text_of_the_page(name, newline):
     assert problem and problem.line == line
     assert reason in problem.reason
     assert "Orquidea" not in problem.reason and "\n" not in problem.reason
+
+
+def test_a_file_of_yaml_is_read_as_a_header_is():
+    for fields, line, _reason in UNREADABLE.values():
+        block = f"page_id: example\n{fields}\n"
+        problem, header = yaml_problem(block), frontmatter_problem(f"---\n{block}---\n")
+        assert (problem.line, re.sub(r"\d+", "", problem.reason)) == (line - 1, re.sub(r"\d+", "", header.reason))
+    assert yaml_problem("- one\n") == FrontmatterProblem(1, "expected `field: value` lines")
+    assert yaml_problem("schema_version: example.v1\n") is None
 
 
 def test_a_header_that_is_not_a_list_of_fields_has_a_reason():
@@ -250,6 +263,21 @@ def test_the_audit_names_the_field_and_the_reference(wiki):
     assert len(errors) == len(set(errors))
 
 
+def test_the_declarations_are_judged_without_reading_the_links(wiki, monkeypatch):
+    requirement = ("information_requirements:\n  - target: absent\n    use: decision\n    fields: [body]\n")
+    wiki.write({
+        "memories/one.md": page("one", "source_refs: [source-absent]", body="[Two](two.md) [Absent](absent.md)"),
+        "memories/two.md": page("two", requirement.rstrip()),
+        "memories/deep/copy.md": page("two", "projection_inputs: wrong"),
+    }, IMPACT)
+    config = load_config(wiki.path)
+    expected = information_relations.authored_graph(wiki.path, config)["errors"]
+    assert len(expected) >= 3
+    monkeypatch.setattr(information_relations, "_parse_body_links",
+                        lambda body: pytest.fail("a body was read") if body else ((), ()))
+    assert information_relations.authored_relation_errors(wiki.path, config) == expected
+
+
 def test_a_wiki_without_impact_freshness_also_learns_of_a_missing_reference(wiki):
     wiki.write({
         "memories/one.md": page("one", "source_refs: [source-absent, two]",
@@ -328,6 +356,22 @@ def fail_with(monkeypatch, name: str, error: BaseException) -> None:
         raise error
 
     monkeypatch.setattr(audit, "CHECKS", tuple((check, stop if check == name else run) for check, run in audit.CHECKS))
+
+
+def test_a_changed_page_with_an_accent_in_its_name_is_judged(wiki):
+    """Git quotes such a name in its ordinary output, and no check found the page."""
+    name = "memories/atividades/ação-de-teste.md"
+    action = "\n".join(("---", "page_id: action-synthetic", "page_type: action", "action_state: open",
+                        "next_action: Do it.", "updated_at: 2026-01-10", "---", "", "# Synthetic", ""))
+    wiki.write({name: action})
+    git(wiki.path, "switch", "-qc", "proposal")
+    (wiki.path / name).write_text(action.replace("state: open", "state: in_progress"), encoding="utf-8")
+    assert audit.changed_paths_for_audit() == {name}
+    loose = wiki.errors("action_state_transitions,log_changed")
+    assert len(loose) == 2 and loose[0].startswith(name) and loose[0].endswith("[missing_action_transition_receipt]")
+    assert loose[1] == "memories changed without updating memories/system/log.md"
+    git(wiki.path, "commit", "-qam", "synthetic change")
+    assert wiki.errors("action_state_transitions,log_changed") == loose
 
 
 def test_a_check_that_stops_says_which_and_why_and_the_others_run(wiki, monkeypatch):

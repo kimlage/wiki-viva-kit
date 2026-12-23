@@ -200,12 +200,14 @@ def test_timeout_terminates_consumer_command_and_descendant(tmp_path):
 def test_timeout_bounds_secret_scan_itself(tmp_path):
     root = repo(tmp_path)
     base = git(root, 'rev-parse', 'HEAD')
-    head = commit(root, 'synthetic long text\n' * 500_000)
+    # The long s keeps every pattern running over the whole text: without it the scan can end before the limit.
+    head = commit(root, 'synthetic long text \u017f\n' * 500_000)
     update = f'refs/heads/topic {head} refs/heads/topic {base}\n'
     started = time.monotonic()
     result = subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--timeout', '0.6', 'origin', 'example'],
                             input=update, capture_output=True, text=True, timeout=4)
     assert result.returncode != 0 and time.monotonic() - started < 2
+    assert 'time budget exceeded' in result.stderr
 
 
 def test_new_branch_does_not_trust_stale_remote_tracking_refs(tmp_path):

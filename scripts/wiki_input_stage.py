@@ -27,6 +27,7 @@ from wiki_core.input_stage import (
     render_input_stage_markdown,
     write_input_stage,
 )
+from wiki_core.page_reads import read_page_bytes
 from wiki_core.paths import WikiPaths
 
 
@@ -41,7 +42,7 @@ def _check_input_stage(root, config, reads=None):
     if not page_exists:
         errors.append(f'missing input-stage page: {paths.input_stage_page.relative_to(root).as_posix()}')
     else:
-        page = paths.input_stage_page.read_bytes() if reads is None else reads.read_bytes(paths.input_stage_page)
+        page = read_page_bytes(paths.input_stage_page) if reads is None else reads.read_bytes(paths.input_stage_page)
         if matching_input_stage_catalog(catalog, config, page) is None:
             errors.append(f'stale input-stage page: {paths.input_stage_page.relative_to(root).as_posix()}')
     cache_exists = paths.input_stage_catalog.exists() if reads is None else reads.exists(paths.input_stage_catalog)

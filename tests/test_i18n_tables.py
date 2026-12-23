@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import wiki_core.score.karma as karma_module
+from wiki_core import check_messages, check_reasons
 from wiki_core.consolidate import CONSOLIDATE_STRINGS
 from wiki_core.insight.job import INSIGHT_STRINGS, _proposal_markdown
 from wiki_core.operational_pass import _strings as operational_pass_strings
@@ -61,6 +62,8 @@ TABLES: dict[str, dict[str, object]] = {
     "CONSOLIDATE_STRINGS": CONSOLIDATE_STRINGS,
     "PR_SUMMARY_STRINGS": PR_SUMMARY.STRINGS,
     "SOURCE_REGISTRY_STRINGS": SOURCE_REGISTRY.STRINGS,
+    **{f"check_messages.{name}": getattr(check_messages, name) for name in ("WHAT", "HOW", "KINDS", "NOTES")},
+    "check_reasons.CODES": check_reasons.CODES,
     "OPERATIONAL_PASS_STRINGS": {
         language: operational_pass_strings(language) for language in ("en", "es", "pt")
     },
@@ -121,6 +124,12 @@ def test_languages_have_identical_placeholders_per_key(table_name: str) -> None:
                 f"{table_name}[{key!r}]: placeholder drift: "
                 f"{language}={sorted(actual)} en={sorted(expected)}"
             )
+
+
+@pytest.mark.parametrize("pattern, es, pt", check_reasons.REASONS)
+def test_a_reason_keeps_the_same_details_in_each_language(pattern: str, es: str, pt: str) -> None:
+    taken = {f"{{{name.rstrip('0123456789')}}}" for name in re.compile(pattern).groupindex}
+    assert set(PLACEHOLDER_RE.findall(es)) == set(PLACEHOLDER_RE.findall(pt)) == taken
 
 
 def test_insight_chunk_bullet_comes_from_language_table() -> None:

@@ -22,6 +22,8 @@ _EMAIL_RE = re.compile(
 def scan_entities(text: str) -> list[Finding]:
     """Detect informational entities (currently e-mail addresses)."""
     findings: list[Finding] = []
+    if "@" not in text:
+        return findings
 
     for match in _EMAIL_RE.finditer(text):
         findings.append(

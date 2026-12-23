@@ -28,6 +28,8 @@ from scripts._common import ROOT
 from wiki_core.traversal import require_wiki_boundaries
 from wiki_core.config import freshness_for, load_config
 from wiki_core.freshness import is_stale_exempt
+from wiki_core.frontmatter import parse_yaml_block
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 from wiki_core.source_recipe import extract_recipe_mapping
 
@@ -117,21 +119,21 @@ def _strings(language: str) -> dict[str, str]:
 
 
 def read_frontmatter(path: Path) -> dict[str, object]:
-    text = path.read_text(encoding="utf-8")
+    text = read_page_text(path)
     if not text.startswith("---\n"):
         return {}
     end = text.find("\n---", 4)
     if end == -1:
         return {}
     try:
-        return yaml.safe_load(text[4:end]) or {}
+        return parse_yaml_block(text[4:end]) or {}
     except yaml.YAMLError:
         return {}
 
 
 def _read_registry_frontmatter(path: Path) -> dict[str, object]:
     """Refuse to overwrite an existing registry whose identity cannot be read."""
-    text = path.read_text(encoding="utf-8")
+    text = read_page_text(path)
     if not text.startswith("---\n"):
         raise ValueError("source registry frontmatter is missing or invalid")
     end = text.find("\n---\n", 4)
@@ -140,7 +142,7 @@ def _read_registry_frontmatter(path: Path) -> dict[str, object]:
     if end < 0:
         raise ValueError("source registry frontmatter is missing or invalid")
     try:
-        values = yaml.safe_load(text[4:end])
+        values = parse_yaml_block(text[4:end])
     except yaml.YAMLError:
         raise ValueError("source registry frontmatter is invalid") from None
     if not isinstance(values, dict):
@@ -173,7 +175,7 @@ def _cell(value: object) -> str:
 def _recipe_contract(path: Path | None) -> dict[str, object]:
     if path is None or not path.is_file():
         return {}
-    recipe = extract_recipe_mapping(path.read_text(encoding="utf-8"))
+    recipe = extract_recipe_mapping(read_page_text(path))
     if not isinstance(recipe, dict):
         return {}
     schedule = recipe.get("schedule") if isinstance(recipe.get("schedule"), dict) else {}
@@ -390,6 +392,16 @@ def _recorded_date(path: Path, fallback: str) -> str:
     return str(value) if value else fallback
 
 
+def page_problem(paths: WikiPaths, config, *, date: str) -> str | None:
+    """Why the committed registry is not the one of these sources, or ``None`` when it is."""
+    target = paths.source_registry_page
+    if not target.exists():
+        return f"ERROR: {paths.rel(target)} does not exist (run --write)"
+    if build_registry(paths, config, _recorded_date(target, date)) != read_page_text(target):
+        return f"{paths.rel(target)}: registry is out of date — run wiki_source_registry.py --write"
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--write", action="store_true", help="write the registry page")
@@ -402,13 +414,9 @@ def main() -> int:
     target = paths.source_registry_page
 
     if args.check:
-        if not target.exists():
-            print(f"ERROR: {paths.rel(target)} does not exist (run --write)", file=sys.stderr)
-            return 1
-        expected = build_registry(paths, config, _recorded_date(target, args.date))
-        actual = target.read_text(encoding="utf-8")
-        if expected != actual:
-            print(f"{paths.rel(target)}: registry is out of date — run wiki_source_registry.py --write", file=sys.stderr)
+        problem = page_problem(paths, config, date=args.date)
+        if problem:
+            print(problem, file=sys.stderr)
             return 1
         print(f"{paths.rel(target)}: source registry up to date.")
         return 0

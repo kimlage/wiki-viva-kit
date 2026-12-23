@@ -10,11 +10,37 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Iterator
 
 from . import Finding, line_of, redact
 
 _DETECTOR = "secrets"
 _CATEGORY = "secret"
+
+# Every rule below runs over each text of the repository, and most of them find
+# nothing. A rule therefore states what each of its matches must contain, and its
+# pattern runs only where that is present. This saves time and never decides a
+# finding: the pattern alone does, over the whole text.
+#
+# ``re.IGNORECASE`` also takes these four letters for an ASCII one (dotted and
+# dotless i, long s, Kelvin sign). A text that has any of them skips the shortcut.
+_ASCII_LOOKALIKES = "\u0130\u0131\u017f\u212a"
+
+
+def _lowered(text: str) -> str | None:
+    """The text in lower case, character for character, or ``None`` when it cannot be."""
+    if any(letter in text for letter in _ASCII_LOOKALIKES):
+        return None
+    return text.lower()
+
+
+def _positions(lowered: str, literals: tuple[str, ...]) -> Iterator[int]:
+    for literal in literals:
+        found = lowered.find(literal)
+        while found >= 0:
+            yield found
+            found = lowered.find(literal, found + 1)
+
 
 # (kind, severity, compiled pattern). Order is informative only.
 _PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
@@ -80,6 +106,15 @@ _PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
     ),
 ]
 
+# What each match of these patterns contains, exactly as written in the text. The
+# others start with a literal of their own, which ``re`` already looks for first.
+_PATTERN_NEEDS: dict[str, re.Pattern[str]] = {
+    "anthropic_api_key": re.compile(r"sk-ant-"),
+    "openai_api_key": re.compile(r"sk-"),
+    "stripe_secret_key": re.compile(r"sk_(?:live|test)_"),
+    "connection_string_credential": re.compile(r"://[^\s:/@]+:[^\s:/@]{3,}@"),
+}
+
 # Identifier on the left of the assignment + (optional quote) + delimiter +
 # value. Accepts the FULL identifier (e.g. MY_PASSWORD, db_password,
 # AWS_SECRET_ACCESS_KEY) and the quoted JSON/YAML key ("password": ...).
@@ -96,6 +131,13 @@ _ASSIGNMENT_RE = re.compile(
 _CREDENTIAL_KEYWORD_RE = re.compile(
     r"(?i)(?:api[_-]?key|secret|token|senha|password|passwd|pwd|"
     r"client[_-]?secret|refresh[_-]?token|access[_-]?key|private[_-]?key)"
+)
+
+# Every credential keyword contains one of these, and the rest of the assignment
+# follows it: from there the name, the delimiter and the value read the same.
+_CREDENTIAL_LITERALS = ("key", "secret", "token", "senha", "passw", "pwd")
+_ASSIGNMENT_REST_RE = re.compile(
+    r"""(?i)[A-Za-z0-9_.\-]*['"]?\s*[:=]\s*['"]?(?P<value>[^\s'"]+)"""
 )
 
 # Entropy thresholds for the generic assignment rule. Tuned so random hex/base64
@@ -308,6 +350,11 @@ _ACCESS_CODE_URL_RE = re.compile(
     )
     """
 )
+# Where a match of each rule above can start or must pass.
+_ACCESS_CODE_NAME_LITERALS = ("invit", "verif", "confirm", "pairing", "one", "otp", "mfa", "2fa")
+_ACCESS_CODE_PHRASE_WORDS = ("invite", "invitation", "verification", "confirmation", "pairing",
+                             "one-time", "one time", "sign-in", "sign in", "login")
+_CODIGO_DE_RE = re.compile(r"digo\s+de\s")
 # Hash-configuration secret fields (JSON, YAML or assignment form).
 _HASH_CONFIG_FIELD_RE = re.compile(
     r"""(?ix)
@@ -367,7 +414,25 @@ def _masked(kind: str, value: str) -> str:
     return f"{kind}:{'*' * min(len(value), 12)}"
 
 
-def _scan_access_codes(text: str) -> list[Finding]:
+def _may_assign_access_code(text: str, lowered: str | None) -> bool:
+    return lowered is None or any(_ACCESS_CODE_ASSIGNMENT_RE.match(text, start)
+                                  for start in _positions(lowered, _ACCESS_CODE_NAME_LITERALS))
+
+
+def _may_tell_access_code(text: str, lowered: str | None) -> bool:
+    """Is there an "... code" or "código de ..." phrase that the prose rule could take?"""
+    if lowered is None or _CODIGO_DE_RE.search(lowered):
+        return True
+    for start in _positions(lowered, ("code",)):
+        end = start
+        while end and lowered[end - 1].isspace():
+            end -= 1
+        if end < start and lowered.endswith(_ACCESS_CODE_PHRASE_WORDS, 0, end):
+            return True
+    return False
+
+
+def _scan_access_codes(text: str, lowered: str | None) -> list[Finding]:
     findings: list[Finding] = []
     seen: set[int] = set()
 
@@ -379,12 +444,12 @@ def _scan_access_codes(text: str) -> list[Finding]:
                                 line=line_of(text, start), excerpt=_masked(kind, value),
                                 detector=_DETECTOR))
 
-    for match in _ACCESS_CODE_ASSIGNMENT_RE.finditer(text):
+    for match in _ACCESS_CODE_ASSIGNMENT_RE.finditer(text) if _may_assign_access_code(text, lowered) else ():
         if _code_like(match.group("value")):
             add("access_code", "alto", match.start("value"), match.group("value"))
     # Prose is followed by ordinary capitalized words ("access code DocuSign"):
     # only a value with a digit counts there.
-    for match in _ACCESS_CODE_PROSE_RE.finditer(text):
+    for match in _ACCESS_CODE_PROSE_RE.finditer(text) if _may_tell_access_code(text, lowered) else ():
         value = match.group("value")
         if _code_like(value, prose=True):
             add("access_code", "alto", match.start("value"), value)
@@ -393,7 +458,8 @@ def _scan_access_codes(text: str) -> list[Finding]:
         value = match.group(group)
         if _code_like(value):
             add("individualized_access_link", "alto", match.start(group), value)
-    for match in _HASH_CONFIG_FIELD_RE.finditer(text):
+    may_configure_hash = lowered is None or "signer" in lowered or "salt" in lowered
+    for match in _HASH_CONFIG_FIELD_RE.finditer(text) if may_configure_hash else ():
         if _hash_config_value(match.group("value")):
             add("hash_config_secret", "critico", match.start("value"), match.group("value"))
     return findings
@@ -454,11 +520,31 @@ def _scan_transcript_passwords(text: str) -> list[Finding]:
     return findings
 
 
+def _credential_value(value: str) -> bool:
+    return _TOKEN_LIKE_RE.fullmatch(value) is not None and _looks_random(value)
+
+
+def _may_assign_credential(text: str, lowered: str | None) -> bool:
+    if lowered is None:
+        return True
+    for start in _positions(lowered, _CREDENTIAL_LITERALS):
+        rest = _ASSIGNMENT_REST_RE.match(text, start)
+        if rest is not None and _credential_value(rest.group("value")):
+            return True
+    return False
+
+
 def scan_secrets(text: str) -> list[Finding]:
     """Detect credential-shaped secrets in ``text``."""
     findings: list[Finding] = []
+    lowered = _lowered(text)
 
     for kind, severity, pattern in _PATTERNS:
+        needed = _PATTERN_NEEDS.get(kind)
+        if needed is not None and needed.search(text) is None:
+            continue
+        if kind == "bearer_token" and lowered is not None and "bearer" not in lowered:
+            continue
         for match in pattern.finditer(text):
             findings.append(
                 Finding(
@@ -471,14 +557,12 @@ def scan_secrets(text: str) -> list[Finding]:
                 )
             )
 
-    for match in _ASSIGNMENT_RE.finditer(text):
+    for match in _ASSIGNMENT_RE.finditer(text) if _may_assign_credential(text, lowered) else ():
         name = match.group("name")
         if not _CREDENTIAL_KEYWORD_RE.search(name):
             continue
         value = match.group("value")
-        if not _TOKEN_LIKE_RE.fullmatch(value):
-            continue
-        if not _looks_random(value):
+        if not _credential_value(value):
             continue
         findings.append(
             Finding(
@@ -492,7 +576,7 @@ def scan_secrets(text: str) -> list[Finding]:
         )
 
     findings.extend(_scan_credential_file_shape(text))
-    findings.extend(_scan_access_codes(text))
+    findings.extend(_scan_access_codes(text, lowered))
     findings.extend(_scan_transcript_passwords(text))
 
     return findings

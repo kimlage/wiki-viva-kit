@@ -459,7 +459,7 @@ def test_materialized_base_checks_every_path_before_reading_a_page(base, monkeyp
 
 
 def test_a_wiki_below_the_top_of_its_repository_keeps_its_answers(tmp_path, proposal):
-    """Git resolves ``<commit>:<path>`` from the top, whatever the folder is."""
+    """Git resolves ``<commit>:<path>`` from the top, whatever the folder is, and ``<commit>:./<path>`` does not."""
     root = new_repository(tmp_path / 'outer')
     wiki = root / 'inner'
     for folder, body in ((root, '# Outer\n'), (wiki, '# Inner\n')):
@@ -475,7 +475,8 @@ def test_a_wiki_below_the_top_of_its_repository_keeps_its_answers(tmp_path, prop
     files = page_graph.project_memory_at_commit(sha, materialized, root=wiki)
     assert files[rel] == outer.encode()
     together, alone = together_and_alone(proposal, [rel, 'inner/' + rel])
-    assert together == alone == {rel: repr(outer), 'inner/' + rel: 'None'}
+    # What a change is compared with is the page of the wiki, not the one with that path at the top.
+    assert together == alone == {rel: repr(page('action', 'both') + '# Inner\n'), 'inner/' + rel: 'None'}
     (root / rel).unlink()
     sha = commit(root)
     with pytest.raises(audit.AuditPathBoundaryError, match=f'{rel}: this page could not be read'):

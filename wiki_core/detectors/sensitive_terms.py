@@ -14,6 +14,7 @@ false positives over a naive 13-19 digit match.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 from . import Finding, line_of, redact
 
@@ -62,6 +63,19 @@ _CARD_CANDIDATE_RE = re.compile(
 )
 
 
+# Except for an IBAN, every identifier above is written with at least eleven digits
+# and these separators, on one line. Looking for those stretches once, and for
+# each identifier only inside them, finds the same matches at a fraction of the
+# cost: most texts have none.
+_NUMBER_STRETCH_RE = re.compile(r"\d[\d ./-]{9,}\d")
+
+
+def _in_stretches(pattern: re.Pattern[str], text: str, stretches: list[tuple[int, int]]) -> Iterator[re.Match[str]]:
+    for start, end in stretches:
+        # The character after the stretch decides whether a number ended there.
+        yield from pattern.finditer(text, start, end + 1)
+
+
 def _luhn_valid(digits: str) -> bool:
     """Return ``True`` if ``digits`` (digits only) passes the Luhn checksum."""
     if not digits.isdigit():
@@ -85,8 +99,9 @@ def scan_sensitive_terms(text: str) -> list[Finding]:
     boundary and sensitivity labels, not a block.
     """
     findings: list[Finding] = []
+    stretches = [match.span() for match in _NUMBER_STRETCH_RE.finditer(text)]
 
-    for match in _CPF_RE.finditer(text):
+    for match in _in_stretches(_CPF_RE, text, stretches):
         findings.append(
             Finding(
                 kind="cpf",
@@ -98,7 +113,7 @@ def scan_sensitive_terms(text: str) -> list[Finding]:
             )
         )
 
-    for match in _CNPJ_RE.finditer(text):
+    for match in _in_stretches(_CNPJ_RE, text, stretches):
         findings.append(
             Finding(
                 kind="cnpj",
@@ -110,7 +125,7 @@ def scan_sensitive_terms(text: str) -> list[Finding]:
             )
         )
 
-    for match in _CARD_CANDIDATE_RE.finditer(text):
+    for match in _in_stretches(_CARD_CANDIDATE_RE, text, stretches):
         raw = match.group(0)
         digits = re.sub(r"\D", "", raw)
         if not (13 <= len(digits) <= 19):
@@ -140,7 +155,7 @@ def scan_sensitive_terms(text: str) -> list[Finding]:
             )
         )
 
-    for match in _CPF_BARE_RE.finditer(text):
+    for match in _in_stretches(_CPF_BARE_RE, text, stretches):
         if _cpf_valid(match.group(0)):
             findings.append(
                 Finding(
@@ -153,7 +168,7 @@ def scan_sensitive_terms(text: str) -> list[Finding]:
                 )
             )
 
-    for match in _CNPJ_BARE_RE.finditer(text):
+    for match in _in_stretches(_CNPJ_BARE_RE, text, stretches):
         if _cnpj_valid(match.group(0)):
             findings.append(
                 Finding(

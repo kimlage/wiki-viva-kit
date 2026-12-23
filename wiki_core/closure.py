@@ -9,6 +9,7 @@ from wiki_core.events import event_pages as _event_pages
 from wiki_core.events import is_ingestion_event_page as _is_ingestion_event_page
 from wiki_core.frontmatter import list_values as _list_values
 from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
 INGESTION_CLOSURE_REPORT_SCHEMA_VERSION = "wiki_ingestion_closure_report.v2"
@@ -23,7 +24,7 @@ CANDIDATE_HEADINGS = {
 
 
 def _body(path: Path) -> str:
-    return FRONTMATTER_RE.sub("", path.read_text(encoding="utf-8", errors="replace"), count=1)
+    return FRONTMATTER_RE.sub("", read_page_text(path, errors="replace"), count=1)
 
 
 def _source_pages(paths: WikiPaths) -> list[Path]:

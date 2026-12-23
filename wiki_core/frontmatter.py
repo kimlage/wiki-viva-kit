@@ -53,8 +53,9 @@ through that faster reader (see ``_safe_load``).
 
 from __future__ import annotations
 
+import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -64,6 +65,8 @@ from typing import Any
 
 import yaml
 
+from wiki_core.page_reads import read_page_text
+
 __all__ = [
     "FRONTMATTER_RE",
     "FrontmatterProblem",
@@ -72,8 +75,10 @@ __all__ = [
     "list_values",
     "parse_frontmatter",
     "parse_frontmatter_flat",
+    "parse_yaml_block",
     "split_frontmatter",
     "unquote",
+    "yaml_problem",
 ]
 
 # Matches a leading YAML fence with either LF or CRLF line endings. Snapshot
@@ -92,6 +97,8 @@ _MAX_PARSE_CACHE_ENTRIES = 2048
 class _ParseCache:
     values: dict[str, dict[str, Any]] = field(default_factory=dict)
     bytes: int = 0
+    # The flat reading of whole texts, by digest of the text.
+    flat: dict[bytes, _FlatHeader] = field(default_factory=dict)
 
 
 _parse_cache: ContextVar[_ParseCache | None] = ContextVar("frontmatter_parse_cache", default=None)
@@ -99,9 +106,9 @@ _parse_cache: ContextVar[_ParseCache | None] = ContextVar("frontmatter_parse_cac
 
 @contextmanager
 def frontmatter_parsing_cache() -> Iterator[None]:
-    """Reuse identical YAML blocks only within this call's execution context.
+    """Reuse the reading of identical headers only within this call's execution context.
 
-    Keys are current block contents, never file paths or stat timestamps.
+    Keys are current contents, never file paths or stat timestamps.
     Nested scopes share the same bounded cache. Leaving the outer scope,
     including on failure, discards it; separate threads have separate caches.
     """
@@ -150,7 +157,8 @@ def _safe_load(text: str) -> Any:
     return yaml.safe_load(text)
 
 
-def _parse_yaml_block(block: str) -> Any:
+def parse_yaml_block(block: str) -> Any:
+    """``yaml.safe_load`` of a page header, once per text in a parsing scope."""
     cache = _parse_cache.get()
     if cache is not None and block in cache.values:
         return deepcopy(cache.values[block])
@@ -169,7 +177,7 @@ def _parse_yaml_block(block: str) -> Any:
 
 def _read_text(source: str | Path) -> str:
     if isinstance(source, Path):
-        return source.read_text(encoding="utf-8", errors="replace")
+        return read_page_text(source, errors="replace")
     return source
 
 
@@ -230,7 +238,7 @@ def parse_frontmatter(source: str | Path) -> tuple[dict[str, Any], str]:
     if not match:
         return {}, text
     try:
-        data = _parse_yaml_block(match.group(1))
+        data = parse_yaml_block(match.group(1))
     except yaml.YAMLError:
         return {}, text[match.end():]
     values = data if isinstance(data, dict) else {}
@@ -287,29 +295,37 @@ def frontmatter_problem(source: str | Path, *, template: bool = False) -> Frontm
     if template:
         block = _PLACEHOLDER_RE.sub(lambda found: "x" * len(found.group()), block)
 
-    def line_at(offset: int) -> int:
-        return len(_LINE_BREAK_RE.findall(text, 0, match.start(1) + offset)) + 1
+    return _block_problem(block, lambda offset: len(_LINE_BREAK_RE.findall(text, 0, match.start(1) + offset)) + 1)
 
+
+def yaml_problem(text: str) -> FrontmatterProblem | None:
+    """:func:`frontmatter_problem` for a file that is only YAML, such as the configuration of the wiki."""
+    block = text.rstrip("\r\n")  # What never closes is told at the last line, not after it.
+    return _block_problem(block, lambda offset: len(_LINE_BREAK_RE.findall(text, 0, offset)) + 1)
+
+
+def _block_problem(block: str, line_at: Callable[[int], int]) -> FrontmatterProblem | None:
+    """Why ``block`` is not a list of fields; ``line_at`` is the line of the file that has one of its characters."""
     try:
-        data = _parse_yaml_block(block)
+        data = parse_yaml_block(block)
     except yaml.MarkedYAMLError as exc:
         mark = exc.problem_mark or exc.context_mark
         reasons = [_reader_words(exc.problem or "")]
         if exc.context:
             opened = f" (line {line_at(exc.context_mark.index)})" if exc.context_mark else ""
             reasons.insert(0, _reader_words(exc.context) + opened)
-        return FrontmatterProblem(line_at(mark.index) if mark else 2, ": ".join(filter(None, reasons)))
+        return FrontmatterProblem(line_at(mark.index if mark else 0), ": ".join(filter(None, reasons)))
     except yaml.reader.ReaderError as exc:
         return FrontmatterProblem(line_at(exc.position), "a character that YAML does not allow")
     except RecursionError:
-        return FrontmatterProblem(2, "values nested too deeply to be read")
+        return FrontmatterProblem(line_at(0), "values nested too deeply to be read")
     except Exception:
         # The constructors of dates and numbers raise their own errors, which
         # may quote the value.
         return FrontmatterProblem(line_at(_unfit_value_offset(block)),
                                   "a value does not fit its type, such as a date that does not exist")
     if data is not None and not isinstance(data, dict):
-        return FrontmatterProblem(2, "expected `field: value` lines")
+        return FrontmatterProblem(line_at(0), "expected `field: value` lines")
     return None
 
 
@@ -415,14 +431,42 @@ def parse_frontmatter_flat_with_errors(
     ``missing keys: ...``). When ``required_keys`` is empty the error list only
     reports structural problems, which is what the non-audit callers ignore.
     """
-    text = _read_text(source)
+    values, errors, complete = _flat_header(_read_text(source))
+    missing = sorted(set(required_keys) - values.keys()) if complete else ()
+    if missing:
+        errors.append("missing keys: " + ", ".join(missing))
+    return values, errors
+
+
+_FlatHeader = tuple[dict[str, Any], list[str], bool]
+
+
+def _flat_header(text: str) -> _FlatHeader:
+    """The flat values and the structural errors, read once per text in a parsing scope."""
+    cache = _parse_cache.get()
+    if cache is None:
+        return _parse_flat_header(text)
+    key = hashlib.sha256(text.encode("utf-8", errors="surrogatepass")).digest()
+    if key not in cache.flat:
+        parsed = _parse_flat_header(text)
+        if len(cache.flat) >= _MAX_PARSE_CACHE_ENTRIES:
+            return parsed
+        cache.flat[key] = parsed
+    values, errors, complete = cache.flat[key]
+    # A list is the only mutable value of the flat contract.
+    values = {name: list(value) if isinstance(value, list) else value for name, value in values.items()}
+    return values, list(errors), complete
+
+
+def _parse_flat_header(text: str) -> _FlatHeader:
+    """The values, the structural errors, and whether the header has its two fences."""
     lines = text.splitlines()
     if not lines or lines[0] != "---":
-        return {}, ["missing frontmatter block"]
+        return {}, ["missing frontmatter block"], False
     try:
         end = lines[1:].index("---") + 1
     except ValueError:
-        return {}, ["unterminated frontmatter block"]
+        return {}, ["unterminated frontmatter block"], False
 
     values: dict[str, Any] = {}
     errors: list[str] = []
@@ -466,8 +510,4 @@ def parse_frontmatter_flat_with_errors(
             values[current_key] = value
         else:
             values[current_key] = []
-
-    missing = sorted(set(required_keys) - values.keys())
-    if missing:
-        errors.append("missing keys: " + ", ".join(missing))
-    return values, errors
+    return values, errors, True

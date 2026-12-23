@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 from wiki_core.action_state import (CANONICAL_ACTION_STATES, NON_TERMINAL_ACTION_STATES,
@@ -12,6 +11,9 @@ from wiki_core.action_transition import (
     action_transition_diagnostics,
 )
 from wiki_core.config import WikiConfig, load_config
+from wiki_core.git_env import git_tree_blobs, local_git_tree, read_git_blobs
+from wiki_core.git_safety import GitSafetyError
+from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
 DERIVED_POINTER = """# Pending actions
@@ -45,7 +47,7 @@ def pointer_errors(root: Path, paths: WikiPaths) -> list[str]:
         return []
     rel = relative.as_posix()
     try:
-        fm, body = _parse_document(path.read_text(encoding='utf-8'))
+        fm, body = _parse_document(read_page_text(path))
     except ActionTransitionError:
         return [f'{rel}: invalid queue frontmatter']
     if set(fm) - POINTER_METADATA_KEYS or any(isinstance(v, (list, dict, set)) for v in fm.values()):
@@ -97,26 +99,24 @@ def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None
     """Read all configured action collections; optionally audit against a Git base."""
     root = root.resolve()
     paths = WikiPaths(root, config or load_config(root))
-    docs = {p.relative_to(root).as_posix(): p.read_text(encoding='utf-8')
+    docs = {p.relative_to(root).as_posix(): read_page_text(p)
             for p in paths.action_files() if p != paths.pending_actions_file}
     current, errors = _inventory(docs, allow_legacy=allow_legacy)
     if base is not None:
         errors.extend(pointer_errors(root, paths))
-        listing = subprocess.run(['git', 'ls-tree', '-r', '--name-only', '-z', base], cwd=root,
-                                 capture_output=True, check=False)
-        if listing.returncode:
+        try:
+            blobs = git_tree_blobs(local_git_tree(root, 'ls-tree', '-r', '-z', base))
+        except (OSError, GitSafetyError):
             return [], errors + ['base action inventory unavailable']
-        base_docs = {}
-        for raw in listing.stdout.split(b'\0'):
-            if not raw:
-                continue
-            rel = raw.decode('utf-8')
-            if not rel.endswith('.md') or paths.collection_root(root / rel, 'actions_dirname') is None:
-                continue
-            blob = subprocess.run(['git', 'show', f'{base}:{rel}'], cwd=root, capture_output=True, check=False)
-            if blob.returncode:
-                return [], errors + ['base action blob unavailable']
-            base_docs[rel] = blob.stdout.decode('utf-8')
+        selected = [rel for rel in blobs
+                    if rel.endswith('.md') and paths.collection_root(root / rel, 'actions_dirname') is not None]
+        try:
+            # One Git process per action dominated the queue of a wiki with a long history.
+            contents = read_git_blobs(lambda args, input_bytes: local_git_tree(root, *args, input_bytes=input_bytes),
+                                      [blobs[rel] for rel in selected])
+            base_docs = {rel: raw.decode('utf-8') for rel, raw in zip(selected, contents)}
+        except (OSError, GitSafetyError):
+            return [], errors + ['base action blob unavailable']
         previous, base_errors = _inventory(base_docs)
         errors.extend(f'base: {error}' for error in base_errors)
         for page_id, (old_path, _fm, old_text) in previous.items():

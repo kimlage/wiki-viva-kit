@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from collections import deque
 from dataclasses import dataclass, field
@@ -7,10 +8,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from wiki_core.traversal import wiki_markdown_files
+from wiki_core.traversal import nested_git_boundary_cache, repository_relative, wiki_markdown_files
 from wiki_core.config import WikiConfig
 from wiki_core.frontmatter import list_values as _fm_list_values
 from wiki_core.frontmatter import parse_frontmatter_flat
+from wiki_core.page_reads import read_page_text
 
 PAGE_GRAPH_SCHEMA_VERSION = "wiki_page_graph.v1"
 
@@ -124,13 +126,6 @@ def _is_external(href: str) -> bool:
     return bool(parsed.scheme) or href.startswith("#") or href.startswith("mailto:")
 
 
-def _repo_rel(root: Path, path: Path) -> str | None:
-    try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        return None
-
-
 def _markdown_files(root: Path, memory_root: str) -> list[Path]:
     base = root / memory_root.rstrip("/")
     if not base.exists():
@@ -157,11 +152,8 @@ def _path_from_link(root: Path, source_rel: str, href: str) -> str | None:
     href = unquote(href.split("#", 1)[0]).strip()
     if not href or _is_external(href):
         return None
-    if href.startswith("/"):
-        candidate = root / href.lstrip("/")
-    else:
-        candidate = (root / source_rel).parent / href
-    rel = _repo_rel(root, candidate)
+    folder = "" if href.startswith("/") else os.path.dirname(source_rel)
+    rel = repository_relative(os.path.join(root, folder, href.lstrip("/")), root)
     if rel and rel.endswith(".md"):
         return rel
     return None
@@ -229,6 +221,8 @@ def resolve_existing_page_reference(root: Path, config: WikiConfig, reference: s
     return target if target in frontmatter else None
 
 
+# Many links lead to the same few folders.
+@nested_git_boundary_cache()
 def build_page_graph(root: Path, config: WikiConfig) -> PageGraph:
     memory_root = _memory_prefix(config)
     files = _markdown_files(root, memory_root)
@@ -240,7 +234,7 @@ def build_page_graph(root: Path, config: WikiConfig) -> PageGraph:
     known_rels = set(frontmatter_by_rel)
     for path in files:
         rel = path.relative_to(root).as_posix()
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = read_page_text(path, errors="replace")
         body_links = _markdown_body_links(root, rel, text)
         fm_refs = _frontmatter_refs(frontmatter_by_rel[rel], page_id_to_rel)
         outbound_body[rel] = tuple(link for link in body_links if link in known_rels)

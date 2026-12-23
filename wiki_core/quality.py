@@ -21,6 +21,7 @@ from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
 from wiki_core.graph import build_page_graph
 from wiki_core.graph.page_graph import DEFAULT_ORPHAN_EXEMPT_TYPES, PageGraph, is_context_instruction
 from wiki_core.llm.context_pass import CONTEXT_PASS_SCHEMA_VERSION, read_matching_result
+from wiki_core.page_reads import read_page_text
 from wiki_core.page_types import PageTypeRegistry, load_page_type_registry
 from wiki_core.paths import WikiPaths
 from wiki_core.templates import instantiate_template, resolve_template
@@ -122,6 +123,13 @@ def _repeatable_block(raw: str) -> str:
     return normalized if len(normalized) >= 120 else ""
 
 
+def paragraph_line(text: str, start: str) -> int:
+    """The line of the first paragraph that, as it is compared, starts like this."""
+    body = strip_frontmatter(text)
+    header = text.count("\n") - body.count("\n")
+    return next((header + line for line, block in _paragraphs(body) if block.startswith(start)), 1)
+
+
 def copied_paragraphs(
     paths: WikiPaths, pages: Iterable[str], read: Callable[[str], str],
     previous: Mapping[str, str | None], *, min_pages: int,
@@ -170,11 +178,7 @@ def copied_paragraphs(
         copies = [rel for rel in receivers if not _mostly_from(block, before[rel] - after[rel])]
         if len(rels) - (len(receivers) - len(copies)) > earlier:
             page = copies[0]
-            text = read(page)
-            body = strip_frontmatter(text)
-            header = text.count("\n") - body.count("\n")
-            line = next((header + line for line, found in _paragraphs(body) if found == block), 1)
-            answers.append((page, line, rels))
+            answers.append((page, paragraph_line(read(page), block), rels))
     return sorted(answers)
 
 
@@ -373,6 +377,34 @@ def operational_coverage(
     }
 
 
+# The counters that a wiki may limit: the key of ``audit`` that holds the limit,
+# and the limit without it. ``None`` means that the counter is only reported.
+QUALITY_LIMITS: dict[str, tuple[str | None, int | None]] = {
+    "bad_repetition_blocks": ("quality_max_bad_repetition", 0),
+    "low_information_density_pages": ("quality_max_low_density", 0),
+    "quality_exemption_missing_reason": (None, 0),
+    # Operational model coverage (Fase 5). Telemetry first: it only bites once a
+    # repository opts in. Loose by design.
+    "relation_pages_without_parent": ("quality_max_relation_pages_without_parent", None),
+    "responsibilities_without_action": ("quality_max_responsibilities_without_action", None),
+    "contexts_without_role": ("quality_max_contexts_without_role", None),
+    "orphan_actions": ("quality_max_orphan_actions", None),
+    "role_responsibility_edge_mismatch": ("quality_max_role_responsibility_mismatch", None),
+}
+
+
+def quality_limit(config: WikiConfig, metric: str, override: int | None = None) -> int | None:
+    """The highest accepted count, or ``None`` without a limit; ``ValueError`` when it is not a number."""
+    key, default = QUALITY_LIMITS[metric]
+    limit = override if override is not None else config.audit.get(key, default) if key else default
+    if limit is None and default is None:
+        return None
+    try:
+        return int(limit)
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid quality limit for {metric}") from None
+
+
 def build_quality_report(
     root: Path, config: WikiConfig, *, graph: PageGraph | None = None,
 ) -> dict[str, Any]:
@@ -390,7 +422,7 @@ def build_quality_report(
         page_path = root / rel
         values = parse_frontmatter(page_path)
         frontmatter_by_rel[rel] = values
-        text = page_path.read_text(encoding="utf-8", errors="replace")
+        text = read_page_text(page_path, errors="replace")
         body = strip_frontmatter(text)
         body_words = len(words(body))
         useful = useful_lines(body)
@@ -597,7 +629,7 @@ def build_quality_report(
         consolidated = _list_values(values.get("consolidated_into"))
         if not consolidated:
             events_without_consolidated_into.append(rel)
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = read_page_text(path, errors="replace")
         if "affected_pages:" in text and "impact_closure:" not in text:
             events_without_impact_closure.append(rel)
 

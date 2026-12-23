@@ -1,0 +1,644 @@
+"""One check of the whole wiki, in one process and with each page read once.
+
+A change used to go through a dozen commands. Each one opened every page again,
+and each one named the problem in its own way or only counted it. Here the same
+functions of those commands look at the same material, and every problem comes
+out as the page, the line, what is wrong and how to fix it. No rule lives here:
+a rule belongs to the command that already had it, and this only calls it.
+
+What runs is one list, ``check.run`` in ``wiki.config.yaml``. The group ``wiki``
+is for whoever keeps a wiki, ``kit`` for the repository of the kit. Secrets and
+personal data are looked for whatever the list says, and the end of the answer
+names each key that leaves something off.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+import time
+import traceback
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from functools import cached_property
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped, unexplained
+from wiki_core.check_reasons import reason_in
+from wiki_core.config import WikiConfig, load_config
+from wiki_core.detectors import detector_scan_cache
+from wiki_core.frontmatter import frontmatter_parsing_cache, yaml_problem
+from wiki_core.information_relations import authored_relation_errors, body_link_cache
+from wiki_core.page_reads import NotUtf8Error, page_reading_cache, pages_read, read_page_text
+from wiki_core.paths import WikiPaths
+from wiki_core.traversal import nested_git_boundary_cache
+
+SCHEMA_VERSION = "wiki_check.v1"
+
+
+@dataclass
+class Run:
+    """What every check of one run shares."""
+
+    audit: ModuleType  # ``scripts.wiki_audit``, whose ``ROOT`` is the wiki that is checked.
+    config: WikiConfig
+    context: Any  # ``AuditContext``: the messages found and the graph of the pages, built once.
+
+    @property
+    def root(self) -> Path:
+        return self.audit.ROOT
+
+    @property
+    def paths(self) -> WikiPaths:
+        return WikiPaths(self.root, self.config)
+
+    @cached_property
+    def base(self) -> str | None:
+        """The main branch that the change is compared with, if this copy has one."""
+        return self.audit._audit_base_ref()
+
+    @cached_property
+    def fork(self) -> str:
+        """The commit where the change left the main branch, or nothing when this copy does not have it.
+
+        A clone without the whole history may have the two branches and not
+        where they part. Git then compares nothing, which is not a change that
+        touches nothing.
+        """
+        return self.audit.run_git(["merge-base", "HEAD", self.base]).strip() if self.base else ""
+
+    @cached_property
+    def first_version(self) -> bool:
+        """Whether this wiki was created here and has nothing before it, so there is no change to compare.
+
+        A copy of a wiki has the branches of the other place, or has more than
+        one branch, or lacks a part of the history. In a copy the main branch is
+        only missing, and what the change did to it cannot be taken as nothing.
+        """
+        git = self.audit.run_git
+        branches = set(git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]).splitlines())
+        current = git(["symbolic-ref", "--quiet", "HEAD"])
+        return (not self.base and bool(current) and branches <= {current}
+                and git(["rev-parse", "--is-shallow-repository"]) == "false")
+
+    def need_history(self) -> None:
+        """Stop what only judges the change when nobody can say what it is."""
+        if not self.fork and not self.first_version:
+            raise _NoHistory(self.base or "")
+
+    def way_to_the_main_branch(self) -> str | None:
+        """The command that brings the main branch to this copy, or ``None`` when it came from nowhere."""
+        git = self.audit.run_git
+        remotes = git(["remote"]).splitlines()
+        if not remotes:
+            return None
+        remote = "origin" if "origin" in remotes else remotes[0]
+        prefix = f"refs/remotes/{remote}/"
+        name = git(["symbolic-ref", "--quiet", f"{prefix}HEAD"]).removeprefix(prefix) or "main"
+        whole = "--unshallow " if git(["rev-parse", "--is-shallow-repository"]) == "true" else ""
+        return f"git fetch {whole}{remote} {name}:refs/remotes/origin/main"
+
+    @cached_property
+    def changed(self) -> frozenset[str]:
+        """The files that this change touches, compared with the main branch.
+
+        A page that moved is in it by its two names: the old one may be required.
+        """
+        return frozenset(self.audit.changed_paths_for_audit(both_names=True))
+
+    @cached_property
+    def judged(self) -> frozenset[str] | None:
+        """The files to judge when only the change matters, or ``None`` for all of them.
+
+        A change of the rules may refuse a page that nobody touched, and without
+        the commit where it left the main branch nothing says what changed.
+        """
+        if not self.fork or any(re.fullmatch(r"wiki\.[\w.-]+\.yaml|\.wiki-packs/.*", rel) for rel in self.changed):
+            return None
+        new = self.audit.run_git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0")
+        return self.changed | {rel for rel in new if rel}
+
+    def say(self, *messages: str) -> None:
+        self.context.errors.extend(messages)
+
+
+Part = str | Callable[[Run], None]  # The name of a check of the audit, or a function that asks another command.
+
+
+class _NoHistory(Exception):
+    """This copy does not have the commit where the change left the main branch, or not even that branch."""
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    group: str
+    parts: tuple[Part, ...]
+
+
+def _declared_relations(run: Run) -> None:
+    run.say(*authored_relation_errors(run.root, run.config))
+
+
+def _mentions(run: Run) -> None:
+    # The audit only refuses them in what changed, and warns of the rest.
+    with run.audit.judging_only(run.changed):
+        run.audit.audit_entity_mention_links([], run.config, run.context.errors)
+
+
+class _ActionsFirst(Exception):
+    """A page that lists the actions cannot be built while one of them is wrong."""
+
+
+def _action_queue(run: Run) -> None:
+    from wiki_core.action_queue import read_queue
+    run.say(*read_queue(run.root, base=run.fork or None, config=run.config)[1])
+    run.need_history()
+
+
+def _integration(run: Run) -> None:
+    """What was read from a source and did not reach the pages of the wiki."""
+    from wiki_core.closure import build_ingestion_closure_report
+    from wiki_core.consolidate import REQUEST_SUFFIX, pending_consolidations
+    paths = run.paths
+    for row in pending_consolidations(run.root, run.config):
+        source, state = row["source_id"], row["state"]
+        page = row.get("event") or paths.rel(paths.extraction_events / f"{source}{REQUEST_SUFFIX}")
+        run.say({"missing_event": f"{page}: deep read of `{source}` is complete but has no event",
+                 "missing_consolidated_into": f"{page}: deep read is complete but its event does not say "
+                                              "where it was integrated",
+                 }.get(state, f"{page}: local request `{source}` has to be emitted again"))
+    flags = build_ingestion_closure_report(run.root, run.config)["quality_flags"]
+    run.say(*(f"{page}: event without consolidated_into" for page in flags["events_without_consolidated_into"]),
+            *(f"{page}: ingested source without a closed event"
+              for page in flags["ingested_sources_without_closed_event"]))
+
+
+def _quality(run: Run) -> None:
+    """The counters that the wiki limits, told by page instead of by number."""
+    from wiki_core.quality import QUALITY_LIMITS, build_quality_report, quality_limit
+    report = build_quality_report(run.root, run.config, graph=run.context.page_graph())
+    flags = report["quality_flags"]
+    pages = {page_id: rel for page_id, (rel, _values) in run.audit.page_catalog([], run.config).items()}
+    memory = str(run.config.paths["memory_root"]).rstrip("/")
+    told: dict[str, Callable[[Any], str]] = {
+        "bad_repetition_blocks": lambda block: _repeated(run, block),
+        "low_information_density_pages": lambda page: f"{page}: low information density page",
+        "quality_exemption_missing_reason": lambda page: f"{page}: quality_exempt without quality_exempt_reason",
+        "relation_pages_without_parent": lambda page: f"{page}: relation page without parent",
+        "responsibilities_without_action": lambda page: f"{page}: responsibility without action",
+        "orphan_actions": lambda page: f"{page}: action without responsibility",
+        "contexts_without_role": lambda name: f"{memory}/{name}: context `{name}` without role",
+        "role_responsibility_edge_mismatch": lambda pair: (
+            f"{pages.get(pair['role'], memory)}: role `{pair['role']}` and responsibility "
+            f"`{pair['responsibility']}` do not name each other"),
+    }
+    for metric in QUALITY_LIMITS:
+        try:
+            limit = quality_limit(run.config, metric)
+        except ValueError as exc:
+            run.say(f"config: {exc}")
+            continue
+        count = int(report["summary"].get(metric, 0))
+        if limit is None or count <= limit:
+            continue
+        run.say(*map(told[metric], flags[metric]))
+        if limit:
+            run.say(f"config: {metric}={count} above the limit of {limit}")
+
+
+def _repeated(run: Run, block: dict[str, Any]) -> str:
+    from wiki_core.quality import paragraph_line
+    pages = block["pages"]
+    page = next((rel for rel in pages if rel in (run.judged or run.changed)), pages[-1])  # The new copy, if it is one.
+    line = paragraph_line(read_page_text(run.root / page, errors="replace"), block["text_preview"])
+    return (f"{page}:{line}: the same paragraph is in {len(pages)} pages of this subject and type "
+            f"(also {', '.join(rel for rel in pages if rel != page)})")
+
+
+def _generated(page: str, script: str, problem: Callable[[Run, str], object]) -> Callable[[Run], None]:
+    """A page that a command writes: its own ``--check`` answers whether it is the current one."""
+    def part(run: Run) -> None:
+        from wiki_core.action_queue import read_queue
+        target = getattr(run.paths, page)
+        try:
+            different = problem(run, dt.date.today().isoformat())
+        except ValueError:
+            wrong_actions = read_queue(run.root, config=run.config)[1]
+            if not wrong_actions:
+                raise
+            run.say(*wrong_actions)
+            raise _ActionsFirst from None
+        if different:
+            state = "is out of date" if target.exists() else "is missing"
+            run.say(f"{run.paths.rel(target)}: generated page {state}; run `python3 scripts/{script} --write`")
+    return part
+
+
+def _operation_problem(run: Run, _date: str) -> object:
+    from scripts.wiki_operation_compile import page_problem
+    return page_problem(run.root, run.config)
+
+
+def _operational_pass_problem(run: Run, date: str) -> object:
+    from scripts.wiki_operational_pass import page_problem
+    return page_problem(run.root, run.config, date=date)
+
+
+def _source_registry_problem(run: Run, date: str) -> object:
+    from scripts.wiki_source_registry import page_problem
+    return page_problem(run.paths, run.config, date=date)
+
+
+def _input_stage_problem(run: Run, _date: str) -> object:
+    from scripts.wiki_input_stage import _check_input_stage
+    return _check_input_stage(run.root, run.config)["errors"]
+
+
+def _freshness_budget(run: Run) -> None:
+    # In a wiki with impact freshness, the age of a page is judged by who uses it: see ``impact``.
+    if run.config.audit.get("freshness_scope") == "impact":
+        return
+    audit, warnings = run.audit, []
+    with audit.judging_only(None):  # A budget counts every page.
+        audit.audit_frontmatter([], warnings, run.config)
+        audit.audit_stale_coverage(warnings, run.config)
+    audit.audit_freshness_budget(run.context.errors, warnings, run.config)
+
+
+def _methodology(run: Run) -> None:
+    from scripts.wiki_check_methodology_coverage import run_checks
+    run.say(*(f"{row['path']}: methodology: {row.get('detail') or row['name']}"
+              for row in run_checks(run.root, config=run.config)["errors"]))
+
+
+# The parts that judge a change, and see none when they cannot find where it began.
+JUDGE_THE_CHANGE: frozenset[Part] = frozenset({"action_state_transitions", "source_lifecycle_transitions",
+                                               "repeated_text", _mentions, "log_changed", "impact",
+                                               "freshness_budget"})
+
+CHECKS: tuple[Check, ...] = (
+    Check("secrets", "wiki", ("secrets",)),
+    Check("personal_data", "wiki", ("pii", "public_candidates", "promotion_gate")),
+    Check("fields", "wiki", ("page_headers", "frontmatter", "page_type_registry")),
+    Check("links", "wiki", ("clickable_local_links", "operational_concept_links", "old_paths",
+                            "ingestion_absolute_paths")),
+    Check("references", "wiki", (_declared_relations, "relations", "duplicate_entity_names")),
+    Check("orphans", "wiki", ("page_graph",)),
+    Check("actions", "wiki", ("action_state_transitions", _action_queue)),
+    Check("sources", "wiki", ("source_lifecycle_transitions", "source_config_perspectives")),
+    Check("events", "wiki", ("ingestion_events", "consolidation", "ingestion_proposals_gate_state", "impact_closure",
+                             "context_pass_gate", "llm_cache_metadata", "perspective_coverage", _integration)),
+    Check("repetition", "wiki", ("repeated_text",)),
+    Check("quality", "wiki", (_quality,)),
+    Check("mentions", "wiki", (_mentions,)),
+    Check("storage", "wiki", ("drive_artifact_links",)),
+    Check("log", "wiki", ("log_changed",)),
+    Check("freshness", "wiki", (_freshness_budget,)),
+    Check("input_stage", "wiki", (_generated("input_stage_page", "wiki_input_stage.py", _input_stage_problem),)),
+    Check("operation_page", "wiki", (_generated("operation_page", "wiki_operation_compile.py", _operation_problem),
+                                     "operation_page")),
+    Check("operational_pass", "wiki", (_generated("operational_pass_page", "wiki_operational_pass.py",
+                                                  _operational_pass_problem),)),
+    Check("source_registry", "wiki", (_generated("source_registry_page", "wiki_source_registry.py",
+                                                 _source_registry_problem),)),
+    Check("commands", "kit", ("command_reference",)),
+    Check("prompts", "kit", ("prompt_checksums",)),
+    Check("methodology", "kit", (_methodology,)),
+    # Off in every group: it asked for a review of what did not change, and the
+    # reviews of real changes found nothing in it. The audit still runs it.
+    Check("impact", "", ("freshness_budget", "impact")),
+)
+
+ALWAYS = ("secrets", "personal_data")
+# Keys of ``audit`` that turn on, in the audit alone, a check that the list already asks for here.
+ASKED_BY_THE_LIST = ("orphan_check", "reachability_check")
+
+
+def _keeps_only_text(config: WikiConfig) -> bool:
+    policy = config.audit.get("wiki_text_storage")
+    return isinstance(policy, dict) and policy.get("enabled") is True
+
+
+# Keys that still decide if a check of the list has something to do, and when they say yes. The rule of each one
+# belongs to the audit. The end of the answer names those that say no, so that nobody takes them as checked.
+SWITCHES: tuple[tuple[str, tuple[str, ...], Callable[[WikiConfig], object]], ...] = (
+    ("audit.forbid_access_secrets", ("secrets",), lambda config: config.audit.get("forbid_access_secrets", True)),
+    ("audit.page_type_registry_check", ("fields",), lambda config: config.audit.get("page_type_registry_check")),
+    ("audit.perspective_coverage_check", ("sources", "events"),
+     lambda config: config.audit.get("perspective_coverage_check")),
+    ("audit.impact_closure_check", ("events",), lambda config: config.audit.get("impact_closure_check")),
+    ("llm.required_context_pass", ("events",), lambda config: config.llm.get("required_context_pass", True)),
+    ("audit.mention_links_on_changed", ("mentions",),
+     lambda config: str(config.audit.get("mention_links_on_changed")) == "error"),
+    ("audit.wiki_text_storage", ("storage",), _keeps_only_text),
+    ("approval.require_log_update", ("log",),
+     lambda config: config.approval.get("require_log_update", True) is not False),
+    ("audit.freshness_budget", ("freshness",), lambda config: config.audit.get("freshness_scope") == "impact"
+     or str(config.audit.get("freshness_budget") or 0) != "0"),
+    ("audit.impact_check", ("impact",), lambda config: config.audit.get("information_impact") == "use_scoped"
+     or config.audit.get("impact_check")),
+)
+
+
+GROUPS = tuple(dict.fromkeys(check.group for check in CHECKS if check.group))
+# Checks of the audit that are not here because they only warn, and why each one stayed there.
+ONLY_WARN = {
+    "stale_coverage": "lists pages to review; the budget of freshness counts them",
+    "obsidian_directory_links": "a preference of one editor",
+    "entity_mention_links": "runs as mentions, only on what changed",
+    "templates_registry": "a template never breaks what is written",
+    "source_recipes": "help to migrate a source",
+}
+
+
+@dataclass(frozen=True)
+class Found:
+    check: str
+    problem: Problem
+
+
+@dataclass
+class Outcome:
+    """What one check did: ``done``, ``stopped`` before the end or ``not_run``."""
+
+    name: str
+    state: str = "done"
+    seconds: float = 0.0
+    errors: int = 0
+    stops: list[tuple[str, str]] = field(default_factory=list)  # Each reason, and its way out.
+
+    def stop(self, reason: str, how: str) -> None:
+        self.state = "stopped"
+        if (reason, how) not in self.stops:
+            self.stops.append((reason, how))
+
+
+@dataclass
+class Report:
+    language: str = "en"
+    changed_only: bool = False
+    found: list[Found] = field(default_factory=list)
+    outcomes: list[Outcome] = field(default_factory=list)
+    not_checked: list[str] = field(default_factory=list)
+    pages: int = 0
+    seconds: float = 0.0
+
+    @property
+    def complete(self) -> bool:
+        return all(outcome.state == "done" for outcome in self.outcomes)
+
+    @property
+    def ok(self) -> bool:
+        return self.complete and not self.found
+
+
+def selected_checks(names: Iterable[object]) -> tuple[tuple[Check, ...], list[str]]:
+    """The checks of a list of groups and names, in the order they run, and the names that do not exist."""
+    wanted = [str(name) for name in names]
+    known = {check.name for check in CHECKS}
+    chosen = tuple(check for check in CHECKS
+                   if check.name in ALWAYS or check.name in wanted or check.group in wanted and check.group)
+    return chosen, [name for name in wanted if name not in known and name not in GROUPS]
+
+
+def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: bool = False) -> Report:
+    """Check the wiki at ``audit.ROOT`` as its ``wiki.config.yaml`` asks."""
+    started = time.monotonic()
+    report = Report(changed_only=changed_only)
+    # A text is read, interpreted and scanned once; nothing is remembered after the run.
+    with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),
+          detector_scan_cache(), nested_git_boundary_cache()):
+        _run(audit, report, public_export)
+        report.pages = pages_read()
+    report.seconds = time.monotonic() - started
+    return report
+
+
+def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
+    root = audit.ROOT
+    try:
+        audit._guard_audit_path(root / CONFIG_FILE)
+        config = load_config(root)
+        audit.build_local_path_regexes(config)
+    except Exception as exc:  # noqa: BLE001 - without a configuration nothing else can be read
+        message, how = _configuration_problem(audit, exc)
+        _tell(audit, report, "configuration", [message], "")
+        report.outcomes.append(outcome := Outcome("configuration"))
+        outcome.stop(NOTES[report.language]["no_configuration"], how)
+        return
+    report.language = config.language
+    chosen, unknown = selected_checks(config.check["run"])
+    _name_what_is_left_out(report, chosen, config)
+    config = replace(config, audit={**config.audit, **dict.fromkeys(ASKED_BY_THE_LIST, True)})
+    context = audit.AuditContext(config, public_export=public_export)
+    run = Run(audit, config, context)
+    of_the_audit = dict(audit.CHECKS)
+    named = {part for check in chosen for part in check.parts if isinstance(part, str)}
+
+    def told_by(check: str, before: int) -> int:
+        new = context.errors[before:]
+        _tell(audit, report, check, new, str(config.paths["memory_root"]).rstrip("/"))
+        return len(new)
+
+    # The names of the files say if the check can see the whole wiki. Without that, it opens none.
+    if unknown_files := _files_that_git_does_not_tell(audit):
+        run.say(unknown_files)
+    else:
+        audit.audit_nested_repository_boundary(context.errors)
+        audit.audit_configured_path_boundaries(context.errors, config)
+        audit.audit_selected_path_boundaries(context.errors, config, [row for row in audit.CHECKS if row[0] in named])
+    if told_by("boundary", 0):
+        report.outcomes.extend(Outcome(check.name, "not_run") for check in chosen)
+        return
+    run.say(*(f"config: unknown check `{name}` in check.run" for name in unknown))
+    told_by("configuration", 0)
+
+    downloads = False
+    for check in chosen:
+        outcome = Outcome(check.name, "not_run" if downloads else "done")
+        report.outcomes.append(outcome)
+        started, before = time.monotonic(), len(context.errors)
+        for part in () if downloads else check.parts:
+            try:
+                if part in JUDGE_THE_CHANGE:
+                    if run.first_version:
+                        continue  # The end of the answer says so.
+                    run.need_history()
+                with audit.judging_only(run.judged if report.changed_only else None):
+                    of_the_audit[part](context) if isinstance(part, str) else part(run)
+            except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
+                outcome.stop(*(_no_history(run, exc, report.language) if isinstance(exc, _NoHistory)
+                               else _why_it_stopped(audit, exc, report.language)))
+                # In a partial clone, going on could download what the clone left out.
+                downloads = downloads or audit._refused_download(exc)
+                if downloads:
+                    break
+        outcome.errors = told_by(check.name, before)
+        outcome.seconds = time.monotonic() - started
+    if report.changed_only and vars(run).get("judged") is not None:
+        report.not_checked.append(NOTES[report.language]["unchanged"])
+    compared = [check.name for check in chosen if JUDGE_THE_CHANGE.intersection(check.parts)]
+    if compared and run.first_version:
+        report.not_checked.append(NOTES[report.language]["no_base"].format(names=", ".join(compared)))
+
+
+def _files_that_git_does_not_tell(audit: ModuleType) -> str | None:
+    """Why Git cannot list the files of the wiki, which is no mistake of its configuration."""
+    try:
+        audit._audit_git_inventory()
+        return None
+    except audit.AuditPathBoundaryError:
+        try:
+            inside = audit.run_git(["rev-parse", "--is-inside-work-tree"]) == "true"
+        except OSError:  # This computer does not have Git.
+            inside = True
+        return ".git: " + ("Git did not say which files this wiki has" if inside
+                           else "this folder is not in a Git repository")
+
+
+def _configuration_problem(audit: ModuleType, exc: Exception) -> tuple[str, str]:
+    """What is wrong with the configuration, and the way out of the check."""
+    how = HOW["en"]["stopped"]
+    if isinstance(exc, ValueError) and str(exc).startswith("config: "):
+        return str(exc), how
+    if not isinstance(exc, audit.AuditPathBoundaryError):
+        try:
+            problem = yaml_problem(read_page_text(audit.ROOT / CONFIG_FILE))
+        except NotUtf8Error:
+            return f"{CONFIG_FILE}: this file is not valid UTF-8", how
+        except PermissionError:
+            return f"{CONFIG_FILE}: no permission to open it, so what it has was not read", HOW["en"]["permission"]
+        except OSError:
+            problem = None
+        if problem:
+            return f"{CONFIG_FILE}:{problem.line}: invalid YAML: {problem.reason}", how
+    reason, how = _why_it_stopped(audit, exc, "en")
+    return f"config: {reason}", how
+
+
+def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[str, str]:
+    """The reason, and the way out."""
+    ways = HOW[language]
+    if isinstance(exc, _ActionsFirst):
+        return NOTES[language]["actions_first"], ways["stopped"]
+    reason = reason_in(language, audit._failure_reason(exc))
+    if isinstance(exc, audit.AuditPathBoundaryError):
+        return reason, ways["stopped"]
+    if isinstance(exc, NotUtf8Error):
+        return reason, ways["encoding"]
+    if isinstance(exc, PermissionError):
+        return reason, ways["permission"]
+    traceback.print_exception(exc)
+    return reason, ways["stopped_detail"]
+
+
+def _no_history(run: Run, exc: _NoHistory, language: str) -> tuple[str, str]:
+    """Why nobody can say what the change is, and what brings that to this copy."""
+    if str(exc):
+        return NOTES[language]["no_history"].format(base=exc), HOW[language]["history"]
+    command = run.way_to_the_main_branch()
+    return NOTES[language]["no_main_branch"], (HOW[language]["main_branch"].format(command=command) if command
+                                               else HOW[language]["main_branch_name"])
+
+
+def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str], memory_root: str) -> None:
+    """Explain the new messages. Two commands that see the same problem say it once."""
+    def read(rel: str) -> str | None:
+        path = audit.ROOT / rel
+        try:
+            audit._guard_audit_path(path)
+            readable = path.suffix in {".md", ".yaml", ".yml", ".json"} and path.is_file()
+            return read_page_text(path, errors="replace") if readable else None
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    said = {(found.problem.path, found.problem.line, found.problem.what) for found in report.found}
+    for message in messages:
+        try:
+            problem = explain(message, language=report.language, memory_root=memory_root, read=read)
+        except Exception as exc:  # noqa: BLE001 - the problem is still there when its words fail
+            traceback.print_exception(exc)
+            problem = unexplained(message, language=report.language, memory_root=memory_root)
+        key = (problem.path, problem.line, problem.what)
+        if key not in said:
+            said.add(key)
+            report.found.append(Found(check, problem))
+
+
+def _name_what_is_left_out(report: Report, chosen: Sequence[Check], config: WikiConfig) -> None:
+    notes = NOTES[report.language]
+    names = {check.name for check in chosen}
+    report.not_checked += [notes["truth"], notes["age"]]
+    if "impact" not in names:
+        report.not_checked.append(notes["use"])
+    others = [check.name for check in CHECKS if check.name not in names and check.name != "impact"]
+    if others:
+        report.not_checked.append(notes["others"].format(names=", ".join(others)))
+    off = [f"`{key}` ({', '.join(name for name in inside if name in names)})" for key, inside, is_on in SWITCHES
+           if names & set(inside) and not is_on(config)]
+    if off:
+        report.not_checked.append(notes["off"].format(keys=", ".join(off)))
+
+
+def render_text(report: Report) -> str:
+    """One line for each problem, together by file, and what was read and left out at the end."""
+    notes = NOTES[report.language]
+    lines: list[str] = []
+    previous = None
+    for found in _by_file(report):
+        problem = found.problem
+        if previous not in (None, problem.path):
+            lines.append("")
+        previous = problem.path
+        path = "".join(letter if letter.isprintable() else repr(letter)[1:-1] for letter in problem.path)
+        place = path if problem.line is None else f"{path}:{problem.line}"
+        lines.append(f"{place} \u00b7 {problem.what} \u00b7 {problem.how}")
+    if lines:
+        lines.append("")
+    together: dict[tuple[str, str], list[str]] = {}
+    for outcome in report.outcomes:
+        for stop in outcome.stops:
+            together.setdefault(stop, []).append(outcome.name)
+    for (reason, how), names in together.items():
+        lines.append(f"{stopped(names, reason, language=report.language)} \u00b7 {how}")
+    left = [outcome.name for outcome in report.outcomes if outcome.state == "not_run"]
+    if left:
+        lines.append(notes["not_run"].format(names=", ".join(left)))
+    files = len({found.problem.path for found in report.found})
+    if report.found:
+        lines.append(notes["problems"].format(problems=len(report.found), files=files))
+    elif report.complete:
+        lines.append(notes["clean"])
+    if not report.complete:
+        lines.append(notes["incomplete"])
+    lines.append(notes["read"].format(pages=report.pages, seconds=f"{report.seconds:.1f}"))
+    lines.append(notes["not_checked"])
+    lines.extend(f"- {note}" for note in report.not_checked)
+    return "\n".join(lines) + "\n"
+
+
+def report_to_dict(report: Report) -> dict[str, Any]:
+    """The same report for another tool. ``detail`` is the exact message of the command that found it."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "language": report.language,
+        "ok": report.ok,
+        "complete": report.complete,
+        "changed_only": report.changed_only,
+        "pages_read": report.pages,
+        "seconds": round(report.seconds, 2),
+        "errors": [{"path": found.problem.path, "line": found.problem.line, "check": found.check,
+                    "code": found.problem.code, "what": found.problem.what, "how": found.problem.how,
+                    "detail": found.problem.detail} for found in _by_file(report)],
+        "checks": [{"name": outcome.name, "state": outcome.state, "errors": outcome.errors,
+                    "seconds": round(outcome.seconds, 2), "reason": "; ".join(reason for reason, _how in outcome.stops)}
+                   for outcome in report.outcomes],
+        "not_checked": report.not_checked,
+    }
+
+
+def _by_file(report: Report) -> list[Found]:
+    return sorted(report.found, key=lambda found: (found.problem.path, found.problem.line or 0))

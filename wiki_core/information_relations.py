@@ -28,6 +28,7 @@ from wiki_core.freshness import freshness_state, is_stale_exempt
 from wiki_core.frontmatter import frontmatter_problem, list_values, parse_frontmatter, parse_frontmatter_flat
 from wiki_core.graph.page_graph import FRONTMATTER_REF_FIELDS, MARKDOWN_LINK_RE
 from wiki_core.markdown_link_roles import parse_role_markdown, project_link_role
+from wiki_core.page_reads import read_exact_page_text
 from wiki_core.semantic_inventory import (
     RELATION_DIRECTIONS, AuthoredPage, InventoryProblem, _authored_pages, _expected_relations, _page_indexes,
 )
@@ -331,8 +332,18 @@ def missing_reference_messages(root: Path, config: WikiConfig) -> list[str]:
     return relation_problem_messages(root, pages, filter(leads_nowhere, problems))
 
 
+def authored_relation_errors(root: Path, config: WikiConfig) -> list[str]:
+    """The declarations that ``authored_graph`` cannot use.
+
+    A link in the body of a page is never one of them, and reading the links is
+    most of the work, so a check that only judges the declarations leaves them out.
+    """
+    return authored_graph(root, config, body_links=False)["errors"]
+
+
 @body_link_cache()
-def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, normative_revision=None) -> dict[str, Any]:
+def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, normative_revision=None,
+                   body_links: bool = True) -> dict[str, Any]:
     """Project the existing semantic-inventory model plus real Markdown body links."""
     pages = _authored_pages(root, config)
     _unique_by_id, by_path, duplicates = _page_indexes(pages)
@@ -384,7 +395,7 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
         file = root / page.path
         if file.is_symlink():
             errors.append(f"{page.path}: symlink memory cannot establish freshness evidence")
-        _values, body = parse_frontmatter(file)
+        body = parse_frontmatter(file)[1] if body_links else ""
         declared = declared_by_path.get(page.path, [])
         first_own_edge = len(edges)
         represented = {e["field"] for e in declared}
@@ -424,6 +435,8 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
                              else _missing_target(root, page.path, target)))
         except ValueError as exc:
             errors.append(f"{page.path}: {exc}")
+        if not body_links:
+            continue
         navigation_targets = {
             e["target"] if e["source"] == page.path else e["source"]
             for e in declared + edges[first_own_edge:]
@@ -433,7 +446,7 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
         for occurrence in _body_occurrences(root, page.path, body, navigation_targets):
             if occurrence["type"] != "operational_prerequisite":
                 edges.append(occurrence)
-    return {"documents": {p.path: (root / p.path).read_bytes().decode("utf-8") for p in pages},
+    return {"documents": {p.path: read_exact_page_text(root / p.path) for p in pages},
             "nodes": {p.path: p.values for p in pages}, "edges": edges,
             "errors": sorted(set(errors))}
 
