@@ -31,7 +31,7 @@ function apply(data) {
     const from = hash(id) % 7, n = [0, 1, 2, 3, 4, 5, 6].map(k => (from + k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
     used.add(n); S.tones.set(id, n);
   }
-  // A mark is for one deadline: an item that comes back with another is open again
+  // A mark is for one deadline and history: with another, the item is open again
   S.marks = Object.fromEntries(Object.entries(remember()).filter(([k, m]) => by.has(k) && m.due === deadline(by.get(k))));
   if (!by.has(S.key)) S.key = null;
 }
@@ -39,7 +39,7 @@ const store = () => `wiki-desk:${S.data.repo_id || ""}:copied`;
 const remember = () => { try { return JSON.parse(localStorage.getItem(store())) || {}; } catch { return {}; } };
 const keep = () => { try { localStorage.setItem(store(), JSON.stringify(S.marks)); } catch { /* a private window forgets them */ } };
 
-const deadline = i => [i.due.date, i.due.time, i.due.opens, i.snoozed_until].join();
+const deadline = i => [i.due.date, i.due.time, i.due.opens, i.snoozed_until, arr(i.history).length].join();
 const tone = i => S.tones.get(i.context) ?? 7, starts = i => i.due.opens > today ? i.due.opens : i.due.date;
 function band(i) {
   const start = starts(i), n = start && gap(start);

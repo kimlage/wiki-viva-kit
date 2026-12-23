@@ -158,6 +158,22 @@ test("a copied item that only the wiki put aside until today is open again", asy
   await expect(stop).not.toHaveClass(/marked/);
 });
 
+test("a copied answer that is already in the wiki leaves no mark when the item comes back", async ({ desk }) => {
+  const page = await desk("/#/item/storage-key"), stop = page.locator('.stop[data-do="go:storage-key"]');
+  await page.locator('[data-do="general:forMe"]').click();
+  await expect(stop).toHaveClass(/marked/);
+  await comeBack(page, "2026-03-19T07:02:00-03:00", (day) => {
+    nextMorning(day);
+    find(day, "storage-key").history = [
+      { kind: "answered", label: "Do it for me", day: null, time: null, text: "", at: "2026-03-18T07:12", links: [], pending: false },
+      { kind: "handled", label: "", day: null, time: null, text: "The form is filled in; the payment is yours", at: "2026-03-18", links: [], pending: false },
+    ];
+  });
+  await expect(stop).not.toHaveClass(/marked/);
+  await page.goto("/#/item/storage-key");
+  await expect(page.locator("#card")).toContainText("the payment is yours");
+});
+
 test("the day turns with a question open, and what is being written stays", async ({ desk }) => {
   const page = await desk("/", () => undefined), asked = page.locator("#asked"), tomorrow = page.locator(".days button").first(), night = "2026-03-18T22:10:00-03:00";
   let readings = 0;

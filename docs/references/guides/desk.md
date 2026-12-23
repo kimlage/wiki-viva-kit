@@ -23,7 +23,8 @@ agent. That is all it does: nothing is sent, recorded or closed, and the page
 says so. The items you copied stay marked in that browser only, with the time,
 and the mark can be removed. What counts is the next reading of the wiki: the
 deadline stays in sight beside the mark, and an item that comes back with another
-one, or that was put aside, loses it and is open again.
+one, that was put aside, or whose answer is already in the wiki, loses it and is
+open again.
 
 When the wiki already has an [answer](today.md#what-was-answered), the item shows
 it, with what an agent did about it and the day the item comes back.
