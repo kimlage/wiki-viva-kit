@@ -1121,6 +1121,17 @@ def test_a_file_in_another_encoding_is_named_by_every_check_that_needs_it(wiki, 
         assert set(_stopped(report).values()) == {f"{name}: the text is not valid UTF-8"}
 
 
+def test_a_lost_letter_in_an_answer_of_the_owner_is_named_where_it_is(wiki):
+    """The answer is not to be repaired by its words, but its file has to be saved again."""
+    answer = write_answer(Answered(dt.datetime(2026, 3, 18, 7, 12), text="Plant a\ue000a\u00ed."), "en")
+    name = GARDEN + "beds.md"
+    wiki.add(name, f"\n- Dig the south bed.\n  - {answer}\n")
+    (wiki.path / name).write_bytes((wiki.path / name).read_bytes().replace("\ue000".encode(), b"\xe7"))
+    [problem] = [row for row in wiki.check()["errors"] if row["code"] == "not_utf8"]
+    lines = (wiki.path / name).read_bytes().splitlines()
+    assert (problem["path"], b"Plant a\xe7a" in lines[problem["line"] - 1]) == (name, True)
+
+
 def test_a_list_of_types_in_another_encoding_is_named(wiki):
     (wiki.path / "wiki.page-types.yaml").write_bytes(TYPES.encode() + OTHER_ENCODING)
     assert _stopped(wiki.check())["fields"] == "wiki.page-types.yaml: the text is not valid UTF-8"

@@ -946,7 +946,8 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
                  else ("other", "other"))
     if line is None and (text := read(path)) is not None:
         target = groups.get("target") or ("\ufffd" if code == "not_utf8" else None)  # What a lost letter is read as.
-        line = _line_of(text, groups.get("field") or _FIELD.get(code), target, in_body=code == "mention")
+        line = _line_of(text, groups.get("field") or _FIELD.get(code), target, in_body=code == "mention",
+                        in_answers=code == "not_utf8")
     if "fields" in groups:
         groups["fields"] = ", ".join(" / ".join(f"`{name.strip(' `')}`" for name in field.split(" | "))
                                      for field in groups["fields"].split(","))
@@ -1007,7 +1008,8 @@ def _match(message: str) -> tuple[str, int | None, Rule | None, dict[str, str]]:
     return CONFIG_FILE, None, None, {"reason": message}
 
 
-def _line_of(text: str, field: str | None, target: str | None, *, in_body: bool = False) -> int:
+def _line_of(text: str, field: str | None, target: str | None, *, in_body: bool = False,
+             in_answers: bool = False) -> int:
     """The line that has the problem, or the first when it is something that the page lacks."""
     lines = text.splitlines()
     start, declared = 0, 1
@@ -1021,8 +1023,10 @@ def _line_of(text: str, field: str | None, target: str | None, *, in_body: bool 
                 break
     if target:
         wanted = " ".join(target.split()).casefold()
-        # Nobody edits the words of the owner, so a line with an answer is not the one to repair.
-        for number, seen in enumerate(replace_answers(text, lambda _answer: "").splitlines()[start:], start + 1):
+        # Nobody edits the words of the owner, so a line with an answer is not the one to repair. A lost letter is
+        # a problem of the file, wherever it is.
+        shown = text if in_answers else replace_answers(text, lambda _answer: "")
+        for number, seen in enumerate(shown.splitlines()[start:], start + 1):
             content = _LINK_OR_CODE.sub("", seen) if in_body else seen
             if wanted in " ".join(content.split()).casefold():
                 return number
