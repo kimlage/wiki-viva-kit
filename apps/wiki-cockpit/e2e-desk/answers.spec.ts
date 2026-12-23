@@ -156,6 +156,24 @@ test("without a network the text is kept, copied and sent again", async ({ page,
   expect(times(await wiki.tell("page"), "«the lighter one»")).toBe(1);
 });
 
+test("a list that may be old says so until the copy of the desk can be read", async ({ page, wiki }) => {
+  await wiki.open();
+  await wiki.show("old-lamp", "Old lamp");
+  await write(page, "sell it");
+  await expect(note(page)).toHaveText(WAITING);
+  await expect(state(page)).toHaveText("");
+  await wiki.tell("network", false);
+  await wiki.tell("unreadable", true);
+  await comeBack(page, () => expect(state(page)).toHaveText("The list may be old.", { timeout: 1000 }));
+  await expect(state(page).locator(".old")).toBeInViewport();
+  await expect(stop(page, "old-lamp")).toHaveCount(1);
+  // The network is still away, and the page corrects itself
+  await wiki.tell("unreadable", false);
+  await expect(state(page)).toHaveText("");
+  await expect(stop(page, "old-lamp")).toHaveCount(0);
+  await wiki.tell("network", true);
+});
+
 test("a protected branch stops the answers and says why", async ({ page, wiki }) => {
   await wiki.open();
   await wiki.tell("protect", true);

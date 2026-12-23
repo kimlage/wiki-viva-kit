@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from test_desk_answers import LIST, Place, git  # noqa: E402
-from wiki_core.revision_folder import RevisionFolder  # noqa: E402
+from wiki_core.revision_folder import RevisionError, RevisionFolder  # noqa: E402
 from wiki_core.web import desk, desk_answers  # noqa: E402
 
 WORDS = {
@@ -152,6 +152,17 @@ class Desk:
             self.answers.clone.push = push
         else:
             del self.answers.clone.push
+
+    def unreadable(self, on: bool) -> None:
+        """The copy of the desk cannot be read for a while, and the page has the last fetch of the person."""
+
+        def refresh() -> None:
+            raise RevisionError("not now")
+
+        if on:
+            self.answers._own.refresh = refresh
+        else:
+            del self.answers._own.refresh
 
     def kept(self) -> str:
         """Everything that the desk has on the disk, and the approved branch."""

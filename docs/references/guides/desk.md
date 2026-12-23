@@ -100,7 +100,8 @@ are back. The service has a whole copy of the approved branch there, and reads t
 page from it. That copy, `wiki.git`, has nothing of its own. When it is gone, or any
 part of it cannot be read, the service downloads it again by itself, and the answers
 that wait go after that. Meanwhile the page shows what the last `git fetch` of this
-computer brought. The service writes each answer on top of the latest commit, checks
+computer brought, says that the list may be old, and tries the copy again at every
+reading. The service writes each answer on top of the latest commit, checks
 that nothing but answers changes, and pushes one commit without force. An answer counts
 as recorded only after the branch is downloaded again with it. The folder, the
 branch and the index of whoever works in the wiki are never touched.
@@ -211,7 +212,7 @@ The other three return what `GET /answers.json` does:
 
 ```json
 {"schema_version": "wiki_desk_answers.v1", "repo_id": "example", "read_only": null, "session": true,
- "commit": "1a2b3c4", "waiting": 1, "problem": null,
+ "commit": "1a2b3c4", "old": false, "waiting": 1, "problem": null,
  "answers": [{"key": "0b6f6b52-6f0e-4b43-9d0a-5a3f8a1c2d4e", "code": "paid-plan", "title": "Paid plan",
    "label": "Cancel", "day": null, "time": null, "text": "export the files first", "at": "2026-03-18T07:12",
    "state": "saved", "problem": null, "in_wiki_at": null, "undo": true}]}
@@ -228,6 +229,9 @@ The other three return what `GET /answers.json` does:
 - `waiting` counts what is still on its way. While it is not zero, ask again every
   few seconds. When `commit` is not the one in `content` of `/today.json`, the list
   has something new.
+- `old` says that the copy of the service is not here yet, or cannot be read now, and that
+  the list is the one of the last `git fetch`. It may be older than what this page
+  already showed.
 - `problem` is why the last try failed: `offline`, `busy`, `late`, `failed`,
   `credential`, `protected` or `off`, with a `message` in English. `late` is an answer that
   was undone and may still arrive. `stopped` says that it waits for the person to try

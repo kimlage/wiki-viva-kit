@@ -9,17 +9,18 @@ Object.assign(DESK_STRINGS, {
 "thisMac":["this Mac","este Mac","neste Mac"],
 "thisComputer":["this computer","este equipo","neste computador"],
 "saved":["Saved on {here}. It goes to the wiki in a moment.","Guardado en {here}. Irá a la wiki en un momento.","Guardado {here}. Vai para a wiki em instantes."],
-"held":["Saved on {here}. It is not in the wiki yet.","Guardado en {here}. Todavía no está en la wiki.","Guardado {here}. Ainda não está na wiki."],
+"savedHeld":["Saved on {here}. It is not in the wiki yet.","Guardado en {here}. Todavía no está en la wiki.","Guardado {here}. Ainda não está na wiki."],
 "inWiki":["In the wiki {when}.","En la wiki {when}.","Na wiki {when}."],
 "atTime":["at {time}","a las {time}","às {time}"],
 "atOne":["at {time}","a la {time}","à {time}"],
+"mayBeOld":["The list may be old.","La lista puede ser antigua.","A lista pode estar antiga."],
 "unsent_one":["1 answer is not in the wiki yet","1 respuesta todavía no está en la wiki","1 resposta ainda não está na wiki"],
 "unsent_other":["{n} answers are not in the wiki yet","{n} respuestas todavía no están en la wiki","{n} respostas ainda não estão na wiki"],
 "undo":["Undo","Deshacer","Desfazer"],
 "undone":["Undone.","Deshecho.","Desfeito."],
 "cameBack":["The item is back.","El asunto volvió.","O item voltou."],
 "undoing":["Undone here. It leaves the wiki in a moment.","Deshecho aquí. Saldrá de la wiki en un momento.","Desfeito aqui. Sai da wiki em instantes."],
-"undoHeld":["Undone here. The wiki may still have it.","Deshecho aquí. Puede que siga en la wiki.","Desfeito aqui. Ainda pode estar na wiki."],
+"undoingHeld":["Undone here. The wiki may still have it.","Deshecho aquí. Puede que siga en la wiki.","Desfeito aqui. Ainda pode estar na wiki."],
 "notUndone":["It could not be undone.","No se pudo deshacer.","Não deu para desfazer."],
 "gotIt":["Got it","Entendido","Entendi"],
 "is_handled":["An agent already handled it. Answer again.","Un agente ya lo atendió. Responde otra vez.","Um agente já tratou. Responda de novo."],
@@ -52,7 +53,6 @@ Object.assign(DESK_STRINGS, {
 "copyRequest":["Copy request","Copiar pedido","Copiar pedido"],
 "request":["Handle my answers that are waiting in the list of the day. See them with: {how}. They record my choices. They do not authorize paying, sending, deleting or publishing.","Atiende mis respuestas que esperan en la lista del día. Míralas con: {how}. Registran mis elecciones. No autorizan a pagar, enviar, borrar ni publicar.","Trate as minhas respostas que esperam na lista do dia. Veja com: {how}. Elas registram as minhas escolhas. Não autorizam pagar, enviar, apagar nem publicar."]
 });
-const HOW = "git fetch && python3 scripts/wiki_today.py --answers --ref origin/main";
 LINES.record = "M5 13.5V18a1 1 0 001 1h12a1 1 0 001-1v-4.5M12 4v10.5M8 10.5l4 4 4-4";
 
 // The code of --open works once, and leaves the address at once
@@ -93,7 +93,7 @@ function withAnswers() {
     // The service may have what this page thought lost
     keepStuck(a => find(a.key) === a);
     // Something is on its way, or the wiki is ahead of the list
-    if (rows().some(waits) || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
+    if (rows().some(waits) || status?.old || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
   }
   read = async () => {
     await entered;
@@ -134,8 +134,7 @@ function withAnswers() {
   function where(a, pending = asks(a)) {
     if (a.state === "refused") return "";
     const at = a.in_wiki_at || "", time = hour(at), one = /^(?:0h|1[h:])/.test(time);
-    const stopped = A.status.problem || S.offline;
-    if (waits(a)) return t(a.state === "saved" ? stopped ? "held" : "saved" : stopped ? "undoHeld" : "undoing", { here: here() });
+    if (waits(a)) return t(a.state + (A.status.problem || S.offline ? "Held" : ""), { here: here() });
     const when = at.startsWith(today) ? t(one ? "atOne" : "atTime", { time }) : `${near(at)}, ${time}`;
     return t("inWiki", { when }) + (pending ? ` ${t("pending")}.` : "");
   }
@@ -144,7 +143,7 @@ function withAnswers() {
   header = () => {
     was.header();
     const why = closed(), n = all().filter(a => !/in_wiki|undoing/.test(a.state)).length;
-    const html = why ? icon("lock") + esc(why) : n ? icon("turn") + esc(many("unsent", n)) : "";
+    const html = (A.status?.old ? `<span class="old">${h("mayBeOld")}</span>` : "") + (why ? icon("lock") + esc(why) : n ? icon("turn") + esc(many("unsent", n)) : "");
     for (const el of $$(".lock")) if (el.told !== html) { el.innerHTML = el.told = html; el.title = ""; }
   };
   notice = () => {
@@ -159,14 +158,14 @@ function withAnswers() {
     const a = r.kind === "answered" && row(r);
     return a ? banner("pen", `<b>${h("record_answered")}:</b> ${esc(words(r))}<br><span class="muted" id="a-${a.key}"></span>`, undoes(a, "sec")) : was.record(r);
   };
-  const same = (r, a) => r.at === a.at && r.label === a.label && r.text === a.text && r.day === a.day, row = r => rows().find(a => a.code === S.key && same(r, a));
+  const same = (r, a) => ["at", "label", "text", "day"].every(k => r[k] === a[k]), row = r => rows().find(a => a.code === S.key && same(r, a));
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
     // The answer just given is in the notice, with its undo
     const others = waiting.filter(a => a.key !== S.notice?.answer), lines = others.filter(a => a.state === "saved").map(line);
     if (lines.length > 3) lines.splice(3, 999, low(t("more", { n: lines.length - 3 })));
-    const note = others.length && [t(lines.length ? "held" : "undoHeld", { here: here() }), ...lines].join("\n");
+    const note = others.length && [t(lines.length ? "savedHeld" : "undoingHeld", { here: here() }), ...lines].join("\n");
     return box({ bad: true, title: reason("problem", problem), note },
       `<div>${closed() ? "" : way("retry", "tryAgain")}${kept().length ? way("copyKept", "copy", "copy") : ""}</div>`);
   }
@@ -206,7 +205,7 @@ function withAnswers() {
   };
   function request() {
     const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`);
-    return lines.length ? [t("request", { how: HOW }), ...lines].join("\n") : "";
+    return lines.length ? [t("request", { how: "git fetch && python3 scripts/wiki_today.py --answers --ref origin/main" }), ...lines].join("\n") : "";
   }
 
   /* Answering and undoing */
@@ -215,12 +214,12 @@ function withAnswers() {
     give({ label, [kind === "date" ? "day" : kind]: value });
   };
   // The mark is of the item the person read; the service refuses it for another one
-  async function give({ label, day, time, text }, key = crypto.randomUUID(), read = S.by.get(S.key)) {
-    const i = S.by.get(S.key), sent = { key, code: i.code, mark: read.mark, label, day, time, text }, card = $("#card");
+  async function give({ label, day, time, text }, key = crypto.randomUUID(), i = S.by.get(S.key)) {
+    const sent = { key, code: i.code, mark: i.mark, label, day, time, text }, card = $("#card");
     await leave(async () => {
       const slow = setTimeout(() => { card.style.opacity = .6; }, 250);
       A.why = null;
-      try { await post("answers", sent); } catch (e) { return refuse(e.code, { ...sent, title: i.name }); } finally { clearTimeout(slow); }
+      try { await post("answers", sent); } catch (e) { return refuse(e.code, { ...sent, title: i.name || i.title }); } finally { clearTimeout(slow); }
       const a = find(key); keepStuck(a => a.code !== i.code);
       return a && (sooner(a, true), { answer: key, title: line(a) });
     });
@@ -290,5 +289,5 @@ function withAnswers() {
   // These texts are only here
   on("beforeunload", e => { if (A.stuck.length) e.preventDefault(); });
   on("storage", e => { if (e.key === KEY) { stored(); A.turn++; refresh(); } });
-  document.addEventListener("visibilitychange", () => S.data && !document.hidden && poll());
+  document.addEventListener("visibilitychange", () => S.data && poll());
 }

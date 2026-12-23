@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from wiki_core.revision_folder import RevisionFolder
+from wiki_core.revision_folder import RevisionError, RevisionFolder
 from wiki_core.today_answers import LEAVE_UNTIL, read_answer
 from wiki_core.today_history import lost_answers, only_answers
 from wiki_core.web import desk, desk_answers, desk_clone
@@ -1000,6 +1000,29 @@ def test_a_copy_that_cannot_be_read_waits_for_the_network(place: Place) -> None:
         answers.attempt(answers.send)
         assert answers.status()["problem"] is None and set(rows(answers).values()) == {("in_wiki", None)}
         assert "Three samples" in place.page() and place.page().count("**Answered:**") == 2
+
+
+def test_the_copy_is_tried_again_at_every_reading(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the network nothing makes the copy again, and the one of the desk may only have failed once."""
+    def fails() -> None:
+        raise RevisionError("not now")
+
+    with place.desk() as answers:
+        ask(answers)
+        answers.send()
+        place.remote.rename(place.base / "away.git")
+        assert answers.status()["old"] is False
+        with monkeypatch.context() as once:
+            once.setattr(answers._own, "refresh", fails)
+            assert answers._asked is True
+            answers.attempt(answers._download, sending=False)
+            # The person did not download the answer, and so the list is an old one. The page says so.
+            assert answers.read()["answered"] == [] and answers.status()["old"] is True
+            assert answers._asked is True  # the thread is asked for another copy, once
+            answers._asked = False
+            assert answers.read()["answered"] == [] and answers._asked is False
+        assert answers.read()["answered"] == ["paid-plan"] and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert answers.status()["old"] is False
 
 
 def test_what_a_stopped_computer_left_half_written_does_not_hold_the_answer(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:

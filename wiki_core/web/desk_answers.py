@@ -289,7 +289,8 @@ class Answers:
     """What waits, the thread that sends it, and the list of the day with it.
 
     ``pages`` is the revision that the page shows. It is read while the desk has no
-    copy of the approved branch of its own, or has one that cannot be read.
+    copy of the approved branch of its own, or has one that cannot be read, and then
+    the list may be an old one.
     """
 
     def __init__(self, root: Path, pages: RevisionFolder | None, folder: Path | None = None) -> None:
@@ -371,18 +372,18 @@ class Answers:
     def _refresh(self) -> None:
         """Bring the pages to the last download. When they cannot be read, the page has the ones of the person.
 
-        The thread is told, and makes the copy again. Only the page is read in this way: what is sent never is.
+        The thread is told once, and makes the copy again. Without the network it cannot, and so the copy is tried
+        again at every reading. Only the page is read in this way: what is sent never is.
         """
         try:
+            self._own_pages()
+        except GitProblem:
+            if self._pages is self._own:
+                self._pages = self._person
+                with self._bell:
+                    self._asked = True
+                    self._bell.notify_all()
             self._pages.refresh()
-        except RevisionError:
-            if self._pages is self._person:
-                raise
-            self._pages = self._person
-            self._pages.refresh()
-            with self._bell:
-                self._asked = True
-                self._bell.notify_all()
 
     def _own_lines(self) -> frozenset[str]:
         with self._bell:
@@ -550,7 +551,7 @@ class Answers:
         with self._reading:
             self._refresh()
             index = self._index()
-            commit = self._pages.short_commit()[0]
+            commit, old = self._pages.short_commit()[0], self._pages is self._person
         with self._bell:
             rows = [
                 {name: getattr(entry, name) for name in (
@@ -566,7 +567,8 @@ class Answers:
             problem = self.problem and {
                 "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
             }
-        return {"commit": commit, "waiting": sum(row["state"] in ("saved", "undoing") for row in rows), "problem": problem, "answers": rows}
+        waiting = sum(row["state"] in ("saved", "undoing") for row in rows)
+        return {"commit": commit, "old": old, "waiting": waiting, "problem": problem, "answers": rows}
 
     # -- the way to the approved branch ----------------------------------------
 
