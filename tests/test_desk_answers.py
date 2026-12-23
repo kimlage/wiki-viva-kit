@@ -135,11 +135,13 @@ class Place:
     @contextlib.contextmanager
     def desk(self, state: str = "state") -> Iterator[Answers]:
         """A desk without its thread, so that each step is asked for."""
-        made = Answers(self.root, RevisionFolder(self.root, "origin/main"), self.base / state)
-        try:
-            yield made
-        finally:
-            made.close()
+        # As in the command, the pages are closed also when the desk cannot begin.
+        with RevisionFolder(self.root, "origin/main") as pages:
+            made = Answers(self.root, pages, self.base / state)
+            try:
+                yield made
+            finally:
+                made.close()
 
 
 @pytest.fixture(scope="module")
