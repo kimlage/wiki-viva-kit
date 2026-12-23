@@ -81,7 +81,7 @@ default layout is:
 | `data/raw/` | Local raw-source cache, gitignored by default. |
 | `data/derived/wiki/` | Deterministic manifests, chunks, indexes, requests, cache and reports. |
 | Portable `.skills/wiki-*` packages | Agent playbooks. |
-| [.github/workflows/wiki.yml](../../../.github/workflows/wiki.yml) | CI gate wiring. |
+| [.github/workflows/wiki.yml](https://github.com/kimlage/wiki-viva-kit/blob/main/.github/workflows/wiki.yml) | CI gate wiring. |
 | [wiki.config.yaml](../../../wiki.config.yaml) | Repo profile, paths, privacy and gate settings. |
 | [wiki.page-types.yaml](../../../wiki.page-types.yaml) | Typed page registry and required frontmatter. |
 | [wiki.targets.yaml](../../../wiki.targets.yaml) | Local context-to-target map used by ingestion proposals. |

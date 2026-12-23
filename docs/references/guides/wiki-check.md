@@ -143,7 +143,7 @@ older version of a file is not read.
 
 ## The older commands
 
-They still work. For each row, a [test](../../../tests/test_wiki_check.py) plants
+They still work. For each row, a [test](https://github.com/kimlage/wiki-viva-kit/blob/main/tests/test_wiki_check.py) plants
 the mistake in a synthetic wiki, and both have to refuse it.
 
 | Older command | Name here |

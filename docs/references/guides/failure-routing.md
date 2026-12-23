@@ -82,7 +82,7 @@ consumer must perform its normal dry run, guarded action transitions, validation
 and independent review. A future installed host must bind these ports to the
 protected context and existing action contract; this module does not do so.
 
-Focused synthetic tests in [test_failure_routing.py](../../../tests/test_failure_routing.py)
+Focused synthetic tests in [test_failure_routing.py](https://github.com/kimlage/wiki-viva-kit/blob/main/tests/test_failure_routing.py)
 cover linking, creation, admission refusal, recovery, same-repository process
 concurrency, unrelated work and the upstream-before-adoption ordering. They do
 not test a real GitHub account, installed host, external runtime or consumer.

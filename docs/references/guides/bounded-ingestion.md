@@ -369,7 +369,7 @@ association with the selected file is operator-supplied, not verified by the
 route. Both `record` and `consolidate` must use the same limits and authorized
 integrator and `context_selection` as `prepare`. Repeat any selected
 `perspective_refs` and `repository_selection` as well. See the [stage dispatch](../../../wiki_core/coordination_context.py)
-and [synthetic tests](../../../tests/test_protected_ingestion.py) for the exact
+and [synthetic tests](https://github.com/kimlage/wiki-viva-kit/blob/main/tests/test_protected_ingestion.py) for the exact
 JSON fields. A result, event or integration packet is not a reviewed or
 incorporated memory update.
 

@@ -18,12 +18,12 @@ surface as downstream runtimes. Presentation is separate from authority:
 opening a dock, typing a phrase or changing its URL grants no session.
 The demo never sends an administrative request or offers an unlock button.
 
-The four [browser journeys](../../../apps/wiki-cockpit/e2e/god-mode.spec.ts)
+The four [browser journeys](https://github.com/kimlage/wiki-viva-kit/blob/main/apps/wiki-cockpit/e2e/god-mode.spec.ts)
 exercise the 3D ritual and its Escape/focus return, honest unavailable admin
 dock, reduced-motion twin and forced 2D fallback. All assert zero admin requests
 and zero runtime errors. Collection contains 106 public cases and two separate
 downstream cases, with every prior public cell preserved. The current
-[collection test](../../../apps/wiki-cockpit/scripts/demo-journeys.test.mjs)
+[collection test](https://github.com/kimlage/wiki-viva-kit/blob/main/apps/wiki-cockpit/scripts/demo-journeys.test.mjs)
 checks the complete collected contract and all four journeys; it does not
 reactivate the retired lane/capsule/attestation release state machine.
 
