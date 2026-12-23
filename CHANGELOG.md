@@ -60,7 +60,10 @@
 - Check a large wiki several times sooner, with the same answer: only the parts of
   the Markdown that an answer needs are interpreted, a search in the history starts
   fewer Git processes, and with 500 pages or more independent checks run at the same
-  time in copies of the process. Where a copy cannot be made, they run one by one.
+  time in copies of the process, which add some hundreds of megabytes of memory while
+  they run. Where a copy cannot be made, they run one by one.
+- Find in `wiki_check.py` the event that has `source_id` and no page of its source. Only
+  `wiki_semantic_inventory.py` did, and the instructions no longer ask for it.
 - Find the page that does not exist and that `decisions`, `actions`, `roles`,
   `responsibilities`, `evidence_refs`, `related_holons`, `owner`, `claims` or
   `config_ref` names by its path. These fields also take a person, a code, an address

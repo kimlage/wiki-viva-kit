@@ -171,6 +171,7 @@ def _integration(run: Run) -> None:
     """What was read from a source and did not reach the pages of the wiki."""
     from wiki_core.closure import build_ingestion_closure_report
     from wiki_core.consolidate import REQUEST_SUFFIX, pending_consolidations
+    from wiki_core.events import events_without_source
     paths = run.paths
     for row in pending_consolidations(run.root, run.config):
         source, state = row["source_id"], row["state"]
@@ -182,7 +183,8 @@ def _integration(run: Run) -> None:
     flags = build_ingestion_closure_report(run.root, run.config)["quality_flags"]
     run.say(*(f"{page}: event without consolidated_into" for page in flags["events_without_consolidated_into"]),
             *(f"{page}: ingested source without a closed event"
-              for page in flags["ingested_sources_without_closed_event"]))
+              for page in flags["ingested_sources_without_closed_event"]),
+            *(f"{page}: event without source_ref or source_refs" for page in events_without_source(paths)))
 
 
 def _quality(run: Run) -> None:

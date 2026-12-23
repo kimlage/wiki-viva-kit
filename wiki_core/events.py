@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Mapping
 
+from wiki_core.frontmatter import list_values, parse_frontmatter
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.paths import WikiPaths
 
@@ -127,6 +128,18 @@ def event_pages(paths: WikiPaths) -> list[Path]:
     if not paths.ingest_events_dir.exists():
         return []
     return sorted(wiki_markdown_files(paths.ingest_events_dir, wiki_root=paths.root))
+
+
+def events_without_source(paths: WikiPaths) -> list[str]:
+    """The events that name no source page. ``source_id`` is a code, and no view follows it."""
+    without = []
+    for path in event_pages(paths):
+        values, _body = parse_frontmatter(path)
+        rel = paths.rel(path)
+        event = resolve_ingestion_event_identity(path, {**values, "page_id": values.get("page_id") or rel})
+        if event.recognized and not any(list_values(values.get(name)) for name in ("source_refs", "source_ref")):
+            without.append(rel)
+    return without
 
 
 def is_ingestion_event_page(path: Path, values: dict[str, Any]) -> bool:

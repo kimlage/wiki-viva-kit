@@ -394,6 +394,10 @@ MISTAKES = {
                       wiki.add("memories/garden/index.md", "- [Frost](../system/ingestion/events/frost.md)\n")),
         (*AUDIT, "wiki_ingestion_closure_report.py"), "events", "event_not_integrated",
         "memories/system/ingestion/events/frost.md"),
+    "an event that only has the code of its source": Mistake(
+        lambda wiki: wiki.swap("memories/system/ingestion/events/sowing.md", "source_refs:\n  - source-almanac\n", ""),
+        ("wiki_semantic_inventory.py",), "events", "event_no_source", "memories/system/ingestion/events/sowing.md",
+        "source_id:"),
     "an event without its quadrants": Mistake(
         lambda wiki: wiki.swap("memories/system/ingestion/events/sowing.md", "| Interior individual | Calm |",
                                "| Interior individual | |"),
@@ -468,6 +472,30 @@ def test_what_an_older_command_refuses_the_new_check_names(wiki, name):
     found = [(problem["check"], problem["code"], problem["path"], problem["line"]) for problem in report["errors"]]
     assert (mistake.check, mistake.code, mistake.path, line) in found, wiki.text
     assert not report["ok"]
+
+
+def _header(name: str, line: str) -> Callable[[Wiki], None]:
+    return lambda wiki: wiki.swap(name, "gate: github_pr\n", f"gate: github_pr\n{line}\n")
+
+
+@pytest.mark.parametrize("plant", [
+    _new_page("frost", _event(consolidated_into=["memories/garden/beds.md"])),
+    lambda wiki: wiki.swap("memories/system/ingestion/events/sowing.md", f"updated_at: {DAY}", "updated_at: today"),
+    lambda wiki: wiki.swap("memories/garden/actions/prune.md", "owner_ref: person-ana", "owner_ref: [person-ana]"),
+    _header(GARDEN + "beds.md", "moc_parent: [garden, index]"),
+    _header(GARDEN + "beds.md", "collection_refs: [beds]"),
+    _header(GARDEN + "beds.md", "previous_ref: paths\nprevious_refs: [water]"),
+    lambda wiki: (_header(GARDEN + "beds.md", "collection_refs: [paths]")(wiki),
+                  _header(GARDEN + "paths.md", "collection: {members: [beds]}")(wiki)),
+], ids=["an event in another folder", "an event without a date", "a list of owners", "two parents",
+        "a page in its own collection", "two fields for one relation", "a collection and its member"])
+def test_what_only_the_comparison_with_the_cockpit_says(wiki, plant):
+    """The guide names each one, so that nobody takes the new check for it."""
+    wiki.add("memories/system/log.md", TOLD)
+    plant(wiki)
+    git(wiki.path, "add", "-A")
+    assert wiki.old(wiki_semantic_inventory, "--check") == 1
+    assert {problem["check"] for problem in wiki.check()["errors"]} <= {"operation_page"}  # Only to write it again.
 
 
 def test_every_check_has_a_planted_mistake_and_every_check_of_the_audit_a_place():

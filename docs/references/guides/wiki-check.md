@@ -153,7 +153,7 @@ the mistake in a synthetic wiki, and both have to refuse it.
 | `wiki_action_queue.py --check` | `actions` |
 | `wiki_consolidate.py --check`, `wiki_ingestion_closure_report.py --check` | `events` |
 | `wiki_page_graph.py --check` | `orphans` and `references` |
-| `wiki_semantic_inventory.py --check` | `references` |
+| `wiki_semantic_inventory.py --check` | `references`, and `events` for an event that does not cite the page of its source |
 | `wiki_quality_report.py --check` | `quality` |
 | `wiki_input_stage.py --check` | `input_stage` |
 | `wiki_operation_compile.py --check` | `operation_page` |
@@ -166,4 +166,8 @@ Two differences are on purpose:
 - `wiki_page_graph.py` also calls orphans the instruction files of a folder
   (`AGENTS.md`, `CLAUDE.md`). They are not pages, and here they are not a problem.
 - `wiki_semantic_inventory.py` also compares the wiki with the snapshot of the
-  cockpit. That is a test of the kit, and it stays there.
+  cockpit. That is a test of the kit, and it stays there. So only that command says
+  when the cockpit does not show a declaration as the page has it: an event outside the
+  folder of the events, or with an `updated_at` that is not a date; a list in `owner_ref`
+  or of two pages in `moc_parent`; a page in its own collection; and a relation that is
+  declared twice, in `previous_ref` and `previous_refs` or by a collection and its member.
