@@ -881,6 +881,14 @@ def test_a_page_that_the_main_branch_has_in_another_encoding_is_named(wiki):
     assert all(reason.startswith("memories/garden/beds.md: ") for reason in reasons.values())
 
 
+def test_an_action_that_is_already_wrong_on_the_main_branch_does_not_break_the_answer(wiki, capsys):
+    wiki.swap("memories/garden/actions/prune.md", "page_id: action-prune", "page_id: action prune")
+    wiki.commit()
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    found = {problem["code"]: problem["what"] for problem in wiki.check()["errors"]}
+    assert WHAT["en"]["page_id_invalid"] in found["action_base"] and capsys.readouterr().err == ""
+
+
 def test_a_generated_page_waits_for_the_actions_that_it_lists(wiki, capsys):
     MISTAKES["an action closed by hand"].plant(wiki)
     wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [operation_page]")

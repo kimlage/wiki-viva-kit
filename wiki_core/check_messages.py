@@ -874,8 +874,6 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     language = language if language in SUPPORTED_LANGUAGES else "en"
     at_base = message.startswith("base: ")
     path, line, rule, groups = _match(message.removeprefix("base: "))
-    if at_base:
-        rule, groups = next(rule for rule in RULES if rule.code == "action_base"), {"reason": groups["reason"]}
     if path.startswith("context "):
         path = f"{memory_root}/{path.removeprefix('context ')}"
     elif path == "config":
@@ -896,7 +894,10 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     groups = {name: HIDDEN if contains_secret_structure(value) else " ".join(value.split())
               for name, value in groups.items()}
     detail = HIDDEN if contains_secret_structure(message) and code != "secret" else message
-    return Problem(path, line, code, _filled(WHAT[language][code], groups), _filled(HOW[language][how], groups), detail)
+    what = _filled(WHAT[language][code], groups)
+    if at_base:  # What is wrong is in the page of the main branch, whatever this copy has now.
+        code, how, what = "action_base", "action_base", _filled(WHAT[language]["action_base"], {"reason": what})
+    return Problem(path, line, code, what, _filled(HOW[language][how], groups), detail)
 
 
 def stopped(checks: Iterable[str], reason: str, how: str, *, language: str) -> tuple[str, str]:
