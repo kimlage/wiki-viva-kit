@@ -624,7 +624,8 @@ def test_the_reasons_are_in_the_language_of_the_wiki(wiki):
 
 def test_every_rule_has_its_words_and_every_word_a_rule():
     said = {rule.code for rule in RULES} | {"other", "stopped"}
-    advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "history"}
+    advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "history", "main_branch",
+                                              "main_branch_name"}
     assert (said, advised) == (WHAT["en"].keys(), HOW["en"].keys())
 
 
@@ -684,8 +685,6 @@ def _without_main_branch(wiki: Wiki) -> None:
 def test_the_end_says_what_was_not_checked(wiki):
     off = NOTES["en"]["off"].format(keys="`audit.wiki_text_storage` (storage)")
     assert wiki.check()["not_checked"] == [*(NOTES["en"][name] for name in ("truth", "age", "use")), off]
-    _without_main_branch(wiki)
-    assert NOTES["en"]["no_base"] in wiki.check()["not_checked"]
     assert "Not checked:\n- " in wiki.text
 
 
@@ -1051,6 +1050,88 @@ def test_an_open_action_that_disappeared_is_not_hidden_by_a_copy_without_the_his
     assert (report["errors"], report["ok"], report["complete"]) == ([], False, False)
     git(copy.path, "fetch", "-q", "--unshallow")
     assert "action_deleted" in {problem["code"] for problem in copy.check()["errors"]}
+
+
+def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
+    """Answers what the copy has to run to compare the change."""
+    fetch = "git fetch {}origin {}:refs/remotes/origin/main"
+    source = f"file://{wiki.path}"
+    if kind == "the last commit":
+        git(path.parent, "clone", "-q", "--depth", "1", "-b", "wiki/change", source, str(path))
+        return fetch.format("--unshallow ", "main")
+    if kind == "one branch":
+        git(path.parent, "clone", "-q", "--single-branch", "-b", "wiki/change", source, str(path))
+        return fetch.format("", "main")
+    git(wiki.path, "branch", "-qm", "main", "master")
+    git(wiki.path, "update-ref", "-d", "refs/remotes/origin/main")
+    if kind == "another name here":
+        shutil.copytree(wiki.path, path)
+        return "git branch -m master main"
+    git(wiki.path, "symbolic-ref", "HEAD", "refs/heads/master")  # What a server calls the main branch.
+    git(path.parent, "clone", "-q", source, str(path))
+    git(path, "switch", "-q", "wiki/change")
+    return fetch.format("", "master")
+
+
+@pytest.mark.parametrize("option", ["", "--changed"])
+@pytest.mark.parametrize("kind", ["the last commit", "one branch", "another name", "another name here"])
+def test_a_copy_without_the_main_branch_is_not_a_change_that_touches_nothing(wiki, tmp_path, monkeypatch, kind, option):
+    """It was the usual copy of an automated check, and an open action could disappear in it without a word."""
+    MISTAKES["an open action that disappeared"].plant(wiki)
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [wiki, kit, impact]")
+    wiki.commit()
+    way_out = _copy_without_the_main_branch(wiki, tmp_path / "copy", kind)
+    for command in COMMANDS:
+        monkeypatch.setattr(command, "ROOT", tmp_path / "copy")
+    copy = Wiki(tmp_path / "copy")
+    report = copy.check(*filter(None, [option]))
+    assert (report["ok"], report["complete"]) == (False, False)
+    assert [row["name"] for row in report["checks"] if row["state"] == "stopped"] == [*COMPARED, "impact"]
+    assert NOTES["en"]["incomplete"] in copy.text and NOTES["en"]["clean"] not in copy.text
+    told = [line for line in copy.text.splitlines() if NOTES["en"]["no_main_branch"] in line]
+    assert len(told) == 1 and way_out.replace("master main", "NAME main") in told[0], copy.text
+    git(copy.path, *way_out.split()[1:])
+    report = copy.check(*filter(None, [option]))
+    assert report["complete"] or kind == "another name here", copy.text  # ``impact`` asks for origin/main by name.
+    assert "action_deleted" in {problem["code"] for problem in report["errors"]}
+
+
+@pytest.mark.parametrize("branch", ["main", "master"])
+@pytest.mark.parametrize("state", ["no commit", "ready for the first commit", "one commit"])
+def test_a_wiki_that_was_just_created_can_be_checked(wiki, tmp_path, monkeypatch, branch, state):
+    """It has no remote and nothing before it, so there is no change to compare, and nothing to bring."""
+    new = Wiki(tmp_path / "new")
+    shutil.copytree(wiki.path, new.path, ignore=shutil.ignore_patterns(".git"))
+    for command in COMMANDS:
+        monkeypatch.setattr(command, "ROOT", new.path)
+    git(new.path, "init", "-q", "-b", branch)
+    if state != "no commit":
+        git(new.path, "add", "-A")
+    if state == "one commit":
+        new.commit()
+    note = NOTES["en"]["no_base"].format(names=", ".join(COMPARED))
+    for option in ((), ("--changed",)):
+        report = new.check(*option)
+        assert (report["errors"], report["ok"], report["complete"]) == ([], True, True), new.text
+        assert (note in report["not_checked"]) == ((branch, state) != ("main", "one commit"))
+    # What does not depend on an older version is still checked.
+    new.add(GARDEN + "beds.md", f"\nThe service uses {SYNTHETIC_TOKEN}\n\nSee [the plan](plan.md).\n")
+    assert {"secret", "link_broken"} <= {problem["code"] for problem in new.check()["errors"]}
+
+
+def test_the_only_branch_of_a_copy_is_not_a_new_wiki(wiki, tmp_path, monkeypatch):
+    """Nothing says what this commit changed: the copy came without its history, or without its branch."""
+    wiki.commit()
+    for name, options in (("shallow", ["--depth", "1"]), ("detached", [])):
+        path = tmp_path / name
+        git(tmp_path, "clone", "-q", *options, "-b", "wiki/change", f"file://{wiki.path}", str(path))
+        if name == "detached":
+            git(path, "switch", "-q", "--detach")
+            git(path, "branch", "-qD", "wiki/change")
+        git(path, "remote", "remove", "origin")
+        for command in COMMANDS:
+            monkeypatch.setattr(command, "ROOT", path)
+        assert _stopped(Wiki(path).check()).keys() == set(COMPARED)
 
 
 def test_two_branches_that_never_met_are_not_compared(wiki):

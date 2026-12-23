@@ -20,14 +20,21 @@ checked. The command fails when there is a problem, and also when a check stoppe
 before the end: then there may be more problems than the ones listed.
 
 `actions`, `sources`, `repetition`, `mentions`, `log` and `impact` compare the change
-with the commit where it left the main branch. A copy made with
-`git clone --depth` may have the two branches and not that commit. These checks then
-stop, every page is judged, and the answer asks for the whole history:
-`git fetch --unshallow`.
+with the commit where it left the main branch, which has to be called `main`, here or
+in `origin`. A copy may not have that commit: `git clone --depth` leaves the history
+out, and `--single-branch` leaves the main branch out. Nobody can then say what
+changed, so these checks stop, every page is judged, the command fails and the answer
+has the `git fetch` that brings what is missing. In an automated check, ask for the
+whole history from the start, such as `fetch-depth: 0` in `actions/checkout`.
+
+A wiki that was just created with `git init` has nothing before it. Until there is a
+commit in a branch called `main`, the same checks have nothing to compare, and that
+alone does not make the command fail: the end of the answer names them, and all the
+others run. `git branch -m main` gives the name to a first branch that has another one.
 
 | Option | What it does |
 | --- | --- |
-| `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or without a main branch to compare, every page is judged. |
+| `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or when nothing says what changed, every page is judged. |
 | `--public-export` | For what is about to be published: personal data is a problem in any page. |
 | `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. |
 

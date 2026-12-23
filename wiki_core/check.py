@@ -25,7 +25,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from wiki_core.check_messages import CONFIG_FILE, NOTES, Problem, explain, stopped
+from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors import detector_scan_cache
@@ -69,10 +69,36 @@ class Run:
         """
         return self.audit.run_git(["merge-base", "HEAD", self.base]).strip() if self.base else ""
 
+    @cached_property
+    def first_version(self) -> bool:
+        """Whether this wiki was created here and has nothing before it, so there is no change to compare.
+
+        A copy of a wiki has the branches of the other place, or has more than
+        one branch, or lacks a part of the history. In a copy the main branch is
+        only missing, and what the change did to it cannot be taken as nothing.
+        """
+        git = self.audit.run_git
+        branches = set(git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]).splitlines())
+        current = git(["symbolic-ref", "--quiet", "HEAD"])
+        return (not self.base and bool(current) and branches <= {current}
+                and git(["rev-parse", "--is-shallow-repository"]) == "false")
+
     def need_history(self) -> None:
         """Stop what only judges the change when nobody can say what it is."""
-        if self.base and not self.fork:
-            raise _NoHistory(self.base)
+        if not self.fork and not self.first_version:
+            raise _NoHistory(self.base or "")
+
+    def way_to_the_main_branch(self) -> str | None:
+        """The command that brings the main branch to this copy, or ``None`` when it came from nowhere."""
+        git = self.audit.run_git
+        remotes = git(["remote"]).splitlines()
+        if not remotes:
+            return None
+        remote = "origin" if "origin" in remotes else remotes[0]
+        prefix = f"refs/remotes/{remote}/"
+        name = git(["symbolic-ref", "--quiet", f"{prefix}HEAD"]).removeprefix(prefix) or "main"
+        whole = "--unshallow " if git(["rev-parse", "--is-shallow-repository"]) == "true" else ""
+        return f"git fetch {whole}{remote} {name}:refs/remotes/origin/main"
 
     @cached_property
     def changed(self) -> frozenset[str]:
@@ -100,13 +126,9 @@ class Run:
 
 Part = str | Callable[[Run], None]  # The name of a check of the audit, or a function that asks another command.
 
-# The checks of the audit that judge a change, and see none when they cannot find where it began.
-JUDGE_THE_CHANGE = frozenset({"action_state_transitions", "source_lifecycle_transitions", "repeated_text",
-                              "log_changed", "impact", "freshness_budget"})
-
 
 class _NoHistory(Exception):
-    """This copy has the main branch, but not the commit where the change left it."""
+    """This copy does not have the commit where the change left the main branch, or not even that branch."""
 
 
 @dataclass(frozen=True)
@@ -122,7 +144,6 @@ def _declared_relations(run: Run) -> None:
 
 def _mentions(run: Run) -> None:
     # The audit only refuses them in what changed, and warns of the rest.
-    run.need_history()
     with run.audit.judging_only(run.changed):
         run.audit.audit_entity_mention_links([], run.config, run.context.errors)
 
@@ -253,6 +274,11 @@ def _methodology(run: Run) -> None:
               for row in run_checks(run.root, config=run.config)["errors"]))
 
 
+# The parts that judge a change, and see none when they cannot find where it began.
+JUDGE_THE_CHANGE: frozenset[Part] = frozenset({"action_state_transitions", "source_lifecycle_transitions",
+                                               "repeated_text", _mentions, "log_changed", "impact",
+                                               "freshness_budget"})
+
 CHECKS: tuple[Check, ...] = (
     Check("secrets", "wiki", ("secrets",)),
     Check("personal_data", "wiki", ("pii", "public_candidates", "promotion_gate")),
@@ -342,7 +368,7 @@ class Outcome:
     state: str = "done"
     seconds: float = 0.0
     errors: int = 0
-    stops: list[tuple[str, str]] = field(default_factory=list)  # Each reason, and the name of its way out.
+    stops: list[tuple[str, str]] = field(default_factory=list)  # Each reason, and its way out.
 
     def stop(self, reason: str, how: str) -> None:
         self.state = "stopped"
@@ -435,11 +461,14 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         for part in () if downloads else check.parts:
             try:
                 if part in JUDGE_THE_CHANGE:
+                    if run.first_version:
+                        continue  # The end of the answer says so.
                     run.need_history()
                 with audit.judging_only(run.judged if report.changed_only else None):
                     of_the_audit[part](context) if isinstance(part, str) else part(run)
             except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
-                outcome.stop(*_why_it_stopped(audit, exc, report.language))
+                outcome.stop(*(_no_history(run, exc, report.language) if isinstance(exc, _NoHistory)
+                               else _why_it_stopped(audit, exc, report.language)))
                 # In a partial clone, going on could download what the clone left out.
                 downloads = downloads or audit._refused_download(exc)
                 if downloads:
@@ -448,40 +477,50 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         outcome.seconds = time.monotonic() - started
     if report.changed_only and vars(run).get("judged") is not None:
         report.not_checked.append(NOTES[report.language]["unchanged"])
-    if not downloads and not audit._audit_base_ref():
-        report.not_checked.append(NOTES[report.language]["no_base"])
+    compared = [check.name for check in chosen if JUDGE_THE_CHANGE.intersection(check.parts)]
+    if compared and run.first_version:
+        report.not_checked.append(NOTES[report.language]["no_base"].format(names=", ".join(compared)))
 
 
 def _configuration_problem(audit: ModuleType, exc: Exception) -> tuple[str, str]:
-    """What is wrong with the configuration, and the name of the way out of the check."""
+    """What is wrong with the configuration, and the way out of the check."""
+    how = HOW["en"]["stopped"]
     if isinstance(exc, ValueError) and str(exc).startswith("config: "):
-        return str(exc), "stopped"
+        return str(exc), how
     if not isinstance(exc, audit.AuditPathBoundaryError):
         try:
             problem = yaml_problem(read_page_text(audit.ROOT / CONFIG_FILE))
         except NotUtf8Error:
-            return f"{CONFIG_FILE}: this file is not valid UTF-8", "stopped"
+            return f"{CONFIG_FILE}: this file is not valid UTF-8", how
         except OSError:
             problem = None
         if problem:
-            return f"{CONFIG_FILE}:{problem.line}: invalid YAML: {problem.reason}", "stopped"
+            return f"{CONFIG_FILE}:{problem.line}: invalid YAML: {problem.reason}", how
     reason, how = _why_it_stopped(audit, exc, "en")
     return f"config: {reason}", how
 
 
 def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[str, str]:
-    """The reason, and the name of the way out."""
+    """The reason, and the way out."""
+    ways = HOW[language]
     if isinstance(exc, _ActionsFirst):
-        return NOTES[language]["actions_first"], "stopped"
-    if isinstance(exc, _NoHistory):
-        return NOTES[language]["no_history"].format(base=exc), "history"
+        return NOTES[language]["actions_first"], ways["stopped"]
     reason = reason_in(language, audit._failure_reason(exc))
     if isinstance(exc, audit.AuditPathBoundaryError):
-        return reason, "stopped"
+        return reason, ways["stopped"]
     if isinstance(exc, NotUtf8Error):
-        return reason, "encoding"
+        return reason, ways["encoding"]
     traceback.print_exception(exc)
-    return reason, "stopped_detail"
+    return reason, ways["stopped_detail"]
+
+
+def _no_history(run: Run, exc: _NoHistory, language: str) -> tuple[str, str]:
+    """Why nobody can say what the change is, and what brings that to this copy."""
+    if str(exc):
+        return NOTES[language]["no_history"].format(base=exc), HOW[language]["history"]
+    command = run.way_to_the_main_branch()
+    return NOTES[language]["no_main_branch"], (HOW[language]["main_branch"].format(command=command) if command
+                                               else HOW[language]["main_branch_name"])
 
 
 def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str], memory_root: str) -> None:
@@ -538,7 +577,7 @@ def render_text(report: Report) -> str:
         for stop in outcome.stops:
             together.setdefault(stop, []).append(outcome.name)
     for (reason, how), names in together.items():
-        lines.append(" \u00b7 ".join(stopped(names, reason, how, language=report.language)))
+        lines.append(f"{stopped(names, reason, language=report.language)} \u00b7 {how}")
     left = [outcome.name for outcome in report.outcomes if outcome.state == "not_run"]
     if left:
         lines.append(notes["not_run"].format(names=", ".join(left)))

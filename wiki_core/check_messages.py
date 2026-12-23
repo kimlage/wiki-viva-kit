@@ -628,6 +628,9 @@ HOW: dict[str, dict[str, str]] = {
         "stopped_detail": "correct the other problems and run it again; the technical detail is in the error output",
         "history": "download the whole history with `git fetch --unshallow`; if it is already here, start the "
                    "change from the main branch",
+        "main_branch": "bring it with `{command}`; if the main branch has another name, that name goes before the `:`",
+        "main_branch_name": "the main branch has to be called `main`: if it has another name here, change it with "
+                            "`git branch -m NAME main`, with that name in the place of `NAME`",
     },
     "es": {
         "header": "corrija el encabezado entre las dos líneas `---`; un valor con `: ` o `#` va entre comillas",
@@ -707,6 +710,10 @@ HOW: dict[str, dict[str, str]] = {
                           "de error",
         "history": "descargue el historial completo con `git fetch --unshallow`; si ya está aquí, empiece el "
                    "cambio desde la rama principal",
+        "main_branch": "tráigala con `{command}`; si la rama principal tiene otro nombre, ese nombre va antes de "
+                       "los `:`",
+        "main_branch_name": "la rama principal tiene que llamarse `main`: si aquí tiene otro nombre, cámbielo con "
+                            "`git branch -m NOMBRE main`, con ese nombre en el lugar de `NOMBRE`",
     },
     "pt": {
         "header": "corrija o cabeçalho entre as duas linhas `---`; um valor com `: ` ou `#` vai entre aspas",
@@ -785,6 +792,9 @@ HOW: dict[str, dict[str, str]] = {
         "stopped_detail": "corrija os outros problemas e rode de novo; o detalhe técnico está na saída de erro",
         "history": "baixe o histórico inteiro com `git fetch --unshallow`; se ele já está aqui, comece a "
                    "mudança a partir da branch principal",
+        "main_branch": "traga com `{command}`; se a branch principal tem outro nome, esse nome vai antes dos `:`",
+        "main_branch_name": "a branch principal precisa se chamar `main`: se aqui ela tem outro nome, mude com "
+                            "`git branch -m NOME main`, com esse nome no lugar de `NOME`",
     },
 }
 
@@ -818,6 +828,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_run": "These checks did not run: {names}.",
         "actions_first": "an action that it lists has a problem",
         "no_history": "this copy does not have the commit where the change left `{base}`",
+        "no_main_branch": "this copy does not have the main branch, so nobody can say what changed",
         "no_configuration": "without it nothing else can be checked",
         "truth": "if what is written is true, and if the addresses outside the wiki still open",
         "age": "which pages are past their review date (`python3 scripts/wiki_audit.py` lists them)",
@@ -825,7 +836,8 @@ NOTES: dict[str, dict[str, str]] = {
                "(`python3 scripts/wiki_audit.py --only impact --check`)",
         "others": "what is not in `check.run` of `wiki.config.yaml`: {names}",
         "off": "what these keys of `wiki.config.yaml` leave off: {keys}",
-        "no_base": "what changed since the main branch, because it is not in this copy",
+        "no_base": "what a change does to what was already there ({names}), because this wiki has no commit in a "
+                   "branch called `main` yet",
         "unchanged": "the header, the secrets and the personal data of the pages that did not change",
     },
     "es": {
@@ -837,6 +849,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_run": "Estas comprobaciones no se ejecutaron: {names}.",
         "actions_first": "una acción que lista tiene un problema",
         "no_history": "esta copia no tiene el punto en que el cambio salió de `{base}`",
+        "no_main_branch": "esta copia no tiene la rama principal, así que nadie puede decir qué cambió",
         "no_configuration": "sin ella no se puede comprobar nada más",
         "truth": "si lo escrito es verdad, y si las direcciones de fuera de la wiki todavía abren",
         "age": "qué páginas pasaron la fecha de revisión (`python3 scripts/wiki_audit.py` las lista)",
@@ -844,7 +857,8 @@ NOTES: dict[str, dict[str, str]] = {
                "(`python3 scripts/wiki_audit.py --only impact --check`)",
         "others": "lo que no está en `check.run` de `wiki.config.yaml`: {names}",
         "off": "lo que estas claves de `wiki.config.yaml` dejan apagado: {keys}",
-        "no_base": "lo que cambió desde la rama principal, porque no está en esta copia",
+        "no_base": "lo que un cambio le hace a lo que ya estaba ({names}), porque esta wiki todavía no tiene un "
+                   "commit en una rama llamada `main`",
         "unchanged": "el encabezado, los secretos y los datos personales de las páginas que no cambiaron",
     },
     "pt": {
@@ -856,6 +870,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_run": "Estas verificações não rodaram: {names}.",
         "actions_first": "uma ação que ela lista tem um problema",
         "no_history": "esta cópia não tem o ponto em que a mudança saiu de `{base}`",
+        "no_main_branch": "esta cópia não tem a branch principal, então ninguém consegue dizer o que mudou",
         "no_configuration": "sem ela não dá para conferir mais nada",
         "truth": "se o que está escrito é verdade, e se os endereços de fora da wiki ainda abrem",
         "age": "quais páginas passaram da data de revisão (`python3 scripts/wiki_audit.py` lista)",
@@ -863,7 +878,8 @@ NOTES: dict[str, dict[str, str]] = {
                "(`python3 scripts/wiki_audit.py --only impact --check`)",
         "others": "o que não está em `check.run` do `wiki.config.yaml`: {names}",
         "off": "o que estas chaves do `wiki.config.yaml` deixam desligado: {keys}",
-        "no_base": "o que mudou desde a branch principal, porque ela não está nesta cópia",
+        "no_base": "o que uma mudança faz com o que já estava lá ({names}), porque esta wiki ainda não tem um "
+                   "commit em uma branch chamada `main`",
         "unchanged": "o cabeçalho, os segredos e os dados pessoais das páginas que não mudaram",
     },
 }
@@ -929,11 +945,11 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     return Problem(path, line, code, what, _filled(HOW[language][how], groups), detail)
 
 
-def stopped(checks: Iterable[str], reason: str, how: str, *, language: str) -> tuple[str, str]:
-    """What to say of the checks that did not reach the end for one reason, and its way out."""
+def stopped(checks: Iterable[str], reason: str, *, language: str) -> str:
+    """What to say of the checks that did not reach the end for one reason."""
     language = language if language in SUPPORTED_LANGUAGES else "en"
     names = ", ".join(f"`{name}`" for name in checks)
-    return WHAT[language]["stopped"].format(checks=names, reason=reason), HOW[language][how]
+    return WHAT[language]["stopped"].format(checks=names, reason=reason)
 
 
 def _match(message: str) -> tuple[str, int | None, Rule | None, dict[str, str]]:
