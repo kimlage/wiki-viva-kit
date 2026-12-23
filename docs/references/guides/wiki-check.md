@@ -1,0 +1,97 @@
+# One check for the whole wiki
+
+```sh
+python3 scripts/wiki_check.py            # the whole wiki
+python3 scripts/wiki_check.py --changed  # what changed since the main branch
+```
+
+[wiki_check.py](../../../scripts/wiki_check.py) runs in one go what used to take
+a dozen commands. It opens each page once, writes nothing and prints one line for
+each problem, together by file, in the `language` of `wiki.config.yaml`:
+
+```text
+memories/garden/beds.md:24 · the link leads to a file that does not exist: `seeds.md` · correct the path, or take the link out
+```
+
+The end says how many pages were read, how long it took and what was not
+checked. The command fails when there is a problem, and also when a check stopped
+before the end: then there may be more problems than the ones listed.
+
+| Option | What it does |
+| --- | --- |
+| `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or without a main branch to compare, every page is judged. |
+| `--public-export` | For what is about to be published: personal data is a problem in any page. |
+| `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. |
+
+## What it checks
+
+`check.run` in `wiki.config.yaml` is the only list of what runs. It takes the
+names of this table or a whole group:
+
+```yaml
+check:
+  run: [wiki]
+```
+
+| Group | Name | What it looks for |
+| --- | --- | --- |
+| `wiki` | `secrets` | A password or an access key in any file. Always runs. |
+| `wiki` | `personal_data` | Personal data in a page that others can see, and a page opened to others without what that requires. Always runs. |
+| `wiki` | `fields` | A header that cannot be read, a missing field, a wrong type or date |
+| `wiki` | `links` | A link that leads nowhere, or a path that nobody can click |
+| `wiki` | `references` | A field that names a page that does not exist or is of the wrong kind, and two pages with one identity |
+| `wiki` | `orphans` | A page that no other page leads to |
+| `wiki` | `actions` | A state that does not match its fields, and a change without its receipt |
+| `wiki` | `sources` | A source whose state changed by hand |
+| `wiki` | `events` | What was read from a source and did not reach a page of the wiki |
+| `wiki` | `repetition` | A paragraph that the change leaves in three pages or more |
+| `wiki` | `quality` | The counters that `audit.quality_max_*` limits, by page |
+| `wiki` | `mentions` | The name of an entity without a link, in the pages that changed |
+| `wiki` | `storage` | A file that is not text inside a wiki that only keeps text |
+| `wiki` | `log` | A change that the log of the wiki does not tell |
+| `wiki` | `freshness` | More old pages than `audit.freshness_budget` accepts. With `freshness_scope: impact` the age of a page is part of `impact`. |
+| `wiki` | `input_stage`, `operation_page`, `operational_pass`, `source_registry` | A generated page that is not the current one |
+| `kit` | `commands` | A command that the command reference does not list |
+| `kit` | `prompts` | An instruction for the model that changed without its checksum |
+| `kit` | `methodology` | A page or a template that the method requires |
+| none | `impact` | Who uses what changed and was not reviewed. Only runs when its name is in the list. |
+
+## What it does not check
+
+- If what is written is true. No page is compared with its source, and no address
+  outside the wiki is opened.
+- What only deserves a warning, such as the pages past their review date.
+  `wiki_audit.py` lists them.
+- Who uses what changed, and the record of those reviews, unless `impact` is in
+  the list. It asked for a review of what did not change.
+- What works on one item at a time or on the kit itself: `wiki_pack.py validate`,
+  `wiki_okf_check.py`, `wiki_build_demo.py --check`, `wiki_integral_map.py --check`,
+  `wiki_web_snapshot.py --check-contract` and the results of a deep read that are
+  kept in a protected cache.
+
+## The older commands
+
+They still work. For each row, a [test](../../../tests/test_wiki_check.py) plants
+the mistake in a synthetic wiki, and both have to refuse it.
+
+| Older command | Name here |
+| --- | --- |
+| `wiki_audit.py --check` | Every name except `input_stage`, `operational_pass`, `source_registry`, `quality` and `methodology` |
+| `wiki_audit.py --public-export --check` | The same, with `--public-export` |
+| `wiki_action_queue.py --check` | `actions` |
+| `wiki_consolidate.py --check`, `wiki_ingestion_closure_report.py --check` | `events` |
+| `wiki_page_graph.py --check` | `orphans` and `references` |
+| `wiki_semantic_inventory.py --check` | `references` |
+| `wiki_quality_report.py --check` | `quality` |
+| `wiki_input_stage.py --check` | `input_stage` |
+| `wiki_operation_compile.py --check` | `operation_page` |
+| `wiki_operational_pass.py --check` | `operational_pass` |
+| `wiki_source_registry.py --check` | `source_registry` |
+| `wiki_check_methodology_coverage.py --check` | `methodology` |
+
+Two differences are on purpose:
+
+- `wiki_page_graph.py` also calls orphans the instruction files of a folder
+  (`AGENTS.md`, `CLAUDE.md`). They are not pages, and here they are not a problem.
+- `wiki_semantic_inventory.py` also compares the wiki with the snapshot of the
+  cockpit. That is a test of the kit, and it stays there.

@@ -73,6 +73,12 @@ root_entity:
       - perspective-privacy-publication
   default_target_strategy: root_then_context_hub
 
+# What `scripts/wiki_check.py` runs: the groups `wiki` (the default) and `kit`,
+# or names of docs/references/guides/wiki-check.md. Secrets and personal data
+# are always looked for.
+check:
+  run: [wiki, kit]
+
 audit:
   orphan_check: true
   reachability_check: true

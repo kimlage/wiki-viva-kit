@@ -259,6 +259,15 @@ def _validated_features(raw_value: Any) -> dict[str, bool]:
     return features
 
 
+def _validated_check(raw_value: Any) -> dict[str, list[str]]:
+    if raw_value is None:
+        return WikiConfig().check
+    if (not isinstance(raw_value, dict) or set(raw_value) != {"run"} or not isinstance(raw_value["run"], list)
+            or any(not isinstance(name, str) or not name.strip() for name in raw_value["run"])):
+        raise ValueError("config: invalid check section (expected `run` with a list of names)")
+    return {"run": [name.strip() for name in raw_value["run"]]}
+
+
 def _validated_action_queue(raw_value: Any) -> dict[str, str]:
     """Accept only a safe explicit history-page binding for the derived queue."""
     from wiki_core.context_policy import safe_path
@@ -406,6 +415,9 @@ class WikiConfig:
             ],
         }
     )
+    # What scripts/wiki_check.py runs: groups (``wiki``, ``kit``) or names of
+    # wiki_core.check.CHECKS. Secrets and personal data run in any case.
+    check: dict[str, list[str]] = field(default_factory=lambda: {"run": ["wiki"]})
     approval: dict[str, Any] = field(
         default_factory=lambda: {
             "gate": "github_pr",
@@ -593,6 +605,7 @@ def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
         approval={**WikiConfig().approval, **dict(raw.get("approval", {}))},
         llm={**WikiConfig().llm, **dict(raw.get("llm", {}))},
         coverage={**WikiConfig().coverage, **dict(raw.get("coverage", {}))},
+        check=_validated_check(raw.get("check")),
         freshness={
             **WikiConfig().freshness,
             **{str(k): v for k, v in dict(raw.get("freshness", {})).items()},

@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import wiki_core.score.karma as karma_module
+from wiki_core import check_messages
 from wiki_core.consolidate import CONSOLIDATE_STRINGS
 from wiki_core.insight.job import INSIGHT_STRINGS, _proposal_markdown
 from wiki_core.operational_pass import _strings as operational_pass_strings
@@ -61,6 +62,7 @@ TABLES: dict[str, dict[str, object]] = {
     "CONSOLIDATE_STRINGS": CONSOLIDATE_STRINGS,
     "PR_SUMMARY_STRINGS": PR_SUMMARY.STRINGS,
     "SOURCE_REGISTRY_STRINGS": SOURCE_REGISTRY.STRINGS,
+    **{f"check_messages.{name}": getattr(check_messages, name) for name in ("WHAT", "HOW", "KINDS", "NOTES")},
     "OPERATIONAL_PASS_STRINGS": {
         language: operational_pass_strings(language) for language in ("en", "es", "pt")
     },

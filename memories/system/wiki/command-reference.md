@@ -33,6 +33,7 @@ exact options; only use preview/apply modes actually exposed by that command.
 | [wiki_build_demo.py](../../../scripts/wiki_build_demo.py) | Regenerate the public synthetic demo |
 | [wiki_build_index.py](../../../scripts/wiki_build_index.py) | Build the local source/chunk index |
 | [wiki_cache_inspect.py](../../../scripts/wiki_cache_inspect.py) | Inspect derived cache |
+| [wiki_check.py](../../../scripts/wiki_check.py) | Check the whole wiki in one run and name the page, the line, the reason and the way out. See the [guide](../../../docs/references/guides/wiki-check.md) |
 | [wiki_check_methodology_coverage.py](../../../scripts/wiki_check_methodology_coverage.py) | Check methodology coverage |
 | [wiki_consolidate.py](../../../scripts/wiki_consolidate.py) | Compile a deep read into an integration packet |
 | [wiki_context.py](../../../scripts/wiki_context.py) | Resolve the approved folder context or build an explicit or anchored-query task packet |
