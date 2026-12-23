@@ -26,7 +26,7 @@ from wiki_core.today_answers import LEAVE_UNTIL, read_answer
 from wiki_core.today_history import lost_answers, only_answers
 from wiki_core.web import desk, desk_answers
 from wiki_core.web.desk_answers import Answers, Entry, Refused, change_page, looks_secret
-from wiki_core.web.desk_clone import GitProblem
+from wiki_core.web.desk_clone import GitProblem, _reason
 
 pytest.importorskip("fcntl", reason="answers need macOS or Linux")
 
@@ -938,6 +938,35 @@ def test_a_copy_that_cannot_be_read_is_made_again(place: Place, what: str, when:
         assert len(added(page, place.page())) == 1
         assert answers.read()["content"]["commit"] == git(place.remote, "rev-parse", "--short", "main")
         assert sorted(path.name for path in (place.base / "state").iterdir()) == ["answers.json", "lock", "wiki.git"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the superuser opens any file")
+@pytest.mark.parametrize("what", ["origin/main", "origin/main^{tree}", "origin/main:memories/home", f"origin/main:{LIST}"])
+def test_a_file_of_the_copy_that_cannot_be_opened_is_not_a_wrong_password(place: Place, what: str) -> None:
+    with place.desk() as answers:
+        answers._download()
+        ask(answers)
+        copy = place.base / "state/wiki.git"
+        name = git(copy, "rev-parse", what)
+        (copy / "objects" / name[:2] / name[2:]).chmod(0)
+        page = PAGE.replace("Two samples", "Three samples")
+        place.push({LIST: page})
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert len(added(page, place.page())) == 1
+
+
+@pytest.mark.parametrize(("said", "code"), [
+    ("git@example.org: Permission denied (publickey).\nfatal: Could not read from remote repository.", "credential"),
+    ('Load key "/home/dana/.ssh/id": Permission denied\ngit@example.org: Permission denied (publickey).', "credential"),
+    ("remote: Permission denied\nfatal: unable to access the remote", "credential"),
+    ("remote: Permission to dana/wiki.git denied to lee.\nfatal: The requested URL returned error: 403", "credential"),
+    ("error: unable to open loose object 1a2b3c4d: Permission denied\nfatal: bad object 1a2b3c4d", "failed"),
+    ("error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/x/main.lock': Permission denied", "failed"),
+    ("ssh: Could not resolve hostname example.org\nfatal: Could not read from remote repository.", "offline"),
+])
+def test_who_was_not_let_in(said: str, code: str) -> None:
+    assert _reason(said).code == code
 
 
 def test_the_thread_makes_the_copy_again_and_goes_back_to_it(place: Place) -> None:

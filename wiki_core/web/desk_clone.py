@@ -33,6 +33,9 @@ _CREDENTIAL_RE = re.compile(
     r"|host key verification failed|returned error: 40[13]|repository .*not found|invalid credentials", re.IGNORECASE,
 )
 
+# The system says so of a file, such as "unable to open loose object 1a2b…: Permission denied", and not of who enters.
+_FILE_RE = re.compile(r"^.* .*: Permission denied$", re.MULTILINE)
+
 
 class GitProblem(ValueError):
     """Why answers cannot be recorded, or not now. The page has words for each ``code``."""
@@ -217,9 +220,11 @@ class Clone:
 
 
 def _reason(error: str) -> GitProblem:
-    """Why the remote was not reached. What can be solved by waiting is told apart from what needs the person."""
+    """Why the remote was not reached. What needs the person is told apart from what is solved by waiting or by a new copy."""
     lines = [line.strip() for line in error.splitlines() if line.strip()]
     told = next((line for line in lines if line.startswith(("fatal:", "error:", "ERROR:"))), lines[0] if lines else "")
-    if _CREDENTIAL_RE.search(error):
+    if _CREDENTIAL_RE.search(_FILE_RE.sub("", error)):
         return GitProblem("credential", f"Git could not enter the remote: {told}")
+    if _FILE_RE.search(error):
+        return GitProblem("failed", told)
     return GitProblem("offline", f"the remote did not answer: {told}")
