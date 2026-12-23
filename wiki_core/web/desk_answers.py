@@ -20,6 +20,7 @@ import traceback
 import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +109,7 @@ _SECRET_RES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     *_near(_ANY, _NUMBER), *_near(_CARD, _CARD_NUMBER),
     # Without a word for the card, a CVC counts only right beside its number.
     rf"{_CVC}\s*[:=]\s*(?P<value>{_CARD_NUMBER})",
+    rf"{_THE_CVC}\s*(?:-+>?|→|–|—)\s*(?P<value>{_CARD_NUMBER})",
     rf"{_THE_CVC}\s+{_IS}\s+(?P<value>{_CARD_NUMBER})",
     rf"{_CVC}(?:\s+{_IS})?\s+(?P<value>{_CARD_NUMBER})[.!]?\s*(?:$|\n)",
     rf"(?P<value>{_CARD_NUMBER})(?:\s+{_IS}\s+(?:o|el|the|my|meu|mi)\s+|\s*\((?:o\s+)?){_CVC}",
@@ -123,39 +125,108 @@ _DATE_OR_PRICE_RE = re.compile(
 )
 
 
-# The code of an order, of a product or of a place opens nothing.
+# The code of an order, of a product, of a client or of a flight opens nothing.
 _PUBLIC = (
-    r"(?:pedidos?|barras|produtos?|productos?|ite(?:m|ns)|rastre(?:io|o|amento)|seguimiento|posta(?:l|is)"
-    r"|orders?|products?|tracking|zip|bar)"
+    r"(?:pedidos?|barras|produtos?|productos?|ite(?:m|ns)|rastre(?:io|o|amento)|seguimiento|posta(?:l|is)|cep|clientes?|voos?|vuelos?"
+    r"|orders?|products?|tracking|zip|bar|customers?|clients?|flights?)"
+)
+_OF_PUBLIC = (
+    rf"(?:(?:{_OF}\s+)?(?:(?:the|la|el|my|mi|meu)\s+)?{_PUBLIC}|{_OF}\s+(?:(?:the|la|my|mi|minha)\s+)?(?:reserva|reservation|booking))(?!\w)"
 )
 _PUBLIC_RE = re.compile(
-    rf"(?<!\w)(?:(?:c[óo]d(?:igos?|\.)?|codes?)(?=\s+(?:{_OF}\s+)?(?:(?:the|la|el|my|mi|meu)\s+)?{_PUBLIC}(?!\w))"
-    rf"|{_PUBLIC}\s+codes?(?!\w))", re.IGNORECASE,
+    rf"(?<!\w)(?:(?:c[óo]d(?:igos?|\.)?|codes?)(?=\s+{_OF_PUBLIC})|(?:{_PUBLIC}|reservation|booking)\s+codes?(?!\w))", re.IGNORECASE,
 )
-# "Cód. 4521 já foi pago" says which one it is, unless the same line says that it came, or that it lets somebody in.
-_WHICH_ONE_RE = re.compile(r"(?<!\w)c[óo]d\.?(?=\s+\d{4,5}\s+[^\W\d])", re.IGNORECASE)
+# What says that it does open something, or that the line has another code, as in "and the one of the door"
+_OPENS_RE = re.compile(
+    r"(?<!\w)(?:abre[mn]?|opens|unlocks?|destrava\w*|desbloque\w*|entrar?(?!\s+em\s+contato)|get\s+in|log\s?in|sign\s+in|acesso|acceso|access"
+    r"|cofre|caja\s+fuerte|the\s+safe|alarm\w*|verifica(?:[çc][ãa]o|ci[óo]n|tion)|(?:e|y)\s+(?:o|el)\s+d(?:[ao]s?|e|el)"
+    r"|(?:abrir|open)\s+(?:\w+\s+)?(?:porta|port[ãa]o|puerta|port[óo]n|casa|door|gate|house))(?!\w)", re.IGNORECASE,
+)
+# A short number after "cód." may open a door too, so the line has to say whose it is, or that it was settled
+_SETTLED = (
+    r"(?:(?:(?:j[áa]|ya)\s+)?(?:(?:foi|foram|fue|fueron|est[áa]n?|est[ãa]o)\s+)?"
+    r"(?:pag(?:ad)?|quitad|resolvid|resuelt|cancelad|conclu[íi]d|encerrad|finalizad|devolvid|devuelt)[oa]s?"
+    r"|(?:j[áa]|ya)\s+(?:lo\s+|os?\s+)?(?:paguei|quitei|cancelei|resolvi|pagamos|pagu[ée]|cancel[ée]|resolv[íi]))(?!\w)"
+)
+_WHICH_ONE_RE = re.compile(
+    rf"(?<!\w)c[óo]d\.?(?=\s+\d{{4,5}}(?:\s+{_OF_PUBLIC}|(?:(?:\s*,|\s+[ey])\s+(?:c[óo]d\.?\s+)?\d{{4,5}})*\s+{_SETTLED}))", re.IGNORECASE,
+)
 _CAME_RE = re.compile(
     r"sms|whats|verific|autentic|confirm|acc?es|login|senha|cheg|receb|recib|lleg|mand|envi|came|got|arriv|receiv|sent", re.IGNORECASE,
 )
+
 _CARD_CVC_RE = re.compile(rf"{_THE_CVC}|{_CVC}(?=\s+{_OF}\s+(?:\S+\s+){{0,2}}{_CARD_WORD})", re.IGNORECASE)
 _CARD_WORD_RE = re.compile(_CARD_WORD, re.IGNORECASE)
-# Four groups of four, or the ones of American Express, and not a part of a longer number.
-_LONG_NUMBER_RE = re.compile(
-    r"(?<!\d)(?<!\d{4}[\s.-]\d{4}[\s.-])(?:(?:2[2-7]|[3-6]\d)\d\d(?:[\s.-]?\d{4}){3}|3[47]\d\d[\s.-]?\d{6}[\s.-]?\d{5})"
-    r"(?!\d)(?!(?:[\s.-]\d{4}){2})"
+_BESIDE = rf"(?:[:\s]\s*{_IS})?[^\w\n$€£]{{0,4}}"
+_THE_CVC_IS_RE = re.compile(rf"{_THE_CVC}{_BESIDE}{_CARD_NUMBER}", re.IGNORECASE)
+_A_CVC_IS_RE = re.compile(rf"{_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}", re.IGNORECASE)  # a trip costs more than that
+_EXPIRES_RE = re.compile(
+    r"(?<!\w)(?:validade|v[áa]lid[oa]s?|valid|val|venc\w*|expir\w*|exp|caduc\w*|vto|good\s+(?:until|thru|through))(?!\w)"
+    r"|(?<![\d/])(?:0?[1-9]|1[0-2])\s*/\s*(?:20)?(?:1[3-9]|[2-9]\d)(?![\d/])", re.IGNORECASE,  # or a month and a year
+)
+# A question about the code itself, and not about what the agency took
+_ASKS_CVC_RE = re.compile(
+    rf"(?<!\w)(?:[on]o?|do|ao|el|del|al|meu|seu|teu|mi|su|tu|my|your)\s+{_CVC}"
+    rf"|\A(?!.*(?<!\w)(?:quant[oa]s?|cu[áa]nt[oa]s?|how\s+(?:much|many)|pre[çc]o|precio|price|valor|cust\w+|cost\w*)(?!\w)).*{_THE_CVC}",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# The number of a card has from 13 to 19 digits, and how it begins goes with how long it is
+_CARD_DIGITS_RE = re.compile(
+    r"(?:2[2-7]|[3-6]\d)\d{14}|4\d{12}|4\d{18}|3[0689]\d{12}|3[47]\d{13}|(?:3[05689]|5[06-9]|6\d)\d{15,17}"
+    r"|(?:50(?:18|20|38)|5893|6304|6759|676[1-3])\d{9,11}"
+)
+_CARD_SPACES = ({4, 8, 12, 16}, {4, 10}, {4, 7, 10})  # after how many digits it may have a sign
+_DIGITS_RE = re.compile(r"\d+(?:(?:[^\w$€£]|_){1,4}\d+)*")
+# A number that says what it is may be as long as a card
+_OTHER_NUMBER_RE = re.compile(
+    r"(?:(?<!\w)(?:barras|bar\s?code|ean|gtin|isbn|upc|cnpj|rastre(?:io|o|amento)|seguimiento|tracking|processo|proceso|protocolo"
+    rf"|tel(?:efone|[ée]fono)?|phone|celular|whatsapp)(?:\s+(?:{_IS}|n[ºo°]?|n[úu]mero|number))*[\s:.#º°-]*|wa\.me/|\+)\Z", re.IGNORECASE,
 )
 
 
 def _meant(text: str) -> str:
     """The same text, where a code that everybody may know is an item, and the CVC of a card has its other name."""
-    lines = _PUBLIC_RE.sub("item", text).split("\n")
-    text = "\n".join(line if _CAME_RE.search(line) else _WHICH_ONE_RE.sub("item", line) for line in lines)
-    return re.sub(r"[^.;!?\n]+", lambda part: _CARD_CVC_RE.sub("cvv", part[0]) if _CARD_WORD_RE.search(part[0]) else part[0], text)
+    lines = text.split("\n")
+    for place, line in enumerate(lines):
+        if not _OPENS_RE.search(line):
+            line = _PUBLIC_RE.sub("item", line)
+            line = line if _CAME_RE.search(line) else _WHICH_ONE_RE.sub("item", line)
+        lines[place] = re.sub(r"[^.;!?]+", lambda part: _CARD_CVC_RE.sub("cvv", part[0]) if _CARD_WORD_RE.search(part[0]) else part[0], line)
+    return "\n".join(lines)
+
+
+def _has_card_code(line: str) -> bool:
+    """Whether a CVC has its number beside it, and the line is about a card or says when it expires."""
+    the_cvc = _THE_CVC_IS_RE.search(line)
+    return bool(the_cvc and _CARD_WORD_RE.search(line) or (the_cvc or _A_CVC_IS_RE.search(line)) and _EXPIRES_RE.search(line))
+
+
+def _has_card(text: str) -> bool:
+    """Whether there is the number of a card, with any sign between its groups."""
+    for run in _DIGITS_RE.finditer(text):
+        parts = re.split(r"(\D+)", run[0])
+        groups, signs = parts[::2], parts[1::2]
+        for first in range(len(groups)):
+            for end in range(first + 1, min(first + 5, len(groups)) + 1):
+                number, inside = "".join(groups[first:end]), signs[first:end - 1]
+                places = set(accumulate(map(len, groups[first:end - 1])))
+                if not (_CARD_DIGITS_RE.fullmatch(number) and _is_card(number) and any(places <= each for each in _CARD_SPACES)):
+                    continue
+                # Not a part of a longer number, such as the one of an invoice, nor two telephones
+                sides = (groups[max(first - 2, 0):first], signs[max(first - 2, 0):first]), (groups[end:end + 2], signs[end - 1:end + 1])
+                longer = any([len(group) for group in near] == [4, 4] and set(between) <= set(inside) for near, between in sides)
+                pair = len(inside) == 3 and inside[0] == inside[2] != inside[1] and "-" in inside[0] and re.search(r"[,/;]", inside[1])
+                before = text[:run.start() + len("".join(parts[:2 * first]))][-40:]
+                named = len(number) not in (15, 16) and _OTHER_NUMBER_RE.search(before) and not _CARD_WORD_RE.search(text)
+                if not (longer or pair or named):
+                    return True
+    return False
 
 
 def _is_card(number: str) -> bool:
     """Whether the last digit is the one that the others ask for, as in the number of every card."""
-    digits = [int(digit) for digit in reversed(number) if digit.isdigit()]
+    digits = [int(digit) for digit in reversed(number)]
     return sum(digits[::2] + [sum(divmod(2 * digit, 10)) for digit in digits[1::2]]) % 10 == 0
 
 
@@ -167,12 +238,14 @@ def looks_secret(text: str, asked: str = "") -> bool:
     nothing, unless it answers a question about a code.
     """
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
-    if scan_secrets(text) or any(_is_card(found[0]) for found in _LONG_NUMBER_RE.finditer(text)):
+    if scan_secrets(text) or _has_card(text) or any(map(_has_card_code, text.split("\n"))):
         return True
     text, asked = _meant(text), _meant(asked)
+    alone = re.sub(r"\A(?:(?:it\s+)?is|it['’]s|[ée]|es)\s+|[\s.!]+\Z", "", text, flags=re.IGNORECASE)
+    asks_cvc = _ASKS_CVC_RE.search(asked)
     for word, number in ((_ANY, _NUMBER), (_CARD, _CARD_NUMBER)):
-        if re.fullmatch(number, text) and re.search(word, asked, re.IGNORECASE):
-            return not _DATE_OR_PRICE_RE.fullmatch(text)
+        if re.fullmatch(number, alone) and (re.search(word, asked, re.IGNORECASE) or word is _CARD and asks_cvc):
+            return not _DATE_OR_PRICE_RE.fullmatch(alone)
     return any(not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text))
 
 

@@ -1225,16 +1225,35 @@ SECRETS = [
     f"CVC {CARD}", f"CVC: {CARD}, validade 12/28", f"CVC={CARD}", f"a CVC é {CARD}", f"o CVC é {CARD} e vence em 12/28", f"{CARD} é o CVC",
     f"{CARD} (CVC)", f"Cartão final 4321, CVC {CARD}, validade 12/28", f"meu cartão tem CVC {CARD}4 e vence logo", f"a CVC do cartão: {CARD}",
     f"el CVC es {CARD}, vence en diciembre", f"mi tarjeta tiene CVC {CARD} y vence pronto", f"the CVC is {CARD}, right?",
-    f"my card has CVC {CARD} and expires soon",
+    f"my card has CVC {CARD} and expires soon", f"CVC {CARD}, validade 12/28", f"cvc {CARD} vence 12/28", f"CVC {CARD} exp 12/28",
+    f"CVC - {CARD}", f"CVC – {CARD}", f"CVC -> {CARD}", f"CVC {CARD}, expires next year", f"CVC {CARD}. Validade 12/28",
+    f"CVC {CARD}, válida hasta 12/28", f"CVC {CARD} caduca en diciembre", f"CVC {CARD}, valid until 12/28", f"CVC {CARD}4 val 12/28",
+    f"CVC ({CARD}) 12/2028", f"CVC: é {CARD}, val. 12/28", f"a CVC {CARD}, validade 12/28", f"validade 12/28, CVC {CARD}, nome Dana",
+    f"Cartão final 4321. CVC {CARD}, nome Dana",
     f"código de segurança do meu cartão novo {CARD}", f"código de segurança do Visa {CARD}", f"código de segurança do banco {CARD}", f"security code of the card {CARD}",
     "o código de segurança do prédio é 45" + "21", f"o código de segurança do prédio: {CARD}",
     # A short code that came, that lets somebody in or that says nothing else.
     "cód. 45" + "21", "Cód.: 45" + "21.", "cód. de verificação 45" + "21", "Cód. de acesso 45" + "21 chegou", "Chegou o cód. 45" + "21 agora",
     "cód. 45" + "21 veio por SMS", "o cód. do wifi é 45" + "21", "o código do pedido chegou, e o código do banco é 45" + "21",
     f"código do pedido 4521 e a senha é {WORD}",
+    # After "cód." a number is a secret, unless the line says whose it is or that it was settled.
+    *(line.format("48" + "21") for line in (
+        "O cód. {} abre o portão da casa", "cód. {} do cofre", "digite o cód. {} para entrar no banco", "cód. {}3 do alarme",
+        "el cód. {} abre la puerta", "cód. {} do Google", "Cód. {} vale 5 minutos", "cód. {} da tranca", "cód. {} já abre o portão",
+        "cód. {} entregue ao porteiro", "cód. {} já foi trocado", "el cód. {} ya funciona", "cód. {} já foi pago e abre o portão",
+        "cód. {} do pedido chegou por SMS", "código da reserva: {}, para abrir a porta", "the booking code {} opens the door",
+        "código do cliente para entrar {}", "código de acesso do cliente {}", "o código do pedido é 4521 e o do cofre é {}",
+        "el código de la reserva {} abre la puerta", "códigos reserva {}9921",
+    )),
     # The number of a card.
     LONG, f"meu cartão é {LONG}", LONG.replace(" ", ""), f"tarjeta {LONG.replace(' ', '-')}, vence 12/28", f"card {LONG.replace(' ', '.')}",
     "3782 822463 " + "10005",
+    *(f"meu cartão é {LONG.replace(' ', sign)}, vence 12/28" for sign in ("  ", "/", ",", "_", " - ", ", ", " / ", "|", "\t")),
+    *(sign.join(groups) for sign in ("", " ", "  ", "/", ",", "_") for groups in (
+        ("3782", "822463", "1000" + "5"), ("3056", "930902", "590" + "4"), ("3852", "000002", "323" + "7"), ("4222", "222", "222", "22" + "2"),
+        ("4222", "2222", "2222", "2"), ("5555", "5555", "5555", "444" + "4"), ("6799", "9901", "0000", "0000", "01" + "9"),
+    )),
+    f"{LONG} 1228 {CARD}", f"pedido {LONG}", f"cartão {LONG}, 2028, 1234", "código de barras do cartão 4222222222" + "222",
     "sk-" + "ant-api03-" + "a1B2" * 8, "AK" + "IA" + "ABCDEFGH23456789", "gh" + "p_" + "a1B2c3D4e5" * 4, f"code:\u200b {NUMBER}",
 ]
 
@@ -1253,6 +1272,18 @@ def test_a_number_alone_is_a_secret_only_when_a_code_was_asked_for() -> None:
     assert looks_secret(CARD, "Qual é o CVC do cartão?") and looks_secret(CARD, "What is the CVC on the card?")
     assert not looks_secret("1450", "Viagem com a CVC: quanto custou?") and not looks_secret("4521", "Qual é o cód. do pedido?")
     assert not looks_secret("28013", "¿Cuál es el código postal?") and not looks_secret("90210", "What is the zip code?")
+    assert not looks_secret("48291", "Qual é o código do cliente?") and not looks_secret("QB12345", "¿Cuál es el código de la reserva?")
+
+
+@pytest.mark.parametrize("asked", ["What is the CVC?", "Qual é o CVC?", "¿Cuál es el CVC?", "Paid plan: CVC", "CVC (3 digits)?", "Qual é o valor do CVC?"])
+def test_a_number_alone_is_the_code_of_the_card_when_a_question_asked_for_it(asked: str) -> None:
+    assert all(looks_secret(text, asked) for text in ("12" + "3", CARD + "4", f"{CARD}.", f"é {CARD}", f"it's {CARD}"))
+    assert not looks_secret("not now", asked) and not looks_secret("20/03", asked)
+
+
+@pytest.mark.parametrize("asked", ["Pacote CVC: quanto custou?", "How much did the CVC trip cost?", "Falta pagar a CVC?", "¿Cuánto costó el viaje de CVC?"])
+def test_a_number_alone_is_a_price_when_the_question_is_about_the_agency(asked: str) -> None:
+    assert not looks_secret("1890", asked)
 
 
 def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place) -> None:
@@ -1283,15 +1314,23 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     # A travel agency
     "Pacote da CVC sai 1890", "a CVC respondeu, 450 por dia", "CVC 3200 reais", "fechei com a CVC por 1890", "O pacote da CVC é 1890 por pessoa",
     "Pacote da CVC sai 1890 no cartão", "CVC 3200 reais no cartão", "CVC respondeu: 1890 à vista", "la CVC cuesta 1890 por persona",
-    "the CVC trip costs 1890 in total",
-    # The code of an order, of a product or of a place
+    "the CVC trip costs 1890 in total", "Pagar a CVC 1890, vence 12/03", "o boleto da CVC 1890 vence dia 12", "a CVC - 1890 por pessoa",
+    "CVC 3200 reais, vence 12/03",
+    # The code of an order, of a product, of a client, of a booking, of a flight or of a place
     "O cód. do pedido é 4521", "O código do pedido é 452198", "Cód. 4521 já foi pago", "Cód. 4521 e cód. 4522 já foram pagos", "cód. barras 7891000",
     "código de barras: 7891000100103", "cód. do produto 88120", "código postal 28013", "o código de rastreio é QB123456789BR",
     "el cód. del pedido es 4521", "el código de barras 7891000", "el código de seguimiento es QB12345678", "the order code is 4521",
     "the code of the order is 4521", "zip code 90210", "the bar code is 7891000",
+    "cód. 4521 do pedido", "cód. 88120 do produto", "código do cliente 48291", "o código da reserva é QB12345", "código do voo LA3456",
+    "cód. CEP 01310100", "el código de cliente 48291", "el código de la reserva es QB12345", "the customer code is 48291",
+    "the booking code is QB12345", "flight code LA3456", "Cód. 4521, 4522 e 4523 já foram pagos", "Cód. 4521 já paguei",
+    "el cód. 4521 ya fue pagado", "cód. 4521 cancelado",
     "código de segurança do prédio 101", "código de seguridad del edificio 101", "security code of the building 101",
     # Long numbers that are not the one of a card
     "pedido 4111 1111 1111 1112", "3520 0114 2001 6600 0187 5500 1000 0000 4611 7876 5432", "protocolo 2026031200001234",
+    "+55 11 91234-5678", "whatsapp 5511912345678", "+49151123456" + "86", "4004-1234, 3003-4320", "(11) 3222-1111 / (11) 3222-2222",
+    "processo 0001234-56.2026.8.26.0100", "código de barras: 4006381333931", "EAN 4000000000" + "006", "CNPJ 11.222.333/0001-81",
+    "CNPJ 361234560001" + "97", "23793.38128 60007.827136 95000.063305 1 96610000005000", "2026, 2027, 2028 e 2029", "3000-3500, 4000-4500",
     "a senha está com o Lee, ligue às 9h10", "a chave do carro está na gaveta do quarto 12", "the key point is the price of 2026-03-18",
 ])
 def test_an_ordinary_sentence_is_not_a_secret(text: str) -> None:
