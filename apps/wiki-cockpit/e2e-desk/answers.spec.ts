@@ -469,6 +469,34 @@ test("an answer that the service took without saying so is found, and counts onc
   expect(times(await wiki.tell("page"), "- **Answered:**")).toBe(1);
 });
 
+for (const [why, title] of [["the service was stopped", "Your answer was not saved."], ["the session ended", READ_ONLY]] as const) {
+  test(`an answer that did not go because ${why} is only for the item that the person read`, async ({ page, context, wiki }) => {
+    const stopped = title !== READ_ONLY;
+    await wiki.open();
+    await wiki.tell(stopped ? "down" : "forget");
+    await first(page).click();
+    await expect(news(page).locator("b")).toHaveText(title);
+    await wiki.show("old-lamp", "Old lamp");
+    // Meanwhile an agent changes what the same answer does, and the page reads it
+    await wiki.tell("replace", "The files are exported first.", "It deletes the account and the files, for a fee of $90.");
+    if (stopped) await wiki.tell("start");
+    else await (await context.newPage()).goto(`${wiki.url}#${await wiki.tell("code")}`);
+    await arrived(page, wiki, "a fee of $90");
+    await comeBack(page, () => expect.poll(() => page.evaluate("S.by.get('paid-plan').answers[0].effect"), { timeout: 1000 }).toContain("$90"));
+    await news(page).locator('[data-do^="resend:"]').click();
+    await expect(news(page).locator("b")).toHaveText("The item changed. Your answer did not go in.");
+    await expect(news(page).locator("p span")).toHaveText("Paid plan: Cancel.");
+    await expect(first(page)).toContainText("a fee of $90");
+    await expect(notice(page)).toHaveCount(0);
+    // Neither on the disk nor in the wiki, until the person looks at the item and confirms
+    expect(await wiki.tell("kept")).not.toContain("**Answered:**");
+    await news(page).locator('[data-do^="confirm:"]').click();
+    await expect(note(page)).toHaveText(WAITING);
+    await expect(news(page)).toHaveCount(0);
+    expect(times(await wiki.tell("page"), "- **Answered:** **Cancel.**")).toBe(1);
+  });
+}
+
 test("doing it for me, and an item that is only an action, are copied for the conversation", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();

@@ -212,8 +212,9 @@ function withAnswers() {
     if (verb(S.by.get(S.key)) === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
     give({ label, [kind === "date" ? "day" : kind]: value });
   };
-  async function give({ label, day, time, text }, key = crypto.randomUUID()) {
-    const i = S.by.get(S.key), sent = { key, code: i.code, mark: i.mark, label, day, time, text }, card = $("#card");
+  // The mark is the one of the item that the person read when answering, and the service refuses it when the item is another one now
+  async function give({ label, day, time, text }, key = crypto.randomUUID(), mark = S.by.get(S.key).mark) {
+    const i = S.by.get(S.key), sent = { key, code: i.code, mark, label, day, time, text }, card = $("#card");
     await leave(async () => {
       const slow = setTimeout(() => { card.style.opacity = .6; }, 250);
       A.why = null;
@@ -257,7 +258,7 @@ function withAnswers() {
       sooner(a, false); if (!a.label) S.drafts[a.code] = a.text;
       DO.open(a.code); set("notice", { answer: key, undone: true, title: a.title }); refresh();
     },
-    confirm: key => give(find(key)), resend: key => { const a = find(key); DO.open(a.code); if (S.key) give(a, key); else { a.problem = "gone"; render(); } },
+    confirm: key => give(find(key)), resend: key => { const a = find(key); DO.open(a.code); if (S.key) give(a, key, a.mark); else { a.problem = "gone"; render(); } },
     discard: async key => {
       keepStuck(a => a.key !== key);
       if (find(key)) await post("answers/undo", { key }).catch(fail);
