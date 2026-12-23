@@ -54,8 +54,11 @@ class Run:
 
     @cached_property
     def changed(self) -> frozenset[str]:
-        """The files that this change touches, compared with the main branch."""
-        return frozenset(self.audit.changed_paths_for_audit())
+        """The files that this change touches, compared with the main branch.
+
+        A page that moved is in it by its two names: the old one may be required.
+        """
+        return frozenset(self.audit.changed_paths_for_audit(both_names=True))
 
     @cached_property
     def judged(self) -> frozenset[str] | None:

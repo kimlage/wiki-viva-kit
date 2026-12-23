@@ -415,15 +415,19 @@ def run_git(args: list[str]) -> str:
         return ""
 
 
-def changed_paths_for_audit() -> set[str]:
-    """Current diff against the likely PR base plus working tree changes."""
+def changed_paths_for_audit(*, both_names: bool = False) -> set[str]:
+    """Current diff against the likely PR base plus working tree changes.
+
+    Of a file that moved, Git tells only the new name, unless ``both_names``.
+    """
     diffs = [["--name-only"], ["--cached", "--name-only"]]
     for base in ("origin/main", "main"):
         if run_git(["rev-parse", "--verify", "--quiet", base]):
             diffs.append(["--name-only", f"{base}...HEAD"])
             break
     # Without -z, Git would quote a name with an accent and no check would find the page.
-    return {path for args in diffs for path in run_git(["diff", "-z", *args]).split("\0") if path}
+    options = ["-z", "--no-renames"] if both_names else ["-z"]
+    return {path for args in diffs for path in run_git(["diff", *options, *args]).split("\0") if path}
 
 
 @functools.lru_cache(maxsize=1)

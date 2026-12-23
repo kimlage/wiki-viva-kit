@@ -643,6 +643,32 @@ def test_a_new_page_that_git_does_not_follow_yet_is_part_of_the_change(wiki):
     assert [problem["code"] for problem in wiki.check("--changed")["errors"]] == ["field_missing"]
 
 
+def _require_water(wiki: Wiki) -> None:
+    """The main branch says that this page has to exist."""
+    wiki.setting("core_pages", f"[memories/index.md, memories/system/log.md, {GARDEN}water.md]")
+    wiki.commit("Require a page")
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+
+@pytest.mark.parametrize("change", ["moved and committed", "moved", "moved without Git", "deleted"])
+def test_a_required_page_that_left_its_place_is_part_of_the_change(wiki, change):
+    _require_water(wiki)
+    old = wiki.path / GARDEN / "water.md"
+    if change == "deleted":
+        old.unlink()
+    elif change == "moved without Git":
+        old.rename(old.with_name("rain.md"))
+    else:
+        git(wiki.path, "mv", GARDEN + "water.md", GARDEN + "rain.md")
+    wiki.swap(GARDEN + "index.md", "- [Water](water.md)\n", "" if change == "deleted" else "- [Water](rain.md)\n")
+    wiki.add("memories/system/log.md", TOLD)
+    if change == "moved and committed":
+        wiki.commit()
+    missing = (GARDEN + "water.md", "page_missing")
+    for option in ((), ("--changed",)):
+        assert missing in {(problem["path"], problem["code"]) for problem in wiki.check(*option)["errors"]}, wiki.text
+
+
 @pytest.mark.parametrize("change", ["the types of the pages", "no main branch"])
 def test_every_page_is_judged_when_the_change_may_reach_all_of_them(wiki, change):
     if change == "no main branch":
