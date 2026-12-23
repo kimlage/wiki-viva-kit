@@ -1,0 +1,598 @@
+"""The answers given on the desk: kept on this computer, and put in the approved branch.
+
+An answer is on the disk before the page says so. One thread takes what waits,
+writes it as lines of the request lists on top of the approved branch, and calls
+it recorded only after it downloads the branch and finds the commit there. The
+owner can take an answer back until an agent handles it. Nothing else is ever
+written, and an answer authorizes nothing by itself. See docs/references/guides/desk.md.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import sys
+import threading
+import time
+import traceback
+import unicodedata
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from wiki_core.config import WikiConfig, load_config
+from wiki_core.detectors.secrets import scan_secrets
+from wiki_core.revision_folder import RevisionFolder
+from wiki_core.today import RepositoryFacts, build_today, owner_zone, repository_facts
+from wiki_core.today_answers import LEAVE_UNTIL, Answered, clean_text, is_answer_line, write_answer
+from wiki_core.today_dates import in_zone
+from wiki_core.today_history import ANSWER_TRAILER, only_answers
+from wiki_core.today_items import ListItem, read_request_list
+from wiki_core.web.desk_clone import KEY_TRAILER, Clone, GitProblem
+from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
+SCHEMA = "wiki_desk_answers.v1"
+SUBJECT = "Update the answers given on the desk"
+UNDONE_TRAILER = "Answer-Undone"
+QUIET_SECONDS, LONGEST_SECONDS = 20, 60  # after the last answer, and after the first one
+DOWNLOAD_SECONDS = 60  # the page may ask for the approved branch once in this time
+READ_WAIT_SECONDS = 2  # and waits this long for it
+LONGEST_PAUSE_SECONDS = 900
+AWAKE_SECONDS = 5  # a computer that slept does not count the time, so the clock is looked at again
+MOVED_TRIES = 5
+KEPT_DAYS = 90
+TEXT_LIMIT, LABEL_LIMIT = 2000, 300
+STOPS = {"credential", "protected", "off"}  # to wait solves none of these
+TO_SEND = ("saved", "undoing", "replaced")
+KEY_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+# --- what looks like a password or a code -------------------------------------
+
+_STRONG = r"(?:senhas?|palavra-passe|passwords?|passwd|passcode|pwd|contrase[ñn]as?|pin|otp|tokens?)"
+_WEAK = r"(?:c[óo]digos?|codes?|chaves?|claves?|llaves?|keys?)"
+_NUMBER = r"(?:\d{3}[ -]\d{3}|(?=\S*\d)\S{4,})"  # such as 482 913 or abc123
+_IS = r"(?:é|eh|es|is)"
+_WAS = rf"(?:{_IS}|e|era|foi|ficou|fica|fue|was)"
+_SECRET_RES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
+    rf"\b{_STRONG}\b[^\n.;:=]{{0,40}}[:=]\s*(?P<value>\S{{3,}})",
+    rf"\b{_WEAK}\b[^\n.;:=]{{0,40}}[:=]\s*(?P<value>{_NUMBER})",
+    rf"\b{_STRONG}\b(?:\s+\S+){{0,4}}?\s+{_IS}\s+(?P<value>\S{{3,}}?)[.,;!]?(?:\s*$|\s*\n)",
+    rf"\b(?:{_STRONG}|{_WEAK})\b(?:\s+\S+){{0,5}}?\s+{_WAS}\s+(?P<value>{_NUMBER})",
+    rf"\b(?:{_STRONG}|{_WEAK})\b(?:\s+(?:d[aeo]s?|del|para|pra|of|for|to|the|n[ao]|en|el|la|[ao])\s+[^\s\d]+){{0,3}}"
+    rf"\s+(?P<value>{_NUMBER})",
+    rf"(?P<value>{_NUMBER})\s+{_WAS}\s+(?:[oa]|el|la|the|my|your|minha|mi)\s+(?:\S+\s+)?(?:{_STRONG}|{_WEAK})\b",
+    r"[?&#;](?:[\w-]*[_-])?(?:token|code|key|apikey|otp|pin|password|passwd|senha|secret|auth|signature)=(?P<value>[^&\s#]+)",
+    r"\bsk-(?P<value>(?=\S*\d)[\w-]{16,})",
+))
+_DATE_OR_PRICE_RE = re.compile(
+    r"[(\"'«]?(?:\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}h(?:\d{2})?|\d{1,2}:\d{2}|(?:R\$|US\$|[$€£])\d.*)[)\"'».,;!?]*",
+    re.IGNORECASE,
+)
+
+
+def looks_secret(text: str, asked: str = "") -> bool:
+    """Whether the words of the owner seem to have a password, a code or a key.
+
+    They go to a repository, so this is stricter than the audit, and only here:
+    a sentence that is refused can be written in another way. A number alone says
+    nothing, unless it answers a question about a code.
+    """
+    text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
+    if re.fullmatch(_NUMBER, text) and re.search(rf"\b(?:{_STRONG}|{_WEAK})\b", asked, re.IGNORECASE):
+        return not _DATE_OR_PRICE_RE.fullmatch(text)
+    return bool(scan_secrets(text)) or any(
+        not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text)
+    )
+
+
+# --- one answer ---------------------------------------------------------------
+
+
+class Refused(ValueError):
+    """An answer that is not taken. The page has words for each ``code``."""
+
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status, self.code = status, code
+
+
+@dataclass
+class Entry:
+    """One answer, as it is kept on the disk.
+
+    ``state`` is ``saved`` while it waits, ``in_wiki`` once the approved branch
+    has it, ``undoing`` while its line has to go out, and ``refused`` when it did
+    not go in, with the ``problem``. One that was answered again while it was being
+    sent is ``replaced``. ``sent`` says that the approved branch may have the line.
+    """
+
+    key: str
+    code: str
+    title: str
+    mark: str
+    line: str
+    label: str
+    day: str | None
+    time: str | None
+    text: str
+    at: str
+    queued: float
+    state: str = "saved"
+    sent: bool = False
+    problem: str | None = None
+    in_wiki_at: str | None = None
+
+
+def _read_request(request: dict[str, Any]) -> tuple[str, str, str, Answered]:
+    """The key, the code, the mark and the answer in what the page sent. No other field is taken."""
+    fields = {name: request.get(name) or "" for name in ("key", "code", "mark", "label", "day", "time", "text")}
+    if set(request) - set(fields) or not all(isinstance(value, str) for value in fields.values()):
+        raise Refused(400, "bad_request", "an answer has key, code, mark, label, day, time and text, and all of them are text")
+    label, text = clean_text(fields["label"]), clean_text(fields["text"])
+    if not KEY_RE.fullmatch(fields["key"]) or not fields["code"] or not (label or text):
+        raise Refused(400, "bad_request", "an answer needs a UUID as its key, the code of an item, and a label or a text")
+    if len(text) > TEXT_LIMIT or len(label) > LABEL_LIMIT:
+        raise Refused(422, "too_long", f"a text has up to {TEXT_LIMIT} characters, and a label up to {LABEL_LIMIT}")
+    try:
+        day = dt.date.fromisoformat(fields["day"]) if fields["day"] else None
+        hour = dt.time.fromisoformat(fields["time"]).replace(second=0, microsecond=0, tzinfo=None) if fields["time"] else None
+    except ValueError:
+        raise Refused(400, "bad_request", "use a day such as 2026-03-18 and an hour such as 17:40") from None
+    return fields["key"], fields["code"], fields["mark"], Answered(at=dt.datetime.min, label=label, day=day, time=hour, text=text)
+
+
+# --- the lines of a page ------------------------------------------------------
+
+
+def change_page(page: str, changes: list[tuple[int, Entry]], language: str) -> tuple[str, dict[str, str]]:
+    """The page with each answer put in, or taken out, of the item in that line, and why some were not.
+
+    After each change the page is read again. All the items have to be the same,
+    but for the history of that one.
+    """
+    today = dt.date.today()
+
+    def read(text: str) -> list[ListItem]:
+        return read_request_list(text, language=language, page_date=today).items
+
+    def same(items: list[ListItem]) -> list[ListItem]:
+        return [replace(item, line=0, next_answer=(0, 0), history=[]) for item in items]
+
+    items, refused = read(page), {}
+    places = {item.line: index for index, item in enumerate(items)}
+    for number, entry in changes:
+        if number not in places:
+            refused[entry.key] = "gone"
+            continue
+        index = places[number]
+        lines, history = page.split("\n"), [[record.raw for record in item.history] for item in items]
+        if entry.state == "saved":
+            at, indent = items[index].next_answer
+            end = "\r" if lines[at - 2].endswith("\r") else ""
+            lines.insert(at - 1, f"{' ' * indent}- {entry.line}{end}")
+            history[index].append(entry.line)
+        else:
+            found = [place for place, raw in enumerate(history[index]) if raw == entry.line]
+            if not found:
+                refused[entry.key] = "absent"
+                continue
+            if any(record.handled for record in items[index].history[found[-1]:]):
+                refused[entry.key] = "handled"
+                continue
+            if is_answer_line(lines.pop(items[index].history[found[-1]].line - 1)):
+                del history[index][found[-1]]
+        changed = "\n".join(lines)
+        after = read(changed)
+        if same(after) == same(items) and [[record.raw for record in item.history] for item in after] == history:
+            page, items = changed, after
+        else:
+            refused[entry.key] = "unplaced"
+    return page, refused
+
+
+# --- the service --------------------------------------------------------------
+
+
+class Answers:
+    """What waits, the thread that sends it, and the list of the day with it.
+
+    ``pages`` is the revision that the page shows. It is read until the desk has
+    its own copy of the approved branch, and then the copy is.
+    """
+
+    def __init__(self, root: Path, pages: RevisionFolder | None, folder: Path | None = None) -> None:
+        if fcntl is None:
+            raise GitProblem("system", "answers need macOS or Linux")
+        folder = folder or state_folder(load_config(root).repo_id)
+        self.clone = Clone(root, folder / "wiki.git", pages.ref if pages else None)
+        private_folder(folder)
+        self.sessions = Sessions(folder)
+        self._file = folder / "answers.json"
+        self._lock = open(folder / "lock", "a", encoding="ascii")
+        try:
+            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self._lock.close()
+            raise GitProblem("other_desk", "another desk of this computer already records the answers of this wiki") from None
+        self.clone.tidy()
+        self._facts = repository_facts(root)
+        self._pages: Any = pages
+        self._entries = self._load()
+        # The first lock is of the pages and the second of the entries. Whoever needs both takes them in this order.
+        self._reading, self._bell = threading.RLock(), threading.Condition()
+        self._known: tuple[Any, dict[str, dict[str, Any]]] = (None, {})
+        self._config = WikiConfig()
+        self.problem: GitProblem | None = None
+        self._failures, self._not_before = 0, 0.0
+        self._asked, self._downloaded, self._looks = True, 0.0, 0
+        self._closing, self._thread = False, threading.Thread(target=self._work, name="desk-answers", daemon=True)
+        if self.clone.ready:
+            self._own_pages()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def close(self) -> None:
+        with self._bell:
+            self._closing = True
+            self._bell.notify_all()
+        if self._thread.is_alive():
+            self._thread.join(timeout=2)
+        self._pages.close()
+        self._lock.close()
+
+    # -- the disk --------------------------------------------------------------
+
+    def _load(self) -> dict[str, Entry]:
+        if not self._file.exists():
+            return {}
+        try:
+            entries = [Entry(**row) for row in json.loads(self._file.read_text(encoding="utf-8"))["answers"]]
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            raise GitProblem("state", f"{self._file} cannot be read, and it may have answers: move it to begin again") from error
+        for entry in entries:
+            if entry.state != "in_wiki":
+                entry.queued = 0.0  # what waited while the desk was closed has waited enough
+        old = time.time() - KEPT_DAYS * 86400
+        return {entry.key: entry for entry in entries if entry.state != "in_wiki" or entry.queued > old}
+
+    def _save(self, entries: dict[str, Entry] | None = None) -> None:
+        """Write the entries. New ones count only after the disk has them."""
+        entries = self._entries if entries is None else entries
+        rows = [asdict(entry) for entry in entries.values()]
+        write_private(self._file, json.dumps({"answers": rows}, ensure_ascii=False, indent=1))
+        self._entries = entries
+
+    # -- the pages -------------------------------------------------------------
+
+    def _own_pages(self) -> None:
+        with self._reading:
+            if self._pages.root != self.clone.path.resolve():
+                self._pages.close()
+                self._pages = RevisionFolder(self.clone.path, self.clone.ref)
+
+    def _own_lines(self) -> frozenset[str]:
+        with self._bell:
+            return frozenset(entry.line for entry in self._entries.values() if entry.sent)
+
+    def _build(self, own: frozenset[str], texts: dict[str, str] | None = None, **options: Any) -> dict[str, Any]:
+        commit, commit_at = self._pages.short_commit()
+        facts: RepositoryFacts = replace(self._facts, commit=commit, commit_at=commit_at, behind=0)
+        return build_today(self._pages.path, repository=facts, own_answers=own, texts=texts, **options)
+
+    def _index(self) -> dict[str, dict[str, Any]]:
+        """The items of the page that is on the disk, by code. Our own lines do not change their marks."""
+        with self._reading:
+            self._pages.refresh()
+            own = self._own_lines()
+            version = self._pages.commit, own, dt.date.today()
+            if self._known[0] != version:
+                self._config = load_config(self._pages.path)
+                items = self._build(own, with_sources=False)["items"]
+                self._known = version, {item["code"]: item for item in items}
+            return self._known[1]
+
+    def _compose(self, entries: list[Entry]) -> tuple[dict[str, str], dict[str, str]]:
+        """The pages with these answers put in or taken out, and why an answer could not be."""
+        with self._reading:
+            index, refused = self._index(), {}
+            changes: dict[str, list[tuple[int, Entry]]] = {}
+            for entry in entries:
+                item = index.get(entry.code)
+                if item is None or item["kind"] == "action":
+                    refused[entry.key] = "gone"
+                elif entry.state == "saved" and item["mark"] != entry.mark:
+                    refused[entry.key] = "changed"
+                else:
+                    changes.setdefault(item["page"]["path"], []).append((item["page"]["line"], entry))
+            pages = {}
+            for path, places in changes.items():
+                before = (self._pages.path / path).read_bytes().decode("utf-8", "surrogateescape")
+                pages[path], why = change_page(before, places, self._config.language)
+                refused.update(why)
+            return pages, refused
+
+    def read(self) -> dict[str, Any]:
+        """The list of the day from the approved branch, with what is still on its way there."""
+        with self._bell:
+            if time.time() - self._downloaded >= DOWNLOAD_SECONDS and self._thread.is_alive():
+                looks, self._asked = self._looks, True
+                self._bell.notify_all()
+                self._bell.wait_for(lambda: self._looks > looks, timeout=READ_WAIT_SECONDS)
+        with self._reading:
+            pages: dict[str, str] = {}
+            if waiting := self._waiting("saved", "undoing"):
+                pages, _refused = self._compose(waiting)
+            else:
+                self._pages.refresh()
+            texts = {
+                path: text.encode("utf-8", "surrogateescape").decode("utf-8", "replace").replace("\r\n", "\n")
+                for path, text in pages.items()
+            }
+            return self._build(self._own_lines() | {entry.line for entry in waiting}, texts)
+
+    # -- what the page asks for ------------------------------------------------
+
+    def _waiting(self, *states: str) -> list[Entry]:
+        with self._bell:
+            return [replace(entry) for entry in self._entries.values() if entry.state in states]
+
+    def _now(self) -> dt.datetime:
+        """The minute, where the owner is."""
+        now = in_zone(dt.datetime.now(dt.timezone.utc), owner_zone(self._config.today["timezone"]))
+        return now.replace(second=0, microsecond=0, tzinfo=None)
+
+    def add(self, request: dict[str, Any]) -> None:
+        """Keep an answer on the disk. It takes the place of another one to the same item that was not sent."""
+        key, code, mark, answered = _read_request(request)
+        with self._reading:
+            item = self._index().get(code)
+            answered = replace(answered, at=self._now())
+            line = write_answer(answered, self._config.language)
+            asked = f"{item['title']} {item['question']} {answered.label}" if item else answered.label
+            if looks_secret(answered.text, asked) or looks_secret(f"{answered.label} {answered.text}") or scan_secrets(line):
+                raise Refused(422, "secret", "this looks like a password or a code, and it was not kept")
+            day, hour = answered.day and answered.day.isoformat(), answered.time and f"{answered.time:%H:%M}"
+            with self._bell:
+                if (known := self._entries.get(key)) and known.state != "refused":
+                    if (code, answered.label, day, hour, answered.text) == (known.code, known.label, known.day, known.time, known.text):
+                        return
+                    raise Refused(409, "repeated_key", "another answer already has this key")
+            if not self._config.today["answers"]:
+                raise Refused(409, "read_only", "answers are off in the approved branch")
+            if item is None:
+                raise Refused(409, "gone", "this item is no longer on the list")
+            if item["kind"] == "action":
+                raise Refused(409, "action_only", "this item is only the page of an action: answer in the conversation")
+            if item["mark"] != mark:
+                raise Refused(409, "changed", "the item changed, and the answer was not kept")
+            if answered.label in LEAVE_UNTIL.values() and (answered.day is None or answered.day < answered.at.date()):
+                raise Refused(422, "past_day", "an item is left until today or a day to come")
+            entry = Entry(
+                key=key, code=code, title=item["title"], mark=mark, line=line, label=answered.label, day=day, time=hour,
+                text=answered.text, at=answered.at.isoformat(timespec="minutes"), queued=time.time(),
+            )
+            with self._bell:
+                entries = dict(self._entries)
+                for old in self._entries.values():
+                    if old.code == code and old.state in ("saved", "refused"):
+                        _drop(entries, old, "replaced")
+                self._go_on({**entries, key: entry})
+
+    def undo(self, request: dict[str, Any]) -> None:
+        """Take an answer back: from the disk, or from the approved branch with one more commit."""
+        key = request.get("key")
+        with self._reading:
+            index = self._index()
+            with self._bell:
+                entry = self._entries.get(key) if set(request) == {"key"} and isinstance(key, str) else None
+                if entry is None:
+                    raise Refused(404, "unknown", "no answer of this desk has this key")
+                if entry.state == "in_wiki" and not _open_to_undo(entry, index):
+                    raise Refused(409, "handled", "an agent already handled it, or the item is closed: answer it again")
+                if entry.state in ("saved", "refused", "in_wiki"):
+                    entries = dict(self._entries)
+                    _drop(entries, entry, "undoing")
+                    self._go_on(entries)
+
+    def retry(self) -> None:
+        """Send now what waits."""
+        with self._bell:
+            self._go_on({key: replace(entry, queued=0.0) if entry.state in TO_SEND else entry for key, entry in self._entries.items()})
+
+    def _go_on(self, entries: dict[str, Entry]) -> None:
+        """Whatever the person does is a reason to try again, even after a problem that stopped it."""
+        self._save(entries)
+        self._not_before = 0.0
+        self._bell.notify_all()
+
+    def status(self) -> dict[str, Any]:
+        """Each answer that is not in the wiki yet, and each one there that can still be taken back."""
+        with self._reading:
+            index = self._index()
+            commit = self._pages.short_commit()[0]
+        with self._bell:
+            rows = [
+                {name: getattr(entry, name) for name in (
+                    "key", "code", "title", "label", "day", "time", "text", "at", "state", "problem", "in_wiki_at",
+                )} | {"undo": entry.state in ("saved", "refused", "in_wiki")}
+                for entry in self._entries.values()
+                if entry.state in ("saved", "refused", "undoing") or entry.state == "in_wiki" and _open_to_undo(entry, index)
+            ]
+            problem = self.problem and {
+                "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
+            }
+        return {"commit": commit, "waiting": sum(row["state"] in ("saved", "undoing") for row in rows), "problem": problem, "answers": rows}
+
+    # -- the way to the approved branch ----------------------------------------
+
+    def _download(self) -> str:
+        self._downloaded = time.time()
+        try:
+            commit = self.clone.download()
+            self._own_pages()
+            return commit
+        finally:
+            with self._bell:
+                self._looks += 1
+                self._bell.notify_all()
+
+    def send(self) -> None:
+        """Put in the approved branch what waits. It may move meanwhile, and then this begins again on top of it."""
+        for _try in range(MOVED_TRIES):
+            parent = self._download()
+            batch, pages = self._prepare()
+            if not batch:
+                return
+            commit = self.clone.commit(parent, pages, _message(batch))
+            if commit != parent:
+                others = only_answers(self.clone.path, f"{parent}..{commit}")[2]
+                if others:
+                    raise GitProblem("failed", f"the commit would change more than answers: {', '.join(others)}")
+                if not self._offered(batch, True):
+                    continue  # one of them was taken back meanwhile
+                try:
+                    taken = self.clone.push(commit)
+                except GitProblem as problem:
+                    if problem.code in STOPS:
+                        self._offered(batch, False)
+                    raise
+                if not taken:
+                    self._offered(batch, False)
+                    continue
+                self._download()
+            if not self.clone.has(commit):
+                raise GitProblem("offline", "the approved branch does not have the answers yet")
+            return self._confirm(batch)
+        raise GitProblem("busy", f"the approved branch moved {MOVED_TRIES} times while the answers were being sent")
+
+    def _prepare(self) -> tuple[list[Entry], dict[str, bytes]]:
+        """What goes now, and the pages with it. What cannot go says why, and does not hold the others."""
+        if not self._waiting(*TO_SEND):
+            return [], {}
+        with self._reading:
+            self._index()
+            if not self._config.today["answers"]:
+                raise GitProblem("off", "answers are off in the approved branch")
+            waiting = self._waiting(*TO_SEND)
+            there = self.clone.recorded(entry.key for entry in waiting)
+            with self._bell:
+                for entry in [self._entries[found.key] for found in waiting if found.key in self._entries]:
+                    if entry.key in there and entry.state in ("saved", "replaced"):
+                        self._in_wiki(entry)
+                    elif entry.state == "replaced":
+                        del self._entries[entry.key]
+                    elif entry.state == "saved":
+                        entry.sent = False
+                self._save()
+            waiting = self._waiting("saved", "undoing")
+            pages, refused = self._compose(waiting)
+            with self._bell:
+                for entry in [self._entries[key] for key in refused if key in self._entries]:
+                    why = refused[entry.key]
+                    if entry.state == "saved":
+                        entry.state, entry.problem = "refused", why
+                    elif why == "absent":
+                        del self._entries[entry.key]
+                    elif entry.state == "undoing":
+                        entry.state, entry.problem = "in_wiki", why
+                self._save()
+        going = [entry for entry in waiting if entry.key not in refused]
+        return going, {path: text.encode("utf-8", "surrogateescape") for path, text in pages.items()}
+
+    def _offered(self, batch: list[Entry], sent: bool) -> bool:
+        """Note on the disk that the remote may have these answers, or that it surely has not. ``False``: they are others now."""
+        with self._bell:
+            now = [self._entries.get(entry.key) for entry in batch]
+            if sent and any(entry is None or entry.state != old.state for entry, old in zip(now, batch)):
+                return False
+            for entry, old in zip(now, batch):
+                if entry and old.state == "saved":
+                    entry.sent = sent
+            self._save()
+            return True
+
+    def _confirm(self, batch: list[Entry]) -> None:
+        with self._bell:
+            for old in batch:
+                entry = self._entries.get(old.key)
+                if entry and old.state == "undoing":
+                    del self._entries[old.key]
+                elif entry and entry.state in ("saved", "replaced"):
+                    self._in_wiki(entry)
+            self._save()
+
+    def _in_wiki(self, entry: Entry) -> None:
+        entry.state, entry.sent, entry.problem = "in_wiki", True, None
+        entry.in_wiki_at, entry.queued = self._now().isoformat(timespec="minutes"), time.time()
+
+    # -- the thread ------------------------------------------------------------
+
+    def _due(self) -> float:
+        """When to send: soon after the last answer, and not long after the first."""
+        queued = [entry.queued for entry in self._entries.values() if entry.state in TO_SEND]
+        if not queued:
+            return float("inf")
+        return max(self._not_before, min(max(queued) + QUIET_SECONDS, min(queued) + LONGEST_SECONDS))
+
+    def _work(self) -> None:
+        while True:
+            with self._bell:
+                while not (self._closing or self._asked or self._due() <= time.time()):
+                    now = time.time()
+                    self._bell.wait(None if self._due() == float("inf") else min(self._due() - now, AWAKE_SECONDS))
+                    if time.time() - now > 60:
+                        self._failures = 0  # the computer slept: the network may come back soon
+                if self._closing:
+                    return
+                sending = self._due() <= time.time()
+            self.attempt(self.send if sending else self._download, sending)
+
+    def attempt(self, step: Callable[[], Any], sending: bool = True) -> None:
+        """Send or download, and note what went wrong and when to try again."""
+        problem = None
+        try:
+            step()
+        except GitProblem as found:
+            problem = found
+        except Exception as error:  # an answer waits on the disk, and whoever started the desk sees the defect
+            traceback.print_exc(file=sys.stderr)
+            problem = GitProblem("failed", str(error) or type(error).__name__)
+        with self._bell:
+            self._asked = False
+            if problem:
+                self._failures += 1
+                pause = min(LONGEST_PAUSE_SECONDS, 15 * 2 ** self._failures)
+                self._not_before = float("inf") if problem.code in STOPS else time.time() + pause
+                self.problem = problem
+            elif sending or not self._waiting(*TO_SEND) or not self.problem or self.problem.code not in STOPS:
+                self._failures, self._not_before, self.problem = 0, 0.0, None
+            self._bell.notify_all()
+
+
+def _drop(entries: dict[str, Entry], entry: Entry, state: str) -> None:
+    """Forget an answer that no commit had. Any other waits, because its line may be in the approved branch."""
+    if entry.sent:
+        entries[entry.key] = replace(entry, state=state, queued=time.time(), problem=None)
+    else:
+        del entries[entry.key]
+
+
+def _message(batch: list[Entry]) -> str:
+    trailers = [f"{KEY_TRAILER if entry.state == 'saved' else UNDONE_TRAILER}: {entry.key}" for entry in batch]
+    return "\n".join([SUBJECT, "", *trailers, f"{ANSWER_TRAILER}: desk", ""])
+
+
+def _open_to_undo(entry: Entry, index: dict[str, dict[str, Any]]) -> bool:
+    """Whether the item still has this answer, and no agent handled it."""
+    rows = index.get(entry.code, {}).get("history", [])
+    same = [place for place, row in enumerate(rows) if row["kind"] == "answered"
+            and all(row[name] == getattr(entry, name) for name in ("label", "day", "time", "text", "at"))]
+    return bool(same) and all(row["kind"] == "answered" for row in rows[same[-1]:])

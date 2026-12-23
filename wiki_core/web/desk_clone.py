@@ -1,0 +1,193 @@
+"""The copy of the approved branch that only the desk uses, and the way answers get into it.
+
+It is a whole, bare clone in the state folder of the desk. The folder, the branch
+and the index of whoever works in the wiki are only asked for their remote and for
+the name of the person. A commit is made on top of the branch as it was last
+downloaded, and it goes with a plain push: never with force, and never by moving
+the commits of anyone.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+
+from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_safety import GitSafetyError
+
+KEY_TRAILER = "Answer-Key"
+SECONDS = 120
+FIRST_SECONDS = 1800  # the first time it downloads the whole history
+_MOVED_RE = re.compile(r"\[rejected\]|cannot lock ref|failed to update ref|incorrect old value")
+_BROKEN_RE = re.compile(r"internal|unpack|timed out", re.IGNORECASE)
+_CREDENTIAL_RE = re.compile(
+    r"authentication failed|could not read (?:username|password)|permission .*denied|permission denied|access denied"
+    r"|host key verification failed|returned error: 40[13]|repository .*not found|invalid credentials", re.IGNORECASE,
+)
+
+
+class GitProblem(ValueError):
+    """Why answers cannot be recorded, or not now. The page has words for each ``code``."""
+
+    def __init__(self, code: str, message: str) -> None:
+        # An address may carry a password, and this is shown on the page.
+        super().__init__(re.sub(r"(?<=://)[^/@\s]*@", "", message))
+        self.code = code
+
+
+def _environment() -> dict[str, str]:
+    """The settings of the person, which know how to reach the remote, without anything that opens a question."""
+    kept = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    return {**kept, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GCM_INTERACTIVE": "never",
+            "SSH_ASKPASS_REQUIRE": "never", "LC_ALL": "C"}
+
+
+def _run(args: Iterable[str], environment: Mapping[str, str], data: bytes = b"", seconds: float = SECONDS) -> tuple[int, bytes, str]:
+    try:
+        process = subprocess.Popen(
+            [local_git_executable(), "-c", f"core.hooksPath={os.devnull}", *args], env=environment,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+        )
+    except (OSError, GitSafetyError) as error:
+        raise GitProblem("no_git", "Git is not available") from error
+    try:
+        out, err = process.communicate(data, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)  # also whatever Git started to use the network
+        process.communicate()
+        raise GitProblem("offline", "the remote took too long to answer") from None
+    return process.returncode, out, err.decode("utf-8", "replace").strip()
+
+
+class Clone:
+    """The approved branch of the wiki in ``root``, kept in ``path``."""
+
+    def __init__(self, root: Path, path: Path, shown: str | None) -> None:
+        """``shown`` is the revision on the page. Only the approved branch takes answers."""
+        self.path = path
+
+        def ask(*args: str) -> str:
+            code, out, _err = _run(("-C", str(root), *args), _environment(), seconds=20)
+            return out.decode("utf-8", "replace").strip() if code == 0 else ""
+
+        if not ask("rev-parse", "--git-dir"):
+            raise GitProblem("no_git", "this folder is not a Git repository")
+        self.url = ask("remote", "get-url", "origin")
+        if not self.url:
+            raise GitProblem("no_remote", "the repository has no remote called origin")
+        if (root / self.url).exists():  # a path is about the folder of the wiki
+            self.url = str((root / self.url).resolve())
+        self.branch = (ask("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "origin/main").partition("/")[2]
+        if shown is None or shown.removeprefix("refs/remotes/") != f"origin/{self.branch}":
+            raise GitProblem("not_approved", f"the page does not show the approved branch: use --ref origin/{self.branch}")
+        self.person = ask("config", "user.name"), ask("config", "user.email")
+        if not all(self.person):
+            raise GitProblem("no_identity", "Git does not know your name and email: set user.name and user.email")
+        self.ref = f"refs/remotes/origin/{self.branch}"
+        self._ssh = os.environ.get("GIT_SSH_COMMAND") or ask("config", "core.sshCommand") or "ssh"
+
+    def tidy(self) -> None:
+        """Take away what a desk that was stopped left behind. Only one desk at a time writes here."""
+        for left in (f"{self.ref}.lock", "packed-refs.lock"):
+            (self.path / left).unlink(missing_ok=True)
+        for folder in self.path.parent.glob("index-*"):
+            shutil.rmtree(folder, ignore_errors=True)
+
+    # -- the remote ------------------------------------------------------------
+
+    def _remote(self, *args: str, seconds: float = SECONDS) -> tuple[int, str, str]:
+        # The address may have a password, so it is neither written on the disk nor in the list of processes.
+        environment = {
+            **_environment(), "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "remote.origin.url", "GIT_CONFIG_VALUE_0": self.url,
+            "GIT_SSH_COMMAND": f"{self._ssh} -o BatchMode=yes -o ConnectTimeout=20",
+        }
+        slow = ("-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30")
+        code, out, err = _run((*slow, f"--git-dir={self.path}", *args), environment, seconds=seconds)
+        return code, out.decode("utf-8", "replace"), err
+
+    def download(self) -> str:
+        """Bring the approved branch, and return its commit."""
+        first = not self.ready
+        if first:
+            self._git("init", "--quiet", "--bare", "--template=")
+        code, _out, err = self._remote(
+            "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", f"+refs/heads/{self.branch}:{self.ref}",
+            seconds=FIRST_SECONDS if first else SECONDS,
+        )
+        if code:
+            raise _reason(err)
+        return self._git("rev-parse", "--verify", self.ref)
+
+    def push(self, commit: str) -> bool:
+        """Offer the commit to the approved branch. ``False`` means that the branch moved meanwhile."""
+        code, out, err = self._remote("push", "--porcelain", "origin", f"{commit}:refs/heads/{self.branch}")
+        if code == 0:
+            return True
+        refused = next((line.split("\t")[-1] for line in out.splitlines() if line.startswith("!")), "")
+        if _MOVED_RE.search(refused):
+            return False
+        if refused and not _BROKEN_RE.search(refused):
+            raise GitProblem("protected", f"the remote does not take commits in {self.branch}: {refused}")
+        raise _reason(refused or err)
+
+    # -- the copy --------------------------------------------------------------
+
+    @property
+    def ready(self) -> bool:
+        """Whether the approved branch was already downloaded."""
+        asked = (f"--git-dir={self.path}", "rev-parse", "--verify", "--quiet", self.ref)
+        return self.path.is_dir() and _run(asked, local_git_environment())[0] == 0
+
+    def _git(self, *args: str, data: bytes = b"", **environment: str) -> str:
+        code, out, err = _run((f"--git-dir={self.path}", *args), {**local_git_environment(), **environment}, data)
+        if code:
+            raise GitProblem("failed", f"git {args[0]}: {err}")
+        return out.decode("utf-8", "surrogateescape").strip()
+
+    def commit(self, parent: str, pages: Mapping[str, bytes], message: str) -> str:
+        """A commit on top of ``parent`` with these pages, or ``parent`` when they are the ones it has."""
+        name, email = self.person
+        who = {f"GIT_{role}_{field}": value for role in ("AUTHOR", "COMMITTER") for field, value in (("NAME", name), ("EMAIL", email))}
+        with tempfile.TemporaryDirectory(prefix="index-", dir=self.path.parent) as folder:
+            index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+            self._git("read-tree", parent, **index)
+            for path, text in pages.items():
+                mode = self._git("ls-tree", parent, "--", path).split()[0]
+                blob = self._git("hash-object", "-w", "--stdin", data=text)
+                self._git("update-index", "--cacheinfo", f"{mode},{blob},{path}", **index)
+            tree = self._git("write-tree", **index)
+        if tree == self._git("rev-parse", f"{parent}^{{tree}}"):
+            return parent
+        return self._git("commit-tree", tree, "-p", parent, "-F", "-", data=message.encode(), **who)
+
+    def has(self, commit: str) -> bool:
+        """Whether the approved branch, as it was last downloaded, has the commit."""
+        try:
+            self._git("merge-base", "--is-ancestor", commit, self.ref)
+        except GitProblem:
+            return False
+        return True
+
+    def recorded(self, keys: Iterable[str]) -> set[str]:
+        """Which of these answers are already in the approved branch, by the trailer of their commit."""
+        wanted = set(keys)
+        found = self._git(
+            "log", "--fixed-strings", *(f"--grep={KEY_TRAILER}: {key}" for key in wanted),
+            f"--format=%(trailers:key={KEY_TRAILER},valueonly)", self.ref,
+        ) if wanted else ""
+        return wanted & set(found.split())
+
+
+def _reason(error: str) -> GitProblem:
+    """Why the remote was not reached. What can be solved by waiting is told apart from what needs the person."""
+    lines = [line.strip() for line in error.splitlines() if line.strip()]
+    told = next((line for line in lines if line.startswith(("fatal:", "error:", "ERROR:"))), lines[0] if lines else "")
+    if _CREDENTIAL_RE.search(error):
+        return GitProblem("credential", f"Git could not enter the remote: {told}")
+    return GitProblem("offline", f"the remote did not answer: {told}")

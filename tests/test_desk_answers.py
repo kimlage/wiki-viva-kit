@@ -1,0 +1,874 @@
+"""The answers given on the desk: one line in the approved branch, or the reason why there is none."""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import http.client
+import http.server
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import threading
+import time
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from wiki_core.revision_folder import RevisionFolder
+from wiki_core.today_answers import LEAVE_UNTIL, read_answer
+from wiki_core.today_history import lost_answers, only_answers
+from wiki_core.web import desk, desk_answers
+from wiki_core.web.desk_answers import Answers, Entry, Refused, change_page, looks_secret
+from wiki_core.web.desk_clone import GitProblem
+
+pytest.importorskip("fcntl", reason="answers need macOS or Linux")
+
+ROOT = Path(__file__).resolve().parents[1]
+LIST = "memories/home/requests.md"
+CONFIG = """repo_id: example
+owner_label: Dana Vega
+language: {language}
+contexts: home
+default_context: home
+paths: {{memory_root: memories}}
+today: {{timezone: America/Bogota, lists: [{lists}], answers: {answers}}}
+"""
+PAGE = """---
+page_type: context_note
+context: home
+updated_at: 2026-03-18
+---
+
+# Requests
+
+- **2026-03-25 · Paid plan.** It renews by itself,
+  every year. [Resolve](https://example.org/plan) · `paid-plan`, since 2026-03-10
+  - A detail of the text.
+  - **Question:** Keep the paid plan?
+  - **Already checked:** 3 of 12 months used. (2026-03-18, 09:10)
+  - **Answers:**
+    - **Cancel.** I export the files.
+    - **Keep.** Closes the item.
+- **Kitchen colour.** Two samples are on the wall. `kitchen-colour`, since 2026-03-12
+- **Old lamp.** Sell it or give it away? `old-lamp`, since 2026-03-12
+
+## Closed
+
+| Code | Item | Closed | Evidence |
+|---|---|---|---|
+| `lease` | Send the lease | 2026-03-17 | Receipt |
+"""
+ACTION = """---
+page_type: action
+page_id: action-permit
+title: Ask for the permit
+action_state: waiting_human
+owner_kind: human
+owner_ref: person-dana
+context: home
+updated_at: 2026-03-17
+---
+"""
+
+
+def git(folder: Path, *args: str) -> str:
+    person = ("-c", "user.name=An agent", "-c", "user.email=agent@example.org", "-c", "commit.gpgSign=false")
+    done = subprocess.run(["git", *person, *args], cwd=folder, check=True, capture_output=True)
+    return done.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+
+
+class Place:
+    """A remote, the folder where the person works, and an agent with a clone of its own."""
+
+    def __init__(self, base: Path) -> None:
+        self.base, self.remote, self.root, self.agent = base, base / "remote.git", base / "wiki", base / "agent"
+
+    def make(self) -> None:
+        base = self.base
+        git(base, "init", "--quiet", "--bare", "--initial-branch=main", str(self.remote))
+        git(base, "clone", "--quiet", str(self.remote), str(self.agent))
+        git(self.agent, "checkout", "--quiet", "-B", "main")
+        self.push({"wiki.config.yaml": self.config(), LIST: PAGE, "memories/home/actions/permit.md": ACTION})
+        git(base, "clone", "--quiet", "--no-hardlinks", str(self.remote), str(self.root))
+        git(self.root, "config", "user.name", "Dana Vega")
+        git(self.root, "config", "user.email", "dana@example.org")
+
+    @staticmethod
+    def config(language: str = "en", lists: str = LIST, answers: str = "true") -> str:
+        return CONFIG.format(language=language, lists=lists, answers=answers)
+
+    def push(self, pages: dict[str, str | None], message: str = "change") -> str:
+        """Somebody else changes the approved branch."""
+        if (self.agent / ".git/refs/remotes/origin/main").exists():
+            git(self.agent, "fetch", "--quiet")
+            git(self.agent, "reset", "--quiet", "--hard", "origin/main")
+        for path, text in pages.items():
+            target = self.agent / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.unlink(missing_ok=True) if text is None else target.write_bytes(text.encode())
+        git(self.agent, "add", "--all")
+        git(self.agent, "commit", "--quiet", "--message", message)
+        git(self.agent, "push", "--quiet", "origin", "main")
+        return self.head()
+
+    def head(self) -> str:
+        return git(self.remote, "rev-parse", "main")
+
+    def page(self, path: str = LIST) -> str:
+        return git(self.remote, "show", f"main:{path}") + "\n"
+
+    def protect(self, on: bool = True) -> None:
+        hook = self.remote / "hooks/pre-receive"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho 'changes must go through a pull request' >&2\nexit 1\n", encoding="ascii")
+        hook.chmod(0o755)
+        if not on:
+            hook.unlink()
+
+    @contextlib.contextmanager
+    def desk(self, state: str = "state") -> Iterator[Answers]:
+        """A desk without its thread, so that each step is asked for."""
+        made = Answers(self.root, RevisionFolder(self.root, "origin/main"), self.base / state)
+        try:
+            yield made
+        finally:
+            made.close()
+
+
+@pytest.fixture(scope="module")
+def first_place(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    base = tmp_path_factory.mktemp("first")
+    Place(base).make()
+    return base
+
+
+@pytest.fixture
+def place(first_place: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Place:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for name in [name for name in os.environ if name.startswith(("GIT_", "XDG_"))]:
+        monkeypatch.delenv(name)
+    base = tmp_path / "place"
+    shutil.copytree(first_place, base)
+    for folder in ("wiki", "agent"):
+        config = base / folder / ".git/config"
+        config.write_text(config.read_text(encoding="utf-8").replace(str(first_place), str(base)), encoding="utf-8")
+    return Place(base)
+
+
+def mark(answers: Answers, code: str) -> str:
+    return next(item["mark"] for item in answers.read()["items"] if item["code"] == code)
+
+
+def ask(answers: Answers, code: str = "paid-plan", label: str = "Cancel", **fields: str) -> str:
+    """Answer an item as it is on the page now, and return the key of the answer."""
+    key = str(uuid.uuid4())
+    answers.add({"key": key, "code": code, "mark": mark(answers, code), "label": label, **fields})
+    return key
+
+
+def rows(answers: Answers) -> dict[str, tuple[str, str | None]]:
+    return {row["code"]: (row["state"], row["problem"]) for row in answers.status()["answers"]}
+
+
+def added(before: str, after: str) -> list[str]:
+    """The lines that came in, when nothing else changed."""
+    old, new = before.split("\n"), after.split("\n")
+    came = []
+    for line in new:
+        if old and line == old[0]:
+            old.pop(0)
+        else:
+            came.append(line)
+    assert not old
+    return came
+
+
+# --- one line, and the same file after undoing it -----------------------------
+
+
+def test_an_answer_is_one_line_and_undoing_it_gives_the_same_file(place: Place) -> None:
+    first = place.head()
+    with place.desk() as answers:
+        key = ask(answers, text="export the photos\nfirst")
+        assert place.head() == first and rows(answers) == {"paid-plan": ("saved", None)}
+        answers.send()
+        line, = added(PAGE, place.page())
+        said = r"  - \*\*Answered:\*\* \*\*Cancel\.\*\* «export the photos ↵ first» \(\d{4}-\d\d-\d\d, \d\d:\d\d, on the desk\)"
+        assert re.fullmatch(said, line)
+        text = place.page().split("\n")
+        assert text[text.index(line) - 1] == "  - A detail of the text." and "**Question:**" in text[text.index(line) + 1]
+        second = place.head()
+        assert only_answers(place.remote, f"{first}..{second}") == (1, 0, [])
+        assert git(place.remote, "log", "-1", "--format=%an <%ae> %cn <%ce>%n%B", "main").rstrip() == (
+            "Dana Vega <dana@example.org> Dana Vega <dana@example.org>\n"
+            f"Update the answers given on the desk\n\nAnswer-Key: {key}\nAnswer-Via: desk"
+        )
+        row, = answers.status()["answers"]
+        assert (row["key"], row["state"], row["undo"], row["text"]) == (key, "in_wiki", True, "export the photos\nfirst")
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", row["in_wiki_at"])
+
+        answers.undo({"key": key})
+        assert rows(answers) == {"paid-plan": ("undoing", None)}
+        answers.send()
+        assert place.page() == PAGE and rows(answers) == {}
+        assert git(place.remote, "log", "-1", "--format=%B", "main").rstrip().endswith(f"Answer-Undone: {key}\nAnswer-Via: desk")
+        assert only_answers(place.remote, f"{second}..main") == (0, 1, [])
+    with RevisionFolder(place.remote, "main") as pages:
+        assert lost_answers(pages.refresh(), place.remote, "main") == []
+
+
+def test_an_answer_that_was_not_sent_leaves_no_commit(place: Place) -> None:
+    first = place.head()
+    with place.desk() as answers:
+        answers.undo({"key": ask(answers)})
+        assert rows(answers) == {} and "Cancel" not in (place.base / "state/answers.json").read_text(encoding="utf-8")
+        answers.send()
+    assert place.head() == first
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+@pytest.mark.parametrize(("page", "at"), [
+    ("- **One.** Text. `one`", 1),
+    ("- **One.** Text. `one`\n", 1),
+    ("- **One.** Text\n  that goes on. `one`\n\n## Closed\n", 2),
+    ("- **One.** Text\nthat goes on. `one`\n\n  Another paragraph,\n  of two lines.\n\nAnd something else.\n", 5),
+    ("- **One.** Text. `one`\n  - **Question:** Yes?\n", 1),
+    ("- **One.** Text. `one`\n    - a detail\n    - **Question:** Yes?\n", 2),
+    ("- **One.** Text. `one`\n    - a detail\n    - another\n", 3),
+    ("- **One.** Text. `one`\n\t- **Question:** Yes?\n\t- **Why now:** Soon.\n", 1),
+    ("- **One.** Text. `one`\n\n  - **Question:** Yes?\n\n", 2),
+    ("- **One.** Text. `one`\n  - **Answered:** «no» (2026-03-10, 07:12, on the desk)\n  - **Handled:** Seen. (2026-03-11)\n"
+     "    - with a detail\n  - **Question:** Yes?\n", 4),
+    ("- **One.** Text. `one`\n  - **Question:** Yes?\n  - **Answered:** «no» (2026-03-10, 07:12, on the desk)\n", 3),
+    ("- **One.** Text. `one`\n  ```\n  - code\n  ```\n- **Two.** `two`\n", 4),
+    ("- **Zero.** `zero`\n- **One.** Text. `one`\n<!-- a note -->\n- **Two.** `two`\n", 2),
+])
+def test_where_the_line_goes_in_any_page_and_that_the_page_comes_back(page: str, at: int, ending: str) -> None:
+    page = page.replace("\n", ending)
+    number = next(index for index, text in enumerate(page.split("\n"), 1) if "One." in text)
+    entry = Entry(key="k", code="one", title="One", mark="", line="**Answered:** **Yes.** (2026-03-18, 07:12, on the desk)",
+                  label="Yes", day=None, time=None, text="", at="2026-03-18T07:12", queued=0)
+    changed, refused = change_page(page, [(number, entry)], "en")
+    assert refused == {} and changed.split("\n")[at].strip() == f"- {entry.line}"
+    assert added(page, changed) == [changed.split("\n")[at]]
+    assert changed.split("\n")[at].endswith("\r") is page.split("\n")[at - 1].endswith("\r")
+    entry.state = "undoing"
+    assert change_page(changed, [(number, entry)], "en") == (page, {})
+    assert change_page(page, [(number, entry)], "en") == (page, {"k": "absent"})
+
+
+def test_several_answers_go_in_one_commit(place: Place) -> None:
+    first = place.head()
+    with place.desk() as answers:
+        ask(answers)
+        ask(answers, "old-lamp", "", text="give it to Lee")
+        ask(answers, "kitchen-colour", LEAVE_UNTIL["en"], day="2099-01-02")
+        answers.send()
+        assert git(place.remote, "rev-list", "--count", f"{first}..main") == "1"
+        assert only_answers(place.remote, f"{first}..main") == (3, 0, [])
+        day = answers.read()
+        assert day["answered"] == ["paid-plan", "kitchen-colour", "old-lamp"] and day["counts"]["open"] == 1
+        assert next(item for item in day["items"] if item["code"] == "kitchen-colour")["comes_back"] == "2099-01-02"
+        assert set(rows(answers).values()) == {("in_wiki", None)}
+
+
+def test_the_page_has_what_is_still_on_its_way(place: Place) -> None:
+    with place.desk() as answers:
+        before = answers.read()
+        ask(answers)
+        now = answers.read()
+        assert before["answered"] == [] and now["answered"] == ["paid-plan"]
+        item = next(item for item in now["items"] if item["code"] == "paid-plan")
+        assert [(row["kind"], row["label"], row["pending"]) for row in item["history"]] == [("answered", "Cancel", True)]
+        # What this desk wrote does not change the item, so the same page may answer again.
+        assert item["mark"] == next(item for item in before["items"] if item["code"] == "paid-plan")["mark"]
+        assert now["content"]["commit"] == git(place.remote, "rev-parse", "--short", "main") == answers.status()["commit"]
+
+
+def test_another_answer_takes_the_place_of_the_one_that_was_not_sent(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        ask(answers, label="Keep")
+        assert [row["label"] for row in answers.status()["answers"]] == ["Keep"]
+        answers.send()
+        line, = added(PAGE, place.page())
+        assert "**Keep.**" in line
+        # Once it is in the wiki, both lines stay, and the last word counts.
+        ask(answers)
+        answers.send()
+        assert [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())] == ["Keep", "Cancel"]
+
+
+def test_the_language_of_the_wiki(place: Place) -> None:
+    place.push({"wiki.config.yaml": place.config("pt")})
+    git(place.root, "fetch", "--quiet")
+    with place.desk() as answers:
+        ask(answers, label=LEAVE_UNTIL["pt"], day="2099-01-02")
+        answers.send()
+    line, = added(PAGE, place.page())
+    assert re.fullmatch(r"  - \*\*Respondido:\*\* \*\*Deixar para\.\*\* 02/01/2099 \(\d\d/\d\d/\d{4}, \d+h(\d\d)?, na tela\)", line)
+
+
+def test_the_page_and_the_service_use_the_same_words_to_put_an_item_off() -> None:
+    strings = json.loads((desk.APP / "strings.js").read_text(encoding="utf-8").split("=", 1)[1].rstrip().removesuffix(";"))
+    assert strings["a_later"] == [LEAVE_UNTIL[language] for language in ("en", "es", "pt")]
+
+
+# --- the approved branch moves, and other people write in it ------------------
+
+
+def moving(answers: Answers, monkeypatch: pytest.MonkeyPatch, *moves: Any) -> list[str]:
+    """Before each push, do the next of ``moves``: what happens between the download and the push."""
+    push, pushed, left = answers.clone.push, [], list(moves)
+
+    def late(commit: str) -> bool:
+        if left:
+            left.pop(0)()
+        pushed.append(commit)
+        return push(commit)
+
+    monkeypatch.setattr(answers.clone, "push", late)
+    return pushed
+
+
+def test_a_branch_that_moves_gets_the_answer_on_top(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        pushed = moving(answers, monkeypatch, *[lambda: place.push({"notes.md": place.head()})] * 3)
+        answers.send()
+        assert len(pushed) == 4 and len(added(PAGE, place.page())) == 1 and rows(answers) == {"paid-plan": ("in_wiki", None)}
+    assert git(place.remote, "log", "--format=%an", "-3", "main").split("\n") == ["Dana Vega", "An agent", "An agent"]
+
+
+def test_a_branch_that_never_stops_moving_is_tried_five_times(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        pushed = moving(answers, monkeypatch, *[lambda: place.push({"notes.md": place.head()})] * 5)
+        answers.attempt(answers.send)
+        assert len(pushed) == 5 and place.page() == PAGE and rows(answers) == {"paid-plan": ("saved", None)}
+        assert answers.status()["problem"] == {
+            "code": "busy", "message": "the approved branch moved 5 times while the answers were being sent", "stopped": False,
+        }
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+
+
+def test_a_protected_branch_stops_and_explains(place: Place) -> None:
+    with place.desk() as answers:
+        key = ask(answers)
+        place.protect()
+        answers.attempt(answers.send)
+        problem = answers.status()["problem"]
+        assert (problem["code"], problem["stopped"]) == ("protected", True) and "pre-receive hook declined" in problem["message"]
+        assert rows(answers) == {"paid-plan": ("saved", None)} and answers._due() == float("inf")
+        answers.attempt(answers._download, sending=False)  # to open the page again does not send again
+        assert answers.status()["problem"]["code"] == "protected"
+        place.protect(False)
+        answers.retry()
+        assert answers._due() <= time.time()
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert place.page().count(read_answer_line(place)) == 1 and git(place.remote, "log", "--format=%B").count(key) == 1
+
+
+def read_answer_line(place: Place) -> str:
+    return next(line for line in place.page().split("\n") if "**Answered:**" in line)
+
+
+def test_only_the_branch_says_that_an_answer_is_in_the_wiki(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        with monkeypatch.context() as remote:
+            remote.setattr(answers.clone, "push", lambda commit: True)  # it says yes, and the branch is the same
+            answers.attempt(answers.send)
+        assert answers.status()["problem"]["code"] == "offline" and rows(answers) == {"paid-plan": ("saved", None)}
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and len(added(PAGE, place.page())) == 1
+
+
+def test_a_commit_with_more_than_answers_is_not_sent(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    def defect(page: str, *args: Any) -> tuple[str, dict[str, str]]:
+        changed, refused = change_page(page, *args)
+        return changed.replace("Sell it", "Burn it"), refused
+
+    first = place.head()
+    with place.desk() as answers:
+        ask(answers)
+        with monkeypatch.context() as wrong:
+            wrong.setattr(desk_answers, "change_page", defect)
+            answers.attempt(answers.send)
+        assert answers.status()["problem"]["code"] == "failed" and LIST in answers.status()["problem"]["message"]
+        assert place.head() == first and rows(answers) == {"paid-plan": ("saved", None)}
+
+
+def test_without_the_network_the_answer_waits(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        answers.attempt(answers.send)
+        away = place.remote.rename(place.base / "away.git")
+        ask(answers, "old-lamp")
+        pauses = []
+        for _ in range(8):
+            answers.attempt(answers.send)
+            pauses.append(answers._not_before - time.time())
+        assert answers.status()["problem"]["code"] == "offline" and rows(answers)["old-lamp"] == ("saved", None)
+        assert [round(pause, -1) for pause in pauses] == [30, 60, 120, 240, 480, 900, 900, 900]
+        assert answers.read()["answered"] == ["paid-plan", "old-lamp"]  # the page goes on
+        away.rename(place.remote)
+        answers.attempt(answers._download, sending=False)  # the page was opened again, and the network is back
+        assert answers.status()["problem"] is None and answers._not_before == 0
+        answers.attempt(answers.send)
+        assert rows(answers) == {"paid-plan": ("in_wiki", None), "old-lamp": ("in_wiki", None)}
+
+
+def test_the_first_start_without_the_network_reads_what_the_person_has(place: Place) -> None:
+    away = place.remote.rename(place.base / "away.git")
+    with place.desk() as answers:
+        assert answers.clone.ready is False
+        ask(answers)
+        answers.attempt(answers.send)
+        assert answers.status()["problem"]["code"] == "offline" and answers.read()["answered"] == ["paid-plan"]
+        away.rename(place.remote)
+        answers.attempt(answers.send)
+        assert answers.clone.ready and len(added(PAGE, place.page())) == 1
+
+
+@pytest.mark.parametrize(("status", "code"), [(401, "credential"), (403, "credential"), (404, "credential"), (502, "offline")])
+def test_a_remote_that_does_not_let_the_person_in(place: Place, status: int, code: str) -> None:
+    class Closed(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(status)
+            if status == 401:
+                self.send_header("WWW-Authenticate", 'Basic realm="wiki"')
+            self.end_headers()
+
+        def log_message(self, *_: Any) -> None: ...
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Closed) as closed:
+        threading.Thread(target=closed.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        word = "pass" + "word77"
+        user = f"dana:{word}@" if status == 403 else ""
+        git(place.root, "remote", "set-url", "origin", f"http://{user}127.0.0.1:{closed.server_port}/wiki.git")
+        with place.desk() as answers:
+            ask(answers)
+            answers.attempt(answers.send)
+            problem = answers.status()["problem"]
+            assert problem["code"] == code and problem["stopped"] is (code == "credential")
+            assert word not in problem["message"] and rows(answers) == {"paid-plan": ("saved", None)}
+        closed.shutdown()
+        assert str(GitProblem("offline", "no way to https://" + f"dana:{word}" + "@example.org/x")) == "no way to https://example.org/x"
+    # The address may have a password. It is not copied.
+    assert not [path for path in (place.base / "state").rglob("*") if path.is_file() and word.encode() in path.read_bytes()]
+
+
+def test_what_was_not_sent_before_a_crash_goes_at_the_next_start(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        assert answers._due() > time.time() + 15
+    with place.desk() as answers:
+        assert rows(answers) == {"paid-plan": ("saved", None)} and answers._due() <= time.time()
+        answers.send()
+    assert len(added(PAGE, place.page())) == 1
+
+
+@pytest.mark.parametrize("then", ["", "undo", "answer again"])
+def test_what_was_sent_right_before_a_crash_is_not_sent_twice(place: Place, monkeypatch: pytest.MonkeyPatch, then: str) -> None:
+    def stopped(commit: str) -> bool:
+        assert push(commit)
+        raise SystemExit  # the branch has it, and nobody noted that
+
+    with place.desk() as answers:
+        key, push = ask(answers), answers.clone.push
+        monkeypatch.setattr(answers.clone, "push", stopped)
+        with pytest.raises(SystemExit):
+            answers.send()
+    assert len(added(PAGE, place.page())) == 1
+    with place.desk() as answers:
+        assert rows(answers) == {"paid-plan": ("saved", None)}
+        if then == "undo":
+            answers.undo({"key": key})
+        elif then:
+            ask(answers, label="Keep")
+        answers.send()
+        labels = [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())]
+        assert labels == {"": ["Cancel"], "undo": [], "answer again": ["Cancel", "Keep"]}[then]
+        assert set(rows(answers).values()) <= {("in_wiki", None)}
+
+
+def test_the_same_key_is_one_answer(place: Place) -> None:
+    with place.desk() as answers:
+        request = {"key": str(uuid.uuid4()), "code": "paid-plan", "mark": mark(answers, "paid-plan"), "label": "Cancel"}
+        answers.add(request)
+        answers.add(request)
+        answers.send()
+        answers.add(request)
+        assert rows(answers) == {"paid-plan": ("in_wiki", None)}
+        with pytest.raises(Refused) as refused:
+            answers.add({**request, "label": "Keep"})
+        assert refused.value.code == "repeated_key"
+        answers.send()
+    assert len(added(PAGE, place.page())) == 1
+
+
+def test_taken_back_while_it_was_being_sent(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        key = ask(answers)
+        moving(answers, monkeypatch, lambda: answers.undo({"key": key}))
+        answers.send()
+        assert len(added(PAGE, place.page())) == 1 and rows(answers) == {"paid-plan": ("undoing", None)}
+        answers.send()
+        assert place.page() == PAGE and rows(answers) == {}
+
+
+def test_taken_back_right_before_it_is_sent(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        key, commit = ask(answers), answers.clone.commit
+        ask(answers, "old-lamp")
+
+        def slow(*args: Any) -> str:
+            monkeypatch.undo()
+            answers.undo({"key": key})
+            return commit(*args)
+
+        monkeypatch.setattr(answers.clone, "commit", slow)
+        answers.send()
+        assert rows(answers) == {"old-lamp": ("in_wiki", None)} and len(added(PAGE, place.page())) == 1
+
+
+def test_answered_again_while_it_was_being_sent(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        moving(answers, monkeypatch, lambda: ask(answers, label="Keep"))
+        answers.send()
+        assert [(row["label"], row["state"]) for row in answers.status()["answers"]] == [("Cancel", "in_wiki"), ("Keep", "saved")]
+        answers.send()
+        assert [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())] == ["Cancel", "Keep"]
+
+
+def test_two_desks_on_the_same_item(place: Place) -> None:
+    with place.desk("one") as one, place.desk("two") as two:
+        ask(one)
+        ask(two, label="Keep")
+        ask(two, "old-lamp")
+        one.send()
+        two.send()
+        # The second one did not see the first answer, so the owner confirms. The other item is not held.
+        assert rows(two) == {"paid-plan": ("refused", "changed"), "old-lamp": ("in_wiki", None)}
+        assert [row["label"] for row in two.status()["answers"] if row["state"] == "refused"] == ["Keep"]
+        ask(two, label="Keep")
+        two.send()
+        assert rows(two)["paid-plan"] == ("in_wiki", None) and len(added(PAGE, place.page())) == 3
+        with pytest.raises(Refused, match="no answer of this desk"):
+            one.undo({"key": two.status()["answers"][0]["key"]})
+
+
+def test_two_desks_at_the_same_moment(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk("one") as one, place.desk("two") as two:
+        ask(one)
+        ask(two, label="Keep")
+        moving(two, monkeypatch, one.send)
+        two.send()
+        assert rows(one) == {"paid-plan": ("in_wiki", None)} and rows(two) == {"paid-plan": ("refused", "changed")}
+    assert len(added(PAGE, place.page())) == 1
+
+
+@pytest.mark.parametrize(("page", "problem"), [
+    (PAGE.replace("Keep the paid plan?", "Keep it for one more year?"), "changed"),
+    (PAGE.replace("2026-03-25", "2026-03-24"), "changed"),
+    (PAGE.replace("- **Paid", "- **Paid").replace("every year.", "every month."), "changed"),
+    (PAGE.replace("  - **Question:** Keep", "  - **Handled:** It ended. (2026-03-18)\n  - **Question:** Keep"), "changed"),
+    (re.sub(r"- \*\*2026-03-25(?s:.*?)(?=- \*\*Kitchen)", "", PAGE), "gone"),
+    (PAGE.replace("3 of 12 months used", "4 of 12 months used").replace("https://example.org/plan", "https://example.org/other"), None),
+    (PAGE.replace("- **Old lamp.**", "- **New one.** `new-one`, since 2026-03-18\n- **Old lamp.**"), None),
+])
+def test_an_item_that_changed_meanwhile(place: Place, page: str, problem: str | None) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        ask(answers, "kitchen-colour", text="the blue one")
+        assert page != PAGE
+        place.push({LIST: page})
+        answers.send()
+        assert rows(answers) == {"paid-plan": ("refused", problem) if problem else ("in_wiki", None), "kitchen-colour": ("in_wiki", None)}
+        assert len(added(page, place.page())) == (1 if problem else 2)
+        if problem:
+            key = answers.status()["answers"][0]["key"]
+            answers.undo({"key": key})
+            assert "paid-plan" not in rows(answers)
+
+
+def test_a_list_with_another_name(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        moved = "memories/home/what-i-need.md"
+        place.push({LIST: None, moved: PAGE, "wiki.config.yaml": place.config(lists=moved)})
+        answers.send()
+        assert len(added(PAGE, place.page(moved))) == 1 and rows(answers) == {"paid-plan": ("in_wiki", None)}
+
+
+def test_the_page_keeps_its_mode(place: Place) -> None:
+    git(place.agent, "update-index", "--chmod=+x", LIST)
+    git(place.agent, "commit", "--quiet", "--message", "mode")
+    git(place.agent, "push", "--quiet", "origin", "main")
+    with place.desk() as answers:
+        ask(answers)
+        answers.send()
+    assert len(added(PAGE, place.page())) == 1 and git(place.remote, "ls-tree", "main", LIST).startswith("100755")
+
+
+def test_what_an_agent_handled_is_not_undone(place: Place) -> None:
+    with place.desk() as answers:
+        key = ask(answers)
+        answers.send()
+        line = read_answer_line(place)
+        handled = place.page().replace(line, f"{line}\n  - **Handled:** It ends on March 25. (2026-03-18, 09:40)")
+        answers.undo({"key": key})
+        place.push({LIST: handled})  # at the same time
+        answers.send()
+        assert place.page() == handled and rows(answers) == {}
+        with pytest.raises(Refused) as refused:
+            answers.undo({"key": key})
+        assert refused.value.code == "handled"
+        ask(answers, label="Keep")
+        answers.send()
+        assert len(added(handled, place.page())) == 1
+
+
+def test_answers_turned_off_in_the_approved_branch_stay_on_the_disk(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        place.push({"wiki.config.yaml": place.config(answers="false")})
+        answers.attempt(answers.send)
+        assert answers.status()["problem"]["code"] == "off" and place.page() == PAGE
+        with pytest.raises(Refused, match="answers are off"):
+            ask(answers, "old-lamp")
+
+
+# --- what may be answered -----------------------------------------------------
+
+
+REFUSED = [
+    ({"code": "no-such-item"}, "gone"), ({"code": "action-permit"}, "action_only"), ({"mark": "0" * 16 + "-" + "0" * 16}, "changed"),
+    ({"mark": ""}, "changed"), ({"code": ""}, "bad_request"), ({"key": "1"}, "bad_request"), ({"key": "../x"}, "bad_request"),
+    ({"label": ""}, "bad_request"), ({"label": "\u200e"}, "bad_request"), ({"label": 7}, "bad_request"), ({"text": ["x"]}, "bad_request"),
+    ({"path": LIST}, "bad_request"), ({"day": "18/03/2026"}, "bad_request"), ({"day": "2026-02-30"}, "bad_request"),
+    ({"time": "7h"}, "bad_request"),
+    ({"text": "x" * 2001}, "too_long"), ({"label": "x" * 301}, "too_long"),
+    ({"label": "Leave until"}, "past_day"), ({"label": "Leave until", "day": "2020-01-01"}, "past_day"), ({"code": "\ud800"}, "gone"),
+]
+
+
+def test_what_is_refused_is_not_kept(place: Place) -> None:
+    with place.desk() as answers:
+        request = {"key": str(uuid.uuid4()), "code": "paid-plan", "mark": mark(answers, "paid-plan"), "label": "Cancel"}
+        for change, code in REFUSED:
+            with pytest.raises(Refused) as refused:
+                answers.add({**request, **change})
+            assert refused.value.code == code, change
+        assert rows(answers) == {} and not (place.base / "state/answers.json").exists()
+
+
+def test_an_answer_that_the_disk_did_not_take_does_not_exist(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(*_: Any) -> None:
+        raise OSError("no space left")
+
+    with place.desk() as answers:
+        ask(answers)
+        with monkeypatch.context() as disk:
+            disk.setattr(desk_answers, "write_private", full)
+            with pytest.raises(OSError):
+                ask(answers, label="Keep")
+            with pytest.raises(OSError):
+                answers.undo({"key": answers.status()["answers"][0]["key"]})
+        assert [row["label"] for row in answers.status()["answers"]] == ["Cancel"]
+
+
+def test_an_answer_can_be_undone_after_the_desk_starts_again(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        key = ask(answers)
+        answers.send()
+    for _ in range(2):
+        with place.desk() as answers:
+            assert rows(answers) == {"paid-plan": ("in_wiki", None)} and answers._due() == float("inf")
+            answers.retry()
+    now = time.time()
+    with monkeypatch.context() as later:
+        later.setattr(time, "time", lambda: now + 91 * 86400)
+        with place.desk() as answers:
+            assert rows(answers) == {}  # it is no longer kept here, and stays in the wiki
+    with place.desk() as answers:
+        answers.undo({"key": key})
+        answers.send()
+    assert place.page() == PAGE
+
+
+def test_what_the_answer_asked_for_goes_with_it(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers, day="2020-01-02", time="09:30", text="x" * 2000)
+        answers.send()
+        found = read_answer(added(PAGE, place.page())[0].strip()[2:])
+        assert found and (found.day, found.time, len(found.text)) == (dt.date(2020, 1, 2), dt.time(9, 30), 2000)
+
+
+WORD = "gira" + "ssol77"
+NUMBER = "48" + "2913"
+SECRETS = [
+    f"a senha é {WORD}", f"senha: {WORD}", f"A senha do wifi é {WORD}, tá?", f"senha do wifi {WORD}", f"Senha nova = {WORD}",
+    "a senha é gira" + "ssol", f"o código é {NUMBER}", f"código {NUMBER}", f"código de acesso: {NUMBER}",
+    f"Chegou o código {NUMBER} agora",
+    f"o código que recebi por SMS é {NUMBER}", f"o código foi 482 {NUMBER[3:]}", f"código 482 {NUMBER[3:]}", f"{NUMBER} é o código",
+    "PIN 48" + "21", f"pin: {NUMBER}", f"token {WORD}", f"o token é {WORD}", f"chave {WORD}{NUMBER}", f"a chave da API é {WORD}",
+    f"la contraseña es {WORD}",
+    f"clave {NUMBER}", f"the password is {WORD}", f"my PIN is {NUMBER}", f"{NUMBER} is the code", f"veja https://example.org/x?token={WORD}",
+    f"https://example.org/entrar?id=2&code={NUMBER}", f"https://example.org/#access_token={WORD}", "sk-" + "proj-aB3" + "-cd4_ef5-gh6-ij7",
+    "sk-" + "ant-api03-" + "a1B2" * 8, "AK" + "IA" + "ABCDEFGH23456789", "gh" + "p_" + "a1B2c3D4e5" * 4, f"code:\u200b {NUMBER}",
+]
+
+
+@pytest.mark.parametrize("text", SECRETS)
+def test_what_looks_like_a_secret(text: str) -> None:
+    assert looks_secret(text) and looks_secret(f"Fiz.\n{text}\nPronto.")
+
+
+def test_a_number_alone_is_a_secret_only_when_a_code_was_asked_for() -> None:
+    assert looks_secret(NUMBER, "Qual é o código que chegou?") and looks_secret("48-29-13", "Which PIN works?")
+    assert not looks_secret(NUMBER, "Quantos quilômetros o carro tem?") and not looks_secret("20/03/2026", "Quando chega o código?")
+    assert not looks_secret("Pedi outro", "Qual é o código que chegou?")
+
+
+def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place) -> None:
+    place.push({LIST: PAGE.replace("Keep the paid plan?", "Which code did you get?")})
+    git(place.root, "fetch", "--quiet")
+    with place.desk() as answers:
+        with pytest.raises(Refused, match="was not kept"):
+            ask(answers, label="", text=NUMBER)
+        assert rows(answers) == {}
+
+
+@pytest.mark.parametrize("text", [
+    "já troquei a senha", "Trocar a senha até 20/03/2026", "a senha foi trocada ontem", "a senha vence às 17h40",
+    "preciso de uma senha nova",
+    "o código ainda não chegou", "peça outro código e me avise", "a chave está com o Lee", "leve a chave 2", "O token expirou",
+    "o PIN eu mando por telefone", "the code did not arrive", "I changed the password on 2026-03-18", "la clave es hablar antes",
+    "pay $40 with the key account", "resposta no item 12, dia 20/03", "liguei para o suporte às 9h10 e pedi o código",
+    "https://example.org/plans?page=2&sort=price", "sk-learn e sk-image servem", "pague R$ 1.250,00",
+])
+def test_an_ordinary_sentence_is_not_a_secret(text: str) -> None:
+    assert not looks_secret(text)
+
+
+# --- the folder of the person -------------------------------------------------
+
+
+def seen(folder: Path) -> dict[str, tuple[bytes, float]]:
+    return {str(path.relative_to(folder)): (path.read_bytes(), path.stat().st_mtime) for path in folder.rglob("*") if path.is_file()}
+
+
+def test_the_folder_the_branch_and_the_index_of_the_person_stay_as_they_are(place: Place) -> None:
+    git(place.root, "switch", "--quiet", "--create", "wiki/half-done")
+    (place.root / LIST).write_text(PAGE.replace("Two samples", "Three samples"), encoding="utf-8")
+    git(place.root, "add", LIST)
+    (place.root / LIST).write_text("half written", encoding="utf-8")
+    (place.root / "loose.md").write_text("not added", encoding="utf-8")
+    hook = place.root / ".git/hooks/pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="ascii")
+    hook.chmod(0o755)
+    (place.base.parent / "home").mkdir()
+    (place.base.parent / "home/.gitconfig").write_text(f"[core]\n\thooksPath = {hook.parent}\n", encoding="utf-8")  # also of every repository
+    before = seen(place.root)
+    with place.desk() as answers:
+        key = ask(answers)
+        answers.send()
+        answers.undo({"key": key})
+        answers.send()
+        ask(answers, "old-lamp")
+        answers.send()
+    assert len(added(PAGE, place.page())) == 1 and seen(place.root) == before
+
+
+def test_what_is_on_the_disk_is_only_for_this_user(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        answers.send()
+        answers.sessions.new_code()
+        state = place.base / "state"
+        assert stat.S_IMODE(state.stat().st_mode) == 0o700
+        kept = [path for path in state.iterdir() if path.is_file() and path.name != "lock"]
+        assert [path.name for path in kept] == ["answers.json"] and stat.S_IMODE(kept[0].stat().st_mode) == 0o600
+        with pytest.raises(GitProblem, match="another desk of this computer"), place.desk():
+            pass
+    with place.desk():
+        pass
+
+
+# --- when it sends ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("queued", "due"), [([100], 120), ([100, 115], 135), ([100, 115, 130, 145, 155], 160), ([], float("inf"))])
+def test_soon_after_the_last_answer_and_not_long_after_the_first(place: Place, queued: list[float], due: float) -> None:
+    with place.desk() as answers:
+        for number, moment in enumerate(queued):
+            answers._entries[str(number)] = Entry(str(number), "x", "", "", "", "", None, None, "", "", queued=moment)
+        assert answers._due() == due
+
+
+def until(check: Any, seconds: float = 20) -> None:
+    last = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < last, "it did not happen"
+        time.sleep(0.05)
+
+
+def test_a_computer_that_slept_tries_soon(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        clock, tried = [time.time()], []
+
+        def sleep(seconds: float | None) -> None:
+            assert seconds and seconds <= 5
+            clock[0] += 30_000 if not tried and clock[0] > begun + 60 else seconds
+
+        def attempt(*_: Any) -> None:
+            if answers._asked:  # the one of the start
+                answers._asked = False
+                answers._failures, answers._not_before = 9, clock[0] + 900
+            else:
+                tried.append((round(clock[0] - begun), answers._failures))
+                answers._closing = True
+
+        begun = clock[0]
+        monkeypatch.setattr(desk_answers.time, "time", lambda: clock[0])
+        monkeypatch.setattr(answers._bell, "wait", sleep)
+        monkeypatch.setattr(answers, "attempt", attempt)
+        answers._work()
+        assert len(tried) == 1 and tried[0][0] >= 30_000 and tried[0][1] == 0
+
+
+def test_the_thread_sends_by_itself_and_goes_on_after_a_problem(place: Place, monkeypatch: pytest.MonkeyPatch,
+                                                                capfd: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(desk_answers, "QUIET_SECONDS", 0.2)
+    with place.desk() as answers:
+        answers.start()
+        until(lambda: answers.clone.ready)
+        monkeypatch.setattr(answers, "_prepare", lambda: 1 / 0)
+        ask(answers)
+        until(lambda: answers.problem)
+        assert (answers.problem.code, str(answers.problem)) == ("failed", "division by zero")
+        monkeypatch.undo()
+        answers.retry()
+        until(lambda: rows(answers) == {"paid-plan": ("in_wiki", None)})
+        # To open the page brings what others changed, once a minute.
+        place.push({LIST: place.page().replace("Old lamp", "Very old lamp")})
+        titles = lambda: [item["title"] for item in answers.read()["items"]]  # noqa: E731
+        assert "Very old lamp" not in titles()
+        answers._downloaded = 0
+        assert "Very old lamp" in titles()
+    assert "ZeroDivisionError" in capfd.readouterr().err  # a defect of the program is not hidden
+    assert not answers._thread.is_alive()
