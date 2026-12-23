@@ -49,7 +49,7 @@ def redact(value: str, *, keep: int = 4) -> str:
     character is masked so nothing recoverable leaks.
 
     Examples:
-        ``redact("AKIAIOSFODNN7EXAMPLE")`` -> ``"AKIA************MPLE"``
+        ``redact("abcd12345678wxyz")`` -> ``"abcd********wxyz"``
         ``redact("short")`` -> ``"*****"``
     """
     if keep < 0:

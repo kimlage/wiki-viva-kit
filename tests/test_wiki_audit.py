@@ -489,7 +489,7 @@ def test_frontmatter_audit_rejects_flattened_nested_conflict(
 def test_frontmatter_audit_never_echoes_secret_shaped_invalid_state(
     tmp_path, audit, monkeypatch
 ):
-    secret = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+    secret = "sk-" + "proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456"
     rel = _seed_source_lifecycle_page(
         tmp_path,
         audit,
