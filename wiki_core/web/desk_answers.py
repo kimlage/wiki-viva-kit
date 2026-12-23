@@ -61,9 +61,14 @@ _STRONG = (
     r"(?<![^\W_])(?:senhas?|palavra-passe|passwords?|passwd|passcode|pwd|contrase[ñn]as?|pin|otp|tokens?"
     r"|client[_-]?secrets?|api[_-]?keys?)(?![^\W_])"
 )
-_WEAK = r"(?<![^\W_])(?:c[óo]digos?|codes?|chaves?|claves?|llaves?|keys?|secrets?|segredos?)(?![^\W_])"
+_WEAK = r"(?<![^\W_])(?:c[óo]d(?:igos?|\.)?|codes?|chaves?|claves?|llaves?|keys?|secrets?|segredos?)(?![^\W_])"
 _ANY = rf"(?:{_STRONG}|{_WEAK})"
-_NUMBER = r"(?:\d{3}[ -]\d{3}|(?=\S*\d)\S{4,})"  # such as 482 913 or abc123
+_NUMBER = r"(?<!\w)(?<![$€£]\s)(?:\d{3}[ -]\d{3}|(?=\S*\d)\S{4,})"  # such as 482 913 or abc123, and not R$ 1200
+# The code of a card is a short number, so it counts only beside its own name.
+_CARD = (
+    r"(?<![^\W_])(?:cvv2?|cvc2?|c[óo]d(?:igo|\.)?\s+(?:de\s+)?(?:seguran[çc]a|seguridad)|security\s+code)(?![^\W_])"
+)
+_CARD_NUMBER = r"(?<!\w)(?<![$€£]\s)\d{3,4}(?![/:.,-]?\d)"
 _IS = r"(?:é|eh|es|is)"
 _WAS = rf"(?:{_IS}|e|era|foi|ficou|fica|fue|was)"
 _WHOSE = r"(?:\.(?=\w)|:(?=//)|[^\n.;:=]){0,40}"  # what it opens, such as an address, in the same sentence
@@ -72,21 +77,35 @@ _WHICH = (
     r"(?:\s+(?:(?:d[aeo]s?|del|para|pra|of|for|to|the|n[ao]|en|el|la|[ao])\s+)?"
     r"(?!(?:em|n[ao]s?|at[ée]|[àa]s?|com|con|e|y|ou|que|dia|item|at|in|on|until|by|with|and|or|that)\s)[^\s\d]+){0,3}"
 )
+# "I do not know", and nothing after it, which could be the value
+_UNKNOWN = (
+    r"(?:(?:ainda\s+)?n[ãa]o\s+(?:sei|lembro)|(?:todav[íi]a\s+)?no\s+(?:lo\s+)?(?:s[ée]|recuerdo)"
+    r"|(?:I\s+)?(?:don['’]?t|do\s+not)\s+(?:know|remember))\s*[.!]?\s*(?:$|\n)"
+)
+
+
+def _near(word: str, number: str) -> tuple[str, ...]:
+    """The ways to write a number by the word that says what it opens."""
+    return (
+        rf"{word}{_WHOSE}[:=]\s*(?!//)(?P<value>{number})",
+        rf"{word}{_WHOSE}(?:\s-|->|→|–|—)\s*(?P<value>{number})",
+        rf"{word}(?:\s+\S+){{0,5}}?\s+{_WAS}\s+(?P<value>{number})",
+        rf"{word}{_WHICH}(?:\s+(?:para|pra|to|como|as))?\s+(?P<value>{number})",
+        rf"(?P<value>{number})\s+(?:{_WAS}\s+(?:[oa]|el|la|the|my|your|minha|mi)|como|as)\s+(?:\S+\s+)?{word}",
+        rf"(?P<value>{number})\s*\((?:\S+\s+){{0,2}}{word}",
+    )
+
+
 _SECRET_RES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
-    rf"{_STRONG}{_WHOSE}[:=]\s*(?!//)(?P<value>\S{{3,}})",
-    rf"{_WEAK}{_WHOSE}[:=]\s*(?!//)(?P<value>{_NUMBER})",
-    rf"{_ANY}{_WHOSE}(?:\s-|->|→|–|—)\s*(?P<value>{_NUMBER})",
+    *_near(_ANY, _NUMBER), *_near(_CARD, _CARD_NUMBER),
+    rf"{_STRONG}{_WHOSE}[:=]\s*(?!//)(?!{_UNKNOWN})(?P<value>\S{{3,}})",
     rf"{_STRONG}(?:\s+\S+){{0,4}}?\s+{_IS}\s+(?P<value>\S{{3,}}?)(?:[.,;!]?\s*(?:$|\n)|[.,;!]\s|\s+(?:e|y|and)\s)",
-    rf"{_ANY}(?:\s+\S+){{0,5}}?\s+{_WAS}\s+(?P<value>{_NUMBER})",
-    rf"{_ANY}{_WHICH}(?:\s+(?:para|pra|to|como|as))?\s+(?P<value>{_NUMBER})",
-    rf"(?P<value>{_NUMBER})\s+(?:{_WAS}\s+(?:[oa]|el|la|the|my|your|minha|mi)|como|as)\s+(?:\S+\s+)?{_ANY}",
-    rf"(?P<value>{_NUMBER})\s*\((?:\S+\s+){{0,2}}{_ANY}",
     r"[?&#;](?:[\w-]*[_-])?(?:token|code|key|apikey|otp|pin|password|passwd|senha|secret|auth|signature)=(?P<value>[^&\s#]+)",
     r"\bsk-(?P<value>(?=\S*\d)[\w-]{16,})",
 ))
 _DATE_OR_PRICE_RE = re.compile(
     r"[(\"'«]?(?:\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}h(?:\d{2})?|\d{1,2}:\d{2}|(?:R\$|US\$|[$€£])\d.*"
-    r"|\d{1,3}(?:[.,]\d{3})+[.,]\d\d)[)\"'».,;!?]*",
+    r"|\d{1,3}(?:[.,]\d{3})*[.,]\d\d)[)\"'».,;!?]*",
     re.IGNORECASE,
 )
 
@@ -99,8 +118,9 @@ def looks_secret(text: str, asked: str = "") -> bool:
     nothing, unless it answers a question about a code.
     """
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
-    if re.fullmatch(_NUMBER, text) and re.search(_ANY, asked, re.IGNORECASE):
-        return not _DATE_OR_PRICE_RE.fullmatch(text)
+    for word, number in ((_ANY, _NUMBER), (_CARD, _CARD_NUMBER)):
+        if re.fullmatch(number, text) and re.search(word, asked, re.IGNORECASE):
+            return not _DATE_OR_PRICE_RE.fullmatch(text)
     return bool(scan_secrets(text)) or any(
         not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text)
     )

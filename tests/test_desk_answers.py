@@ -1080,6 +1080,7 @@ def test_what_the_answer_asked_for_goes_with_it(place: Place) -> None:
 
 WORD = "gira" + "ssol77"
 NUMBER = "48" + "2913"
+CARD = "7" + "31"
 SECRETS = [
     f"a senha é {WORD}", f"senha: {WORD}", f"A senha do wifi é {WORD}, tá?", f"senha do wifi {WORD}", f"Senha nova = {WORD}",
     "a senha é gira" + "ssol", f"o código é {NUMBER}", f"código {NUMBER}", f"código de acesso: {NUMBER}",
@@ -1099,6 +1100,11 @@ SECRETS = [
     # The names that programs give.
     f"client_secret={WORD}", "client_secret=gira" + "ssol", f"apikey={WORD}", f"api_key: {WORD}", f"DB_PASSWORD={WORD}", f"access_token={WORD}",
     f"secret: {WORD}", f"minha_senha = {WORD}",
+    # Short words, and the code of a card, which is a short number.
+    f"cód. {NUMBER}", f"Cód.: {NUMBER}", f"o cod é {NUMBER}", f"cvv {CARD}", f"CVV: {CARD}", f"o CVC do cartão é {CARD}4", f"{CARD} é o cvv",
+    f"cvv2 - {CARD}", f"código de segurança {CARD}", f"o código de segurança do cartão é {CARD}.", f"Cód. de segurança: {CARD}",
+    f"el código de seguridad es {CARD}", f"the security code is {CARD}", f"{CARD} (código de segurança)",
+    "senha: não sei, acho que gira" + "ssol", f"senha: não lembro se {WORD}",
     "sk-" + "ant-api03-" + "a1B2" * 8, "AK" + "IA" + "ABCDEFGH23456789", "gh" + "p_" + "a1B2c3D4e5" * 4, f"code:\u200b {NUMBER}",
 ]
 
@@ -1112,6 +1118,8 @@ def test_a_number_alone_is_a_secret_only_when_a_code_was_asked_for() -> None:
     assert looks_secret(NUMBER, "Qual é o código que chegou?") and looks_secret("48-29-13", "Which PIN works?")
     assert not looks_secret(NUMBER, "Quantos quilômetros o carro tem?") and not looks_secret("20/03/2026", "Quando chega o código?")
     assert not looks_secret("Pedi outro", "Qual é o código que chegou?")
+    assert looks_secret(CARD, "Qual é o código de segurança do cartão?") and looks_secret(CARD + "4", "What is the CVV?")
+    assert not looks_secret(CARD, "Qual é o código da sala?") and not looks_secret("20/03", "Quando chega o código de segurança?")
 
 
 def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place) -> None:
@@ -1135,6 +1143,10 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     "a senha expira em 2027", "a chave fica no 1204", "peça o código até 17h40", "a senha mudou 2 vezes", "escolhi o azul como chave da sala",
     "keep it secret", "the secret is to start early", "o segredo é começar cedo, sem pressa", "a API key do projeto antigo já foi apagada",
     "paguei em 12/03/2026 (a senha mudou depois)", "Trocar a senha → feito", "usei 2 chaves (a chave nova é a azul)",
+    "senha: não sei", "Senha do wifi: não lembro.", "contraseña: no sé", "Password: I don't know", "senha: ainda não sei",
+    "a chave: R$ 45,00", "chave nova R$ 1200", "a cópia da chave é R$ 45,00", "chave - R$ 1.250,00", "a key $ 1200", "chave: 45,00",
+    "o código de segurança ainda não chegou", "o cvv não aparece no cartão", "o cód. do pedido ainda não chegou", "o cvv mudou 2 vezes",
+    "a sala 731 tem código de segurança", "o código de segurança venceu 2026-03-18",
     "a senha está com o Lee, ligue às 9h10", "a chave do carro está na gaveta do quarto 12", "the key point is the price of 2026-03-18",
 ])
 def test_an_ordinary_sentence_is_not_a_secret(text: str) -> None:
