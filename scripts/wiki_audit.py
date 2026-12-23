@@ -617,7 +617,8 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
         encoded_size = len(rel.encode('utf-8')) + len(':(literal)')
         if encoded_size > 6000:
             raise AuditPathBoundaryError(f'{rel}: the file name is too long to search in the audit base')
-        if len(batch) >= 32 or size + encoded_size > 6000:
+        # A command of Windows takes some 32,000 characters. Starting Git costs far more than what it searches.
+        if len(batch) >= 512 or size + encoded_size > 20_000:
             flush()
         batch.append(rel)
         size += encoded_size

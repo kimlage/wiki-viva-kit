@@ -242,9 +242,12 @@ def _parse_body_links(body: str) -> _BodyLinks:
     return tuple(inline), tuple(references)
 
 
-def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[str]):
-    """Project the links of one body as edges of the page that contains it."""
+def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[str], *, role: str | None = None):
+    """Project the links of one body as edges of the page that contains it, or only those that declare ``role``."""
     inline, references = _body_links(body)
+    if role is not None:
+        inline, references = (tuple(link for link in links if link.role and link.role["role"] == role)
+                              for links in (inline, references))
     for link in inline:
         target = _path_from_link(root, path, link.href)
         if not target:
@@ -670,6 +673,5 @@ def operational_consumption_edges(root: Path, path: str, values: dict, body: str
                   direction='directed', basis='frontmatter', path=path,
                   field='information_requirements', requirement=r)
              for r in information_requirements(values, resolve, resolve_normative=resolve_normative)]
-    edges.extend(edge for edge in _body_occurrences(root, path, body, set())
-                 if edge['type'] == 'operational_prerequisite')
+    edges.extend(_body_occurrences(root, path, body, set(), role='operational_prerequisite'))
     return edges

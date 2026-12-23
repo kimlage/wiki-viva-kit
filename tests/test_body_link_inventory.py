@@ -178,6 +178,15 @@ def test_a_full_cache_parses_again_instead_of_answering_less(parses, monkeypatch
     assert len(parses) == 3
 
 
+def test_the_links_of_one_role_are_the_ones_that_declare_it():
+    needed = declare_link_role('[A](a.md)', 'operational_prerequisite')
+    by_definition = declare_link_role('[B][r]', 'operational_prerequisite')
+    body = f'{needed} [A](a.md) {DECLARED}\n\n{by_definition}\n\n[r]: b.md\n'
+    chosen = list(relations._body_occurrences(ROOT, 'memories/page.md', body, set(), role='operational_prerequisite'))
+    assert [edge['target'] for edge in chosen] == ['memories/a.md', 'memories/b.md']
+    assert chosen == [edge for edge in edges(body) if edge['type'] == 'operational_prerequisite']
+
+
 def test_edges_of_one_text_do_not_share_mutable_declarations():
     body = declare_projection('[A](a.md)', consumes=['title', 'status'], produces=['body']) + '\n'
     expected = edges(body)
