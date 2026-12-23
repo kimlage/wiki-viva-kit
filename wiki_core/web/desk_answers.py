@@ -393,6 +393,7 @@ class Answers:
         self._closing, self._thread = False, threading.Thread(target=self._work, name="desk-answers", daemon=True)
         self._person: Any = pages
         self._pages, self._own = self._person, RevisionFolder(self.clone.path, self.clone.ref)
+        self._own.root = self.clone.path  # also when it is a link now, because the person will take it away
         with contextlib.suppress(GitProblem):
             self._own_pages()
 
@@ -792,9 +793,9 @@ class Answers:
 
     def attempt(self, step: Callable[[], Any], sending: bool = True) -> None:
         """Send or download, and note what went wrong and when to try again."""
-        problem = _try(step)
-        if problem and problem.code in ("failed", "offline") and self.clone.mend():
-            problem = _try(step)
+        problem, mended = _try(step), []
+        if problem and problem.code in ("failed", "offline"):
+            problem = _try(lambda: mended.append(self.clone.mend())) or (_try(step) if mended[0] else problem)
         with self._bell:
             self._asked = False
             if problem:

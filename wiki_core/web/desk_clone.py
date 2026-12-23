@@ -26,7 +26,7 @@ from wiki_core.git_safety import GitSafetyError
 KEY_TRAILER, UNDONE_TRAILER = "Answer-Key", "Answer-Undone"
 SECONDS = 120
 FIRST_SECONDS = 1800  # the first time it downloads the whole history
-NEW_COPY = "wiki-new.git"  # the name of a copy that is being made again
+NEW_COPY, OLD_COPY = "wiki-new.git", "wiki-old.git"  # one that is being made again, and the one that it takes the place of
 _MOVED_RE = re.compile(r"\[rejected\]|cannot lock ref|failed to update ref|incorrect old value")
 _BROKEN_RE = re.compile(r"internal|unpack|timed out", re.IGNORECASE)
 # An old object that came whole, in a form that Git no longer writes, such as a commit with a strange date.
@@ -103,10 +103,13 @@ class Clone:
 
     def tidy(self) -> None:
         """Take away what a desk that was stopped left behind. Only one desk at a time writes here."""
-        for left in (f"{self.ref}.lock", "packed-refs.lock"):
-            (self.path / left).unlink(missing_ok=True)
-        for folder in (*self.path.parent.glob("index-*"), self.path.with_name(NEW_COPY)):
-            shutil.rmtree(folder, ignore_errors=True)  # it leaves a symbolic link as it is
+        if not self.path.is_symlink():
+            for left in (f"{self.ref}.lock", "packed-refs.lock"):
+                with contextlib.suppress(OSError):  # it is not there, or cannot be opened, and then the copy is made again
+                    (self.path / left).unlink()
+        for folder in (*self.path.parent.glob("index-*"), self.path.with_name(NEW_COPY), self.path.with_name(OLD_COPY)):
+            with contextlib.suppress(GitProblem):
+                _discard(folder)
 
     # -- the remote ------------------------------------------------------------
 
@@ -122,9 +125,10 @@ class Clone:
 
     def download(self) -> str:
         """Bring the approved branch, and return its commit."""
+        _check(self.path)
         first = not self.ready
         if first:
-            shutil.rmtree(self.path, ignore_errors=True)  # it has nothing that is not in the remote, and it may be broken
+            _discard(self.path)  # it has nothing that is not in the remote, and it may be broken
             self._git("init", "--quiet", "--bare", "--template=")
         code, _out, err = self._remote(
             "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", f"+refs/heads/{self.branch}:{self.ref}",
@@ -140,21 +144,32 @@ class Clone:
         Git looks at the whole copy, and so this is asked only after a problem. The
         copy has nothing that is not in the remote, and it stays until the new one is here.
         What is wrong also in a new copy comes from the remote, and another copy would not solve it.
+        When the new one could not take its place, the problem says why.
         """
         fresh = copy.copy(self)
-        fresh.path = self.path.with_name(NEW_COPY)
+        fresh.path, old = self.path.with_name(NEW_COPY), self.path.with_name(OLD_COPY)
         try:
             if self._wrong() in (frozenset(), self._as_it_comes):
                 return False
-            shutil.rmtree(fresh.path, ignore_errors=True)
-            fresh.download()
-            shutil.rmtree(self.path, ignore_errors=True)
-            fresh.path.rename(self.path)
-            with contextlib.suppress(GitProblem):  # to look at a large one may take too long
-                self._as_it_comes = self._wrong()
-        except (GitProblem, OSError):
-            shutil.rmtree(fresh.path, ignore_errors=True)
+        except GitProblem:  # to look at a large one may take too long
             return False
+        # What does not let the new one take its place is told before it is downloaded, because that would be at every try.
+        _check(self.path)
+        for left in (fresh.path, old):
+            _discard(left)
+        _move(self.path, old)
+        _move(old, self.path)
+        try:
+            fresh.download()
+        except GitProblem:
+            _discard(fresh.path)
+            return False
+        _move(self.path, old)
+        _move(fresh.path, self.path)
+        with contextlib.suppress(GitProblem):
+            _discard(old)
+        with contextlib.suppress(GitProblem):
+            self._as_it_comes = self._wrong()
         return True
 
     def _wrong(self) -> frozenset[str]:
@@ -231,6 +246,35 @@ class Clone:
         ) if wanted else ""
         did = [line.split(": ") for line in reversed(found.splitlines()) if line]  # the last commit counts
         return {key: trailer == KEY_TRAILER for trailer, key in did if key in wanted}
+
+
+def _check(path: Path) -> None:
+    """Only a folder of the desk is written or removed, and never what a link points to."""
+    if path.is_symlink() or path.exists() and not path.is_dir():
+        raise GitProblem("failed", f"{path} is {'a link' if path.is_symlink() else 'not a folder'}: take it away, and the desk makes its copy there")
+
+
+def _discard(path: Path) -> None:
+    """Remove a folder of the desk, also when somebody took its permissions away."""
+    _check(path)
+    try:
+        if path.exists():
+            path.chmod(0o700)
+            for folder, names, _files in os.walk(path):
+                for inside in (Path(folder, name) for name in names):
+                    if not inside.is_symlink():
+                        inside.chmod(0o700)
+            shutil.rmtree(path)
+    except OSError as error:
+        raise GitProblem("failed", f"{path} cannot be removed: {error.strerror}") from error
+
+
+def _move(path: Path, to: Path) -> None:
+    try:
+        if path.exists():
+            path.rename(to)
+    except OSError as error:
+        raise GitProblem("failed", f"{path} cannot be replaced: {error.strerror}") from error
 
 
 def _reason(error: str) -> GitProblem:

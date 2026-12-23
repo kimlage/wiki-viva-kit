@@ -1074,6 +1074,115 @@ def test_a_copy_that_a_stopped_computer_left_half_made_is_removed(place: Place, 
         assert (state / "wiki-new.git").is_symlink() and (others / "notes.md").read_text(encoding="utf-8") == "mine"
 
 
+def whole_copies(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The name of each copy that is downloaded from the beginning."""
+    remote, made = Clone._remote, []
+
+    def noted(clone: Clone, *args: str, **options: Any) -> tuple[int, str, str]:
+        if options.get("seconds") == desk_clone.FIRST_SECONDS:
+            made.append(clone.path.name)
+        return remote(clone, *args, **options)
+
+    monkeypatch.setattr(Clone, "_remote", noted)
+    return made
+
+
+@pytest.mark.parametrize("started", ["running", "started again"])
+@pytest.mark.parametrize("name", ["wiki.git", "wiki-new.git"])
+def test_a_link_in_the_place_of_the_copy_is_told_and_nothing_goes_into_what_it_points_to(
+    place: Place, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, started: str
+) -> None:
+    state, others = place.base / "state", tmp_path / "others"
+    others.mkdir()
+    (others / "notes.md").write_text("mine", encoding="utf-8")
+    (others / "packed-refs.lock").write_text("mine", encoding="utf-8")
+    with contextlib.ExitStack() as stack:
+        answers = stack.enter_context(place.desk())
+        answers._download()
+        ask(answers)
+        if name == "wiki.git":
+            shutil.rmtree(state / name)
+        else:
+            spoil(place, f"origin/main:{LIST}")
+        (state / name).symlink_to(others)
+        before = seen(others)
+        if started == "started again":
+            stack.pop_all().close()
+            answers = stack.enter_context(place.desk())
+        copies = whole_copies(monkeypatch)
+        for _ in range(3):
+            answers.attempt(answers.send)
+        problem = answers.status()["problem"]
+        assert problem["code"] == "failed" and f"{name} is a link" in problem["message"] and copies == []
+        assert seen(others) == before and (state / name).is_symlink() and rows(answers) == {"paid-plan": ("saved", None)}
+        # Once the person takes the link away, the answer goes.
+        (state / name).unlink()
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert len(copies) == 1 and seen(others) == before
+
+
+@pytest.mark.parametrize("started", ["running", "started again"])
+@pytest.mark.parametrize("what", ["a file", "it cannot be moved"])
+def test_a_copy_that_cannot_be_replaced_is_told_and_not_downloaded_each_time(
+    place: Place, monkeypatch: pytest.MonkeyPatch, what: str, started: str
+) -> None:
+    copy, rename, held = place.base / "state/wiki.git", Path.rename, what != "a file"
+
+    def cannot(path: Path, target: Path) -> Path:
+        if held and path == copy:
+            raise PermissionError(1, "Operation not permitted", str(path))
+        return rename(path, target)
+
+    with contextlib.ExitStack() as stack:
+        answers = stack.enter_context(place.desk())
+        answers._download()
+        ask(answers)
+        if what == "a file":
+            shutil.rmtree(copy)
+            copy.write_text("mine", encoding="utf-8")
+        else:
+            spoil(place, f"origin/main:{LIST}")
+        monkeypatch.setattr(Path, "rename", cannot)
+        if started == "started again":
+            stack.pop_all().close()
+            answers = stack.enter_context(place.desk())
+        copies = whole_copies(monkeypatch)
+        for _ in range(4):
+            answers.attempt(answers.send)
+        problem = answers.status()["problem"]
+        assert problem["code"] == "failed" and str(copy) in problem["message"] and copies == []
+        assert rows(answers) == {"paid-plan": ("saved", None)}
+        held = False
+        if what == "a file":
+            assert copy.read_text(encoding="utf-8") == "mine"
+            copy.unlink()
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and len(copies) == 1 and len(added(PAGE, place.page())) == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the superuser opens any folder")
+@pytest.mark.parametrize("started", ["running", "started again"])
+@pytest.mark.parametrize("folder", ["", "objects", "refs"])
+def test_a_copy_that_lost_its_permissions_is_made_again_once(
+    place: Place, monkeypatch: pytest.MonkeyPatch, folder: str, started: str
+) -> None:
+    with contextlib.ExitStack() as stack:
+        answers = stack.enter_context(place.desk())
+        answers._download()
+        ask(answers)
+        (place.base / "state/wiki.git" / folder).chmod(0)
+        if started == "started again":
+            stack.pop_all().close()
+            answers = stack.enter_context(place.desk())
+        copies = whole_copies(monkeypatch)
+        for _ in range(3):
+            answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert len(copies) == 1 and len(added(PAGE, place.page())) == 1
+        assert sorted(path.name for path in (place.base / "state").iterdir()) == ["answers.json", "lock", "wiki.git"]
+
+
 def test_a_problem_with_a_copy_that_can_be_read_does_not_download_it_again(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     with place.desk() as answers:
         ask(answers)
