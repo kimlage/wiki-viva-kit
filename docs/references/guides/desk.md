@@ -112,8 +112,9 @@ branch and the index of whoever works in the wiki are never touched.
 - A push may go in after its connection was lost. Its answer is looked for in the
   branch before it is sent again or forgotten. To undo one of those waits until the
   branch has it or goes on without it, for ten minutes at most, and the page says so.
-- What looks like a password, a code or a key is refused before it reaches the disk.
-  An ordinary sentence with one of these words and a number may be refused too.
+- What looks like a password, a code, a key or the number of a card is refused before it
+  reaches the disk. The code of an order, of a product or of a place is not one of them.
+  Another ordinary sentence with one of these words and a number may still be refused.
 - An answer can be taken back until an agent handles it, with one more commit. When it
   is too late, the page says so. That commit takes the line out of the page, but the
   text stays in the history of the repository, so never write there what nobody may see.

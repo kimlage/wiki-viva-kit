@@ -64,12 +64,20 @@ _STRONG = (
 _WEAK = r"(?<![^\W_])(?:c[óo]d(?:igos?|\.)?|codes?|chaves?|claves?|llaves?|keys?|secrets?|segredos?)(?![^\W_])"
 _ANY = rf"(?:{_STRONG}|{_WEAK})"
 _NUMBER = r"(?<!\w)(?<![$€£]\s)(?:\d{3}[ -]\d{3}|(?=\S*\d)\S{4,})"  # such as 482 913 or abc123, and not R$ 1200
-# The code of a card is a short number, so it counts only beside its own name.
-_CARD = (
-    r"(?<![^\W_])(?:cvv2?|cvc2?|c[óo]d(?:igo|\.)?\s+(?:de\s+)?(?:seguran[çc]a|seguridad)|security\s+code)(?![^\W_])"
-)
-_CARD_NUMBER = r"(?<!\w)(?<![$€£]\s)\d{3,4}(?![/:.,-]?\d)"
 _IS = r"(?:é|eh|es|is)"
+_OF = r"(?:d[aeo]s?|del|of)"
+# The code of a card is a short number, so it counts only beside its own name, and not when it is the number of a place,
+# such as in "the security code of the building 101".
+_PLACE = r"(?:pr[ée]dio|edif[íi]cio|building|blo(?:co|que)|torre|tower|casa|house|sala|room|ap(?:artamento|to)|apartment|andar|piso|floor)"
+_CARD_WORD = r"(?<!\w)(?:cart(?:[ãa]o|[õo]es)|cards?|tarjetas?|visa|mastercard|amex)(?!\w)"
+_CARD = (
+    r"(?<![^\W_])(?:cvv2?|cvc2|c[óo]d(?:igo|\.)?\s+(?:de\s+)?(?:seguran[çc]a|seguridad)|security\s+code)(?![^\W_])"
+    rf"(?!\s+{_OF}\s+(?:(?:the|la|el)\s+)?{_PLACE}\s+\d)"
+)
+_CARD_NUMBER = r"(?<!\w)(?<![$€£]\s)\d{3,4}(?![/:.,-]?\d)(?!\s+(?:reais|euros?|d[óo]lares|dollars|pesos)\b)"
+# CVC is also a travel agency, which in Portuguese and Spanish is "a CVC", and never "o CVC".
+_CVC = r"(?<![^\W_])cvc(?![^\W_])"
+_THE_CVC = rf"(?<!\b[aà]\s)(?<!\b[dnl]a\s)(?<!\bpela\s){_CVC}"
 _WAS = rf"(?:{_IS}|e|era|foi|ficou|fica|fue|was)"
 _WHOSE = r"(?:\.(?=\w)|:(?=//)|[^\n.;:=]){0,40}"  # what it opens, such as an address, in the same sentence
 # Up to three words, such as "nova do wifi". A word of place or time says that the number is about something else.
@@ -98,6 +106,11 @@ def _near(word: str, number: str) -> tuple[str, ...]:
 
 _SECRET_RES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     *_near(_ANY, _NUMBER), *_near(_CARD, _CARD_NUMBER),
+    # Without a word for the card, a CVC counts only right beside its number.
+    rf"{_CVC}\s*[:=]\s*(?P<value>{_CARD_NUMBER})",
+    rf"{_THE_CVC}\s+{_IS}\s+(?P<value>{_CARD_NUMBER})",
+    rf"{_CVC}(?:\s+{_IS})?\s+(?P<value>{_CARD_NUMBER})[.!]?\s*(?:$|\n)",
+    rf"(?P<value>{_CARD_NUMBER})(?:\s+{_IS}\s+(?:o|el|the|my|meu|mi)\s+|\s*\((?:o\s+)?){_CVC}",
     rf"{_STRONG}{_WHOSE}[:=]\s*(?!//)(?!{_UNKNOWN})(?P<value>\S{{3,}})",
     rf"{_STRONG}(?:\s+\S+){{0,4}}?\s+{_IS}\s+(?P<value>\S{{3,}}?)(?:[.,;!]?\s*(?:$|\n)|[.,;!]\s|\s+(?:e|y|and)\s)",
     r"[?&#;](?:[\w-]*[_-])?(?:token|code|key|apikey|otp|pin|password|passwd|senha|secret|auth|signature)=(?P<value>[^&\s#]+)",
@@ -110,20 +123,57 @@ _DATE_OR_PRICE_RE = re.compile(
 )
 
 
+# The code of an order, of a product or of a place opens nothing.
+_PUBLIC = (
+    r"(?:pedidos?|barras|produtos?|productos?|ite(?:m|ns)|rastre(?:io|o|amento)|seguimiento|posta(?:l|is)"
+    r"|orders?|products?|tracking|zip|bar)"
+)
+_PUBLIC_RE = re.compile(
+    rf"(?<!\w)(?:(?:c[óo]d(?:igos?|\.)?|codes?)(?=\s+(?:{_OF}\s+)?(?:(?:the|la|el|my|mi|meu)\s+)?{_PUBLIC}(?!\w))"
+    rf"|{_PUBLIC}\s+codes?(?!\w))", re.IGNORECASE,
+)
+# "Cód. 4521 já foi pago" says which one it is, unless the same line says that it came, or that it lets somebody in.
+_WHICH_ONE_RE = re.compile(r"(?<!\w)c[óo]d\.?(?=\s+\d{4,5}\s+[^\W\d])", re.IGNORECASE)
+_CAME_RE = re.compile(
+    r"sms|whats|verific|autentic|confirm|acc?es|login|senha|cheg|receb|recib|lleg|mand|envi|came|got|arriv|receiv|sent", re.IGNORECASE,
+)
+_CARD_CVC_RE = re.compile(rf"{_THE_CVC}|{_CVC}(?=\s+{_OF}\s+(?:\S+\s+){{0,2}}{_CARD_WORD})", re.IGNORECASE)
+_CARD_WORD_RE = re.compile(_CARD_WORD, re.IGNORECASE)
+# Four groups of four, or the ones of American Express, and not a part of a longer number.
+_LONG_NUMBER_RE = re.compile(
+    r"(?<!\d)(?<!\d{4}[\s.-]\d{4}[\s.-])(?:(?:2[2-7]|[3-6]\d)\d\d(?:[\s.-]?\d{4}){3}|3[47]\d\d[\s.-]?\d{6}[\s.-]?\d{5})"
+    r"(?!\d)(?!(?:[\s.-]\d{4}){2})"
+)
+
+
+def _meant(text: str) -> str:
+    """The same text, where a code that everybody may know is an item, and the CVC of a card has its other name."""
+    lines = _PUBLIC_RE.sub("item", text).split("\n")
+    text = "\n".join(line if _CAME_RE.search(line) else _WHICH_ONE_RE.sub("item", line) for line in lines)
+    return re.sub(r"[^.;!?\n]+", lambda part: _CARD_CVC_RE.sub("cvv", part[0]) if _CARD_WORD_RE.search(part[0]) else part[0], text)
+
+
+def _is_card(number: str) -> bool:
+    """Whether the last digit is the one that the others ask for, as in the number of every card."""
+    digits = [int(digit) for digit in reversed(number) if digit.isdigit()]
+    return sum(digits[::2] + [sum(divmod(2 * digit, 10)) for digit in digits[1::2]]) % 10 == 0
+
+
 def looks_secret(text: str, asked: str = "") -> bool:
-    """Whether the words of the owner seem to have a password, a code or a key.
+    """Whether the words of the owner seem to have a password, a code, a key or the number of a card.
 
     They go to a repository, so this is stricter than the audit, and only here:
     a sentence that is refused can be written in another way. A number alone says
     nothing, unless it answers a question about a code.
     """
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
+    if scan_secrets(text) or any(_is_card(found[0]) for found in _LONG_NUMBER_RE.finditer(text)):
+        return True
+    text, asked = _meant(text), _meant(asked)
     for word, number in ((_ANY, _NUMBER), (_CARD, _CARD_NUMBER)):
         if re.fullmatch(number, text) and re.search(word, asked, re.IGNORECASE):
             return not _DATE_OR_PRICE_RE.fullmatch(text)
-    return bool(scan_secrets(text)) or any(
-        not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text)
-    )
+    return any(not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text))
 
 
 # --- one answer ---------------------------------------------------------------
