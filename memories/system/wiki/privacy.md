@@ -165,12 +165,12 @@ secrets axis stays on and blocking always.
 Two doors reinforce the PII axis when exposing something:
 
 - **`--public-export`**: running
-  [scripts/wiki_audit.py](../../../scripts/wiki_audit.py) with this flag is a
+  [scripts/wiki_check.py](../../../scripts/wiki_check.py) with this flag is a
   pre-publication rehearsal — it treats PII as an error on **every** page, useful before generating a package
   for outside the repo.
 
 ```sh
-python3 scripts/wiki_audit.py --check --public-export
+python3 scripts/wiki_check.py --public-export
 ```
 
 - **`public_candidate`**: the function `audit_public_candidates` scans **all** the pages

@@ -14,12 +14,14 @@ from urllib.parse import unquote, urlsplit
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict, deque
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Container, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
+
+from markdown_it.token import Token
 
 from wiki_core.config import WikiConfig
 from wiki_core.detectors import contains_secret_structure
@@ -124,42 +126,71 @@ def _body_links(body: str) -> _BodyLinks:
     return cache.bodies[key]
 
 
+def _navigation_items(tokens: Sequence[Token]) -> Iterator[tuple[Token, Token]]:
+    """Each item with a single paragraph in the lists of a navigation section, and the text of that paragraph.
+
+    A nested heading cannot change the enclosing section.
+    """
+    section = ""
+    top_list = None
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open" and token.level == 0:
+            section = _section_title(tokens[index + 1])
+        if token.level == 0 and token.type in {"bullet_list_open", "ordered_list_open"}:
+            top_list = token.type
+        if token.level == 0 and token.type in {"bullet_list_close", "ordered_list_close"}:
+            top_list = None
+        if (token.type == "list_item_open" and token.level == 1
+                and top_list == "bullet_list_open" and section in NAVIGATION_HEADINGS
+                and [part.type for part in tokens[index + 1:index + 5]]
+                == ["paragraph_open", "inline", "paragraph_close", "list_item_close"]):
+            yield token, tokens[index + 2]
+
+
+def _section_title(heading: Token) -> str:
+    return heading.content.strip().casefold()
+
+
 def _parse_body_links(body: str) -> _BodyLinks:
     """Exclude only complete, positively parsed navigation list items.
 
     Keep the existing conservative link inventory (including uncertain syntax)
     and use CommonMark block/inline structure solely to prove navigation. A
-    nested heading cannot change the enclosing section, and a factual occurrence
-    elsewhere in the same page is never suppressed by matching endpoints.
+    factual occurrence elsewhere in the same page is never suppressed by
+    matching endpoints.
+
+    The parser is most of the cost of an impact report, so it reads only what
+    the answer needs: nothing in a body without a link, and otherwise the
+    blocks, plus the text of those that may hold a navigation item with a link,
+    a reference to a definition or the role of a link.
     """
-    tokens, authored_roles = parse_role_markdown(body)
+    matches = list(MARKDOWN_LINK_RE.finditer(body))
+    if not matches and "]:" not in body:  # Neither a link nor a definition that a reference could use.
+        return (), ()
+    line_ends = [match.start() for match in re.finditer("\n", body)]
+    lines = [bisect_left(line_ends, match.start()) for match in matches]
+
+    def with_links(tokens: list[Token], definitions: dict) -> Iterator[Token]:
+        for item, text in _navigation_items(tokens):
+            first = bisect_left(lines, item.map[0])
+            if first < len(lines) and lines[first] < item.map[1]:
+                yield text
+        if definitions:
+            yield from (token for token in tokens if token.type == "inline" and "[" in token.content)
+
+    tokens, authored_roles = parse_role_markdown(body, choose=with_links)
     section_starts: list[int] = []
     section_titles: list[str] = []
-    navigation_lines: dict[int, list[str | None]] = defaultdict(list)
-    section = ""
-    top_list = None
     for index, token in enumerate(tokens):
         if token.type == "heading_open" and token.level == 0:
-            section = tokens[index + 1].content.strip().casefold()
             section_starts.append(token.map[0])
-            section_titles.append(section)
-        if token.level == 0 and token.type in {"bullet_list_open", "ordered_list_open"}:
-            top_list = token.type
-        if token.level == 0 and token.type in {"bullet_list_close", "ordered_list_close"}:
-            top_list = None
-        if not (token.type == "list_item_open" and token.level == 1
-                and top_list == "bullet_list_open" and section in NAVIGATION_HEADINGS):
-            continue
-        end = index + 1
-        while not (tokens[end].type == "list_item_close" and tokens[end].level == 1):
-            end += 1
-        item = tokens[index + 1:end]
-        if [part.type for part in item] != ["paragraph_open", "inline", "paragraph_close"]:
-            continue
+            section_titles.append(_section_title(tokens[index + 1]))
+    navigation_lines: dict[int, list[str | None]] = defaultdict(list)
+    for item, text in _navigation_items(tokens):
         depth = 0
         links = 0
         link_only = True
-        children = item[1].children or []
+        children = text.children or []
         # Existing MOC conventions also declare structural navigation in the
         # body. This is an exact relation label, not arbitrary text before ':';
         # Evidence/Source/Responsibility labels do not receive this treatment.
@@ -179,17 +210,15 @@ def _parse_body_links(body: str) -> _BodyLinks:
             elif child.type != "text" or re.sub(r"[\s,;.·|/()—–-]", "", child.content):
                 link_only = False
         if link_only and links and depth == 0:
-            for line in range(*token.map):
+            for line in range(*item.map):
                 navigation_lines[line].append(children[0].content.strip() if explicit_moc else None)
 
     def section_at(line: int) -> str:
         index = bisect_right(section_starts, line)
         return section_titles[index - 1] if index else ""
 
-    line_ends = [match.start() for match in re.finditer("\n", body)]
     inline = []
-    for match in MARKDOWN_LINK_RE.finditer(body):
-        line = bisect_left(line_ends, match.start())
+    for match, line in zip(matches, lines):
         labels = navigation_lines.get(line, ())
         inline.append(_InlineLink(
             match.group(1), line, match.start(), section_at(line), bool(labels),
@@ -213,9 +242,12 @@ def _parse_body_links(body: str) -> _BodyLinks:
     return tuple(inline), tuple(references)
 
 
-def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[str]):
-    """Project the links of one body as edges of the page that contains it."""
+def _body_occurrences(root: Path, path: str, body: str, navigation_targets: set[str], *, role: str | None = None):
+    """Project the links of one body as edges of the page that contains it, or only those that declare ``role``."""
     inline, references = _body_links(body)
+    if role is not None:
+        inline, references = (tuple(link for link in links if link.role and link.role["role"] == role)
+                              for links in (inline, references))
     for link in inline:
         target = _path_from_link(root, path, link.href)
         if not target:
@@ -309,18 +341,29 @@ def _repository_file(root: Path, page: str, ref: str) -> bool:
         return False  # Not a name that a file could have.
 
 
-def missing_reference_messages(root: Path, config: WikiConfig) -> list[str]:
+# The fields that may name a page. Most of them also take a person, a code, an
+# address or a sentence, so by itself a value that is no page says nothing.
+PAGE_FIELDS = (*FRONTMATTER_REF_FIELDS, "config_ref")
+
+
+def missing_reference_messages(root: Path, config: WikiConfig,
+                               judged: Container[tuple[str, str, str]] = frozenset()) -> list[str]:
     """References of the current pages that lead nowhere.
 
     ``authored_graph`` accepts only pages as targets, and only a wiki with impact
     freshness builds it. This answers for every wiki, so here a file or folder of
     the repository, an address and a path outside it also count as found, and so
     does a local cache, which Git does not carry.
+
+    A field that is not one of its relations is judged only where the value is
+    written as the path of a page of the memory. ``judged`` has what the caller
+    already read of those fields, as page, field and value.
     """
     pages = _authored_pages(root, config)
     _unique_by_id, by_path, _duplicates = _page_indexes(pages)
     _relations, problems = _expected_relations(pages, {page.page_id: page for page in pages}, by_path, {})
     caches = tuple(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root"))
+    memory = str(config.paths["memory_root"]).rstrip("/") + "/"
 
     def leads_nowhere(problem: InventoryProblem) -> bool:
         if problem.kind != "unresolved_relation":
@@ -329,7 +372,18 @@ def missing_reference_messages(root: Path, config: WikiConfig) -> list[str]:
         return not (ref.startswith(("/", *caches)) or "://" in ref
                     or _repository_file(root, "", ref) or _repository_file(root, problem.pages[0], ref))
 
-    return relation_problem_messages(root, pages, filter(leads_nowhere, problems))
+    said = {tuple(map(str, problem.detail)) for problem in problems if problem.kind == "unresolved_relation"}
+    named = (InventoryProblem("unresolved_relation", (page.path, field, ref), (page.path,))
+             for page in pages for field in PAGE_FIELDS for ref in list_values(page.values.get(field))
+             if _written_as_page(ref, memory))
+    others = [problem for problem in named if problem.detail not in said and problem.detail not in judged]
+    return relation_problem_messages(root, pages, filter(leads_nowhere, [*problems, *others]))
+
+
+def _written_as_page(ref: str, memory: str) -> bool:
+    """Whether a value has the form of the path of a page, and not of a sentence or a pattern."""
+    path = ref.partition("#")[0]
+    return path.startswith(memory) and path.endswith(".md") and not re.search(r"[\s<>{}\[\]*?|`,;]", path)
 
 
 def authored_relation_errors(root: Path, config: WikiConfig) -> list[str]:
@@ -641,6 +695,5 @@ def operational_consumption_edges(root: Path, path: str, values: dict, body: str
                   direction='directed', basis='frontmatter', path=path,
                   field='information_requirements', requirement=r)
              for r in information_requirements(values, resolve, resolve_normative=resolve_normative)]
-    edges.extend(edge for edge in _body_occurrences(root, path, body, set())
-                 if edge['type'] == 'operational_prerequisite')
+    edges.extend(_body_occurrences(root, path, body, set(), role='operational_prerequisite'))
     return edges

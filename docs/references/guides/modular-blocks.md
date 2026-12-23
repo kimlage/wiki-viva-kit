@@ -102,7 +102,7 @@ the map is a generated navigation view, not a new source of classification.
 Each generated link carries an occurrence-local navigation declaration, so it
 does not make the linked page's factual body a freshness dependency. Regenerate
 existing maps and check them in with these declarations.
-See [the synthetic person/company/project example](../examples/integral-context.md).
+See [the synthetic person/company/project example](https://github.com/kimlage/wiki-viva-kit/blob/main/docs/references/examples/integral-context.md).
 
 ## 4. Packages
 

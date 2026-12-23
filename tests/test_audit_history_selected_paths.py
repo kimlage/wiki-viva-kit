@@ -124,6 +124,18 @@ def test_nonmatching_grep_is_not_a_coverage_failure(synthetic_history):
     assert not audit._grep_selected_history(synthetic_history.base, r'NEVER_MATCH_SYNTHETIC_4321', paths)
 
 
+def test_a_long_selection_is_searched_with_few_processes_that_windows_can_start(synthetic_history, monkeypatch):
+    calls = record_git_greps(monkeypatch)
+    known = sorted(rel for rel in synthetic_history.contents if rel.startswith('memories/'))
+    absent = [f'memories/projects/{"long folder name/" * 3}absent-{number:04}.md' for number in range(1000)]
+    found = audit._grep_selected_history(synthetic_history.base, r'^page_id:', [*absent, *known])
+    assert found == set(known)
+    assert 1 < len(calls) < 10
+    assert all(len(subprocess.list2cmdline(call)) < 32_000 for call in calls)
+    assert [path for call in calls for path in call[call.index('--') + 1:]] == [
+        ':(literal)' + rel for rel in (*absent, *known)]
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='literal backslash is a separator on Windows')
 def test_git_path_with_literal_backslash_fails_before_grep(synthetic_history, monkeypatch):
     """A POSIX Git name must not change meaning as a Windows path separator."""

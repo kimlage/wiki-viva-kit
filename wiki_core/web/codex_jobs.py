@@ -21,6 +21,7 @@ commands. If Codex is not usable the job fails honestly with a reason.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import queue
 import subprocess
@@ -117,7 +118,7 @@ class JobRunner:
         self._on_change = on_change
         self.dir = WikiPaths(root, config).derived_root / "codex-jobs"
         self.briefs = BriefStore(root, config)
-        self._queue: "queue.Queue[str]" = queue.Queue()
+        self._queue: "queue.Queue[str | None]" = queue.Queue()  # None ends the worker
         self._lock = threading.Lock()
         self._procs: dict[str, subprocess.Popen] = {}
         self._source_review_authorities: dict[str, Any] = {}
@@ -144,9 +145,21 @@ class JobRunner:
         self._worker = threading.Thread(target=self._drain, daemon=True)
         self._worker.start()
 
+    def stop(self, timeout: float = 5) -> None:
+        """End the worker of a server that closed; the jobs that wait do not begin.
+
+        A job that is running keeps it alive until the job or the process ends.
+        """
+        if self._worker is None:
+            return
+        with contextlib.suppress(queue.Empty):
+            while True:
+                self._queue.get_nowait()
+        self._queue.put(None)
+        self._worker.join(timeout)
+
     def _drain(self) -> None:
-        while True:
-            job_id = self._queue.get()
+        while (job_id := self._queue.get()) is not None:
             try:
                 self.run_job(job_id)
             except Exception as exc:  # noqa: BLE001 - a job never crashes the worker

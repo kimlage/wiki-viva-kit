@@ -35,7 +35,7 @@ def repo(tmp_path):
 
 
 def commit(root, text):
-    (root / 'page.md').write_text(text)
+    (root / 'page.md').write_text(text, encoding='utf-8')
     git(root, 'add', 'page.md')
     git(root, 'commit', '-qm', 'change')
     return git(root, 'rev-parse', 'HEAD')

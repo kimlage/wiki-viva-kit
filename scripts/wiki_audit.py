@@ -427,10 +427,12 @@ def run_git(args: list[str]) -> str:
         return ""
 
 
-def changed_paths_for_audit(*, both_names: bool = False) -> set[str]:
+def changed_paths_for_audit(*, both_names: bool = False, strict: bool = False) -> set[str]:
     """Current diff against the likely PR base plus working tree changes.
 
-    Of a file that moved, Git tells only the new name, unless ``both_names``.
+    Of a file that moved, Git tells only the new name, unless ``both_names``. A
+    comparison that Git could not make has no paths, or stops the check with
+    ``strict``: nobody can say that such a change touches nothing.
     """
     diffs = [["--name-only"], ["--cached", "--name-only"]]
     for base in ("origin/main", "main"):
@@ -440,7 +442,16 @@ def changed_paths_for_audit(*, both_names: bool = False) -> set[str]:
     # Without -z, Git would quote a name with an accent and no check would find the page. Without
     # --relative, it would tell the paths of a wiki below the top of its repository from that top.
     options = ["-z", "--relative", "--no-renames"] if both_names else ["-z", "--relative"]
-    return {path for args in diffs for path in run_git(["diff", *options, *args]).split("\0") if path}
+    ask = _git_diff if strict else run_git
+    return {path for args in diffs for path in ask(["diff", *options, *args]).split("\0") if path}
+
+
+def _git_diff(args: list[str]) -> str:
+    """``run_git`` for a comparison whose failure is not an empty answer."""
+    result = subprocess.run(["git", *args], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    if result.returncode:
+        raise AuditPathBoundaryError("git diff could not read the audit base; it takes a copy with the whole history")
+    return result.stdout
 
 
 @functools.lru_cache(maxsize=1)
@@ -617,7 +628,8 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
         encoded_size = len(rel.encode('utf-8')) + len(':(literal)')
         if encoded_size > 6000:
             raise AuditPathBoundaryError(f'{rel}: the file name is too long to search in the audit base')
-        if len(batch) >= 32 or size + encoded_size > 6000:
+        # A command of Windows takes some 32,000 characters. Starting Git costs far more than what it searches.
+        if len(batch) >= 512 or size + encoded_size > 20_000:
             flush()
         batch.append(rel)
         size += encoded_size
@@ -1929,8 +1941,10 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
 def audit_relations(errors: list[str], config: WikiConfig) -> None:
     catalog = page_catalog(errors, config)
     page_ids = set(catalog)
+    judged: set[tuple[str, str, str]] = set()
 
     def report_missing(rel: str, key: str, target: str, said: str = "references missing page_id") -> None:
+        judged.add((rel, key, target))
         shown = f"references {SECRET_REFERENCE}" if contains_secret_structure(target) else f"{said} `{target}`"
         if f"{rel}: {key} {shown}" not in errors:
             errors.append(f"{rel}: {key} {shown}")
@@ -1981,8 +1995,9 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
                     )
 
     # The fields above are read in the folders of the ontology. The relations
-    # that any other page declares are held to the same rule.
-    errors.extend(message for message in missing_reference_messages(ROOT, config) if message not in errors)
+    # that any other page declares are held to the same rule, and in the rest of
+    # the fields the path of a page that does not exist.
+    errors.extend(message for message in missing_reference_messages(ROOT, config, judged) if message not in errors)
 
 
 # Retired pre-wiki layout of this project family. `docs/memories/` is the
@@ -2968,9 +2983,10 @@ def audit_log_changed(errors: list[str], config: WikiConfig) -> None:
     paths = wiki_paths(config)
     prefix = memory_prefix(config)
     log_rel = paths.rel(paths.log_page)
-    changed = changed_paths_for_audit()
+    # A page that left the memory is a change to tell, and a log that moved away tells nothing.
+    changed = changed_paths_for_audit(both_names=True, strict=True)
     memory_changes = {p for p in changed if p.startswith(prefix) and p != log_rel}
-    if memory_changes and log_rel not in changed:
+    if memory_changes and not (log_rel in changed and paths.log_page.is_file()):
         errors.append(f"{prefix.rstrip('/')} changed without updating {log_rel}")
 
 
@@ -2994,7 +3010,7 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
     for args in (["diff", "--name-only", "--relative", "--no-renames", "-z", f"{base}...HEAD"],
                  ["diff", "--name-only", "--relative", "--no-renames", "-z", "HEAD"],
                  ["ls-files", "--others", "--exclude-standard", "-z"]):
-        changed.update(run_git(args).split("\0"))
+        changed.update((_git_diff if args[0] == "diff" else run_git)(args).split("\0"))
     prefix = memory_prefix(config)
     changed = {rel for rel in changed if rel.startswith(prefix) and rel.endswith(".md")}
     if not changed:

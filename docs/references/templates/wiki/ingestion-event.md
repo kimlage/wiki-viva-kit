@@ -55,8 +55,8 @@ from `wiki.config.yaml`: `rg -l '^source_id:' <events-directory>`. Review each
 event's frontmatter for absent or empty `source_ref` and `source_refs`, then
 compare its identity with the source's actual records. This is a candidate list,
 not proof that the records match. Keep paths and identities inside the consumer.
-After the reviewed edits, run `python3 scripts/wiki_semantic_inventory.py --check` ([script](../../../../scripts/wiki_semantic_inventory.py))
-from the consumer root, followed by its normal gates.
+After the reviewed edits, run `python3 scripts/wiki_check.py` ([script](../../../../scripts/wiki_check.py))
+from the consumer root, followed by its other gates.
 
 # Event - title
 

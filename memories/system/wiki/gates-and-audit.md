@@ -43,19 +43,12 @@ here we document how it is verified.
 [wiki_check.py](../../../scripts/wiki_check.py) runs all of them in one go, for the
 daily use: it opens each page once and prints the page, the line, what is wrong and
 how to fix it. Its [guide](../../../docs/references/guides/wiki-check.md) says what it
-covers and what stays in the commands below, which still work.
+covers and what stays in the commands of the table, which still work with `--check`.
 
-Running the local gates (check mode, fails with code != 0):
+Running the local gates (fails with code != 0):
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_check_methodology_coverage.py --check
-python3 scripts/wiki_operation_compile.py --check
-python3 scripts/wiki_operational_pass.py --check
-python3 scripts/wiki_source_registry.py --check
-python3 scripts/wiki_input_stage.py --check
-python3 scripts/wiki_consolidate.py --check
-python3 scripts/wiki_quality_report.py --check
+python3 scripts/wiki_check.py
 ```
 
 The honesty gates at a glance — what each verifies and where it runs in CI:
@@ -82,7 +75,7 @@ The honesty gates at a glance — what each verifies and where it runs in CI:
 
 - `audit_page_headers`: the YAML header of every Markdown file can be read, except in source captures and tests. A header that cannot be read makes the page lose its identity and its relations. The error gives the line and the reason, never the text of the page. In the memory, `updated_at` may be at most one day ahead.
 - `audit_frontmatter`: for each primary page (the core of the method + one `index.md` hub per context declared in [wiki.config.yaml](../../../wiki.config.yaml)) and for every page under an ontology directory, it requires the mandatory frontmatter keys, valid `updated_at`/`stale_after_days`, and — on the ontology pages — the relation keys and a `page_type` allowed in that directory. Expired pages (`updated_at + stale_after_days < today`) become a stale-page warning.
-- `audit_relations`: builds the `page_id` catalog (flagging duplicates), validates that each relational reference (`owner`, `claims`, `decisions`, etc.) points to an existing `page_id` with the expected prefix, and that each versioned `evidence_refs` exists on disk — URLs, absolute paths and gitignored caches ([data/raw](../../../data/raw/), [data/derived](../../../data/derived/)) are tolerated. The relations that any other page of the memory declares follow the same rule, with or without impact freshness, so a wiki may see references that were already broken before this check read them. In a wiki with impact freshness, a relation must lead to a page of the memory; in the others, a file or folder of the repository, an address or a local cache is also accepted.
+- `audit_relations`: builds the `page_id` catalog (flagging duplicates), validates that each relational reference (`owner`, `claims`, `decisions`, etc.) points to an existing `page_id` with the expected prefix, and that each versioned `evidence_refs` exists on disk — URLs, absolute paths and gitignored caches ([data/raw](../../../data/raw/), [data/derived](../../../data/derived/)) are tolerated. The relations that any other page of the memory declares follow the same rule, with or without impact freshness, so a wiki may see references that were already broken before this check read them. In any page, `config_ref` and the fields above that also take a person, a code or a sentence are only judged where the value is written as the path of a page of the memory. In a wiki with impact freshness, a relation must lead to a page of the memory; in the others, a file or folder of the repository, an address or a local cache is also accepted.
 - `audit_secrets`: absolute block. It runs the detectors of [wiki_core/detectors](../../../wiki_core/detectors/__init__.py) over every versioned text file (except fixtures and the detector itself) and fails any finding of category `secret` (AWS/Google credential, JWT, PEM, Slack, high entropy) anywhere.
 - `audit_pii`: the public boundary. PII (CPF/CNPJ, values, dates, counterparties) is WELCOME in a private page of this personal repo — silent, with no error or warning, because keeping that data is the very purpose of the operational memory. PII only becomes an error when it crosses the public boundary: a `public` or `public_candidate` page, or a pre-publication export (`--public-export`). The strict-by-PII-in-private mode is opt-in, turned on only when the owner sets `private_sensitive_allowed=false`.
 - `audit_clickable_local_links`: the core of the rule this page obeys. Over memory pages, wiki templates, [AGENTS.md](../../../AGENTS.md) and the PR template, it requires that every repo path be a clickable Markdown link whose target exists; it fails a local path in inline code (backtick), a path cited in a command without a link on the same line, and a loose path in prose. Fenced code blocks are exempt.
@@ -176,11 +169,11 @@ python3 scripts/wiki_quality_report.py --check
 
 Two modes of [wiki_audit.py](../../../scripts/wiki_audit.py) harden the auditing for specific situations:
 
-- `--public-export`: pre-publication mode. PII becomes an error on every Markdown page in the memory tree, not just the public ones — used before exporting any slice outside the private boundary.
+- `--public-export`, also in [wiki_check.py](../../../scripts/wiki_check.py): pre-publication mode. PII becomes an error on every Markdown page in the memory tree, not just the public ones — used before exporting any slice outside the private boundary.
 - `--strict-local`: real-environment mode. By default, links to gitignored derived/raw artifacts ([data/raw](../../../data/raw/), [data/derived](../../../data/derived/)) are tolerated, because a clean clone/CI does not have them. With `--strict-local`, those links must actually exist on disk — it catches a dangling derived reference in a real working environment.
 
 ```sh
-python3 scripts/wiki_audit.py --check --public-export
+python3 scripts/wiki_check.py --public-export
 python3 scripts/wiki_audit.py --check --strict-local
 ```
 

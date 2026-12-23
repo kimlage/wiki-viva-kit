@@ -40,9 +40,8 @@ Run the normal gates after a merge:
 
 ```sh
 BASE_SHA="<reviewed-base-commit-sha>"
-python3 scripts/wiki_audit.py --check
+python3 scripts/wiki_check.py
 python3 scripts/wiki_page_graph.py --check --impact --base "$BASE_SHA"
-python3 scripts/wiki_quality_report.py --check
 python3 scripts/wiki_pr_summary.py
 git diff --check
 ```

@@ -7,15 +7,20 @@ the new check have to refuse it.
 from __future__ import annotations
 
 import ast
+import contextlib
 import dataclasses
 import datetime as dt
 import io
 import json
+import multiprocessing
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -36,7 +41,7 @@ from scripts import (
     wiki_semantic_inventory,
     wiki_source_registry,
 )
-from wiki_core import check
+from wiki_core import check, check_apart
 from wiki_core.action_queue import DERIVED_POINTER
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, RULES, WHAT, explain
 from wiki_core.check_reasons import reason_in
@@ -389,6 +394,10 @@ MISTAKES = {
                       wiki.add("memories/garden/index.md", "- [Frost](../system/ingestion/events/frost.md)\n")),
         (*AUDIT, "wiki_ingestion_closure_report.py"), "events", "event_not_integrated",
         "memories/system/ingestion/events/frost.md"),
+    "an event that only has the code of its source": Mistake(
+        lambda wiki: wiki.swap("memories/system/ingestion/events/sowing.md", "source_refs:\n  - source-almanac\n", ""),
+        ("wiki_semantic_inventory.py",), "events", "event_no_source", "memories/system/ingestion/events/sowing.md",
+        "source_id:"),
     "an event without its quadrants": Mistake(
         lambda wiki: wiki.swap("memories/system/ingestion/events/sowing.md", "| Interior individual | Calm |",
                                "| Interior individual | |"),
@@ -463,6 +472,30 @@ def test_what_an_older_command_refuses_the_new_check_names(wiki, name):
     found = [(problem["check"], problem["code"], problem["path"], problem["line"]) for problem in report["errors"]]
     assert (mistake.check, mistake.code, mistake.path, line) in found, wiki.text
     assert not report["ok"]
+
+
+def _header(name: str, line: str) -> Callable[[Wiki], None]:
+    return lambda wiki: wiki.swap(name, "gate: github_pr\n", f"gate: github_pr\n{line}\n")
+
+
+@pytest.mark.parametrize("plant", [
+    _new_page("frost", _event(consolidated_into=["memories/garden/beds.md"])),
+    lambda wiki: wiki.swap("memories/system/ingestion/events/sowing.md", f"updated_at: {DAY}", "updated_at: today"),
+    lambda wiki: wiki.swap("memories/garden/actions/prune.md", "owner_ref: person-ana", "owner_ref: [person-ana]"),
+    _header(GARDEN + "beds.md", "moc_parent: [garden, index]"),
+    _header(GARDEN + "beds.md", "collection_refs: [beds]"),
+    _header(GARDEN + "beds.md", "previous_ref: paths\nprevious_refs: [water]"),
+    lambda wiki: (_header(GARDEN + "beds.md", "collection_refs: [paths]")(wiki),
+                  _header(GARDEN + "paths.md", "collection: {members: [beds]}")(wiki)),
+], ids=["an event in another folder", "an event without a date", "a list of owners", "two parents",
+        "a page in its own collection", "two fields for one relation", "a collection and its member"])
+def test_what_only_the_comparison_with_the_cockpit_says(wiki, plant):
+    """The guide names each one, so that nobody takes the new check for it."""
+    wiki.add("memories/system/log.md", TOLD)
+    plant(wiki)
+    git(wiki.path, "add", "-A")
+    assert wiki.old(wiki_semantic_inventory, "--check") == 1
+    assert {problem["check"] for problem in wiki.check()["errors"]} <= {"operation_page"}  # Only to write it again.
 
 
 def test_every_check_has_a_planted_mistake_and_every_check_of_the_audit_a_place():
@@ -723,6 +756,9 @@ def test_before_publishing_personal_data_is_a_problem_in_any_page(wiki):
     wiki.add("memories/garden/beds.md", f"\nThe number is {SYNTHETIC_CPF}\n")
     assert wiki.check()["errors"] == []
     assert [problem["check"] for problem in wiki.check("--public-export")["errors"]] == ["personal_data"]
+    wiki.add("memories/garden/paths.md", f"\nThe service uses {SYNTHETIC_TOKEN}\n")  # Never in a wiki, published or not.
+    assert [problem["check"] for problem in wiki.check()["errors"]] == ["secrets"]
+    assert [problem["check"] for problem in wiki.check("--public-export")["errors"]] == ["personal_data", "secrets"]
 
 
 # Only what changed -----------------------------------------------------------
@@ -1221,6 +1257,19 @@ def test_a_copy_without_the_history_is_not_a_change_that_touches_nothing(wiki, t
     assert copy.check(*filter(None, [option]))["complete"]
 
 
+def test_the_audit_stops_in_a_copy_that_has_the_main_branch_without_the_common_commit(wiki, tmp_path, monkeypatch, capsys):
+    """Without any main branch, as in the usual copy of a pull request, only the new check says what is missing."""
+    wiki.add(GARDEN + "beds.md", "\nOne more line.\n")
+    copy = _copy_without_history(wiki, tmp_path / "copy", monkeypatch)
+    for name in ("log_changed", "repeated_text"):
+        assert copy.old(audit, "--check", "--only", name) == 1
+        assert f"check {name} stopped: " in (told := capsys.readouterr().out) and "the whole history" in told
+    git(copy.path, "update-ref", "-d", "refs/remotes/origin/main")
+    for name in ("log_changed", "repeated_text"):
+        assert copy.old(audit, "--check", "--only", name) == 0
+    assert _stopped(copy.check()).keys() == set(COMPARED)
+
+
 def test_an_open_action_that_disappeared_is_not_hidden_by_a_copy_without_the_history(wiki, tmp_path, monkeypatch):
     MISTAKES["an open action that disappeared"].plant(wiki)
     wiki.add("memories/system/log.md", TOLD)
@@ -1253,6 +1302,51 @@ def test_the_log_is_compared_with_the_main_branch_that_was_downloaded(wiki, main
     assert wiki.check()["ok"]
 
 
+def test_a_page_that_leaves_the_memory_is_a_change_to_tell(wiki):
+    """Git only gave the new name of a page that moved, and the memory seemed untouched."""
+    wiki.setting("reachability_check", "false")
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [log]")
+    wiki.write("docs/readme.md", "Notes.\n")
+    wiki.commit()
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(wiki.path, "mv", GARDEN + "water.md", "docs/water.md")
+    wiki.commit()
+    assert [problem["code"] for problem in wiki.check()["errors"]] == ["log"]
+    assert wiki.old(audit, "--check", "--only", "log_changed") == 1
+    git(wiki.path, "mv", "memories/system/log.md", "docs/log.md")  # It tells nothing by leaving too.
+    assert wiki.old(audit, "--check", "--only", "log_changed") == 1
+
+
+@pytest.mark.parametrize("why", ["a damaged copy", "two branches that never met"])
+def test_a_comparison_that_git_could_not_make_is_not_a_change_that_touches_nothing(wiki, capsys, why):
+    """The log had nothing to tell, and with --changed no page was judged."""
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [log, repetition, fields]")
+    wiki.write(GARDEN + "new.md", "# Without a header\n")
+    wiki.commit()
+    if why == "a damaged copy":
+        lost = git(wiki.path, "rev-parse", "origin/main:memories/garden")
+        (wiki.path / ".git/objects" / lost[:2] / lost[2:]).unlink()
+    else:
+        git(wiki.path, "update-ref", "HEAD", git(wiki.path, "commit-tree", "HEAD^{tree}", "-m", "Without a parent"))
+    for name in ("log_changed", "repeated_text"):
+        assert wiki.old(audit, "--check", "--only", name) == 1
+        assert f"check {name} stopped: git diff could not read the audit base" in capsys.readouterr().out
+    for options in ((), ("--changed",)):
+        assert {"log", "repetition"} <= _stopped(wiki.check(*options)).keys()
+        assert not wiki.check(*options)["complete"]
+
+
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_what_a_page_says_does_not_command_the_terminal(wiki, language):
+    """The destination of a link is written by whoever wrote the page, and one could erase the line that names it."""
+    wiki.swap("wiki.config.yaml", "check:\n", f"language: {language}\ncheck:\n")
+    wiki.add(GARDEN + "beds.md", "\nSee [the plan](plan\x1b[2K\x1b[1A\u202e.md).\n")
+    [found] = [problem for problem in wiki.check()["errors"] if problem["code"] == "link_broken"]
+    assert "\x1b" in found["what"]  # Another tool receives what the page has.
+    [line] = [line for line in wiki.text.splitlines() if "plan" in line]
+    assert line.isprintable() and r"plan\x1b[2K\x1b[1A\u202e.md" in line
+
+
 def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
     """Answers what the copy has to run to compare the change."""
     fetch = "git fetch {}origin {}:refs/remotes/origin/main"
@@ -1262,6 +1356,12 @@ def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
         return fetch.format("--unshallow ", "main")
     if kind == "one branch":
         git(path.parent, "clone", "-q", "--single-branch", "-b", "wiki/change", source, str(path))
+        return fetch.format("", "main")
+    if kind.startswith("a folder that was on the change"):  # Git calls main what the folder had open.
+        git(path.parent, "clone", "-q", "--single-branch", source, str(path))
+        assert git(path, "symbolic-ref", "refs/remotes/origin/HEAD").endswith("/wiki/change")
+        if kind.endswith("without a branch"):
+            git(path, "switch", "-q", "--detach")
         return fetch.format("", "main")
     git(wiki.path, "branch", "-qm", "main", "master")
     git(wiki.path, "update-ref", "-d", "refs/remotes/origin/main")
@@ -1275,7 +1375,9 @@ def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
 
 
 @pytest.mark.parametrize("option", ["", "--changed"])
-@pytest.mark.parametrize("kind", ["the last commit", "one branch", "another name", "another name here"])
+@pytest.mark.parametrize("kind", ["the last commit", "one branch", "a folder that was on the change",
+                                  "a folder that was on the change, without a branch", "another name",
+                                  "another name here"])
 def test_a_copy_without_the_main_branch_is_not_a_change_that_touches_nothing(wiki, tmp_path, monkeypatch, kind, option):
     """It was the usual copy of an automated check, and an open action could disappear in it without a word."""
     MISTAKES["an open action that disappeared"].plant(wiki)
@@ -1371,3 +1473,297 @@ def test_the_audit_knows_no_file_of_a_wiki_after_the_run(wiki, command):
     assert len(remembered) > 5
     assert wiki.check()["ok"] if command == "the new check" else wiki.old(audit, "--check") == 0
     assert [function.__name__ for function in remembered if function.cache_info().currsize] == []
+
+
+def test_no_instruction_asks_for_the_older_commands_one_by_one():
+    """Whoever follows them ran each page through a dozen commands. The guide is the place that has them all."""
+    pages = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "AGENTS.md", ".github/pull_request_template.md")]
+    for folder in (".skills", "docs/references/guides", "docs/references/templates", "memories/system"):
+        pages.extend(sorted((ROOT / folder).rglob("*.md")))
+    pages.remove(ROOT / "docs/references/guides/wiki-check.md")
+    older = re.compile(rf"(?:python3? |`)(?:scripts/)?({'|'.join(map(re.escape, OLD_COMMANDS))})\b[^\n`]*--check\b")
+    asked = {str(path.relative_to(ROOT)): len(set(older.findall(block))) for path in pages
+             for block in re.findall(r"```sh\n(.*?)```|((?:^- \[ \] .*\n)+)", path.read_text(encoding="utf-8"), re.S | re.M)
+             for block in block if len(set(older.findall(block))) > 2}
+    assert asked == {}
+
+
+PAGE_FIELDS = ("decisions", "actions", "roles", "responsibilities", "evidence_refs", "related_holons", "owner",
+               "claims", "config_ref")
+
+
+@pytest.mark.parametrize("field", PAGE_FIELDS)
+def test_a_field_with_the_path_of_a_page_that_does_not_exist(wiki, field):
+    """These fields passed in silence in any page outside the folders of the ontology."""
+    wiki.swap(GARDEN + "beds.md", "context: garden", f"context: garden\n{field}: memories/garden/pond.md")
+    wiki.commit()
+    [found] = [item for item in wiki.check()["errors"] if item["check"] == "references"]
+    assert (found["path"], found["code"]) == (GARDEN + "beds.md", "reference_missing")
+    assert field in wiki.read(found["path"]).splitlines()[found["line"] - 1]
+    assert found["detail"] == f"{GARDEN}beds.md: {field} references missing page `memories/garden/pond.md`"
+
+
+@pytest.mark.parametrize("value", [
+    "Ana and Bruno decide together", "decision-not-written-yet", "https://example.invalid/memories/pond.md",
+    "memories/garden/water.md", "memories/garden/water.md#first", "../garden/water.md", "memories/garden/",
+    "other-wiki/memories/pond.md", "docs/pond.md", "memories/<name>.md", "memories/garden/*.md", "GH-12",
+    "memories/garden/pond.md in the older wiki", "/srv/memories/pond.md", "memories/garden/bed-?.md",
+    "memories/garden/bed-[0-9].md", "memories/garden/pond.md,memories/garden/lake.md",
+    "memories/garden/pond.md;memories/garden/lake.md",
+])
+def test_the_same_fields_also_take_a_person_a_code_an_address_or_a_sentence(wiki, value):
+    fields = "\n".join(f'{name}: "{value}"' for name in PAGE_FIELDS)
+    wiki.swap(GARDEN + "beds.md", "context: garden", f"context: garden\n{fields}")
+    wiki.commit()
+    assert [item for item in wiki.check()["errors"] if item["check"] == "references"] == []
+
+
+def test_a_page_of_the_ontology_names_a_missing_page_once(wiki):
+    """There the audit already reads those fields, as identities of pages."""
+    missing = "memories/claims/pond.md"
+    wiki.write("memories/claims/reed.md", page("claim-reed", "claim", **{**RELATIONS, "claims": [missing],
+                                                                        "evidence_refs": [missing]}))
+    wiki.commit()
+    found = [item["what"] for item in wiki.check()["errors"] if missing in item["detail"]]
+    assert len(found) == 2, wiki.text
+
+
+# In a large wiki --------------------------------------------------------------
+
+BUSY = 120  # Seconds that no test gets to, unless something is wrong or the computer has too much to do.
+
+
+@pytest.fixture
+def large(monkeypatch) -> list[check_apart.Apart | None]:
+    """Any wiki is a large one, for a computer with enough processors. The copies of the process that were made."""
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("this system does not copy a process")
+    others = [thread for thread in threading.enumerate() if thread is not threading.main_thread()]
+    if others:
+        pytest.fail(f"an earlier test of this process left threads, and a process with them is not copied: {others}")
+    monkeypatch.setattr(check, "LARGE_WIKI", 1)
+    monkeypatch.setattr(check_apart, "processors", lambda: 3)
+    made: list[check_apart.Apart | None] = []
+    start = check_apart.start
+    monkeypatch.setattr(check_apart, "start", lambda work: made.append(start(work)) or made[-1])
+    return made
+
+
+def _answer(wiki: Wiki, *args: str) -> tuple[dict, str]:
+    """Everything that the check says, except how long it took."""
+    report = wiki.check(*args)
+    for timed in (report, *report["checks"]):
+        timed.pop("seconds")
+    return report, re.sub(r"\d+\.\d(?= s\b)", "?", wiki.text)
+
+
+def _one_after_the_other(wiki: Wiki, *args: str) -> tuple[dict, str]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(check, "LARGE_WIKI", 10**9)
+        return _answer(wiki, *args)
+
+
+def _ask_for_every_check(wiki: Wiki) -> None:
+    """In the main branch, so that the rules are not part of the change."""
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [wiki, kit, impact]")
+    wiki.commit()
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+
+def _plant_several(wiki: Wiki) -> set[str]:
+    _ask_for_every_check(wiki)
+    names = ("a key in a page", "personal data in a public page", "a link that leads nowhere", "a page that nobody links",
+             "a source that does not exist", "a source state changed by hand", "a page with nothing in it",
+             "the input stage edited by hand", "a command that nobody documented")
+    for name in names:
+        MISTAKES[name].plant(wiki)
+    git(wiki.path, "add", "-A")
+    return {MISTAKES[name].check for name in names}
+
+
+@pytest.mark.parametrize("option", [(), ("--changed",), ("--public-export",)])
+def test_the_copies_of_a_large_wiki_answer_what_one_process_does(wiki, large, option):
+    planted = _plant_several(wiki)
+    alone = _one_after_the_other(wiki, *option)
+    assert large == []
+    assert _answer(wiki, *option) == alone
+    assert len(large) == 2 and None not in large
+    assert {problem["check"] for problem in alone[0]["errors"]} >= planted
+    assert multiprocessing.active_children() == []
+
+
+def test_no_page_is_read_again_by_a_copy(wiki, large, monkeypatch, tmp_path):
+    seen, real = tmp_path / "opened", io.open
+
+    def counted(file: object, *args: object, **more: object) -> object:
+        with real(seen, "a", encoding="utf-8") as told:
+            told.write(f"{file}\n")
+        return real(file, *args, **more)
+
+    monkeypatch.setattr(io, "open", counted)
+    assert wiki.check()["ok"] and len(large) == 1
+    pages = [name for name in seen.read_text(encoding="utf-8").splitlines() if name.startswith(f"{wiki.path}/memories/")]
+    assert len(pages) == len(set(pages)) == len(list((wiki.path / "memories").rglob("*.md")))
+
+
+def test_a_copy_that_ends_before_the_end_leaves_its_checks_to_be_done_here(wiki, large, monkeypatch):
+    planted, this_process, links = _plant_several(wiki), os.getpid(), audit.audit_clickable_local_links
+
+    def killed(*args: object) -> None:
+        if os.getpid() != this_process:
+            os.kill(os.getpid(), signal.SIGKILL)
+        links(*args)
+
+    alone = _one_after_the_other(wiki)
+    monkeypatch.setattr(audit, "audit_clickable_local_links", killed)
+    assert _answer(wiki) == alone
+    assert len(large) == 2 and "links" in planted
+
+
+def _no_process(*_args: object, **_more: object) -> None:
+    raise BlockingIOError("synthetic limit of processes")
+
+
+@pytest.mark.parametrize("obstacle", ["no way to copy", "no more processes", "one processor", "other threads",
+                                      "a partial clone"])
+def test_a_large_wiki_is_checked_where_a_process_cannot_be_copied(wiki, large, monkeypatch, obstacle):
+    _plant_several(wiki)
+    if obstacle == "a partial clone":  # A check that needs what the clone left out stops the ones after it.
+        git(wiki.path, "config", "remote.origin.url", "https://example.invalid/garden.git")
+        git(wiki.path, "config", "remote.origin.promisor", "true")
+    alone = _one_after_the_other(wiki)
+    if obstacle == "no way to copy":
+        monkeypatch.setattr(multiprocessing, "get_all_start_methods", lambda: ["spawn"])
+    elif obstacle == "no more processes":
+        monkeypatch.setattr(os, "fork", _no_process)
+    elif obstacle == "one processor":
+        monkeypatch.setattr(check_apart, "processors", lambda: 1)
+    elif obstacle == "other threads":
+        monkeypatch.setattr(check_apart.threading, "active_count", lambda: 2)
+    assert _answer(wiki) == alone
+    assert [work for work in large if work is not None] == []
+
+
+def test_what_a_copy_says_to_the_error_output_arrives(wiki, large, monkeypatch, capsys):
+    def broken(*_args: object, **_more: object) -> None:
+        raise RuntimeError("the synthetic scanner broke")
+
+    monkeypatch.setattr(audit, "audit_clickable_local_links", broken)
+    report = wiki.check()
+    assert [row["name"] for row in report["checks"] if row["state"] != "done"] == ["links"]
+    assert "synthetic scanner broke" in capsys.readouterr().err and len(large) == 1
+
+
+def test_the_copies_end_when_the_check_is_interrupted(wiki, large, monkeypatch, tmp_path):
+    def slow(*_args: object, **_more: object) -> None:
+        try:
+            (tmp_path / "begun").touch()
+            time.sleep(BUSY)
+        except KeyboardInterrupt:
+            (tmp_path / "removed").touch()
+            raise
+
+    def interrupted(*_args: object, **_more: object) -> None:
+        assert len(large) == 1 and None not in large  # Without a copy, nobody would begin.
+        limit = time.monotonic() + BUSY
+        while not (tmp_path / "begun").exists() and time.monotonic() < limit:
+            time.sleep(0.01)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(check_apart, "PATIENCE", BUSY)
+    monkeypatch.setattr(audit, "audit_clickable_local_links", slow)
+    monkeypatch.setattr(audit, "audit_frontmatter", interrupted)
+    # A command that a script leaves in the background ignores Ctrl-C, and so would the copies of these tests.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            wiki.check()
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert multiprocessing.active_children() == [] and (tmp_path / "removed").is_file()
+
+
+def test_a_copy_that_does_not_end_when_asked_is_killed(large, monkeypatch):
+    monkeypatch.setattr(check_apart, "PATIENCE", 0.1)
+    asked = (signal.SIGINT, signal.SIGTERM)
+    before = [signal.signal(number, signal.SIG_IGN) for number in asked]
+    try:  # A copy is born with what this process ignores. One that is suspended does not hear either.
+        copy = check_apart.start(lambda: time.sleep(BUSY))
+    finally:
+        for number, handler in zip(asked, before):
+            signal.signal(number, handler)
+    copy.stop()
+    assert multiprocessing.active_children() == []
+
+
+ABANDONED = """
+import multiprocessing.connection, os, time
+from wiki_core import check_apart
+
+this, letters = os.getpid(), "x" * 1_000_000  # More than a pipe holds without a reader.
+
+def first_work():
+    while os.getppid() == this:
+        time.sleep(0.01)
+    return letters
+
+def second_work():
+    multiprocessing.connection.wait([first._process.sentinel])
+    return letters
+
+first = check_apart.start(first_work)
+second = check_apart.start(second_work)
+print(first._process.pid, second._process.pid, flush=True)
+time.sleep(600)
+"""
+
+
+def test_no_copy_is_left_when_only_the_first_process_ends(large):
+    """Killed alone, as by ``subprocess.run`` with a limit of time."""
+    with subprocess.Popen([sys.executable, "-c", ABANDONED], cwd=ROOT, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as first:
+        copies = [int(pid) for pid in first.stdout.readline().split()]
+        first.kill()
+        try:  # Each copy has the two outputs open, and they only end with the last one.
+            assert first.communicate(timeout=BUSY) == ("", "")
+        except subprocess.TimeoutExpired:
+            for pid in copies:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            pytest.fail("a copy was left waiting for someone to read its answer")
+    assert len(copies) == 2
+
+
+ALONE = """
+import sys
+from pathlib import Path
+import scripts.wiki_audit as audit
+from wiki_core import check, check_apart
+
+audit.ROOT, check.LARGE_WIKI, check_apart.processors = Path(sys.argv[1]), 1, lambda: 3
+made, start = [], check_apart.start
+check_apart.start = lambda work: made.append(start(work)) or made[-1]
+assert check.run_check(audit).complete
+assert len(made) == 2 and None not in made
+"""
+
+
+def test_the_process_that_is_copied_has_no_other_thread(wiki, large):
+    """From 3.12 on, Python counts the threads of the system at each copy, with the ones of a library, and warns."""
+    _ask_for_every_check(wiki)
+    result = subprocess.run([sys.executable, "-W", "always", "-c", ALONE, str(wiki.path)], cwd=ROOT, text=True,
+                            capture_output=True, timeout=BUSY)
+    assert result.returncode == 0, result.stderr
+    assert "multi-threaded" not in result.stderr
+
+
+def test_a_small_wiki_needs_no_copy(wiki, large, monkeypatch):
+    monkeypatch.setattr(check, "LARGE_WIKI", len(list((wiki.path / "memories").rglob("*.md"))) + 1)
+    assert wiki.check()["ok"] and large == []
+
+
+def test_the_groups_that_run_beside_the_others_have_known_checks():
+    names = [name for group in check.APART for name in group]
+    assert len(names) == len(set(names)) and set(names) < CHECKS.keys()
+    guide = (ROOT / "docs/references/guides/wiki-check.md").read_text(encoding="utf-8")
+    assert f"In a wiki with {check.LARGE_WIKI} pages or more" in guide

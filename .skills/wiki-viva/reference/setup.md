@@ -163,14 +163,12 @@ alone does not establish consumer adoption or runtime delivery.
 ## 6. Verify the gates are green
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_check_methodology_coverage.py --check
-python3 scripts/wiki_operation_compile.py --check
-python3 scripts/wiki_input_stage.py --check
+python3 scripts/wiki_check.py
 python3 -m pytest tests/ -q      # the consumer's own suite (step 1)
 ```
 
-If `wiki_audit` complains about a missing core page, you renamed/omitted one of
-`audit.core_pages` — create it or update the config. If methodology coverage
-fails, a required page/template is missing or empty. Green here means the repo is
-ready to operate — go to [operating.md](operating.md).
+If [wiki_check.py](../../../scripts/wiki_check.py) says that a core page is missing, you
+renamed/omitted one of `audit.core_pages` — create it or update the config. With
+`methodology` in `check.run`, a required page/template that is missing or empty is a
+problem too. Green here means the repo is ready to operate — go to
+[operating.md](operating.md).

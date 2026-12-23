@@ -177,7 +177,7 @@ flowchart TD
 
 - The open-source kit must stay free of private downstream facts and credentials.
 - Examples and fixtures use synthetic data only.
-- Run `wiki_audit.py --check --public-export` before publication-sensitive docs.
+- Run `wiki_check.py --public-export` before publication-sensitive docs.
 
 ## Open Questions and Blocked Sources
 

@@ -16,9 +16,7 @@ licensed under the same terms (see [LICENSE](LICENSE)).
 3. **Honesty gates must stay green** — before opening a PR, run:
    ```sh
    python -m pytest tests/ -q
-   python3 scripts/wiki_audit.py --check
-   python3 scripts/wiki_check_methodology_coverage.py --check
-   python3 scripts/wiki_operation_compile.py --check
+   python3 scripts/wiki_check.py --public-export
    ```
 4. **No personal data** — this branch carries zero personal context by design.
    Test data must be synthetic and neutral. Secrets are blocked everywhere by

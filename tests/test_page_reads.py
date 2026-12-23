@@ -61,12 +61,12 @@ def test_a_page_is_opened_once_in_a_run_and_every_time_outside(tmp_path: Path, m
             assert parse_frontmatter_flat(page) == {"title": "First"}
         page.write_text("changed during the run", encoding="utf-8")
         assert [finding.kind for finding in scan_file(page)] == ["cpf"]
-        assert (names.count("page.md"), pages_read()) == (1, 1)
+        assert (names.count("page.md"), pages_read()) == (1, {str(page)})
         read_page_text(data)
         read_page_text(data)
         assert names.count("data.json") == 2  # only pages are remembered
     assert read_page_text(page) == "changed during the run"
-    assert pages_read() == 0
+    assert pages_read() == set()
 
 
 def test_a_missing_page_is_looked_for_again(tmp_path: Path) -> None:

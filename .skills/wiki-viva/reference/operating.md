@@ -115,31 +115,25 @@ Never hand-edit the cockpit — recompile it from real Git/memory state:
 
 ```sh
 python3 scripts/wiki_operation_compile.py --write    # regenerate the cockpit page
-python3 scripts/wiki_operation_compile.py --check    # CI: fails if semantically stale
 python3 scripts/wiki_input_stage.py --write          # regenerate root/channel/source stage
-python3 scripts/wiki_input_stage.py --check          # CI: fails if stale
 python3 scripts/wiki_operational_pass.py --write     # regenerate source/action/context pass
-python3 scripts/wiki_operational_pass.py --check     # CI: fails if stale
+python3 scripts/wiki_check.py                        # fails if one of them is not the current one
 ```
 
 ## 7. Run the gates and open the PR
 
-The commands below are a menu, not a requirement to run every compiler for
-every change. Apply the repository's mandatory gates and select additional
-checks for the affected behavior and generated outputs. Before running a
-command, qualify its complete read scope under the applicable authority. A
-required gate whose reads cannot be authorized remains blocked; omitting it is
-not a pass and a candidate policy cannot authorize its own review.
+One command runs the checks that the repository lists in `check.run`, and its
+[guide](../../../docs/references/guides/wiki-check.md) says what each one covers. Apply
+the repository's mandatory gates and select additional checks for the affected
+behavior and generated outputs. Before running a command, qualify its complete read
+scope under the applicable authority. A required gate whose reads cannot be authorized
+remains blocked; omitting it is not a pass and a candidate policy cannot authorize its
+own review.
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_consolidate.py --check                  # shared-cache coverage only
-python3 scripts/wiki_quality_report.py --check               # quality/hierarchy thresholds
-python3 scripts/wiki_check_methodology_coverage.py --check   # when methodology files changed
-python3 scripts/wiki_operation_compile.py --check
-python3 scripts/wiki_input_stage.py --check
-python3 scripts/wiki_operational_pass.py --check
-python3 scripts/wiki_pr_summary.py                           # paste into the PR
+python3 scripts/wiki_check.py        # the page, the line, what is wrong and how to fix it
+python3 scripts/wiki_pr_summary.py   # paste into the PR
+git diff --check
 ```
 
 Canonical memory changes go on a `wiki/<theme>` branch; the PR review follows

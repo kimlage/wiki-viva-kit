@@ -44,7 +44,7 @@ related_pages:
 
 ## Validations
 
-- [ ] `python3 scripts/wiki_audit.py --check`  Links: [scripts/wiki_audit.py](../../../../scripts/wiki_audit.py).
+- [ ] `python3 scripts/wiki_check.py`  Links: [scripts/wiki_check.py](../../../../scripts/wiki_check.py).
 - [ ] `python3 scripts/wiki_new_ingest.py --source data/raw/example.pdf --context system --dry-run`  Links: [scripts/wiki_new_ingest.py](../../../../scripts/wiki_new_ingest.py).
 - [ ] `python3 scripts/wiki_pr_summary.py`  Links: [scripts/wiki_pr_summary.py](../../../../scripts/wiki_pr_summary.py).
 - [ ] `rg -n "docs/2026|docs/memories" AGENTS.md memories docs scripts .skills`  Links: [AGENTS.md](../../../../AGENTS.md), historical path: [docs/2026](../../../README.md).

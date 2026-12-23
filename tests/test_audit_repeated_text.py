@@ -210,6 +210,21 @@ def test_a_comment_that_nobody_sees_is_not_text(wiki):
     assert [error.split(" (")[0] for error in wiki.errors()] == ["memories/a/page.md:18: this paragraph is now in 3 pages"]
 
 
+@pytest.mark.parametrize("sign", ["`<!--`", "`` `<!-- ``", "`<!-- one\ntwo`"])
+def test_a_page_that_writes_about_comments_still_has_text(wiki, sign):
+    """The sign inside a code took what came after it, up to the end of the next comment."""
+    wiki.approve({})
+    after = f"A comment starts with {sign} there.\n\n{COPIED}\n\n<!-- a real one -->"
+    wiki.write(copies("a", "b", "c", body=after))
+    assert [error.split(" (")[0].split(": ", 1)[1] for error in wiki.errors()] == ["this paragraph is now in 3 pages"]
+
+
+def test_a_loose_backtick_does_not_uncover_a_comment(wiki):
+    wiki.approve({})
+    wiki.write(copies("a", "b", "c", body=f"One ` alone.\n\n<!--\n{COPIED}\n-->\n\nAnother ` alone."))
+    assert wiki.errors() == []
+
+
 def use_the_templates_of_the_kit(wiki, *types: str) -> None:
     names = [f"docs/references/templates/wiki/{name.replace('_', '-')}.md" for name in types]
     wiki.approve({name: (KIT / name).read_text(encoding="utf-8") for name in ("wiki.page-types.yaml", *names)})

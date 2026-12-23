@@ -39,7 +39,8 @@ atomic replacement and POSIX also fsyncs the parent directory.
 [check.py](check.py) runs the existing checks over the same material, each page
 opened once, and [check_messages.py](check_messages.py) turns their messages into the
 page, the line, what is wrong and how to fix it, in each language, with the reasons of
-[check_reasons.py](check_reasons.py). A rule stays in the module that already had it. See
+[check_reasons.py](check_reasons.py). In a large wiki, [check_apart.py](check_apart.py)
+runs some of them at the same time. A rule stays in the module that already had it. See
 the [guide](../docs/references/guides/wiki-check.md).
 
 [today.py](today.py) builds the read-only list of what waits for the owner from

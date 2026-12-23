@@ -446,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print("## Validation checklist")
     print()
-    print("- [ ] `python3 scripts/wiki_audit.py --check`")
+    print("- [ ] `python3 scripts/wiki_check.py`")
     print("- [ ] `git diff --check`")
     return 0
 

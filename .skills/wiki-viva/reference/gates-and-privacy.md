@@ -9,6 +9,10 @@ Consumers retain their own applicable gate and review policies.
 
 ## The honesty gates
 
+[wiki_check.py](../../../scripts/wiki_check.py) runs them in one command, from the list
+`check.run` of the repository, and its [guide](../../../docs/references/guides/wiki-check.md)
+gives the name of each one there. The commands below still work one by one:
+
 | Gate | What it verifies | Command |
 | --- | --- | --- |
 | Contract audit | Frontmatter, clickable local links, secrets blocked everywhere, PII at the public boundary, cockpit, ingestion events with quadrants, gate state, visibility promotion, LLM-pass gate, log update | [wiki_audit.py](../../../scripts/wiki_audit.py) `--check` |
@@ -22,8 +26,9 @@ Consumers retain their own applicable gate and review policies.
 
 Useful audit modes:
 
-- `--public-export --check` — pre-publication: PII becomes an error on **any**
-  page, not just public ones. Run this before exporting anything publicly.
+- `--public-export` — pre-publication: PII becomes an error on **any** page, not
+  just public ones. Run `wiki_check.py --public-export` before exporting anything
+  publicly. An ordinary change of a private wiki does not need it.
 - `--strict-local` — requires that links to gitignored derived/raw artifacts
   actually exist on disk.
 

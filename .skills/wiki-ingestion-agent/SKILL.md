@@ -54,12 +54,9 @@ description: Convert a new source into deterministic manifest, extracted text/ch
    quadrant placement relative to the page's active center (`subject_ref`,
    `subject_role`, `parent_projection` for nested roots/templates, and
    `projection_overrides` for exceptions) instead of flattening everything
-   against the wiki root; run
-   [scripts/wiki_consolidate.py](../../scripts/wiki_consolidate.py) `--check`,
-   [scripts/wiki_audit.py](../../scripts/wiki_audit.py) `--check` and
-   [scripts/wiki_quality_report.py](../../scripts/wiki_quality_report.py)
-   `--check` green within their coverage, and separately inspect the bound
-   protected request, results and event. These checks do not prove that the
+   against the wiki root; run [scripts/wiki_check.py](../../scripts/wiki_check.py)
+   green within its coverage, and separately inspect the bound
+   protected request, results and event. This check does not prove that the
    agent read or incorporated content. Apply the proposal to the approved
    version only through the repository's approval and PR policy.
 8. When the project requires a separate flat ingestion proposal, use its

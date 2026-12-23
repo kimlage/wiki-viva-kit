@@ -91,6 +91,6 @@ def read_page_text(path: Path, *, errors: str = "strict") -> str:
     return content.replace("\r\n", "\n").replace("\r", "\n") if "\r" in content else content
 
 
-def pages_read() -> int:
-    """How many pages the current run has opened."""
-    return len(_pages.get() or ())
+def pages_read() -> frozenset[str]:
+    """The pages that the current run has opened."""
+    return frozenset(_pages.get() or ())

@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable, Iterable
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline import html_inline, link
+from markdown_it.token import Token
 
 ROLES = frozenset({"navigation", "change_target", "factual_support", "operational_prerequisite",
                    "projection_state", "review_record", "historical_support", "projection"})
@@ -23,6 +25,11 @@ _PROJECTION_MARKER = re.compile(
 _SPAN = "_wiki_link_span"
 _ABSOLUTE_SPAN = "_wiki_body_link_span"
 _DECLARATION_PREFIX = re.compile(r"<!--\s*wiki-link-role\b")
+# How a declaration that qualifies starts, in one line of the source as in the text of its block.
+_DECLARATION = "<!-- wiki-link-role.v"
+
+# Which of the blocks with text the caller needs, given all the blocks and the link definitions of the text.
+InlineChoice = Callable[[list[Token], dict], Iterable[Token]]
 
 
 def _has_following_declaration(children, index):
@@ -80,17 +87,41 @@ def _tracked_html(state, silent):
     return accepted
 
 
-def parse_role_markdown(body: str):
+def _read_only(choose: InlineChoice):
+    """The rule of the parser that reads the text of the blocks, only for those that somebody needs."""
+    def inline(state) -> None:
+        wanted = {id(token) for token in choose(state.tokens, state.env.get("references") or {})}
+        for token in state.tokens:
+            if token.type != "inline":
+                continue
+            if token.children is None:
+                token.children = []
+            if id(token) in wanted or _DECLARATION in token.content:
+                state.md.inline.parse(token.content, state.md, state.env, token.children)
+    return inline
+
+
+def parse_role_markdown(body: str, *, choose: InlineChoice | None = None):
     """Return the usual CommonMark tokens plus positively verified spans.
 
     Map inline content only when it is a unique contiguous literal in its
     source block. Indentation/reflow ambiguity is deliberately conservative.
     Never use a destination or a line number to merge different occurrences.
+
+    Reading the text of every block is most of the work. A caller that needs
+    only some of them says which ones with ``choose``, and the others come
+    without children. The declarations are the same with it and without it.
     """
     parser = MarkdownIt("commonmark", {"store_labels": True})
     parser.inline.ruler.at("link", _tracked_link)
     parser.inline.ruler.at("html_inline", _tracked_html)
+    if choose is not None:
+        parser.core.ruler.at("inline", _read_only(choose))
+    if "\r" not in body and "\0" not in body:
+        parser.disable("normalize")  # It only replaces these two, and copies the whole text to do it.
     tokens = parser.parse(body)
+    if _DECLARATION not in body:
+        return tokens, {}
     lines = body.splitlines(keepends=True)
     offsets = [0]
     for line in lines:

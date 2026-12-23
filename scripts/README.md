@@ -22,7 +22,7 @@ Account access and configuration do not grant authorization for a file, action
 or destination; retain privacy and secret checks for that scope. `--dry-run`
 reads only local files and the manifest, without authentication, network or
 writes, and cannot verify remote state. Uploads use the existing local Google
-Workspace helper; see [.env.example](../.env.example) for configuration.
+Workspace helper; see [.env.example](https://github.com/kimlage/wiki-viva-kit/blob/main/.env.example) for configuration.
 
 The selected batch is checked locally for access secrets before provider access,
 including dry-run. Text is scanned directly; PDF, DOCX, XLSX and EML use the

@@ -38,8 +38,16 @@ older pages. They stop, and the command fails; the others work.
 | Option | What it does |
 | --- | --- |
 | `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or when nothing says what changed, every page is judged. |
-| `--public-export` | For what is about to be published: personal data is a problem in any page. |
+| `--public-export` | For what is about to be published: personal data is a problem in any page. An ordinary change of a private wiki does not need it. |
 | `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. |
+
+In a wiki with 500 pages or more, the checks that take longest run in one or two copies
+of the process while the others go on, if the computer has processors for that. The
+answer is the same. The copies take memory while they run: in a wiki of some thousands
+of pages, 500 to 600 MB for the two, beside about 200 MB of the first process. If only
+that one is killed, they finish their part, find nobody to answer and end. Where a
+process cannot be copied, as on Windows, one check runs after the other and the command
+takes longer.
 
 ## What it checks
 
@@ -100,6 +108,23 @@ end of the answer names the ones that leave something off:
 of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` and
 `wiki_core/detectors/`, which have invented keys as examples.
 
+`references` does not read every field in the same way:
+
+- `related_pages`, `source_refs`, `moc_parent`, `consolidated_into`, `collection_refs`,
+  `participants`, `previous_refs`, `proposal_ids`, and in an action also `blocked_by`,
+  `owner_ref` and the evidence, always have to name a page of the memory.
+  `wiki_audit.py` accepts more in a wiki without impact freshness: also a file or
+  folder of the repository, an address and a local cache.
+- In the folders of the ontology, such as `claims`, `sources` or `decisions`, the
+  fields `owner`, `roles`, `responsibilities`, `related_holons`, `claims`, `decisions`,
+  `actions`, `supersedes`, `superseded_by` and `conflicts_with` have to name the
+  identity of a page of the right kind, and `evidence_refs` a path that exists.
+- In every other page those fields, and everywhere `config_ref`, `assignments` and
+  `backlinks_expected`, also take a person, a code, an address or a sentence. Only a
+  value written as the path of a page of the memory, such as
+  `memories/projects/greenhouse.md`, is a problem when the page does not exist. A name
+  such as `decision-greenhouse` is not looked up there.
+
 All checks read the files as they are in the folder. What `git add` took from an
 older version of a file is not read.
 
@@ -121,7 +146,7 @@ older version of a file is not read.
 
 ## The older commands
 
-They still work. For each row, a [test](../../../tests/test_wiki_check.py) plants
+They still work. For each row, a [test](https://github.com/kimlage/wiki-viva-kit/blob/main/tests/test_wiki_check.py) plants
 the mistake in a synthetic wiki, and both have to refuse it.
 
 | Older command | Name here |
@@ -131,7 +156,7 @@ the mistake in a synthetic wiki, and both have to refuse it.
 | `wiki_action_queue.py --check` | `actions` |
 | `wiki_consolidate.py --check`, `wiki_ingestion_closure_report.py --check` | `events` |
 | `wiki_page_graph.py --check` | `orphans` and `references` |
-| `wiki_semantic_inventory.py --check` | `references` |
+| `wiki_semantic_inventory.py --check` | `references`, and `events` for an event that does not cite the page of its source |
 | `wiki_quality_report.py --check` | `quality` |
 | `wiki_input_stage.py --check` | `input_stage` |
 | `wiki_operation_compile.py --check` | `operation_page` |
@@ -144,4 +169,10 @@ Two differences are on purpose:
 - `wiki_page_graph.py` also calls orphans the instruction files of a folder
   (`AGENTS.md`, `CLAUDE.md`). They are not pages, and here they are not a problem.
 - `wiki_semantic_inventory.py` also compares the wiki with the snapshot of the
-  cockpit. That is a test of the kit, and it stays there.
+  cockpit. That is a test of the kit, and it stays there. So only that command says
+  when the cockpit does not show a declaration as the page has it, such as an event
+  outside the folder of the events; a date of the event that is not a date, as in
+  `occurred_at`; a list in `owner_ref` or `moc_parent`; a page in its own collection; one
+  page in `previous_ref` and only others in `previous_refs`; and a relation that a
+  collection and its member both declare. Where `wiki.page-types.yaml` gives the folder of
+  the page or the type of the field, `fields` may find the first three too.

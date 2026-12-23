@@ -10,6 +10,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import markdown_it.parser_inline
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -18,7 +19,7 @@ import wiki_core.frontmatter as frontmatter
 import wiki_core.information_relations as relations
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.freshness_impact import repository_report
-from wiki_core.markdown_link_roles import declare_projection
+from wiki_core.markdown_link_roles import declare_link_role, declare_projection
 
 ROOT = Path('/synthetic')
 BLOCKS = st.sampled_from([
@@ -56,6 +57,77 @@ def test_positions_and_sections_equal_a_plain_recount(body):
         assert edges(body) == edges(body) == found
 
 
+DECLARED = declare_link_role('[A](a.md)', 'navigation')
+HOSTILE = [
+    '`[A](a.md)` and [B](b.md)', '```\n[A](a.md)\n```\n[B](b.md)', '~~~\n[A](a.md)', '    [A](a.md)\n',
+    '<!-- [A](a.md) -->\n', '<!--\n# Related\n\n- [A](a.md)\n-->\n[B](b.md)',
+    'Text <!-- [A](a.md) --> [B](b.md)', '[A][r]\n\n[r]: c.md', '[r]\n\n[R]: <c d.md> "title"',
+    '[r][]\n\n[r]:\nc.md', '> [r]: c.md\n\n- [r]', '![A](a.png)', '![A][r]\n\n[r]: c.png',
+    '[![A](a.png)](b.md)', '[![A](a.png)][r]\n\n[r]: c.md', '# [Title](a.md)\n\n[B](b.md)',
+    '## Related [A](a.md)\n- [B](b.md)', '# Related\n1. [A](a.md)',
+    '# Related\n- [label over\n  two lines](a.md)', '# Related\n- [A](a.md)\n\n  more',
+    '# Related\n- [A](a.md)\n  - [B](b.md)', '# Related\n> - [A](a.md)',
+    '# Related\n- [r]\n- [A](a.md), [r]\n\n[r]: c.md', '# Related\n- **MOC:** [A](a.md)',
+    '# Related\n- <b>[A](a.md)</b>', '# Related\n- [A](a.md)&nbsp;[B](b.md)', '# Related\n- \\[A](a.md)',
+    '# Related\n- [A](a.md)\\.', '[[A page]]', '[[A page|a]](a.md)',
+    '| A | B |\n| --- | --- |\n| [A](a.md) | ' + DECLARED + ' |\n',
+    '# Related\r\n\r\n- [A](a.md)\r\n- [r]\r\n\r\n[r]: c.md\r\n', '# Related\r- [A](a.md)\r',
+    '# Related\n- [A](a.md)\0', r'[A\](a.md)', r'[A](a\).md)', '&#91;A](a.md)', '[A](a&amp;b.md)',
+    '<a href="a.md">[A](a.md)</a>', '<div>\n[A](a.md)\n</div>', DECLARED, '- ' + DECLARED,
+    '# Related\n- ' + DECLARED, '`' + DECLARED + '` ' + DECLARED, DECLARED + DECLARED, '\t' + DECLARED,
+    '>\t' + DECLARED, '# ' + DECLARED + '\n[r]: a.md\n[r]', 'Separator \u2028 ' + DECLARED,
+    declare_link_role('[A][r]', 'navigation') + '\n\n[r]: a.md',
+]
+
+
+def links_when_every_block_is_read(body: str):
+    original = relations.parse_role_markdown
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(relations, 'parse_role_markdown', lambda text, choose=None: original(text))
+        return relations._parse_body_links(body)
+
+
+@pytest.mark.parametrize('body', HOSTILE)
+def test_what_is_left_unread_never_changes_the_links(body):
+    for text in (body, f'{body}\n\n# Related\n\n- [Z](z.md)\n', f'[r]: z.md\n\n{body}'):
+        assert relations._parse_body_links(text) == links_when_every_block_is_read(text)
+
+
+@settings(max_examples=150, deadline=None)
+@given(st.lists(st.one_of(BLOCKS, st.sampled_from([f'{body}\n' for body in HOSTILE]),
+                          st.sampled_from(['    ', '> ', '- ', '`', '<!--', '-->'])), max_size=8).map(''.join))
+def test_any_mixture_has_the_links_of_a_whole_reading(body):
+    assert relations._parse_body_links(body) == links_when_every_block_is_read(body)
+
+
+@pytest.fixture
+def interpreted(monkeypatch):
+    texts: list[str] = []
+    original = markdown_it.parser_inline.ParserInline.parse
+
+    def counted(self, text, *args):
+        texts.append(text)
+        return original(self, text, *args)
+
+    monkeypatch.setattr(markdown_it.parser_inline.ParserInline, 'parse', counted)
+    return texts
+
+
+def test_only_the_blocks_that_the_answer_needs_are_interpreted(parses, interpreted):
+    """This, and not the clock, says that the report did not become slow again."""
+    prose = ''.join(f'Paragraph {number} with **emphasis** and [A](a.md).\n\n' for number in range(50))
+    assert edges('# Page\n\nNo link here, only [brackets] and `code`.\n') == []
+    assert (parses, interpreted) == ([], [])
+    assert len(edges('# Page\n\n' + prose)) == 50
+    assert (len(parses), interpreted) == (1, [])
+    assert len(edges(prose + '## Related\n\n- No link\n- [A](a.md)\n')) == 51
+    assert interpreted == ['[A](a.md)']
+    assert len(edges(prose + DECLARED + '\n')) == 51
+    assert interpreted[1:] == [DECLARED]
+    assert len(edges('Nothing here.\n\nSee [r].\n\n[r]: a.md\n')) == 1
+    assert interpreted[2:] == ['See [r].']
+
+
 def test_navigation_items_are_typed_only_inside_their_own_lines():
     body = ('# Page\n[A](a.md)\n\n## Related\n\n- [A](a.md)\n- [B](b.md)\n- Parent MOC: [C](c.md)\n'
             '- [A](a.md) explains the result\n\n[A](a.md)\n')
@@ -70,9 +142,9 @@ def parses(monkeypatch):
     calls: list[str] = []
     original = relations.parse_role_markdown
 
-    def counted(body):
+    def counted(body, **options):
         calls.append(body)
-        return original(body)
+        return original(body, **options)
 
     monkeypatch.setattr(relations, 'parse_role_markdown', counted)
     return calls
@@ -104,6 +176,15 @@ def test_a_full_cache_parses_again_instead_of_answering_less(parses, monkeypatch
             assert len(edges('[A](a.md) [B](b.md)\n')) == 2
             assert len(edges('[A](a.md)\n')) == 1
     assert len(parses) == 3
+
+
+def test_the_links_of_one_role_are_the_ones_that_declare_it():
+    needed = declare_link_role('[A](a.md)', 'operational_prerequisite')
+    by_definition = declare_link_role('[B][r]', 'operational_prerequisite')
+    body = f'{needed} [A](a.md) {DECLARED}\n\n{by_definition}\n\n[r]: b.md\n'
+    chosen = list(relations._body_occurrences(ROOT, 'memories/page.md', body, set(), role='operational_prerequisite'))
+    assert [edge['target'] for edge in chosen] == ['memories/a.md', 'memories/b.md']
+    assert chosen == [edge for edge in edges(body) if edge['type'] == 'operational_prerequisite']
 
 
 def test_edges_of_one_text_do_not_share_mutable_declarations():

@@ -53,6 +53,25 @@
   conversation. It reads the files or a Git revision without touching the
   branch, listens on `127.0.0.1` only and can write one HTML file. The page has
   no build step and no library. See the [Desk guide](docs/references/guides/desk.md).
+- Ask for one command, `wiki_check.py`, in the checklist of `wiki_pr_summary.py`,
+  the skills, the guides and the page templates, in the place of the older ones one
+  by one. They still work. The skill says that `--public-export` is for what is about
+  to be published, and not for an ordinary change of a private wiki.
+- Check a large wiki several times sooner, with the same answer: only the parts of
+  the Markdown that an answer needs are interpreted, a search in the history starts
+  fewer Git processes, and with 500 pages or more independent checks run at the same
+  time in copies of the process, which add some hundreds of megabytes of memory while
+  they run. Where a copy cannot be made, they run one by one.
+- Find in `wiki_check.py` the event that has `source_id` and no page of its source. Only
+  `wiki_semantic_inventory.py` did, and the instructions no longer ask for it.
+- Find the page that does not exist and that `decisions`, `actions`, `roles`,
+  `responsibilities`, `evidence_refs`, `related_holons`, `owner`, `claims` or
+  `config_ref` names by its path. These fields also take a person, a code, an address
+  or a sentence, which are not judged.
+- Stop the checks of the log and of repeated text when Git cannot compare the change
+  with the main branch, instead of taking it for a change that touches nothing. A page
+  that leaves the memory has to be told in the log.
+- Read a revision with `--ref` also with a Git from before 2.45.
 
 ### Upgrading
 
@@ -67,6 +86,16 @@ and the new action fields to your `wiki.page-types.yaml` and action template,
 which the sync does not change; see [Today](docs/references/guides/today.md#adopting-it).
 Every wiki that syncs lists `wiki_today.py` and `wiki_desk.py` in its page of
 commands, because the audit fails on a command that is not there.
+
+In a copy that has the main branch and not the commit where the change left it,
+`log_changed` and `repeated_text` of `wiki_audit.py --check` now stop, where they used
+to find nothing. In a copy without any main branch, such as the usual checkout of a pull
+request, the audit still compares nothing and passes, and only `wiki_check.py` stops;
+with `freshness_scope: impact` the audit fails too, for lack of that branch. Ask for the
+whole history in both, such as `fetch-depth: 0` in `actions/checkout`. The audit may
+also name a page that a field cites by its path and that no longer exists: correct the
+path, or take it out of the field. `wiki_check.py` names an event that has only
+`source_id`: confirm its source and put the page of the source in `source_refs`.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

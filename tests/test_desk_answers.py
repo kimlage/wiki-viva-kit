@@ -469,7 +469,8 @@ def test_a_remote_that_does_not_let_the_person_in(place: Place, status: int, cod
         def log_message(self, *_: Any) -> None: ...
 
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Closed) as closed:
-        threading.Thread(target=closed.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        serving = threading.Thread(target=closed.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        serving.start()
         word = "pass" + "word77"
         user = f"dana:{word}@" if status == 403 else ""
         git(place.root, "remote", "set-url", "origin", f"http://{user}127.0.0.1:{closed.server_port}/wiki.git")
@@ -480,6 +481,7 @@ def test_a_remote_that_does_not_let_the_person_in(place: Place, status: int, cod
             assert problem["code"] == code and problem["stopped"] is (code == "credential")
             assert word not in problem["message"] and rows(answers) == {"paid-plan": ("saved", None)}
         closed.shutdown()
+        serving.join(timeout=20)
         assert str(GitProblem("offline", "no way to https://" + f"dana:{word}" + "@example.org/x")) == "no way to https://example.org/x"
     # The address may have a password. It is not copied.
     assert not [path for path in (place.base / "state").rglob("*") if path.is_file() and word.encode() in path.read_bytes()]
