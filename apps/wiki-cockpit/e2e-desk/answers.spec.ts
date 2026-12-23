@@ -646,6 +646,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await wiki.tell("replace", "Sell it or give it away?", "A museum asks for it.");
     await wiki.tell("quiet", 0);
     await expect(news(page)).toContainText("The item changed.");
+    // The answer of the paid plan went in before the network goes away
+    await expect(state(page)).toHaveText("1 answer is not in the wiki yet");
     await wiki.tell("network", false);
     await wiki.show("garden-tools", "Garden tools");
     await write(page, "lend them");
