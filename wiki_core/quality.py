@@ -34,8 +34,10 @@ FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n?", re.DOTALL)
 CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 PARAGRAPH_RE = re.compile(r"(?:^[^\n]*\S[^\n]*(?:\n|\Z))+", re.MULTILINE)
 # What is not the text of a paragraph: a comment, which nobody sees on the page, and a block of code.
+# A short code inside the text is found first, because a sign of comment in it does not start one.
 NOT_PROSE_RE = re.compile(
-    r"<!--.*?-->|```.*?```|^[ \t]*(?P<fence>~{3,})[^\n]*\n.*?^[ \t]*(?P=fence)~*[ \t]*$", re.DOTALL | re.MULTILINE)
+    r"(?P<inline>(?<!`)(?P<ticks>`{1,2})(?!`)(?:(?!\n[ \t]*(?:\n|```|~~~)).)+?(?<!`)(?P=ticks)(?!`))"
+    r"|<!--.*?-->|```.*?```|^[ \t]*(?P<fence>~{3,})[^\n]*\n.*?^[ \t]*(?P=fence)~*[ \t]*$", re.DOTALL | re.MULTILINE)
 TABLE_RULE_RE = re.compile(r"(?=.*-)(?=.*\|)[|:\-\s]+")
 
 NAV_EXEMPT_TYPES = DEFAULT_ORPHAN_EXEMPT_TYPES | {"ingestion_event"}
@@ -105,7 +107,7 @@ def repeated_blocks_for_page(body: str) -> set[str]:
 
 def _paragraphs(body: str) -> Iterator[tuple[int, str]]:
     """Each paragraph that may be a copy, as it is compared, and its line in ``body``."""
-    prose = NOT_PROSE_RE.sub(lambda found: "\n" * found.group().count("\n"), body)
+    prose = NOT_PROSE_RE.sub(lambda found: found["inline"] or "\n" * found.group().count("\n"), body)
     for found in PARAGRAPH_RE.finditer(prose):
         block = _repeatable_block(found.group())
         if block:
