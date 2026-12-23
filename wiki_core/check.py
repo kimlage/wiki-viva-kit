@@ -30,7 +30,7 @@ from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors import detector_scan_cache
 from wiki_core.frontmatter import frontmatter_parsing_cache, yaml_problem
 from wiki_core.information_relations import authored_relation_errors, body_link_cache
-from wiki_core.page_reads import page_reading_cache, pages_read, read_page_text
+from wiki_core.page_reads import NotUtf8Error, page_reading_cache, pages_read, read_page_text
 from wiki_core.paths import WikiPaths
 from wiki_core.traversal import nested_git_boundary_cache
 
@@ -458,7 +458,9 @@ def _configuration_problem(audit: ModuleType, exc: Exception) -> tuple[str, str]
     if not isinstance(exc, audit.AuditPathBoundaryError):
         try:
             problem = yaml_problem(read_page_text(audit.ROOT / CONFIG_FILE))
-        except (OSError, UnicodeError):
+        except NotUtf8Error:
+            return f"{CONFIG_FILE}: this file is not valid UTF-8", "stopped"
+        except OSError:
             problem = None
         if problem:
             return f"{CONFIG_FILE}:{problem.line}: invalid YAML: {problem.reason}", "stopped"
@@ -474,6 +476,8 @@ def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[s
         return NOTES[language]["no_history"].format(base=exc), "history"
     if isinstance(exc, audit.AuditPathBoundaryError):
         return audit._failure_reason(exc), "stopped"
+    if isinstance(exc, NotUtf8Error):
+        return audit._failure_reason(exc), "encoding"
     traceback.print_exception(exc)
     return audit._failure_reason(exc), "stopped_detail"
 

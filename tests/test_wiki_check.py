@@ -841,6 +841,46 @@ def test_a_check_that_breaks_is_told_and_does_not_hide_the_others(wiki, monkeypa
     assert "synthetic scanner broke" in capsys.readouterr().err
 
 
+OTHER_ENCODING = "# The soil has açaí\n".encode("latin-1")
+
+
+def _stopped(report: dict) -> dict[str, str]:
+    return {row["name"]: row["reason"] for row in report["checks"] if row["state"] == "stopped"}
+
+
+@pytest.mark.parametrize(("name", "stopped"), [
+    ("memories/garden/beds.md", {"fields", "references", "storage", "operational_pass"}),
+    ("wiki.config.yaml", {"configuration"}),
+])
+def test_a_file_in_another_encoding_is_named_by_every_check_that_needs_it(wiki, capsys, name, stopped):
+    wiki.add("memories/system/log.md", TOLD)
+    lines = wiki.read(name).count("\n")
+    (wiki.path / name).write_bytes((wiki.path / name).read_bytes() + OTHER_ENCODING)
+    report = wiki.check()
+    assert [(row["path"], row["line"], row["code"]) for row in report["errors"]] == [(name, lines + 1, "not_utf8")]
+    assert HOW["en"]["encoding"] in wiki.text and capsys.readouterr().err == ""
+    assert _stopped(report).keys() == stopped
+    if name.endswith(".md"):
+        assert set(_stopped(report).values()) == {f"{name}: the text is not valid UTF-8"}
+
+
+def test_a_list_of_types_in_another_encoding_is_named(wiki):
+    (wiki.path / "wiki.page-types.yaml").write_bytes(TYPES.encode() + OTHER_ENCODING)
+    assert _stopped(wiki.check())["fields"] == "wiki.page-types.yaml: the text is not valid UTF-8"
+
+
+def test_a_page_that_the_main_branch_has_in_another_encoding_is_named(wiki):
+    page_ = wiki.path / "memories/garden/beds.md"
+    good = page_.read_bytes()
+    page_.write_bytes(good + OTHER_ENCODING)
+    wiki.commit()
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    page_.write_bytes(good)
+    reasons = _stopped(wiki.check())
+    assert reasons.keys() == {"actions", "repetition"}
+    assert all(reason.startswith("memories/garden/beds.md: ") for reason in reasons.values())
+
+
 def test_a_generated_page_waits_for_the_actions_that_it_lists(wiki, capsys):
     MISTAKES["an action closed by hand"].plant(wiki)
     wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [operation_page]")

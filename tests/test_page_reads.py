@@ -9,7 +9,9 @@ import pytest
 from wiki_core import page_reads
 from wiki_core.detectors import scan_file
 from wiki_core.frontmatter import parse_frontmatter, parse_frontmatter_flat
-from wiki_core.page_reads import page_reading_cache, pages_read, read_page_bytes, read_page_text
+from wiki_core.page_reads import (
+    page_reading_cache, pages_read, read_exact_page_text, read_page_bytes, read_page_text,
+)
 
 
 def opened(monkeypatch) -> list[str]:
@@ -32,10 +34,20 @@ def test_a_remembered_page_reads_as_the_file_does(tmp_path: Path, raw: bytes) ->
             try:
                 expected = page.read_text(encoding="utf-8")
             except UnicodeDecodeError:
-                with pytest.raises(UnicodeDecodeError):
-                    read_page_text(page)
+                for read in (read_page_text, read_exact_page_text):
+                    with pytest.raises(UnicodeDecodeError) as error:
+                        read(page)
+                    assert error.value.path == page
             else:
-                assert read_page_text(page) == expected
+                assert (read_page_text(page), read_exact_page_text(page)) == (expected, raw.decode("utf-8"))
+
+
+def test_a_file_that_is_not_utf8_is_named_outside_a_run_too(tmp_path: Path) -> None:
+    data = tmp_path / "data.json"
+    data.write_bytes(b"caf\xe9")
+    with pytest.raises(UnicodeDecodeError) as error:
+        read_page_text(data)
+    assert error.value.path == data
 
 
 def test_a_page_is_opened_once_in_a_run_and_every_time_outside(tmp_path: Path, monkeypatch) -> None:

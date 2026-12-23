@@ -59,7 +59,7 @@ from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
-from wiki_core.page_reads import read_page_bytes, read_page_text
+from wiki_core.page_reads import NotUtf8Error, read_page_bytes, read_page_text
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
     load_page_type_registry,
@@ -135,7 +135,8 @@ def _failure_reason(exc: BaseException) -> str:
         elif isinstance(cause, subprocess.TimeoutExpired):
             reasons.append('Git did not answer in time')
         elif isinstance(cause, UnicodeError):
-            reasons.append('the text is not valid UTF-8')
+            page = f'{_shown_path(cause.path)}: ' if isinstance(cause, NotUtf8Error) else ''
+            reasons.append(f'{page}the text is not valid UTF-8')
         elif isinstance(cause, OSError):
             reasons.append(cause.strerror or type(cause).__name__)
         elif any(Path(frame.filename).parent.name == 'yaml' for frame in traceback.extract_tb(cause.__traceback__)):
@@ -492,20 +493,21 @@ def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
     if not base:
         return None
     prepared = _base_page_bodies.get()
-    if (base, rel) in prepared:
-        raw = prepared[base, rel]
-        return None if raw is None else raw.decode("utf-8")
     # Without -z, Git would quote a name with an accent and the page would look new.
-    if rel not in run_git(["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
+    if (base, rel) not in prepared and rel not in run_git(
+            ["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
         return None
     try:
-        return subprocess.check_output(
+        raw = prepared[base, rel] if (base, rel) in prepared else subprocess.check_output(
             ["git", "show", f"{base}:{rel}"],
             cwd=ROOT,
             stderr=subprocess.DEVNULL,
-        ).decode("utf-8")
+        )
+        return None if raw is None else raw.decode("utf-8")
     except subprocess.CalledProcessError:
         return None
+    except UnicodeError as exc:
+        raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from exc
 
 
 def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:

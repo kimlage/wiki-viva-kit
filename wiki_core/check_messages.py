@@ -54,6 +54,8 @@ RULES = _rules(
     ("header_unreadable", "header", r"invalid (?:queue )?frontmatter(?P<reason>)"),
     ("header_line", "header", r"invalid frontmatter line: (?P<target>.*)"),
     ("yaml_unreadable", "yaml", r"invalid YAML: (?P<reason>.+)"),
+    # The commands of the actions read every page, and give the code to one that has no action.
+    ("not_utf8", "encoding", _MESSAGE_WITH_CODE.format("invalid_action_utf8") + r"|this file is not valid UTF-8"),
     ("future_date", "date", r"updated_at (?P<value>\S+) is in the future \(today is (?P<today>\S+)\)"),
     ("dates_invalid", "date", r"invalid (?:operation )?updated_at or stale_after_days"),
     ("field_missing", "field_add",
@@ -167,7 +169,7 @@ RULES = _rules(
      + r"|(?P<reason2>base action (?:inventory|blob) unavailable)"),
     ("action_receipt", "action_tool",
      _MESSAGE_WITH_CODE.format(r"\w*action_transition\w*|action_\w+_mismatch|action_updated_at_regressed"
-                               r"|invalid_current_action_history|invalid_action_adoption_receipt|invalid_action_utf8"
+                               r"|invalid_current_action_history|invalid_action_adoption_receipt"
                                r"|consolidation_mixed_body_changes|invalid_body_consolidation")),
     # Sources.
     ("source_transition", "source_tool",
@@ -248,6 +250,7 @@ WHAT: dict[str, dict[str, str]] = {
         "header_unreadable": "the header of this page cannot be read{reason}",
         "header_line": "this line of the header is not `field: value`: `{target}`",
         "yaml_unreadable": "this file cannot be read{reason}",
+        "not_utf8": "this file is not in UTF-8, so part of its text cannot be read",
         "future_date": "`updated_at` is {value}, which is in the future",
         "dates_invalid": "`updated_at` or `stale_after_days` is missing or is not valid",
         "field_missing": "the header does not have {fields}",
@@ -343,6 +346,7 @@ WHAT: dict[str, dict[str, str]] = {
         "header_unreadable": "no se puede leer el encabezado de esta página{reason}",
         "header_line": "esta línea del encabezado no es `campo: valor`: `{target}`",
         "yaml_unreadable": "no se puede leer este archivo{reason}",
+        "not_utf8": "este archivo no está en UTF-8, así que parte de su texto no se puede leer",
         "future_date": "`updated_at` es {value}, que está en el futuro",
         "dates_invalid": "`updated_at` o `stale_after_days` falta o no es válido",
         "field_missing": "el encabezado no tiene {fields}",
@@ -438,6 +442,7 @@ WHAT: dict[str, dict[str, str]] = {
         "header_unreadable": "não dá para ler o cabeçalho desta página{reason}",
         "header_line": "esta linha do cabeçalho não é `campo: valor`: `{target}`",
         "yaml_unreadable": "não dá para ler este arquivo{reason}",
+        "not_utf8": "este arquivo não está em UTF-8, então parte do texto dele não pode ser lida",
         "future_date": "`updated_at` é {value}, que está no futuro",
         "dates_invalid": "`updated_at` ou `stale_after_days` falta ou não é válido",
         "field_missing": "o cabeçalho não tem {fields}",
@@ -536,6 +541,7 @@ HOW: dict[str, dict[str, str]] = {
         "header": "correct the header between the two `---` lines; a value with `: ` or `#` goes in quotes",
         "yaml": "correct it near this line: what opens with `[`, `{{` or a quote has to close, and a value with "
                 "`: ` or `#` goes in quotes",
+        "encoding": "save the file again in UTF-8, and look at the letters with accents in it",
         "date": "write the date as YYYY-MM-DD, of today or before, and the days as a number",
         "field_add": "add it to the header",
         "value": "correct the value in the header",
@@ -610,6 +616,7 @@ HOW: dict[str, dict[str, str]] = {
         "header": "corrija el encabezado entre las dos líneas `---`; un valor con `: ` o `#` va entre comillas",
         "yaml": "corríjalo cerca de esta línea: lo que abre con `[`, `{{` o comillas tiene que cerrar, y un valor "
                 "con `: ` o `#` va entre comillas",
+        "encoding": "guarde el archivo de nuevo en UTF-8 y revise las letras con acento",
         "date": "escriba la fecha como AAAA-MM-DD, de hoy o antes, y los días como número",
         "field_add": "agréguelo al encabezado",
         "value": "corrija el valor en el encabezado",
@@ -684,6 +691,7 @@ HOW: dict[str, dict[str, str]] = {
         "header": "corrija o cabeçalho entre as duas linhas `---`; um valor com `: ` ou `#` vai entre aspas",
         "yaml": "corrija perto desta linha: o que abre com `[`, `{{` ou aspas precisa fechar, e um valor com "
                 "`: ` ou `#` vai entre aspas",
+        "encoding": "salve o arquivo de novo em UTF-8 e confira as letras com acento",
         "date": "escreva a data como AAAA-MM-DD, de hoje ou antes, e os dias como número",
         "field_add": "acrescente ao cabeçalho",
         "value": "corrija o valor no cabeçalho",
@@ -875,7 +883,8 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     code, how = ((rule.code, rule.how) if rule else ("config_value", "config") if path == CONFIG_FILE
                  else ("other", "other"))
     if line is None and (text := read(path)) is not None:
-        line = _line_of(text, groups.get("field") or _FIELD.get(code), groups.get("target"), in_body=code == "mention")
+        target = groups.get("target") or ("\ufffd" if code == "not_utf8" else None)  # What a lost letter is read as.
+        line = _line_of(text, groups.get("field") or _FIELD.get(code), target, in_body=code == "mention")
     if "fields" in groups:
         groups["fields"] = ", ".join(" / ".join(f"`{name.strip(' `')}`" for name in field.split(" | "))
                                      for field in groups["fields"].split(","))

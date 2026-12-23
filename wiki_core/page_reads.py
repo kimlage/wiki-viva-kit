@@ -6,6 +6,9 @@ once and every check judges the same content, even if the file changes in the
 meantime. Outside that scope, and for every other kind of file, these functions
 are the ones of ``pathlib``: nothing is remembered.
 
+The error of a page that is not UTF-8 also says which page it is: with a whole
+wiki read by a single command, nobody could tell which file to correct.
+
 This is only about what was read. Whoever asks still checks the boundary of the
 path every time.
 """
@@ -17,6 +20,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+
+class NotUtf8Error(UnicodeDecodeError):
+    """The text of ``path`` is not valid UTF-8."""
+
+    def __init__(self, path: Path, error: UnicodeDecodeError) -> None:
+        super().__init__(error.encoding, error.object, error.start, error.end, error.reason)
+        self.path = path
+
 
 _pages: ContextVar[dict[str, bytes | str] | None] = ContextVar("wiki_page_reads", default=None)
 
@@ -57,13 +68,25 @@ def read_page_bytes(path: Path) -> bytes:
     return content.encode("utf-8") if isinstance(content, str) else content
 
 
+def read_exact_page_text(path: Path) -> str:
+    """The text of a page as it is in the file, with the line ends of any system."""
+    content = _content(path)
+    try:
+        return content if isinstance(content, str) else (content or path.read_bytes()).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise NotUtf8Error(path, exc) from None
+
+
 def read_page_text(path: Path, *, errors: str = "strict") -> str:
     """``path.read_text(encoding="utf-8", errors=errors)``."""
     content = _content(path)
-    if content is None:
-        return path.read_text(encoding="utf-8", errors=errors)
-    if isinstance(content, bytes):
-        content = content.decode("utf-8", errors=errors)
+    try:
+        if content is None:
+            return path.read_text(encoding="utf-8", errors=errors)
+        if isinstance(content, bytes):
+            content = content.decode("utf-8", errors=errors)
+    except UnicodeDecodeError as exc:
+        raise NotUtf8Error(path, exc) from None
     # What the text mode of Python does with the line ends of other systems.
     return content.replace("\r\n", "\n").replace("\r", "\n") if "\r" in content else content
 

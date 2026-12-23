@@ -28,7 +28,7 @@ from wiki_core.freshness import freshness_state, is_stale_exempt
 from wiki_core.frontmatter import frontmatter_problem, list_values, parse_frontmatter, parse_frontmatter_flat
 from wiki_core.graph.page_graph import FRONTMATTER_REF_FIELDS, MARKDOWN_LINK_RE
 from wiki_core.markdown_link_roles import parse_role_markdown, project_link_role
-from wiki_core.page_reads import read_page_bytes
+from wiki_core.page_reads import read_exact_page_text
 from wiki_core.semantic_inventory import (
     RELATION_DIRECTIONS, AuthoredPage, InventoryProblem, _authored_pages, _expected_relations, _page_indexes,
 )
@@ -446,7 +446,7 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
         for occurrence in _body_occurrences(root, page.path, body, navigation_targets):
             if occurrence["type"] != "operational_prerequisite":
                 edges.append(occurrence)
-    return {"documents": {p.path: read_page_bytes(root / p.path).decode("utf-8") for p in pages},
+    return {"documents": {p.path: read_exact_page_text(root / p.path) for p in pages},
             "nodes": {p.path: p.values for p in pages}, "edges": edges,
             "errors": sorted(set(errors))}
 
