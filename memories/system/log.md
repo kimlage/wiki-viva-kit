@@ -14,6 +14,17 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-23] Ask for one check in the pages of the system
+
+The [command reference](wiki/command-reference.md), the
+[daily operation](wiki/daily-operation.md), the [architecture](wiki/architecture.md),
+the [privacy](wiki/privacy.md), the [approvals](git-approvals.md) and the
+[privacy perspective](perspectives/privacy-publication.md) ask for the check of the
+whole wiki where they listed the older commands, and so does the page of the
+[kit](wiki-viva-kit.md). The [gates and auditing](wiki/gates-and-audit.md) page says
+which fields are judged only by the path of a page. This change does not renew
+source dates.
+
 ## [2026-12-23] Describe the new checks of the audit
 
 The [gates and auditing](wiki/gates-and-audit.md) page tells of the checks of the
