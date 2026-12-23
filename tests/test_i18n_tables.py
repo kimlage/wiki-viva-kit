@@ -76,11 +76,13 @@ for _karma_table in ("BADGE_DISPLAY", "LEVEL_DISPLAY"):
     if isinstance(_table, dict) and all(language in _table for language in ("en", "es", "pt")):
         TABLES[f"karma.{_karma_table}"] = _table
 
-# The desk keeps its languages side by side, as JSON, in one script of the page.
+# The desk keeps its languages side by side, as JSON, in one script of the page and in the one of the answers.
 _desk = json.loads((ROOT / "apps/wiki-desk/strings.js").read_text(encoding="utf-8").split("=", 1)[1].rstrip().removesuffix(";"))
-TABLES["DESK_STRINGS"] = {
-    language: {key: texts[at] for key, texts in _desk.items()} for at, language in enumerate(("en", "es", "pt"))
-}
+_answers = (ROOT / "apps/wiki-desk/answers.js").read_text(encoding="utf-8").split("(DESK_STRINGS, {", 1)[1].split("\n});", 1)[0]
+for _name, _table in (("DESK_STRINGS", _desk), ("DESK_ANSWER_STRINGS", json.loads(f"{{{_answers}}}"))):
+    TABLES[_name] = {
+        language: {key: texts[at] for key, texts in _table.items()} for at, language in enumerate(("en", "es", "pt"))
+    }
 
 
 def _flatten(value: object, prefix: str = "") -> dict[str, str]:

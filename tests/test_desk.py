@@ -229,30 +229,50 @@ def _strings() -> dict[str, list[str]]:
     return json.loads(text.split("=", 1)[1].rstrip().removesuffix(";"))
 
 
+def _answer_strings() -> dict[str, list[str]]:
+    text = (desk.APP / desk.ANSWERS_SCRIPT).read_text(encoding="utf-8")
+    return json.loads("{" + text.split("Object.assign(DESK_STRINGS, {", 1)[1].split("\n});", 1)[0] + "}")
+
+
 def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     names = ("index.html", "desk.css", *SCRIPTS)
     assert sum((desk.APP / name).stat().st_size for name in names) < 100_000
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)
-    for name in names:
+    # The answers have a limit of their own, and the page does not know the file: the service adds it.
+    assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 20_000 and desk.ANSWERS_SCRIPT not in index
+    for name in (*names, desk.ANSWERS_SCRIPT):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name
         assert not re.search(r"\beval\(|new Function|\.write\(", text), name
 
 
-def test_every_text_exists_in_the_three_languages_and_is_used() -> None:
-    strings = _strings()
+@pytest.mark.parametrize("answers", [False, True])
+def test_every_text_exists_in_the_three_languages_and_is_used(answers: bool) -> None:
+    strings = _answer_strings() if answers else _strings()
     code = "".join((desk.APP / name).read_text(encoding="utf-8") for name in ("text.js", "desk.js"))
+    # What the card does with an answer names two of its texts: "copy", or "record" when the wiki takes answers.
+    verbs = re.findall(r"`\$\{verb\(i\)\}(_\w+)`", code)
+    code += "".join(f" {'record' if answers else 'copy'}{end}" for end in verbs)
+    code += (desk.APP / desk.ANSWERS_SCRIPT).read_text(encoding="utf-8").split("\n});", 1)[1] if answers else ""
     for key, texts in strings.items():
         assert len(texts) == len(LANGUAGES) and all(text.strip() == text and text for text in texts), key
         assert len({tuple(sorted(re.findall(r"\{\w+\}", text))) for text in texts}) == 1, key
     assert f'LANGUAGES = {json.dumps(list(LANGUAGES))}' in code
     # Keys are written whole, or built from a prefix (`state_${...}`) or a count (`days` with _one and _other).
-    prefixes = set(re.findall(r"`(\w+_)\$\{", code))
+    prefixes = set(re.findall(r"`(\w+_)\$\{", code)) | {f"{kind}_" for kind in re.findall(r'reason\("(\w+)"', code)}
     for key in strings:
         base = re.sub(r"_(?:one|other|note)$", "", key)
         assert re.search(rf"\b{base}\b", code) or any(key.startswith(prefix) for prefix in prefixes), f"{key} is not used"
+
+
+def test_every_reason_of_the_service_has_words() -> None:
+    folder = ROOT / "wiki_core/web"
+    source = "".join((folder / name).read_text(encoding="utf-8") for name in ("desk_answers.py", "desk_clone.py"))
+    codes = set(re.findall(r'GitProblem\(\s*"(\w+)"', source))
+    said = {key.partition("_")[2] for key in _answer_strings() if key.startswith(("problem_", "off_"))}
+    assert codes == said and len(codes) > 10
 
 
 def test_only_the_lines_of_the_wiki_are_called_answered() -> None:
