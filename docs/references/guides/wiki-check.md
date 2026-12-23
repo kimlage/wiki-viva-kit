@@ -44,9 +44,10 @@ older pages. They stop, and the command fails; the others work.
 In a wiki with 500 pages or more, the checks that take longest run in one or two copies
 of the process while the others go on, if the computer has processors for that. The
 answer is the same. The copies take memory while they run: in a wiki of some thousands
-of pages, about 500 MB for the two, beside 190 MB of the first process. If only that one
-is killed, they finish their part, find nobody to answer and end. Where a process cannot
-be copied, as on Windows, one check runs after the other and the command takes longer.
+of pages, 500 to 600 MB for the two, beside about 200 MB of the first process. If only
+that one is killed, they finish their part, find nobody to answer and end. Where a
+process cannot be copied, as on Windows, one check runs after the other and the command
+takes longer.
 
 ## What it checks
 
@@ -169,7 +170,9 @@ Two differences are on purpose:
   (`AGENTS.md`, `CLAUDE.md`). They are not pages, and here they are not a problem.
 - `wiki_semantic_inventory.py` also compares the wiki with the snapshot of the
   cockpit. That is a test of the kit, and it stays there. So only that command says
-  when the cockpit does not show a declaration as the page has it: an event outside the
-  folder of the events, or with an `updated_at` that is not a date; a list in `owner_ref`
-  or of two pages in `moc_parent`; a page in its own collection; and a relation that is
-  declared twice, in `previous_ref` and `previous_refs` or by a collection and its member.
+  when the cockpit does not show a declaration as the page has it, such as an event
+  outside the folder of the events; a date of the event that is not a date, as in
+  `occurred_at`; a list in `owner_ref` or `moc_parent`; a page in its own collection; one
+  page in `previous_ref` and only others in `previous_refs`; and a relation that a
+  collection and its member both declare. Where `wiki.page-types.yaml` gives the folder of
+  the page or the type of the field, `fields` may find the first three too.
