@@ -77,7 +77,7 @@ _CARD = (
 )
 _CARD_NUMBER = r"(?<!\w)(?<![$€£]\s)\d{3,4}(?![/:.,-]?\d)(?!\s+(?:reais|euros?|d[óo]lares|dollars|pesos)\b)"
 # CVC is also a travel agency, which in Portuguese and Spanish is "a CVC", and never "o CVC".
-_CVC = r"(?<![^\W_])cvc(?![^\W_])"
+_CVC = r"(?<![^\W_])cvc(?:\s+(?:code|number|c[óo]digo|n[úu]mero|n[ºo°]\.?))?(?![^\W_])"
 _THE_CVC = rf"(?<!\b[aà]\s)(?<!\b[dnl]a\s)(?<!\bpela\s){_CVC}"
 _WAS = rf"(?:{_IS}|e|era|foi|ficou|fica|fue|was)"
 _WHOSE = r"(?:\.(?=\w)|:(?=//)|[^\n.;:=]){0,40}"  # what it opens, such as an address, in the same sentence
@@ -139,7 +139,7 @@ _PUBLIC_RE = re.compile(
 # What says that it does open something, or that the line has another code, as in "and the one of the door"
 _OPENS_RE = re.compile(
     r"(?<!\w)(?:abre[mn]?|opens|unlocks?|destrava\w*|desbloque\w*|entrar?(?!\s+em\s+contato)|get\s+in|log\s?in|sign\s+in|acesso|acceso|access"
-    r"|cofre|caja\s+fuerte|the\s+safe|alarm\w*|verifica(?:[çc][ãa]o|ci[óo]n|tion)|(?:e|y)\s+(?:o|el)\s+d(?:[ao]s?|e|el)"
+    r"|cofre|caja\s+fuerte|the\s+safe|alarm\w*|sms|verifica(?:[çc][ãa]o|ci[óo]n|tion)|(?:e|y)\s+(?:o|el)\s+d(?:[ao]s?|e|el)"
     r"|(?:abrir|open)\s+(?:\w+\s+)?(?:porta|port[ãa]o|puerta|port[óo]n|casa|door|gate|house))(?!\w)", re.IGNORECASE,
 )
 # A short number after "cód." may open a door too, so the line has to say whose it is, or that it was settled
@@ -152,7 +152,8 @@ _WHICH_ONE_RE = re.compile(
     rf"(?<!\w)c[óo]d\.?(?=\s+\d{{4,5}}(?:\s+{_OF_PUBLIC}|(?:(?:\s*,|\s+[ey])\s+(?:c[óo]d\.?\s+)?\d{{4,5}})*\s+{_SETTLED}))", re.IGNORECASE,
 )
 _CAME_RE = re.compile(
-    r"sms|whats|verific|autentic|confirm|acc?es|login|senha|cheg|receb|recib|lleg|mand|envi|came|got|arriv|receiv|sent", re.IGNORECASE,
+    r"sms|whats|verific|autentic|confirm|acc?es|login|senha|cheg|receb|recib|lleg|mand|envi|came|got|arriv|receiv|sent"
+    r"|(?<!\w)(?:porta|port[ãa]o|puerta|port[óo]n|garage[mn]?|fechadura|cerradura|tranca|cadeado|candado|wi-?fi)(?!\w)", re.IGNORECASE,
 )
 
 _CARD_CVC_RE = re.compile(rf"{_THE_CVC}|{_CVC}(?=\s+{_OF}\s+(?:\S+\s+){{0,2}}{_CARD_WORD})", re.IGNORECASE)
@@ -162,7 +163,8 @@ _THE_CVC_IS_RE = re.compile(rf"{_THE_CVC}{_BESIDE}{_CARD_NUMBER}", re.IGNORECASE
 _A_CVC_IS_RE = re.compile(rf"{_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}", re.IGNORECASE)  # a trip costs more than that
 _EXPIRES_RE = re.compile(
     r"(?<!\w)(?:validade|v[áa]lid[oa]s?|valid|val|venc\w*|expir\w*|exp|caduc\w*|vto|good\s+(?:until|thru|through))(?!\w)"
-    r"|(?<![\d/])(?:0?[1-9]|1[0-2])\s*/\s*(?:20)?(?:1[3-9]|[2-9]\d)(?![\d/])", re.IGNORECASE,  # or a month and a year
+    # or a month and a year
+    r"|(?<![\d/])(?:0?[1-9]|1[0-2])\s*(?:/\s*(?:20)?(?:1[3-9]|[2-9]\d)|-\s*(?:20)?(?:2[4-9]|3\d))(?![\d/])", re.IGNORECASE,
 )
 # A question about the code itself, and not about what the agency took
 _ASKS_CVC_RE = re.compile(

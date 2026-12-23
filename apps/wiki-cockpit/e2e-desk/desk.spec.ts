@@ -613,7 +613,7 @@ test("an answer of the item is not offered again among the general ones", async 
 });
 
 test("a line of the wiki that could not be read is announced next to the queue", async ({ desk }) => {
-  const page = await desk(), alarm = page.locator("#queue .bad"), notes = page.locator(".reads"), rows = page.locator("#rows");
+  const page = await desk(), alarm = page.locator("#queue .left-out.hot"), notes = page.locator(".reads"), rows = page.locator("#rows");
   await expect(alarm).toHaveText("Notes from the reading: 1");
   await alarm.click();
   await expect(notes).toHaveAttribute("open", "");
@@ -623,7 +623,7 @@ test("a line of the wiki that could not be read is announced next to the queue",
 
 test("notes that hide no item wait at the end of the list", async ({ desk }) => {
   const page = await desk("/#/all", (day) => { day.warnings = day.warnings.filter((each: { severity: string }) => each.severity === "warning"); });
-  await expect(page.locator("#queue .bad")).toHaveCount(0);
+  await expect(page.locator("#queue .left-out", { hasText: "Notes" })).toHaveCount(0);
   await expect(page.locator(".reads")).not.toHaveAttribute("open", "");
   expect((await page.locator(".reads").boundingBox())!.y).toBeGreaterThan((await page.locator("#rows").boundingBox())!.y);
 });

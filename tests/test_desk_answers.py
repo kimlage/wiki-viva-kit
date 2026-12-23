@@ -1341,7 +1341,7 @@ SECRETS = [
     f"CVC - {CARD}", f"CVC – {CARD}", f"CVC -> {CARD}", f"CVC {CARD}, expires next year", f"CVC {CARD}. Validade 12/28",
     f"CVC {CARD}, válida hasta 12/28", f"CVC {CARD} caduca en diciembre", f"CVC {CARD}, valid until 12/28", f"CVC {CARD}4 val 12/28",
     f"CVC ({CARD}) 12/2028", f"CVC: é {CARD}, val. 12/28", f"a CVC {CARD}, validade 12/28", f"validade 12/28, CVC {CARD}, nome Dana",
-    f"Cartão final 4321. CVC {CARD}, nome Dana",
+    f"Cartão final 4321. CVC {CARD}, nome Dana", f"CVC number is {CARD}", f"o CVC número {CARD}", f"CVC {CARD}, 12-28",
     f"código de segurança do meu cartão novo {CARD}", f"código de segurança do Visa {CARD}", f"código de segurança do banco {CARD}", f"security code of the card {CARD}",
     "o código de segurança do prédio é 45" + "21", f"o código de segurança do prédio: {CARD}",
     # A short code that came, that lets somebody in or that says nothing else.
@@ -1356,6 +1356,7 @@ SECRETS = [
         "cód. {} do pedido chegou por SMS", "código da reserva: {}, para abrir a porta", "the booking code {} opens the door",
         "código do cliente para entrar {}", "código de acesso do cliente {}", "o código do pedido é 4521 e o do cofre é {}",
         "el código de la reserva {} abre la puerta", "códigos reserva {}9921",
+        "cód. {} resolvido: era o do portão", "o código do pedido chegou por SMS: {}13",
     )),
     # The number of a card.
     LONG, f"meu cartão é {LONG}", LONG.replace(" ", ""), f"tarjeta {LONG.replace(' ', '-')}, vence 12/28", f"card {LONG.replace(' ', '.')}",
@@ -1427,7 +1428,7 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     "Pacote da CVC sai 1890", "a CVC respondeu, 450 por dia", "CVC 3200 reais", "fechei com a CVC por 1890", "O pacote da CVC é 1890 por pessoa",
     "Pacote da CVC sai 1890 no cartão", "CVC 3200 reais no cartão", "CVC respondeu: 1890 à vista", "la CVC cuesta 1890 por persona",
     "the CVC trip costs 1890 in total", "Pagar a CVC 1890, vence 12/03", "o boleto da CVC 1890 vence dia 12", "a CVC - 1890 por pessoa",
-    "CVC 3200 reais, vence 12/03",
+    "CVC 3200 reais, vence 12/03", "CVC 3200, 10-15 dias de viagem", "a loja CVC número 731 fica no centro",
     # The code of an order, of a product, of a client, of a booking, of a flight or of a place
     "O cód. do pedido é 4521", "O código do pedido é 452198", "Cód. 4521 já foi pago", "Cód. 4521 e cód. 4522 já foram pagos", "cód. barras 7891000",
     "código de barras: 7891000100103", "cód. do produto 88120", "código postal 28013", "o código de rastreio é QB123456789BR",
@@ -1436,7 +1437,8 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     "cód. 4521 do pedido", "cód. 88120 do produto", "código do cliente 48291", "o código da reserva é QB12345", "código do voo LA3456",
     "cód. CEP 01310100", "el código de cliente 48291", "el código de la reserva es QB12345", "the customer code is 48291",
     "the booking code is QB12345", "flight code LA3456", "Cód. 4521, 4522 e 4523 já foram pagos", "Cód. 4521 já paguei",
-    "el cód. 4521 ya fue pagado", "cód. 4521 cancelado",
+    "el cód. 4521 ya fue pagado", "cód. 4521 cancelado", "Cód. 4521 já foi pago no banco, é importante",
+    "mandei o código do pedido 4521 por whats", "código do pedido 4521, entrar em contato com a loja",
     "código de segurança do prédio 101", "código de seguridad del edificio 101", "security code of the building 101",
     # Long numbers that are not the one of a card
     "pedido 4111 1111 1111 1112", "3520 0114 2001 6600 0187 5500 1000 0000 4611 7876 5432", "protocolo 2026031200001234",
