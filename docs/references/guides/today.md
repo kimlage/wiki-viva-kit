@@ -15,8 +15,9 @@ python3 scripts/wiki_today.py --answers     # what the owner answered and waits 
 python3 scripts/wiki_today.py --only-answers A..B   # whether nothing but answers changed between two commits
 ```
 
-Each one accepts `--ref origin/main`, `--now 2026-03-18T07:00`, `--max-items 5`,
-`--root FOLDER` and `--links web|local|raw`. The exit code is 1 when `--check`
+Each one but `--only-answers`, which takes only `--root`, accepts `--ref origin/main`,
+`--now 2026-03-18T07:00`, `--max-items 5`, `--root FOLDER` and
+`--links web|local|raw`. The exit code is 1 when `--check`
 finds an error or `--only-answers` finds another change, and 2 for a wrong
 option, a folder without a wiki, a revision that does not exist, a broken
 configuration or an unknown code.
