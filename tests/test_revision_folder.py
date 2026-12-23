@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from wiki_core import git_env
 from wiki_core.revision_folder import RevisionError, RevisionFolder
 
 IDENTITY = ("-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgSign=false")
@@ -148,6 +150,26 @@ def test_an_incomplete_copy_fails_and_the_next_try_is_whole(repository: Path) ->
         assert revision.commit == ""
         away.rename(stored)
         assert _files(revision.refresh())["memories/index.md"] == "# Início\n"
+
+
+@pytest.fixture
+def older_git(tmp_path: Path, monkeypatch) -> None:
+    """A Git from before 2.45, which stops at the option that forbids a download."""
+    path = tmp_path / "older-git"
+    path.write_text("#!/bin/sh\n[ \"$1\" = --no-lazy-fetch ] && exit 129\n"
+                    f"exec {shlex.quote(git_env.local_git_executable())} \"$@\"\n", encoding="utf-8")
+    path.chmod(0o755)
+    monkeypatch.setattr(git_env, "local_git_executable", lambda: str(path))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the older Git is a shell script")
+def test_an_older_git_reads_a_whole_copy_and_refuses_a_partial_one(repository: Path, older_git) -> None:
+    with RevisionFolder(repository, "main") as revision:
+        assert "memories/index.md" in _files(revision.refresh())
+    _git(repository, "config", "remote.origin.promisor", "true")
+    _git(repository, "config", "remote.origin.partialclonefilter", "blob:none")
+    with RevisionFolder(repository, "main") as revision, pytest.raises(git_env.PartialCloneError, match="older than 2.45"):
+        revision.refresh()
 
 
 def test_the_folder_is_only_for_this_user_and_goes_away(repository: Path) -> None:

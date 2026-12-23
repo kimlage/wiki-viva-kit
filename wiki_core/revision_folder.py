@@ -16,7 +16,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import PartialCloneError, local_git_command, local_git_environment
 from wiki_core.git_safety import GitSafetyError
 
 # Pages and configuration. Attachments, code and links to other files stay out.
@@ -124,10 +124,12 @@ class RevisionFolder:
     def _git(self, *args: str, data: str | None = None) -> bytes:
         try:
             done = subprocess.run(
-                [local_git_executable(), "--no-lazy-fetch", "-C", str(self.root), *args],
+                [*local_git_command(self.root), *args],
                 input=None if data is None else data.encode("ascii"), capture_output=True,
                 env=local_git_environment(), timeout=60, check=False,
             )
+        except PartialCloneError:
+            raise  # It says what is missing, and that is not the name of the revision.
         except (OSError, subprocess.TimeoutExpired, GitSafetyError) as error:
             raise RevisionError("Git did not answer") from error
         if done.returncode:
