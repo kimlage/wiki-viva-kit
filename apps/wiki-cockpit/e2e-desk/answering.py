@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -23,6 +24,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from test_desk_answers import LIST, Place, git  # noqa: E402
 from wiki_core.revision_folder import RevisionError, RevisionFolder  # noqa: E402
 from wiki_core.web import desk, desk_answers  # noqa: E402
+from wiki_core.web.desk_clone import Clone  # noqa: E402
 
 WORDS = {
     "en": ("Question", "Why now", "I would", "Answers", "asks: date", "asks: text"),
@@ -75,14 +77,20 @@ class Desk:
         self.place.push({"wiki.config.yaml": self.place.config(language), LIST: requests(language)})
         git(self.place.root, "fetch", "--quiet")
         self.days = 0
+        self.here, remote = threading.Event(), Clone._remote
+        self.here.set()
+        Clone._remote = lambda *args, **options: self.here.wait() and remote(*args, **options)
         build = desk_answers.build_today
         desk_answers.build_today = lambda *args, **options: build(
             *args, now=dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=self.days), **options)
         desk_answers.QUIET_SECONDS, desk_answers.LONGEST_SECONDS, desk_answers.DOWNLOAD_SECONDS = 1, 3, 1
-        self.answers = desk_answers.Answers(self.place.root, RevisionFolder(self.place.root, "origin/main"), base / "state")
-        self.answers.start()
+        self.begin()
         self.port = 0
         self.up(self.answers)
+
+    def begin(self) -> None:
+        self.answers = desk_answers.Answers(self.place.root, RevisionFolder(self.place.root, "origin/main"), self.place.base / "state")
+        self.answers.start()
 
     def up(self, answers: Any) -> None:
         self.server = desk.DeskServer(self.answers.read, self.port, answers=answers, repo_id="example")
@@ -104,6 +112,23 @@ class Desk:
     def start(self, reason: str = "") -> None:
         """Start again, able to record or with the reason why not."""
         self.up(desk_answers.GitProblem(reason, reason) if reason else self.answers)
+
+    def first(self) -> None:
+        """The desk starts as in a new computer, and its copy takes long to come."""
+        self.down()
+        self.answers.close()
+        shutil.rmtree(self.place.base / "state/wiki.git")
+        self.here.clear()
+        self.begin()
+        self.up(self.answers)
+
+    def arrive(self) -> None:
+        self.here.set()
+
+    def ask(self) -> None:
+        """Another window reads the list after a while, which is a reason to download it again."""
+        self.answers._downloaded = 0.0
+        self.answers.read()
 
     def quiet(self, seconds: float) -> None:
         """How long an answer waits before it goes."""

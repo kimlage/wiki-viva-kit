@@ -625,7 +625,9 @@ class Answers:
         with self._reading:
             self._refresh()
             index = self._index()
-            commit, old = self._pages.short_commit()[0], self._pages is self._person
+            commit, state = self._pages.short_commit()[0], None
+            if self._pages is self._person:
+                state = "downloading" if self._asked and not self.problem and not self.clone.ready else "old"
         with self._bell:
             rows = [
                 {name: getattr(entry, name) for name in (
@@ -642,7 +644,7 @@ class Answers:
                 "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
             }
         waiting = sum(row["state"] in ("saved", "undoing") for row in rows)
-        return {"commit": commit, "old": old, "waiting": waiting, "problem": problem, "answers": rows}
+        return {"commit": commit, "list": state, "waiting": waiting, "problem": problem, "answers": rows}
 
     # -- the way to the approved branch ----------------------------------------
 

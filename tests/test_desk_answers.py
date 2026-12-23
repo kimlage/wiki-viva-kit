@@ -445,13 +445,16 @@ def test_without_the_network_the_answer_waits(place: Place) -> None:
 def test_the_first_start_without_the_network_reads_what_the_person_has(place: Place) -> None:
     away = place.remote.rename(place.base / "away.git")
     with place.desk() as answers:
-        assert answers.clone.ready is False
+        assert answers.clone.ready is False and answers.status()["list"] == "downloading"
+        answers.attempt(answers._download, sending=False)
+        assert answers.status()["list"] == "old" and answers.status()["problem"]["code"] == "offline"
         ask(answers)
+        assert answers.status()["list"] == "old" and answers.status()["problem"] is None  # nobody downloads it yet
         answers.attempt(answers.send)
         assert answers.status()["problem"]["code"] == "offline" and answers.read()["answered"] == ["paid-plan"]
         away.rename(place.remote)
         answers.attempt(answers.send)
-        assert answers.clone.ready and len(added(PAGE, place.page())) == 1
+        assert answers.clone.ready and len(added(PAGE, place.page())) == 1 and answers.status()["list"] is None
 
 
 @pytest.mark.parametrize(("status", "code"), [(401, "credential"), (403, "credential"), (404, "credential"), (502, "offline")])
@@ -1023,18 +1026,18 @@ def test_the_copy_is_tried_again_at_every_reading(place: Place, monkeypatch: pyt
         ask(answers)
         answers.send()
         place.remote.rename(place.base / "away.git")
-        assert answers.status()["old"] is False
+        assert answers.status()["list"] is None
         with monkeypatch.context() as once:
             once.setattr(answers._own, "refresh", fails)
             assert answers._asked is True
             answers.attempt(answers._download, sending=False)
             # The person did not download the answer, and so the list is an old one. The page says so.
-            assert answers.read()["answered"] == [] and answers.status()["old"] is True
+            assert answers.read()["answered"] == [] and answers.status()["list"] == "old"
             assert answers._asked is True  # the thread is asked for another copy, once
             answers._asked = False
             assert answers.read()["answered"] == [] and answers._asked is False
         assert answers.read()["answered"] == ["paid-plan"] and rows(answers) == {"paid-plan": ("in_wiki", None)}
-        assert answers.status()["old"] is False
+        assert answers.status()["list"] is None
 
 
 def test_what_a_stopped_computer_left_half_written_does_not_hold_the_answer(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:

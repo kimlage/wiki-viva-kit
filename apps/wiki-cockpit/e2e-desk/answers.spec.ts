@@ -81,6 +81,9 @@ test("an answer is saved at once, and undone before it goes", async ({ page, wik
   expect(page.url()).toBe(wiki.url);
   await expect(state(page)).toHaveText("");
   await expect(page.locator("#card .label.asks")).toHaveText("Answers · It records your choice. It does not pay or send anything.");
+  // What the agent does, and not something to do for the person
+  await expect(page.locator('[data-do="general:did"] span')).toHaveText("An agent looks for the proof and closes it");
+  await expect(page.locator('[data-do="general:drop"] span')).toHaveText("An agent closes it, with your reason");
   await first(page).click();
   await expect(notice(page).locator("b")).toHaveText("Paid plan: Cancel.");
   await expect(note(page)).toHaveText(SAVED);
@@ -172,6 +175,20 @@ test("a list that may be old says so until the copy of the desk can be read", as
   await expect(state(page)).toHaveText("");
   await expect(stop(page, "old-lamp")).toHaveCount(0);
   await wiki.tell("network", true);
+});
+
+test("the first list says that the newest one is on its way, and only a try that failed says that it may be old", async ({ page, wiki }) => {
+  await wiki.tell("first");
+  await wiki.open();
+  await expect(state(page)).toHaveText("Getting the newest list.");
+  await expect(state(page).locator("span")).toBeInViewport();
+  await expect(state(page).locator(".old")).toHaveCount(0);
+  await wiki.tell("network", false);
+  await wiki.tell("arrive");
+  await expect(state(page)).toHaveText("The list may be old.");
+  await wiki.tell("network", true);
+  await wiki.tell("ask");
+  await expect(state(page)).toHaveText("");
 });
 
 test("a protected branch stops the answers and says why", async ({ page, wiki }) => {
@@ -779,6 +796,7 @@ test("the answered ones say how many wait for an agent, and copy the request", a
   expect(text.split("\n").slice(1)).toEqual(["paid-plan: Cancel.", "kitchen-colour: No longer needed. «painted already»"]);
   // What was answered on its own day is not called snoozed
   await expect(page.locator(".left-out")).toHaveText("Answered, but due now: 1");
+  await expect(page.locator(".left-out")).not.toHaveClass(/hot/);
 });
 
 test("answers with the keyboard, and nothing takes the field away while it writes", async ({ page, wiki }) => {
@@ -826,10 +844,10 @@ test("a double tap answers one item", async ({ page, wiki }) => {
 
 for (const [language, locale, texts] of [
   ["es", "es-CO", { hint: "Registra tu elección. No paga ni envía nada.", saved: `Guardado en ${process.platform === "darwin" ? "este Mac" : "este equipo"}. Irá a la wiki en un momento.`,
-    state: "1 respuesta todavía no está en la wiki", wiki: /^En la wiki a las? \d\d?:\d\d\. Falta que un agente lo atienda\.$/, undo: "Deshacer", undone: "Deshecho. El asunto volvió.",
+    state: "1 respuesta todavía no está en la wiki", wiki: /^En la wiki a las? \d\d?:\d\d\. Falta que un agente lo atienda\.$/, undo: "Deshacer", did: "Un agente busca la prueba y lo cierra", drop: "Un agente lo cierra, con tu motivo", undone: "Deshecho. El asunto volvió.",
     secret: "Parece una contraseña o un código. No lo guardé.", changed: "El asunto cambió. Tu respuesta no entró.", closed: "Solo lectura. Ábrela con el atajo de la Mesa." }],
   ["pt", "pt-BR", { hint: "Registra sua escolha. Não paga nem envia nada.", saved: `Guardado ${process.platform === "darwin" ? "neste Mac" : "neste computador"}. Vai para a wiki em instantes.`,
-    state: "1 resposta ainda não está na wiki", wiki: /^Na wiki (?:às|à) \d\d?h(?:\d\d)?\. Falta um agente tratar\.$/, undo: "Desfazer", undone: "Desfeito. O item voltou.",
+    state: "1 resposta ainda não está na wiki", wiki: /^Na wiki (?:às|à) \d\d?h(?:\d\d)?\. Falta um agente tratar\.$/, undo: "Desfazer", did: "Um agente procura a prova e fecha", drop: "Um agente fecha, com o seu motivo", undone: "Desfeito. O item voltou.",
     secret: "Parece senha ou código. Não guardei.", changed: "O item mudou. Sua resposta não entrou.", closed: "Só leitura. Abra pelo atalho da Mesa." }]
 ] as const) {
   test.describe(language, () => {
@@ -841,6 +859,8 @@ for (const [language, locale, texts] of [
       await wiki.tell("quiet", 60);
       await wiki.open();
       await expect(page.locator("#card .label.asks")).toContainText(texts.hint);
+      await expect(page.locator('[data-do="general:did"] span')).toHaveText(texts.did);
+      await expect(page.locator('[data-do="general:drop"] span')).toHaveText(texts.drop);
       await first(page).click();
       await expect(note(page)).toHaveText(texts.saved);
       await expect(state(page)).toHaveText(texts.state);

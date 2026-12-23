@@ -2,7 +2,7 @@
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
-const calm = matchMedia("(prefers-reduced-motion: reduce)"), light = matchMedia("(prefers-color-scheme: light)");
+const calm = matchMedia("(prefers-reduced-motion)"), light = matchMedia("(prefers-color-scheme: light)");
 const phone = () => innerWidth <= 640, wide = () => innerWidth >= 1100, arr = v => Array.isArray(v) ? v : [];
 const BANDS = ["overdue", "today", "tomorrow", "week", "later", "undated"], PLACES = [...BANDS, "withOthers", "snoozed", "answered"];
 const S = { view: "today", key: null, band: "all", area: "", q: "", sq: "", behind: true, drafts: {}, open: {} };
@@ -28,7 +28,7 @@ function apply(data) {
   S.mine = S.items.filter(i => i.mine);
   // The color comes from the name of the area, so it is the same tomorrow
   for (const id of [...new Set([...S.items, ...arr(data.work)].map(i => i.context).filter(Boolean))].sort()) {
-    const from = hash(id) % 7, n = [0, 1, 2, 3, 4, 5, 6].map(k => (from + k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
+    const from = hash(id) % 7, n = [..."0123456"].map(k => (from + +k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
     used.add(n); S.tones.set(id, n);
   }
   // A mark is for one deadline and history: with another, the item is open again
@@ -120,10 +120,11 @@ function queue() {
     const dots = l.map(i => act(`go:${i.code}`, "<i></i>", S.marks[i.code] ? "marked" : "", `data-tone="${tone(i)}" aria-label="${esc(i.name)}"`)).join("");
     return `<div>${act(`all:${b}`, `<span>${h(b)}</span><b>${l.length}</b>`, `band ${urgent(l[0]) ? "hot" : ""}`)}<div class="dots">${dots}</div></div>`;
   }).join("");
-  const warn = (to, k, n, cls = "bad") => n ? act(`all:${to}`, `${icon("alert")}<span>${h(k, { n, what: t(to) })}</span>`, `left-out ${cls}`) : "";
+  // What only waits for an agent is no alarm
+  const warn = (to, k, l, cls = l.every(i => i.pending) ? "" : "hot") => l.length ? act(`all:${to}`, `${icon("alert")}<span>${h(k, { n: l.length, what: t(to) })}</span>`, `left-out ${cls}`) : "";
   paint("#queue", `<div class="queue-head"><h2>${h("waiting")}</h2><b class="num">${mine.length}</b><p class="${counts ? "" : "calm"}">${counts || h("calm")}</p>${next ? act(`go:${next.code}`, `<span><b>${hour(next.due.time)}</b> ${esc(next.name)}</span>`, `soon ${ahead(next.code) ? "shown" : ""}`) : ""}</div>`
     + (stops && `<ol class="trail">${stops}</ol>`)
-    + warn("all", "warnings", S.broken) + ["snoozed", "answered"].map(b => warn(b, "asideDue", S.items.filter(i => place(i) === b && urgent(i)).length)).join("") + warn("all", "leftOut", left.filter(urgent).length, "")
+    + warn("all", "warnings", Array(S.broken), "hot") + ["snoozed", "answered"].map(b => warn(b, "asideDue", S.items.filter(i => place(i) === b && urgent(i)))).join("") + warn("all", "leftOut", left.filter(urgent), "hot extra")
     + (S.items.length ? act("all:all", `${icon("list")}<span>${h("seeAll")}</span><b>${S.items.length}</b>`, `see-all ${S.view === "all" ? "on" : ""}`) : "")
     + `<div class="rest">${rest}</div>`);
   $("#queue").setAttribute("aria-label", t("waiting"));
@@ -141,7 +142,7 @@ function bar() {
     + (at >= 0 && S.front.length > 1 ? `${step(-1, "previous", "left", "←")}<span class="muted">${h("of", { n: at + 1, total: S.front.length })}</span>${step(1, "next", "right", "→")}` : "") + "</div>";
 }
 
-/* Answers: the ones of the item, then four that serve any item, then free words */
+/* Answers: of the item, then four for any item, then free words */
 const GENERAL = { did: "check", forMe: "people", later: "calendar", drop: "cross" }, ASKS = { date: "calendar", time: "clock", text: "pen" };
 // What an answer does: its icon, and the start of the names of its words
 function verb() { return "copy"; }
@@ -400,7 +401,7 @@ async function answer(name, kind, value) {
   const text = [name, words].filter(Boolean).join(kind === "text" ? ": " : S.panel?.general ? " " : ", "), line = `${key}: ${text}`;
   leave(async () => {
     if (!await copy(line)) return;
-    S.marks = { ...S.marks, [key]: { text, due, at: new Date().toISOString() } }; keep(); say(`${t("copied")}. ${line}`);
+    S.marks[key] = { text, due, at: new Date().toISOString() }; keep(); say(`${t("copied")}. ${line}`);
     return { key, title: line, note: t("copiedNote") };
   });
 }

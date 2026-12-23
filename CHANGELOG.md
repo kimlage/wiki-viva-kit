@@ -22,13 +22,12 @@
   in a commit made in a copy that only the service uses, and counts as recorded only
   when the branch is downloaded with it. Only a browser opened with
   `wiki_desk.py --open` may answer. The page says where each answer is, why one did
-  not go in, and undoes it with one tap. An ordinary sentence with a code or a
-  number in it is taken as an answer; an access secret or a card number is refused.
-  When the copy of the service cannot be read or downloaded, the page says that the
-  list may be old, and tries that copy again at every reading. With answers off it
-  still only copies, and only some of its words changed, such as the ones for the
-  search, the links, the time of a copy, the approved changes that are missing and a
-  service that stopped. See
+  not go in, and undoes it with one tap. What looks like an access secret or the number
+  of a card is refused, and in doubt a sentence is refused too. When the copy of the
+  service cannot be read or downloaded, the page says that the list may be old, and
+  tries that copy again at every reading. With answers off it still only copies, and
+  only some of its words changed, such as the ones for the search, the links, the time
+  of a copy, the approved changes that are missing and a service that stopped. See
   [Recording answers](docs/references/guides/desk.md#recording-answers).
 - Let `due_at` of an action carry an hour with its offset in the page contract,
   the cockpit snapshot and the page reader, and add the optional fields

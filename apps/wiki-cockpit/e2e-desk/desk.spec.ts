@@ -318,6 +318,9 @@ test("four general answers and free words serve any item", async ({ desk }) => {
   expect(await copied(page)).toBe("glaze-delivery: Ask for the tracking number");
 
   await show(page, "van-insurance");
+  // It is copied to paste for the agent, and so it is said to the agent
+  await expect(page.locator('[data-do="general:did"] span')).toHaveText("Look for the proof and close it");
+  await expect(page.locator('[data-do="general:drop"] span')).toHaveText("Close it, with the reason");
   await page.locator('[data-do="general:did"]').click();
   expect(await copied(page)).toBe("van-insurance: I already did it");
 });
@@ -531,8 +534,31 @@ test("an answered item that is already due is announced", async ({ desk }) => {
   });
   const alarm = page.locator("#queue .left-out", { hasText: "but due now" });
   await expect(alarm).toHaveText("Answered, but due now: 1");
+  await expect(alarm).toHaveClass(/hot/);
   await alarm.click();
   await expect(page.locator("#rows .row .hot")).toHaveText("Comes back Monday, April 6 · today");
+});
+
+test("what only waits for an agent is announced without the color of an alarm", async ({ desk }) => {
+  const color = (page: Page) => page.locator("#queue .left-out", { hasText: "Answered" }).evaluate((element) => {
+    const { color, borderColor } = getComputedStyle(element);
+    document.body.insertAdjacentHTML("beforeend", '<i class="hot" id="alarm"></i>');
+    const alarm = getComputedStyle(document.querySelector("#alarm")!).color;
+    document.querySelector("#alarm")!.remove();
+    return [color === alarm, borderColor === alarm];
+  });
+  const due = { date: "2026-03-18", bucket: "today", label: "today" };
+  const page = await desk("/", (day) => { Object.assign(day.items.find((each: { code: string }) => each.code === "museum-visit").due, due); });
+  const box = page.locator("#queue .left-out", { hasText: "Answered" });
+  await expect(box).toHaveText("Answered, but due now: 1");
+  await expect(box).toBeVisible();
+  expect(await color(page)).toEqual([false, false]);
+  // The one that comes back after its deadline waits for the person
+  const other = await desk("/", (day) => {
+    for (const code of ["museum-visit", "winter-coats"]) Object.assign(day.items.find((each: { code: string }) => each.code === code).due, due);
+  });
+  await expect(box).toHaveText("Answered, but due now: 2");
+  expect(await color(other)).toEqual([true, true]);
 });
 
 test("an item that was put aside and is already due is announced", async ({ desk }) => {
@@ -543,6 +569,7 @@ test("an item that was put aside and is already due is announced", async ({ desk
   const alarm = page.locator("#queue .left-out", { hasText: "Snoozed" }), tray = page.locator('.tray[data-tab="snoozed"] li');
   await expect(alarm).toHaveText("Snoozed, but due now: 1");
   await expect(alarm).toBeVisible();
+  await expect(alarm).toHaveClass(/hot/);
   if (isWide(page)) await page.locator('.tray:visible [data-do="tab:snoozed"]').click();
   await expect(tray.filter({ hasText: "Old laptop" }).locator(".hot")).toHaveText("Comes back Wednesday, April 1 · today");
   await expect(tray.filter({ hasText: item("podcast-cut").title }).locator("span")).toHaveText("Comes back Wednesday, March 25");
@@ -706,7 +733,7 @@ test("one item or many that did not fit in front are said with the same words", 
   for (const [language, says] of [["en", "{n} more due now"], ["es", "Otros que ya vencen: {n}"], ["pt", "Outros que já vencem: {n}"]])
     for (const n of [1, 2]) {
       const page = await desk("/", (day) => { day.language = language; day.front = due.slice(n); day.left_out_due = due.slice(0, n); });
-      await expect(page.locator(".left-out:not(.bad)")).toHaveText(says.replace("{n}", `${n}`));
+      await expect(page.locator(".left-out.extra")).toHaveText(says.replace("{n}", `${n}`));
     }
 });
 
