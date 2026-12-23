@@ -120,6 +120,14 @@ def _refused_download(exc: BaseException) -> bool:
         return False  # A Git that does not work downloads nothing either.
 
 
+def _file_of_the_wiki(name: str | bytes | int | None) -> str:
+    """The start of a reason when it is of a file of this wiki; the path of any other file is not told."""
+    try:
+        return f'{Path(name).relative_to(ROOT).as_posix()}: '
+    except (TypeError, ValueError):
+        return ''
+
+
 def _failure_reason(exc: BaseException) -> str:
     """Why a check stopped, in the words of the kit and never in those of a page.
 
@@ -138,7 +146,7 @@ def _failure_reason(exc: BaseException) -> str:
             place = f'{_shown_path(cause.path)}: ' if isinstance(cause, NotUtf8Error) else ''
             reasons.append(f'{place}the text is not valid UTF-8')
         elif isinstance(cause, OSError):
-            reasons.append(cause.strerror or type(cause).__name__)
+            reasons.append(f'{_file_of_the_wiki(cause.filename)}{cause.strerror or type(cause).__name__}')
         elif any(Path(frame.filename).parent.name == 'yaml' for frame in traceback.extract_tb(cause.__traceback__)):
             reasons.append('a page header has a value that does not fit its type')
         elif cause is exc:
@@ -1164,6 +1172,13 @@ def _judged(files: list[str]) -> list[str]:
     return files if only is None else [rel for rel in files if rel in only]
 
 
+def _closed_folder(path: Path) -> str:
+    """What to say when nobody can follow a path to its end: the first folder that does not open."""
+    folders = [folder for folder in reversed(path.parents) if folder == ROOT or ROOT in folder.parents]
+    closed = next((folder for folder in folders if not os.access(folder, os.X_OK)), path)
+    return f'{_shown_path(closed)}: no permission to open it, so what it has was not read'
+
+
 def audit_nested_repository_boundary(errors: list[str]) -> None:
     """Reject selected working-tree paths crossing a boundary before body reads."""
     try:
@@ -1176,6 +1191,10 @@ def audit_nested_repository_boundary(errors: list[str]) -> None:
             nested = is_in_nested_git(ROOT / rel, wiki_root=ROOT)
         except ValueError:
             errors.append(f'{rel}: invalid path; audit coverage unavailable')
+            continue
+        except PermissionError:
+            if (closed := _closed_folder(ROOT / rel)) not in errors:
+                errors.append(closed)
             continue
         if nested:
             errors.append(f'{rel}: nested repository or symlink boundary limits audit coverage; inspect it separately')
@@ -1220,6 +1239,10 @@ def audit_configured_path_boundaries(errors: list[str], config: WikiConfig) -> N
         except ValueError:
             errors.append(f"{rel}: invalid configured path for audit")
             continue
+        except PermissionError:
+            if (closed := _closed_folder(ROOT / rel / '_audit_selection_')) not in errors:
+                errors.append(closed)
+            continue
         if nested:
             errors.append(f"{rel}: configured path crosses a nested repository or symlink boundary")
 
@@ -1250,6 +1273,9 @@ def audit_selected_path_boundaries(errors: list[str], config: WikiConfig, select
             _guard_audit_path(location)
         except AuditPathBoundaryError:
             errors.append(f'{_shown_path(location)}: selected audit path crosses a repository or symlink boundary')
+        except PermissionError:
+            if (closed := _closed_folder(location)) not in errors:
+                errors.append(closed)
 
 
 def markdown_files() -> list[str]:

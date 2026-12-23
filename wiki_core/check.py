@@ -25,7 +25,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped
+from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped, unexplained
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors import detector_scan_cache
@@ -492,6 +492,8 @@ def _configuration_problem(audit: ModuleType, exc: Exception) -> tuple[str, str]
             problem = yaml_problem(read_page_text(audit.ROOT / CONFIG_FILE))
         except NotUtf8Error:
             return f"{CONFIG_FILE}: this file is not valid UTF-8", how
+        except PermissionError:
+            return f"{CONFIG_FILE}: no permission to open it, so what it has was not read", HOW["en"]["permission"]
         except OSError:
             problem = None
         if problem:
@@ -510,6 +512,8 @@ def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[s
         return reason, ways["stopped"]
     if isinstance(exc, NotUtf8Error):
         return reason, ways["encoding"]
+    if isinstance(exc, PermissionError):
+        return reason, ways["permission"]
     traceback.print_exception(exc)
     return reason, ways["stopped_detail"]
 
@@ -536,7 +540,11 @@ def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str]
 
     said = {(found.problem.path, found.problem.line, found.problem.what) for found in report.found}
     for message in messages:
-        problem = explain(message, language=report.language, memory_root=memory_root, read=read)
+        try:
+            problem = explain(message, language=report.language, memory_root=memory_root, read=read)
+        except Exception as exc:  # noqa: BLE001 - the problem is still there when its words fail
+            traceback.print_exception(exc)
+            problem = unexplained(message, language=report.language, memory_root=memory_root)
         key = (problem.path, problem.line, problem.what)
         if key not in said:
             said.add(key)
@@ -568,7 +576,8 @@ def render_text(report: Report) -> str:
         if previous not in (None, problem.path):
             lines.append("")
         previous = problem.path
-        place = problem.path if problem.line is None else f"{problem.path}:{problem.line}"
+        path = "".join(letter if letter.isprintable() else repr(letter)[1:-1] for letter in problem.path)
+        place = path if problem.line is None else f"{path}:{problem.line}"
         lines.append(f"{place} \u00b7 {problem.what} \u00b7 {problem.how}")
     if lines:
         lines.append("")

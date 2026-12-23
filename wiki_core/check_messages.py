@@ -89,6 +89,7 @@ RULES = _rules(
      r"nested repository must be inspected separately|invalid (?:primary page )?path.*|invalid configured path for audit"
      r"|[^:]*crosses a (?:nested )?repository or symlink boundary|nested repository or symlink boundary limits .+"
      r"|configured audit location is invalid|symlink memory cannot establish freshness evidence"),
+    ("closed", "permission", r"no permission to open it, so what it has was not read"),
     # Links and references.
     ("link_broken", "link", r"markdown link target does not exist: `(?P<target>.*)`"),
     ("path_not_link", "make_link",
@@ -276,6 +277,7 @@ WHAT: dict[str, dict[str, str]] = {
         "context_hub": "a subject of the wiki does not have one entry page: {reason}",
         "queue_page": "this page may only point to the list of actions, and it has something else",
         "outside": "this path leaves the wiki or enters another repository, so it was not read",
+        "closed": "whoever runs this command cannot open it, so what it has was not read",
         "link_broken": "the link leads to a file that does not exist: `{target}`",
         "path_not_link": "the path `{target}` is written as text and nobody can open it",
         "path_of_one_computer": "this path only exists on one computer{target}",
@@ -374,6 +376,7 @@ WHAT: dict[str, dict[str, str]] = {
         "context_hub": "un tema de la wiki no tiene una única página de entrada: {reason}",
         "queue_page": "esta página solo puede apuntar a la lista de acciones, y tiene otra cosa",
         "outside": "esta ruta sale de la wiki o entra en otro repositorio, y por eso no se leyó",
+        "closed": "quien ejecuta este comando no puede abrirlo, y por eso no se leyó lo que tiene",
         "link_broken": "el enlace lleva a un archivo que no existe: `{target}`",
         "path_not_link": "la ruta `{target}` está escrita como texto y nadie puede abrirla",
         "path_of_one_computer": "esta ruta solo existe en un ordenador{target}",
@@ -472,6 +475,7 @@ WHAT: dict[str, dict[str, str]] = {
         "context_hub": "um assunto da wiki não tem uma única página de entrada: {reason}",
         "queue_page": "esta página só pode apontar para a lista de ações, e tem outra coisa",
         "outside": "este caminho sai da wiki ou entra em outro repositório, e por isso não foi lido",
+        "closed": "quem roda este comando não consegue abrir, e por isso o que há ali não foi lido",
         "link_broken": "o link leva a um arquivo que não existe: `{target}`",
         "path_not_link": "o caminho `{target}` está escrito como texto e ninguém consegue abrir",
         "path_of_one_computer": "este caminho só existe em um computador{target}",
@@ -555,6 +559,7 @@ HOW: dict[str, dict[str, str]] = {
         "header": "correct the header between the two `---` lines; a value with `: ` or `#` goes in quotes",
         "yaml": "correct it near this line: what opens with `[`, `{{` or a quote has to close, and a value with "
                 "`: ` or `#` goes in quotes",
+        "permission": "give yourself permission to read it, and run it again",
         "encoding": "save the file again in UTF-8, and look at the letters with accents in it",
         "date": "write the date as YYYY-MM-DD, of today or before, and the days as a number",
         "field_add": "add it to the header",
@@ -636,6 +641,7 @@ HOW: dict[str, dict[str, str]] = {
         "header": "corrija el encabezado entre las dos líneas `---`; un valor con `: ` o `#` va entre comillas",
         "yaml": "corríjalo cerca de esta línea: lo que abre con `[`, `{{` o comillas tiene que cerrar, y un valor "
                 "con `: ` o `#` va entre comillas",
+        "permission": "dese permiso para leerlo y ejecútela de nuevo",
         "encoding": "guarde el archivo de nuevo en UTF-8 y revise las letras con acento",
         "date": "escriba la fecha como AAAA-MM-DD, de hoy o antes, y los días como número",
         "field_add": "agréguelo al encabezado",
@@ -719,6 +725,7 @@ HOW: dict[str, dict[str, str]] = {
         "header": "corrija o cabeçalho entre as duas linhas `---`; um valor com `: ` ou `#` vai entre aspas",
         "yaml": "corrija perto desta linha: o que abre com `[`, `{{` ou aspas precisa fechar, e um valor com "
                 "`: ` ou `#` vai entre aspas",
+        "permission": "dê a si mesmo permissão de leitura e rode de novo",
         "encoding": "salve o arquivo de novo em UTF-8 e confira as letras com acento",
         "date": "escreva a data como AAAA-MM-DD, de hoje ou antes, e os dias como número",
         "field_add": "acrescente ao cabeçalho",
@@ -886,8 +893,9 @@ NOTES: dict[str, dict[str, str]] = {
 
 HIDDEN = "[...]"
 CONFIG_FILE = "wiki.config.yaml"
-_WHERE = re.compile(r"(?P<path>.+?)(?::(?P<line>[1-9]\d*))?")
-_PLACE = re.compile(r"config|context [\w-]+|.*/.*|.*\.[A-Za-z0-9]{1,8}(?::\d+)?")
+# The name of a file may have a line break.
+_WHERE = re.compile(r"(?P<path>.+?)(?::(?P<line>[1-9]\d*))?", re.DOTALL)
+_PLACE = re.compile(r"config|context [\w-]+|.*/.*|.*\.[A-Za-z0-9]{1,8}(?::\d+)?", re.DOTALL)
 _LINK_OR_CODE = re.compile(r"!?\[[^\]]*\]\([^)]*\)|`[^`]*`")
 _HOLE = re.compile(r"(?P<joined>(?<=[^\W\d_])|(?<=`))\{(?P<name>\w+)\}\Z")
 
@@ -943,6 +951,13 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     if at_base:  # What is wrong is in the page of the main branch, whatever this copy has now.
         code, how, what = "action_base", "action_base", _filled(WHAT[language]["action_base"], {"reason": what})
     return Problem(path, line, code, what, _filled(HOW[language][how], groups), detail)
+
+
+def unexplained(message: str, *, language: str, memory_root: str) -> Problem:
+    """A message as it came, for when explaining it fails: a mistake in the words never hides a problem."""
+    language = language if language in SUPPORTED_LANGUAGES else "en"
+    said = HIDDEN if contains_secret_structure(message) else " ".join(message.split())
+    return Problem(memory_root or CONFIG_FILE, None, "other", said, HOW[language]["other"], said)
 
 
 def stopped(checks: Iterable[str], reason: str, *, language: str) -> str:

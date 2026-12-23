@@ -10,6 +10,7 @@ import ast
 import dataclasses
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -970,6 +971,88 @@ def test_a_check_that_breaks_is_told_and_does_not_hide_the_others(wiki, monkeypa
     assert [problem["code"] for problem in report["errors"]] == ["field_missing"]
     assert "links" in wiki.text and NOTES["en"]["incomplete"] in wiki.text and NOTES["en"]["clean"] not in wiki.text
     assert "synthetic scanner broke" in capsys.readouterr().err
+
+
+def test_a_name_with_a_line_break_does_not_take_the_answer_away(wiki):
+    """Nothing came out, and a key in another page was not told."""
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.add(GARDEN + "beds.md", f"\nThe service uses {SYNTHETIC_TOKEN}\n")
+    wiki.write(GARDEN + "two\nlines.md", page("two-lines").replace("title: Two lines\n", ""))
+    report = wiki.check()
+    assert {(problem["code"], problem["path"]) for problem in report["errors"]} == {
+        ("secret", GARDEN + "beds.md"), ("field_missing", GARDEN + "two\nlines.md"),
+        ("orphan", GARDEN + "two\nlines.md"), ("unreachable", GARDEN + "two\nlines.md")}
+    told = wiki.text[:wiki.text.index("\n4 problem(s)")].splitlines()
+    assert [line.split(" \u00b7 ")[0].partition(":")[0] for line in told if line] == [
+        GARDEN + "beds.md", *[GARDEN + "two\\nlines.md"] * 3]
+
+
+def test_a_message_that_cannot_be_explained_is_shown_as_it_came(wiki, monkeypatch, capsys):
+    real = check.explain
+
+    def broken(message: str, **more: object) -> object:
+        if "seeds.md" in message:
+            raise IndexError("a synthetic mistake in the words")
+        return real(message, **more)
+
+    monkeypatch.setattr(check, "explain", broken)
+    first, last = _broken_links(wiki)
+    wiki.add(GARDEN + "beds.md", f"\nSee [the plan](seeds.md?key={SYNTHETIC_TOKEN}).\n")
+    report = wiki.check()
+    shown = {problem["what"]: problem["code"] for problem in report["errors"]}
+    assert shown[f"{GARDEN}beds.md:{last}: markdown link target does not exist: `seeds.md`"] == "other"
+    assert "link_broken" in shown.values() and not report["ok"]
+    assert SYNTHETIC_TOKEN not in json.dumps(report) + wiki.text
+    assert "a synthetic mistake in the words" in capsys.readouterr().err
+
+
+@pytest.fixture
+def closed(wiki):
+    """Take the permission to read a file or a folder away, and give it back at the end."""
+    paths: list[tuple[Path, int]] = []
+
+    def close(name: str) -> None:
+        path = wiki.path / name
+        paths.append((path, path.stat().st_mode))
+        path.chmod(0)
+        if os.access(path, os.R_OK):
+            pytest.skip("this user can read everything")
+
+    yield close
+    for path, mode in paths:
+        path.chmod(mode)
+
+
+@pytest.mark.parametrize("name", [GARDEN + "people", "memories"])
+@pytest.mark.parametrize("option", ["", "--changed"])
+def test_a_folder_that_cannot_be_opened_is_named(wiki, closed, capsys, name, option):
+    closed(name)
+    report = wiki.check(*filter(None, [option]))
+    assert [(problem["code"], problem["path"], problem["line"]) for problem in report["errors"]] == [("closed", name, None)]
+    assert (report["ok"], report["complete"]) == (False, False)
+    assert HOW["en"]["permission"] in wiki.text
+    assert wiki.old(audit, "--check") == 1
+    assert f"ERROR: {name}: no permission to open it" in capsys.readouterr().out
+
+
+def test_a_folder_that_git_cannot_list_is_named(wiki, closed, capsys):
+    wiki.write(GARDEN + "box/seeds.md", page("seeds"))
+    closed(GARDEN + "box")
+    reasons = _stopped(wiki.check())
+    assert reasons and set(reasons.values()) == {f"{GARDEN}box: Permission denied"}
+    assert HOW["en"]["permission"] in wiki.text and capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("name", [GARDEN + "beds.md", "wiki.config.yaml"])
+def test_a_file_that_cannot_be_opened_is_named(wiki, closed, capsys, name):
+    closed(name)
+    report = wiki.check()
+    assert not report["ok"] and not report["complete"]
+    if name == "wiki.config.yaml":
+        assert [(problem["code"], problem["path"]) for problem in report["errors"]] == [("closed", name)]
+    else:
+        assert set(_stopped(report).values()) == {f"{name}: Permission denied"}
+    assert HOW["en"]["permission"] in wiki.text and capsys.readouterr().err == ""
 
 
 OTHER_ENCODING = "# The soil has açaí\n".encode("latin-1")
