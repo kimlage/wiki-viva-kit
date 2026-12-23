@@ -544,7 +544,7 @@ def test_every_message_of_the_checks_has_its_words(name):
 
 def test_every_rule_has_its_words_and_every_word_a_rule():
     said = {rule.code for rule in RULES} | {"other", "stopped"}
-    advised = {rule.how for rule in RULES} | {"other", "stopped", "history"}
+    advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "history"}
     assert (said, advised) == (WHAT["en"].keys(), HOW["en"].keys())
 
 
@@ -801,6 +801,27 @@ def test_a_configuration_that_cannot_be_read_stops_the_check(wiki):
     report = wiki.check()
     assert (report["ok"], report["complete"]) == (False, False)
     assert [problem["path"] for problem in report["errors"]] == ["wiki.config.yaml"]
+    assert NOTES["en"]["no_configuration"] in wiki.text and "error output" not in wiki.text
+
+
+@pytest.mark.parametrize("name", ["wiki.config.yaml", "wiki.page-types.yaml"])
+def test_a_file_of_the_configuration_with_a_mistake_says_the_line_and_the_reason(wiki, capsys, name):
+    wiki.add("memories/system/log.md", TOLD)
+    lines = wiki.read(name).count("\n")
+    wiki.add(name, "extra:\n  one: two: three\n")
+    report = wiki.check()
+    assert [(row["path"], row["line"]) for row in report["errors"]] == [(name, lines + 2)]
+    assert "mapping values are not allowed here" in report["errors"][0]["what"]
+    assert not report["ok"] and report["complete"] == (name == "wiki.page-types.yaml")
+    assert capsys.readouterr().err == ""  # The sentence already says everything.
+
+
+def test_a_check_that_sends_to_the_error_output_left_something_there(wiki, monkeypatch, capsys):
+    monkeypatch.setattr(check, "load_config", lambda _root: [][0])
+    report = wiki.check()
+    assert (report["ok"], report["complete"]) == (False, False)
+    assert HOW["en"]["stopped_detail"] in wiki.text and "error output" in HOW["en"]["stopped_detail"]
+    assert "IndexError" in capsys.readouterr().err
 
 
 # When it cannot see everything -----------------------------------------------

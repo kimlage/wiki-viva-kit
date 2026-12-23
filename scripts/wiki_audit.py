@@ -49,7 +49,9 @@ from wiki_core.action_transition import action_transition_diagnostics
 from wiki_core.detectors import contains_secret_structure, detector_scan_cache, scan_file
 from wiki_core.experience_packs import PackError
 from wiki_core.freshness import is_stale, is_stale_exempt
-from wiki_core.frontmatter import frontmatter_parsing_cache, frontmatter_problem, parse_frontmatter_flat_with_errors
+from wiki_core.frontmatter import (
+    frontmatter_parsing_cache, frontmatter_problem, parse_frontmatter_flat_with_errors, yaml_problem,
+)
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
@@ -2724,6 +2726,13 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
             "wiki.packs.lock.yaml: active experience-pack page types failed closed "
             f"({exc.code})"
         )
+        return
+    except (yaml.YAMLError, ValueError, TypeError, AttributeError):
+        # The file is read by itself only to say what is wrong with it.
+        problem = yaml_problem(_audit_read_text(ROOT / 'wiki.page-types.yaml'))
+        if problem is None:
+            raise
+        errors.append(f"wiki.page-types.yaml:{problem.line}: invalid YAML: {problem.reason}")
         return
     if registry is None:
         errors.append("wiki.page-types.yaml: missing page type registry")

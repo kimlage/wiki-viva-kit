@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -78,6 +78,7 @@ __all__ = [
     "parse_yaml_block",
     "split_frontmatter",
     "unquote",
+    "yaml_problem",
 ]
 
 # Matches a leading YAML fence with either LF or CRLF line endings. Snapshot
@@ -294,9 +295,17 @@ def frontmatter_problem(source: str | Path, *, template: bool = False) -> Frontm
     if template:
         block = _PLACEHOLDER_RE.sub(lambda found: "x" * len(found.group()), block)
 
-    def line_at(offset: int) -> int:
-        return len(_LINE_BREAK_RE.findall(text, 0, match.start(1) + offset)) + 1
+    return _block_problem(block, lambda offset: len(_LINE_BREAK_RE.findall(text, 0, match.start(1) + offset)) + 1)
 
+
+def yaml_problem(text: str) -> FrontmatterProblem | None:
+    """:func:`frontmatter_problem` for a file that is only YAML, such as the configuration of the wiki."""
+    block = text.rstrip("\r\n")  # What never closes is told at the last line, not after it.
+    return _block_problem(block, lambda offset: len(_LINE_BREAK_RE.findall(text, 0, offset)) + 1)
+
+
+def _block_problem(block: str, line_at: Callable[[int], int]) -> FrontmatterProblem | None:
+    """Why ``block`` is not a list of fields; ``line_at`` is the line of the file that has one of its characters."""
     try:
         data = parse_yaml_block(block)
     except yaml.MarkedYAMLError as exc:
@@ -305,18 +314,18 @@ def frontmatter_problem(source: str | Path, *, template: bool = False) -> Frontm
         if exc.context:
             opened = f" (line {line_at(exc.context_mark.index)})" if exc.context_mark else ""
             reasons.insert(0, _reader_words(exc.context) + opened)
-        return FrontmatterProblem(line_at(mark.index) if mark else 2, ": ".join(filter(None, reasons)))
+        return FrontmatterProblem(line_at(mark.index if mark else 0), ": ".join(filter(None, reasons)))
     except yaml.reader.ReaderError as exc:
         return FrontmatterProblem(line_at(exc.position), "a character that YAML does not allow")
     except RecursionError:
-        return FrontmatterProblem(2, "values nested too deeply to be read")
+        return FrontmatterProblem(line_at(0), "values nested too deeply to be read")
     except Exception:
         # The constructors of dates and numbers raise their own errors, which
         # may quote the value.
         return FrontmatterProblem(line_at(_unfit_value_offset(block)),
                                   "a value does not fit its type, such as a date that does not exist")
     if data is not None and not isinstance(data, dict):
-        return FrontmatterProblem(2, "expected `field: value` lines")
+        return FrontmatterProblem(line_at(0), "expected `field: value` lines")
     return None
 
 

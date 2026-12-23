@@ -28,7 +28,7 @@ from typing import Any
 from wiki_core.check_messages import CONFIG_FILE, NOTES, Problem, explain, stopped
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors import detector_scan_cache
-from wiki_core.frontmatter import frontmatter_parsing_cache
+from wiki_core.frontmatter import frontmatter_parsing_cache, yaml_problem
 from wiki_core.information_relations import authored_relation_errors, body_link_cache
 from wiki_core.page_reads import page_reading_cache, pages_read, read_page_text
 from wiki_core.paths import WikiPaths
@@ -88,8 +88,7 @@ class Run:
         A change of the rules may refuse a page that nobody touched, and without
         the commit where it left the main branch nothing says what changed.
         """
-        if not self.fork or any(re.fullmatch(r"wiki\.[\w.-]+\.yaml|\.wiki-packs/.*", rel)
-                                                   for rel in self.changed):
+        if not self.fork or any(re.fullmatch(r"wiki\.[\w.-]+\.yaml|\.wiki-packs/.*", rel) for rel in self.changed):
             return None
         new = self.audit.run_git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0")
         return self.changed | {rel for rel in new if rel}
@@ -398,10 +397,10 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         config = load_config(root)
         audit.build_local_path_regexes(config)
     except Exception as exc:  # noqa: BLE001 - without a configuration nothing else can be read
-        reason = str(exc) if isinstance(exc, ValueError) and str(exc).startswith("config: ") else audit._failure_reason(exc)
-        _tell(audit, report, "configuration", [f"config: {reason.removeprefix('config: ')}"], "")
+        message, how = _configuration_problem(audit, exc)
+        _tell(audit, report, "configuration", [message], "")
         report.outcomes.append(outcome := Outcome("configuration"))
-        outcome.stop(reason, "stopped")
+        outcome.stop(NOTES[report.language]["no_configuration"], how)
         return
     report.language = config.language
     chosen, unknown = selected_checks(config.check["run"])
@@ -452,15 +451,31 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         report.not_checked.append(NOTES[report.language]["no_base"])
 
 
+def _configuration_problem(audit: ModuleType, exc: Exception) -> tuple[str, str]:
+    """What is wrong with the configuration, and the name of the way out of the check."""
+    if isinstance(exc, ValueError) and str(exc).startswith("config: "):
+        return str(exc), "stopped"
+    if not isinstance(exc, audit.AuditPathBoundaryError):
+        try:
+            problem = yaml_problem(read_page_text(audit.ROOT / CONFIG_FILE))
+        except (OSError, UnicodeError):
+            problem = None
+        if problem:
+            return f"{CONFIG_FILE}:{problem.line}: invalid YAML: {problem.reason}", "stopped"
+    reason, how = _why_it_stopped(audit, exc, "en")
+    return f"config: {reason}", how
+
+
 def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[str, str]:
     """The reason, and the name of the way out."""
     if isinstance(exc, _ActionsFirst):
         return NOTES[language]["actions_first"], "stopped"
     if isinstance(exc, _NoHistory):
         return NOTES[language]["no_history"].format(base=exc), "history"
-    if not isinstance(exc, audit.AuditPathBoundaryError):
-        traceback.print_exc()
-    return audit._failure_reason(exc), "stopped"
+    if isinstance(exc, audit.AuditPathBoundaryError):
+        return audit._failure_reason(exc), "stopped"
+    traceback.print_exception(exc)
+    return audit._failure_reason(exc), "stopped_detail"
 
 
 def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str], memory_root: str) -> None:

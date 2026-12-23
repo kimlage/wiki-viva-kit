@@ -53,6 +53,7 @@ RULES = _rules(
     ("header_unreadable", "header", r"(?P<reason>missing frontmatter block|unterminated frontmatter block)"),
     ("header_unreadable", "header", r"invalid (?:queue )?frontmatter(?P<reason>)"),
     ("header_line", "header", r"invalid frontmatter line: (?P<target>.*)"),
+    ("yaml_unreadable", "yaml", r"invalid YAML: (?P<reason>.+)"),
     ("future_date", "date", r"updated_at (?P<value>\S+) is in the future \(today is (?P<today>\S+)\)"),
     ("dates_invalid", "date", r"invalid (?:operation )?updated_at or stale_after_days"),
     ("field_missing", "field_add",
@@ -246,6 +247,7 @@ WHAT: dict[str, dict[str, str]] = {
     "en": {
         "header_unreadable": "the header of this page cannot be read{reason}",
         "header_line": "this line of the header is not `field: value`: `{target}`",
+        "yaml_unreadable": "this file cannot be read{reason}",
         "future_date": "`updated_at` is {value}, which is in the future",
         "dates_invalid": "`updated_at` or `stale_after_days` is missing or is not valid",
         "field_missing": "the header does not have {fields}",
@@ -340,6 +342,7 @@ WHAT: dict[str, dict[str, str]] = {
     "es": {
         "header_unreadable": "no se puede leer el encabezado de esta página{reason}",
         "header_line": "esta línea del encabezado no es `campo: valor`: `{target}`",
+        "yaml_unreadable": "no se puede leer este archivo{reason}",
         "future_date": "`updated_at` es {value}, que está en el futuro",
         "dates_invalid": "`updated_at` o `stale_after_days` falta o no es válido",
         "field_missing": "el encabezado no tiene {fields}",
@@ -434,6 +437,7 @@ WHAT: dict[str, dict[str, str]] = {
     "pt": {
         "header_unreadable": "não dá para ler o cabeçalho desta página{reason}",
         "header_line": "esta linha do cabeçalho não é `campo: valor`: `{target}`",
+        "yaml_unreadable": "não dá para ler este arquivo{reason}",
         "future_date": "`updated_at` é {value}, que está no futuro",
         "dates_invalid": "`updated_at` ou `stale_after_days` falta ou não é válido",
         "field_missing": "o cabeçalho não tem {fields}",
@@ -530,6 +534,8 @@ WHAT: dict[str, dict[str, str]] = {
 HOW: dict[str, dict[str, str]] = {
     "en": {
         "header": "correct the header between the two `---` lines; a value with `: ` or `#` goes in quotes",
+        "yaml": "correct it near this line: what opens with `[`, `{{` or a quote has to close, and a value with "
+                "`: ` or `#` goes in quotes",
         "date": "write the date as YYYY-MM-DD, of today or before, and the days as a number",
         "field_add": "add it to the header",
         "value": "correct the value in the header",
@@ -595,12 +601,15 @@ HOW: dict[str, dict[str, str]] = {
         "prompt": "update the list of checksums in the same change",
         "methodology": "complete the page or the file",
         "other": "see what this check asks for in the guide of the wiki check",
-        "stopped": "correct the other problems and run it again; any technical detail is in the error output",
+        "stopped": "correct the other problems and run it again",
+        "stopped_detail": "correct the other problems and run it again; the technical detail is in the error output",
         "history": "download the whole history with `git fetch --unshallow`; if it is already here, start the "
                    "change from the main branch",
     },
     "es": {
         "header": "corrija el encabezado entre las dos líneas `---`; un valor con `: ` o `#` va entre comillas",
+        "yaml": "corríjalo cerca de esta línea: lo que abre con `[`, `{{` o comillas tiene que cerrar, y un valor "
+                "con `: ` o `#` va entre comillas",
         "date": "escriba la fecha como AAAA-MM-DD, de hoy o antes, y los días como número",
         "field_add": "agréguelo al encabezado",
         "value": "corrija el valor en el encabezado",
@@ -666,12 +675,15 @@ HOW: dict[str, dict[str, str]] = {
         "prompt": "actualice la lista de sumas en el mismo cambio",
         "methodology": "complete la página o el archivo",
         "other": "vea lo que pide esta comprobación en la guía de la verificación",
-        "stopped": "corrija los otros problemas y ejecútela de nuevo; si hay un detalle técnico, está en la salida de error",
+        "stopped": "corrija los otros problemas y ejecútela de nuevo",
+        "stopped_detail": "corrija los otros problemas y ejecútela de nuevo; el detalle técnico está en la salida de error",
         "history": "descargue el historial completo con `git fetch --unshallow`; si ya está aquí, empiece el "
                    "cambio desde la rama principal",
     },
     "pt": {
         "header": "corrija o cabeçalho entre as duas linhas `---`; um valor com `: ` ou `#` vai entre aspas",
+        "yaml": "corrija perto desta linha: o que abre com `[`, `{{` ou aspas precisa fechar, e um valor com "
+                "`: ` ou `#` vai entre aspas",
         "date": "escreva a data como AAAA-MM-DD, de hoje ou antes, e os dias como número",
         "field_add": "acrescente ao cabeçalho",
         "value": "corrija o valor no cabeçalho",
@@ -737,7 +749,8 @@ HOW: dict[str, dict[str, str]] = {
         "prompt": "atualize a lista de somas na mesma mudança",
         "methodology": "complete a página ou o arquivo",
         "other": "veja no guia da verificação o que ela pede",
-        "stopped": "corrija os outros problemas e rode de novo; se houver um detalhe técnico, ele está na saída de erro",
+        "stopped": "corrija os outros problemas e rode de novo",
+        "stopped_detail": "corrija os outros problemas e rode de novo; o detalhe técnico está na saída de erro",
         "history": "baixe o histórico inteiro com `git fetch --unshallow`; se ele já está aqui, comece a "
                    "mudança a partir da branch principal",
     },
@@ -773,6 +786,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_run": "These checks did not run: {names}.",
         "actions_first": "an action that it lists has a problem",
         "no_history": "this copy does not have the commit where the change left `{base}`",
+        "no_configuration": "without it nothing else can be checked",
         "truth": "if what is written is true, and if the addresses outside the wiki still open",
         "age": "which pages are past their review date (`python3 scripts/wiki_audit.py` lists them)",
         "use": "who uses what changed, and the record of those reviews "
@@ -791,6 +805,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_run": "Estas comprobaciones no se ejecutaron: {names}.",
         "actions_first": "una acción que lista tiene un problema",
         "no_history": "esta copia no tiene el punto en que el cambio salió de `{base}`",
+        "no_configuration": "sin ella no se puede comprobar nada más",
         "truth": "si lo escrito es verdad, y si las direcciones de fuera de la wiki todavía abren",
         "age": "qué páginas pasaron la fecha de revisión (`python3 scripts/wiki_audit.py` las lista)",
         "use": "quién usa lo que cambió, y el registro de esas revisiones "
@@ -809,6 +824,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_run": "Estas verificações não rodaram: {names}.",
         "actions_first": "uma ação que ela lista tem um problema",
         "no_history": "esta cópia não tem o ponto em que a mudança saiu de `{base}`",
+        "no_configuration": "sem ela não dá para conferir mais nada",
         "truth": "se o que está escrito é verdade, e se os endereços de fora da wiki ainda abrem",
         "age": "quais páginas passaram da data de revisão (`python3 scripts/wiki_audit.py` lista)",
         "use": "quem usa o que mudou, e o registro dessas revisões "

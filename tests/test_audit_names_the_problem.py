@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +20,9 @@ import yaml
 import scripts.wiki_audit as audit
 from wiki_core import information_relations
 from wiki_core.config import load_config
-from wiki_core.frontmatter import FrontmatterProblem, frontmatter_problem, parse_frontmatter, parse_frontmatter_flat
+from wiki_core.frontmatter import (
+    FrontmatterProblem, frontmatter_problem, parse_frontmatter, parse_frontmatter_flat, yaml_problem,
+)
 from wiki_core.semantic_inventory import InventoryProblem, _opaque, build_semantic_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,6 +99,15 @@ def test_a_reason_has_the_line_and_never_the_text_of_the_page(name, newline):
     assert problem and problem.line == line
     assert reason in problem.reason
     assert "Orquidea" not in problem.reason and "\n" not in problem.reason
+
+
+def test_a_file_of_yaml_is_read_as_a_header_is():
+    for fields, line, _reason in UNREADABLE.values():
+        block = f"page_id: example\n{fields}\n"
+        problem, header = yaml_problem(block), frontmatter_problem(f"---\n{block}---\n")
+        assert (problem.line, re.sub(r"\d+", "", problem.reason)) == (line - 1, re.sub(r"\d+", "", header.reason))
+    assert yaml_problem("- one\n") == FrontmatterProblem(1, "expected `field: value` lines")
+    assert yaml_problem("schema_version: example.v1\n") is None
 
 
 def test_a_header_that_is_not_a_list_of_fields_has_a_reason():
