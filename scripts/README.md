@@ -237,6 +237,16 @@ Build the cockpit first, then run `--demo --out tmp/vercel-preview` with a new
 directory. See the [deployment template guide](../docs/references/templates/deploy/web-cockpit/README.md)
 for the routing contract and separate provider-protection checks.
 
+## Check the whole wiki
+
+[wiki_check.py](wiki_check.py) asks the checks of the audit and of the other
+`--check` commands in one run, with each page opened once, and prints one line for
+each problem: the page, the line, what is wrong and how to fix it. `--changed`
+judges page by page only what changed, and `--json` answers another tool. What runs
+is `check.run` of `wiki.config.yaml`; the
+[guide](../docs/references/guides/wiki-check.md) says which older command each name
+covers and what stays out.
+
 ## Audit messages
 
 [wiki_audit.py](wiki_audit.py) names the page and, when it can, the line. An
