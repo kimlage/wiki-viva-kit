@@ -97,7 +97,8 @@ An answer is first kept in `~/.local/state/wiki-desk/<repo_id>/`, which only thi
 user can read. It goes 20 seconds after the last answer, or 60 after the first,
 and what was waiting when the computer slept or the service stopped goes when they
 are back. The service has a whole copy of the approved branch there, and reads the
-page from it. It writes each answer on top of the latest commit, checks that
+page from it. That copy, `wiki.git`, has nothing of its own: deleted or broken, it is
+downloaded again. It writes each answer on top of the latest commit, checks that
 nothing but answers changes, and pushes one commit without force. An answer counts
 as recorded only after the branch is downloaded again with it. The folder, the
 branch and the index of whoever works in the wiki are never touched.
@@ -106,8 +107,12 @@ branch and the index of whoever works in the wiki are never touched.
 - If the branch moved, the service starts again on top of it, up to five times.
 - Without the network it waits longer each time. When the password of Git or the
   protection of the branch refuses it, it stops and says why.
+- A push may go in after its connection was lost. Its answer is looked for in the
+  branch before it is sent again or forgotten.
 - What looks like a password, a code or a key is refused before it reaches the disk.
-- An answer can be taken back until an agent handles it, with one more commit.
+  An ordinary sentence with one of these words and a number may be refused too.
+- An answer can be taken back until an agent handles it, with one more commit. When it
+  is too late, the page says so.
 
 ### What the owner sees
 
@@ -116,7 +121,9 @@ branch and the index of whoever works in the wiki are never touched.
 | The answer is given | The item leaves the front. «Saved on this Mac. It goes to the wiki in a moment.», with **Undo** |
 | It is in the approved branch | «In the wiki at 07:12. Waiting for an agent.», with **Undo** until an agent handles it |
 | It could not be sent | The reason, with the text kept, **Try again** and **Copy** |
+| The service does not answer | «Your answer was not saved.» Each one stays in the open page until you send it again or discard it |
 | The item changed | «The item changed. Your answer did not go in.» One tap confirms it for the item as it is now |
+| It is too late to undo | «It could not be undone.», and why: an agent handled it, or its item left the list. The answer stays in the wiki |
 | It looks like a password or a code | It says so. The text stays in the field, and nowhere else |
 
 The top of the page counts the answers that are not in the wiki yet. **Answered**
@@ -201,11 +208,14 @@ The other three return what `GET /answers.json` does:
    "state": "saved", "problem": null, "in_wiki_at": null, "undo": true}]}
 ```
 
-- `answers` has what is not in the wiki yet and what can still be undone, in the
-  order it was given. The last one of a `code` is the one that counts.
+- `answers` has what is not in the wiki yet and what can still be undone, or could
+  not be, in the order it was given. The last one of a `code` is the one that counts.
+  `code` is the one that the item has now, also when an agent changed it.
 - `state` is `saved` on this computer, `in_wiki`, `undoing`, or `refused` with a
   `problem`: `changed`, `gone` or `unplaced`. To confirm a refused answer, send it
   again with a new `key` and the present `mark`. To drop it, undo it.
+- One that could not be undone is `in_wiki` with a `problem`: `handled`, `gone` or
+  `unplaced`. To undo it once more puts the problem away, and changes nothing in the wiki.
 - `waiting` counts what is still on its way. While it is not zero, ask again every
   few seconds. When `commit` is not the one in `content` of `/today.json`, the list
   has something new.
@@ -221,7 +231,7 @@ is downloaded once a minute at most.
 
 A refusal is `{"error": {"code": "…", "message": "…"}}`. For an answer: `secret`,
 `changed`, `gone`, `action_only`, `past_day`, `too_long`, `repeated_key` or
-`bad_request`. For undoing: `handled` or `unknown`. For whoever asks: `no_session`,
+`bad_request`. For undoing: `handled`, `gone` or `unknown`. For whoever asks: `no_session`,
 `wrong_code`, `other_site` or `read_only`.
 
 With answers off none of these addresses exist, and `/` does not load `answers.js`.

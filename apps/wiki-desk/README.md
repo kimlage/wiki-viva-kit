@@ -29,7 +29,8 @@ exported file.
 
 - It copies, and never says that a tapped answer was recorded or done. An item is
   answered or handled only when the wiki has that line. With answers on, it says
-  what the service said of each one: saved, in the wiki or refused.
+  what the service said of each one: saved, in the wiki, refused or not undone. What
+  the service did not take stays in sight until the person sends it again or drops it.
 - What changes while the person writes has a place of its own, so that the field is
   never painted again under the hands.
 - Nothing is shown that is not in the payload: no empty box, no invented number

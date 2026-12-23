@@ -1,5 +1,5 @@
-/* Answers that go to the wiki. The service loads this file, before desk.js, only when the wiki has them on.
-   withAnswers() replaces the functions of desk.js that change. See docs/references/guides/desk.md. */
+/* Answers that go to the wiki. The service loads this before desk.js, only when the wiki has them on.
+   withAnswers() replaces some functions of desk.js. See docs/references/guides/desk.md. */
 "use strict";
 Object.assign(DESK_STRINGS, {
 "record":["Answer","Responder","Responder"],
@@ -20,8 +20,12 @@ Object.assign(DESK_STRINGS, {
 "undoing":["Undone here. It leaves the wiki in a moment.","Deshecho aquí. Saldrá de la wiki en un momento.","Desfeito aqui. Sai da wiki em instantes."],
 "undoHeld":["Undone here. It is still in the wiki.","Deshecho aquí. Todavía está en la wiki.","Desfeito aqui. Ainda está na wiki."],
 "notUndone":["It could not be undone.","No se pudo deshacer.","Não deu para desfazer."],
-"handled":["An agent already handled it. Answer again.","Un agente ya lo atendió. Responde otra vez.","Um agente já tratou. Responda de novo."],
-"noSession":["Read only. Open it with the shortcut of the Desk.","Solo lectura. Ábrela con el atajo de la Mesa.","Só leitura. Abra pelo atalho da Mesa."],
+"gotIt":["Got it","Entendido","Entendi"],
+"is_handled":["An agent already handled it. Answer again.","Un agente ya lo atendió. Responde otra vez.","Um agente já tratou. Responda de novo."],
+"is_changed":["The item changed.","El asunto cambió.","O item mudou."],
+"is_gone":["The item left the list.","El asunto salió de la lista.","O item saiu da lista."],
+"is_unplaced":["The page of the item did not take it.","La página del asunto no lo aceptó.","A página do item não aceitou."],
+"is_no_session":["Read only. Open it with the shortcut of the Desk.","Solo lectura. Ábrela con el atajo de la Mesa.","Só leitura. Abra pelo atalho da Mesa."],
 "off_not_approved":["The page does not show the approved branch.","La pantalla no muestra la rama aprobada.","A tela não mostra a branch aprovada."],
 "off_no_git":["This folder has no Git.","Esta carpeta no tiene Git.","Esta pasta não tem Git."],
 "off_no_remote":["Git has no remote called origin.","Git no tiene un remoto llamado origin.","O Git não tem um remoto chamado origin."],
@@ -32,10 +36,8 @@ Object.assign(DESK_STRINGS, {
 "why_secret":["It looks like a password or a code. I did not save it.","Parece una contraseña o un código. No lo guardé.","Parece senha ou código. Não guardei."],
 "why_too_long":["The text is too long. Write up to 2,000 characters.","El texto es demasiado largo. Escribe hasta 2.000 caracteres.","O texto ficou longo demais. Escreva até 2.000 caracteres."],
 "why_past_day":["Choose today or a day to come.","Elige hoy o un día que esté por venir.","Escolha hoje ou um dia à frente."],
-"refused_changed":["The item changed. Your answer did not go in.","El asunto cambió. Tu respuesta no entró.","O item mudou. Sua resposta não entrou."],
-"refused_gone":["The item left the list. Your answer did not go in.","El asunto salió de la lista. Tu respuesta no entró.","O item saiu da lista. Sua resposta não entrou."],
-"refused_unplaced":["The page of the item did not take it. Your answer did not go in.","La página del asunto no la aceptó. Tu respuesta no entró.","A página do item não aceitou. Sua resposta não entrou."],
-"refused_other":["Your answer was not saved.","Tu respuesta no se guardó.","Sua resposta não foi guardada."],
+"notIn":["Your answer did not go in.","Tu respuesta no entró.","Sua resposta não entrou."],
+"notSaved":["Your answer was not saved.","Tu respuesta no se guardó.","Sua resposta não foi guardada."],
 "confirm":["Confirm the answer","Confirmar la respuesta","Confirmar a resposta"],
 "seeItem":["See the item","Ver el asunto","Ver o item"],
 "discard":["Discard","Descartar","Descartar"],
@@ -50,47 +52,49 @@ Object.assign(DESK_STRINGS, {
 });
 LINES.record = "M5 13.5V18a1 1 0 001 1h12a1 1 0 001-1v-4.5M12 4v10.5M8 10.5l4 4 4-4";
 
-// The code of --open works once, and leaves the address before anything else sees it
+// The code of --open works once, and leaves the address at once
 const CODE = /^#([\w-]{20,})$/.exec(location.hash)?.[1];
 if (CODE) history.replaceState(null, "", location.pathname);
 
 function withAnswers() {
   const was = { header, queue, center, side, answers, record, notice, read, answer, unmark: DO.unmark }, KEY = "wiki-desk:session";
-  // What the service said last, how many times this page changed it, an answer that it refused, and why the words of another were not taken
-  const A = { status: null, turn: 0, stuck: null, why: null, asked: "", size: 0, told: [] };
-  let session = "", timer = 0;
+  // What the service said last, how often this page changed it, the answers that did not go in, and why the words of one stay in the field
+  const A = { status: null, turn: 0, stuck: [], why: null, asked: "", size: 0, told: [] };
+  let session = "", timer;
   const stored = () => { try { session = localStorage.getItem(KEY) || ""; } catch { /* a private window may have none */ } };
-  const rows = () => A.status?.answers || [], find = key => rows().concat(A.stuck || []).find(a => a.key === key);
+  const rows = () => A.status?.answers || [], all = () => rows().concat(A.stuck), find = key => all().find(a => a.key === key);
+  const keepStuck = test => { A.stuck = A.stuck.filter(test); };
   const waits = a => a.state === "saved" || a.state === "undoing", line = a => `${a.title}: ${words(a)}`;
-  // As the page writes it when it copies: "Leave until Friday", "Another day, Friday"
+  // As the page copies it: "Leave until Friday", "Another day, Friday"
   const words = a => a.day || a.time ? said(a).replace(`${a.label}. `, `${a.label}${a.label === t("a_later") ? " " : ", "}`) : said(a);
   const here = () => t(/Mac/.test(navigator.userAgent) ? "thisMac" : "thisComputer");
 
   /* The service */
   async function ask(path, body) {
-    const head = { "X-Desk-Session": session, ...(body && { "Content-Type": "application/json" }) };
-    const reply = await fetch(path, { method: body ? "POST" : "GET", headers: head, body: body && JSON.stringify(body), cache: "no-store" });
+    const headers = { "X-Desk-Session": session, "Content-Type": "application/json" };
+    const reply = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), cache: "no-store" });
     const told = await reply.json();
-    if (!reply.ok) throw Object.assign(new Error(told.error?.message), { code: told.error?.code, status: reply.status });
+    if (!reply.ok) throw Object.assign(new Error(), told.error, { status: reply.status });
     return told;
   }
   async function enter() {
     stored();
-    try { if (CODE) localStorage.setItem(KEY, session = (await ask("session", { code: CODE })).session); } catch { /* without a session the page only reads */ }
+    try { if (CODE) localStorage.setItem(KEY, session = (await ask("session", { code: CODE })).session); } catch { /* the page only reads */ }
   }
   const entered = enter();
   function take(status) {
     A.status = status; clearTimeout(timer);
-    // While something is on its way, or the wiki is ahead of the list, the page asks again
+    // The service may have what this page thought lost
+    keepStuck(a => find(a.key) === a);
+    // Something is on its way, or the wiki is ahead of the list
     if (rows().some(waits) || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
   }
   read = async () => {
     await entered;
     for (;;) {
-      const { turn } = A, day = await was.read();
-      const status = await ask("answers.json").catch(e => { if (e.status === 404) return null; throw e; });
-      // Something was answered meanwhile: this reading is already old
-      if (turn === A.turn) { A.status = status; setTimeout(take, 0, status); return day; }
+      const { turn } = A, day = await was.read(), status = await ask("answers.json").catch(e => { if (e.status === 404) return null; throw e; });
+      // Answered meanwhile: this reading is old
+      if (turn === A.turn) { take(status); return day; }
     }
   };
   async function poll() {
@@ -108,29 +112,31 @@ function withAnswers() {
   /* Who may answer, and what */
   function closed() {
     const why = A.status?.read_only;
-    return !A.status ? t("readOnly") : why ? `${t("readOnly")}. ${reason("off", why)}` : A.status.session ? "" : t("noSession");
+    return !A.status ? t("readOnly") : why ? `${t("readOnly")}. ${reason("off", why)}` : A.status.session ? "" : is("no_session");
   }
-  // A reason that has no words here is said as the service said it
+  // Without words here, a reason is said as the service said it
   const reason = (kind, { code, message }) => DESK_STRINGS[`${kind}_${code}`] ? t(`${kind}_${code}`, { why: message }) : message;
+  const is = code => reason("is", { code });
   verb = i => closed() || i.kind === "action" ? "copy" : "record";
 
   /* What the page says of an answer */
-  const sheet = document.styleSheets[0], rules = [
+  const sheet = document.styleSheets[0];
+  for (const rule of [
     ".lock{white-space:normal}", "#why .notice{flex:1}", "#news .notice>div{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}",
     "@media(min-width:641px) and (max-width:1099px){.left-out{width:calc(100% + 14px);margin-inline:-7px}}"
-  ];
-  for (const rule of rules) sheet.insertRule(rule, sheet.cssRules.length);
+  ]) sheet.insertRule(rule, sheet.cssRules.length);
   function where(a, pending = a.label !== t("a_later")) {
     if (a.state === "refused") return "";
     const at = a.in_wiki_at || "", time = hour(at), one = /^(?:0h|1[h:])/.test(time);
     if (waits(a)) return t(a.state === "saved" ? A.status.problem ? "held" : "saved" : A.status.problem ? "undoHeld" : "undoing", { here: here() });
     const when = at.startsWith(today) ? t(one ? "atOne" : "atTime", { time }) : `${near(at)}, ${time}`;
-    return [a.problem && t("notUndone"), t("inWiki", { when }), pending && `${t("pending")}.`].filter(Boolean).join(" ");
+    return t("inWiki", { when }) + (pending ? ` ${t("pending")}.` : "");
   }
+  const way = (what, k, sign) => act(what, (sign ? icon(sign) : "") + h(k), "quiet");
   const undoes = (a, cls, attrs) => a?.undo && !closed() ? act(`undo:${a.key}`, icon("back") + h("undo"), cls, attrs) : "";
   header = () => {
     was.header();
-    const why = closed(), n = rows().filter(a => a.state === "saved" || a.state === "refused").length;
+    const why = closed(), n = all().filter(a => !/in_wiki|undoing/.test(a.state)).length;
     const html = why ? icon("lock") + esc(why) : n ? icon("turn") + esc(many("unsent", n)) : "";
     for (const el of $$(".lock")) if (el.told !== html) { el.innerHTML = el.told = html; el.title = ""; }
   };
@@ -140,16 +146,16 @@ function withAnswers() {
     const due = $('#queue [data-do="all:answered"] span'); if (due) due.textContent = due.textContent.replace(t("snoozed"), t("answered"));
   };
   notice = () => {
-    const n = S.notice, a = n.answer && find(n.answer);
+    const n = S.notice, a = find(n.answer);
     if (!n.answer) return was.notice();
-    Object.assign(n, { note: a ? where(a) : n.undone ? t("undone") : n.note, icon: n.undone ? "back" : a?.state === "saved" ? "record" : "check" });
+    Object.assign(n, { note: a ? where(a) : t("undone"), icon: n.undone ? "back" : a?.state === "saved" ? "record" : "check" });
     return box(n, undoes(a, "quiet", 'title="Z" aria-keyshortcuts="Z"'), 'id="notice"');
   };
   record = r => {
-    const a = r.kind === "answered" && rows().find(x => x.code === S.key && same(r, x));
+    const a = r.kind === "answered" && row(r);
     return a ? banner("pen", `<b>${h("record_answered")}:</b> ${esc(words(r))}<br><span class="muted" id="a-${a.key}"></span>`, undoes(a, "sec")) : was.record(r);
   };
-  const same = (r, a) => r.at === a.at && r.label === a.label && r.text === a.text && r.day === a.day;
+  const same = (r, a) => r.at === a.at && r.label === a.label && r.text === a.text && r.day === a.day, row = r => rows().find(a => a.code === S.key && same(r, a));
   function trouble() {
     const { problem } = A.status || {}, kept = rows().filter(a => a.state === "saved");
     if (!problem || !rows().some(waits)) return "";
@@ -157,27 +163,30 @@ function withAnswers() {
     const others = kept.filter(a => a.key !== S.notice?.answer);
     const note = rows().filter(waits).every(a => a.key === S.notice?.answer) ? "" : [t(kept.length ? "held" : "undoHeld", { here: here() }), ...others.slice(0, 3).map(line), others.length > 3 && low(t("more", { n: others.length - 3 }))].filter(Boolean).join("\n");
     return box({ bad: true, title: reason("problem", problem), note },
-      `<div>${act("retry", h("tryAgain"), "quiet")}${kept.length ? act("copyKept", icon("copy") + h("copy"), "quiet") : ""}</div>`);
+      `<div>${closed() ? "" : way("retry", "tryAgain")}${kept.length ? way("copyKept", "copy", "copy") : ""}</div>`);
   }
+  // An answer that did not go in, or that could not be undone. One without a state is only in this page
   function refusal(a) {
-    const known = ["changed", "gone", "unplaced"].includes(a.problem), changed = a.problem === "changed" && S.by.has(a.code);
-    const title = a.problem === "no_session" ? t("noSession") : t(`refused_${known ? a.problem : "other"}`);
+    const why = is(a.problem), ended = a.problem === "no_session", failed = a.state === "in_wiki", open = !closed(), changed = open && a.problem === "changed" && S.by.has(a.code);
+    const title = failed ? `${t("notUndone")} ${why}` : ended ? why : why ? `${why} ${t("notIn")}` : t("notSaved");
     const ways = [
-      changed && (S.view === "today" && S.key === a.code ? act(`confirm:${a.key}`, icon("check") + h("confirm"), "quiet") : act(`open:${a.code}`, h("seeItem"), "quiet")),
-      !known && act(`resend:${a.key}`, h("tryAgain"), "quiet"), !changed && act(`copyOne:${a.key}`, icon("copy") + h("copy"), "quiet"), act(`discard:${a.key}`, h("discard"), "quiet")
+      changed && (S.view === "today" && S.key === a.code ? way(`confirm:${a.key}`, "confirm", "check") : way(`open:${a.code}`, "seeItem")),
+      open && (ended || !why) && way(`resend:${a.key}`, "tryAgain"), !changed && !failed && way(`copyOne:${a.key}`, "copy", "copy"),
+      (open || !a.state) && way(`discard:${a.key}`, failed ? "gotIt" : "discard")
     ];
     return box({ bad: true, title, note: line(a) }, `<div>${ways.filter(Boolean).join("")}</div>`);
   }
   center = () => {
-    // A refused answer has a place of its own
-    if (find(S.notice?.answer)?.state === "refused") S.notice = null;
+    // A problem has a place of its own. An answer that the service no longer has was undone here, or changed somewhere else
+    const n = S.notice, a = find(n?.answer);
+    if (n?.answer && (a ? a.problem : !n.undone)) S.notice = null;
     was.center();
-    // These have a place of their own: they change while the person writes, and the card must not be painted again
+    // These change while the person writes, and the card is not painted again
     if (!$("#news")) $("#top").insertAdjacentHTML("beforebegin", '<div id="news" tabindex="-1"></div>');
     if (A.why?.at !== S.key) A.why = null;
-    paint("#news", trouble() + rows().filter(a => a.state === "refused").concat(A.stuck || []).map(refusal).join(""));
+    paint("#news", trouble() + all().filter(a => a.problem).map(refusal).join(""));
     paint("#why", A.why ? `<div class="foot">${box({ bad: true, title: A.why.text })}</div>` : "");
-    for (const r of arr(S.by.get(S.key)?.history)) { const a = rows().find(x => x.code === S.key && same(r, x)); if (a) paint(`#a-${a.key}`, esc(where(a, r.pending))); }
+    for (const r of arr(S.by.get(S.key)?.history)) { const a = row(r); if (a) paint(`#a-${a.key}`, esc(where(a, r.pending))); }
     // Whoever does not see the page hears what is new
     const told = $$(S.notice?.answer ? "#news b,#notice p>*" : "#news b").map(el => el.textContent), fresh = told.filter(text => !A.told.includes(text));
     A.told = told; if (fresh.length) say(fresh.join(" "));
@@ -197,16 +206,16 @@ function withAnswers() {
   /* Answering and undoing */
   answer = (label, kind, value) => {
     if (verb(S.by.get(S.key)) === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
-    give({ label, day: kind === "date" ? value : null, time: kind === "time" ? value : null, text: kind === "text" ? value : null });
+    give({ label, [kind === "date" ? "day" : kind]: value });
   };
   async function give({ label, day, time, text }, key = crypto.randomUUID()) {
     const i = S.by.get(S.key), sent = { key, code: i.code, mark: i.mark, label, day, time, text }, card = $("#card");
     await leave(async () => {
       const slow = setTimeout(() => { card.style.opacity = .6; }, 250);
-      A.why = null; if (A.stuck?.code === i.code) A.stuck = null;
+      A.why = null;
       try { await post("answers", sent); } catch (e) { return refuse(e.code, { ...sent, title: i.name }); } finally { clearTimeout(slow); }
-      const a = find(key); sooner(a, true);
-      return { answer: key, title: line(a) };
+      const a = find(key); keepStuck(a => a.code !== i.code);
+      return a && (sooner(a, true), { answer: key, title: line(a) });
     });
     if (!A.why) refresh();
   }
@@ -216,12 +225,13 @@ function withAnswers() {
       A.why = { at: sent.code, text: t(`why_${code}`) }; render(); say(A.why.text);
       return $("#why").scrollIntoView({ block: "nearest" });
     }
-    A.stuck = { ...sent, problem: code }; S.panel = null; render(); say($$("#news b").at(-1).textContent);
+    keepStuck(a => a.code !== sent.code); A.stuck.push({ ...sent, problem: code || "other" }); S.panel = null; render(); say($$("#news b").at(-1).textContent);
     focusOn($("#news")); $("#news").scrollIntoView({ block: "center" });
   }
-  // What was just done shows at once. The next reading of the wiki says the rest
+  // What was just done shows at once
   function sooner(a, given) {
     A.size = Math.max(A.size, S.batch);
+    A.told = [];
     const d = S.data, i = d.items.find(x => x.code === a.code), open = S.mine.map(x => x.code).filter(c => c !== a.code);
     if (!i) return;
     for (const k of ["answered", "to_handle", "left_out_due", "snoozed"]) d[k] = arr(d[k]).filter(c => c !== a.code);
@@ -230,19 +240,26 @@ function withAnswers() {
     i.comes_back = given && a.day > today ? a.day : null;
     d.front = (given ? open : [a.code, ...open]).slice(0, A.size); apply(d);
   }
+  // The next reading says when the service does not answer
+  function fail({ code }, other) {
+    const title = is(code) || other;
+    if (title) { set("notice", { bad: true, title }); say(title); }
+    refresh();
+  }
   Object.assign(DO, {
     undo: async key => {
       const a = find(key);
-      try { await post("answers/undo", { key }); } catch (e) {
-        S.notice = { bad: true, title: e.code === "handled" ? t("handled") : e.code === "no_session" ? t("noSession") : t("notUndone") };
-        render(); say(S.notice.title); return refresh();
-      }
+      try { await post("answers/undo", { key }); } catch (e) { return fail(e, t("notUndone")); }
       sooner(a, false); if (!a.label) S.drafts[a.code] = a.text;
-      go("today", a.code, !ahead(a.code)); set("notice", { answer: key, undone: true, title: a.title }); refresh();
+      DO.open(a.code); set("notice", { answer: key, undone: true, title: a.title }); refresh();
     },
-    confirm: key => give(find(key)), resend: key => { const a = find(key); go("today", a.code, !ahead(a.code)); if (S.key) give(a, key); else { a.problem = "gone"; render(); } },
-    discard: async key => { if (A.stuck?.key === key) A.stuck = null; else await post("answers/undo", { key }).catch(() => {}); render(); refresh(); },
-    retry: async () => { await post("answers/retry", {}).catch(() => {}); render(); },
+    confirm: key => give(find(key)), resend: key => { const a = find(key); DO.open(a.code); if (S.key) give(a, key); else { a.problem = "gone"; render(); } },
+    discard: async key => {
+      keepStuck(a => a.key !== key);
+      if (find(key)) await post("answers/undo", { key }).catch(fail);
+      render(); refresh();
+    },
+    retry: async () => { await post("answers/retry", {}).catch(fail); render(); },
     copyKept: () => share(rows().filter(a => a.state === "saved")), copyOne: key => share([find(key)]),
     request: async () => { const text = request(); if (await copy(text)) { A.asked = text; say(t("copied")); render(); } },
     again: () => was.answer(S.marks[S.key].text),
