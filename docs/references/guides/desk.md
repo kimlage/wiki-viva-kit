@@ -118,9 +118,10 @@ The folder, the branch and the index of whoever works in the wiki are never touc
   branch has it or goes on without it, for ten minutes at most, and the page says so.
 - What looks like a password, a code, a key or the number of a card is refused before it
   reaches the disk. The code of an order, a product, a client, a booking or a flight is not
-  one of them, unless the same line says that it opens something. In doubt the service
-  refuses, because what goes into the history does not come out: another ordinary sentence
-  with one of these words and a number may be refused, and can be written in another way.
+  one of them, unless the same line says that it opens something or has a door, a gate, a
+  lock or the wifi in it. In doubt the service refuses, because what goes into the history
+  does not come out: another ordinary sentence with one of these words and a number may be
+  refused, and can be written in another way.
 - An answer can be taken back until an agent handles it, with one more commit. When it
   is too late, the page says so. That commit takes the line out of the page, but the
   text stays in the history of the repository, so never write there what nobody may see.

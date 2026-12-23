@@ -136,11 +136,16 @@ _OF_PUBLIC = (
 _PUBLIC_RE = re.compile(
     rf"(?<!\w)(?:(?:c[óo]d(?:igos?|\.)?|codes?)(?=\s+{_OF_PUBLIC})|(?:{_PUBLIC}|reservation|booking)\s+codes?(?!\w))", re.IGNORECASE,
 )
+# With any of these words in the line, no code is one that everybody may know: the one of a booking is often the one of its door.
+_DOOR = (
+    r"(?:portas?|puertas?|doors?|port[ãa]o|port[õo]es|port[óo]n(?:es)?|gates?|portarias?|garage[mn]?s?|garajes?|fechaduras?"
+    r"|cerraduras?|trancas?|cadeados?|candados?|locks?|keypads?|wi-?fi)"
+)
 # What says that it does open something, or that the line has another code, as in "and the one of the door"
 _OPENS_RE = re.compile(
     r"(?<!\w)(?:abre[mn]?|opens|unlocks?|destrava\w*|desbloque\w*|entrar?(?!\s+em\s+contato)|get\s+in|log\s?in|sign\s+in|acesso|acceso|access"
     r"|cofre|caja\s+fuerte|the\s+safe|alarm\w*|sms|verifica(?:[çc][ãa]o|ci[óo]n|tion)|(?:e|y)\s+(?:o|el)\s+d(?:[ao]s?|e|el)"
-    r"|(?:abrir|open)\s+(?:\w+\s+)?(?:porta|port[ãa]o|puerta|port[óo]n|casa|door|gate|house))(?!\w)", re.IGNORECASE,
+    rf"|(?:abrir|open)\s+(?:\w+\s+)?(?:casa|house)|{_DOOR})(?!\w)", re.IGNORECASE,
 )
 # A short number after "cód." may open a door too, so the line has to say whose it is, or that it was settled
 _SETTLED = (
@@ -152,8 +157,7 @@ _WHICH_ONE_RE = re.compile(
     rf"(?<!\w)c[óo]d\.?(?=\s+\d{{4,5}}(?:\s+{_OF_PUBLIC}|(?:(?:\s*,|\s+[ey])\s+(?:c[óo]d\.?\s+)?\d{{4,5}})*\s+{_SETTLED}))", re.IGNORECASE,
 )
 _CAME_RE = re.compile(
-    r"sms|whats|verific|autentic|confirm|acc?es|login|senha|cheg|receb|recib|lleg|mand|envi|came|got|arriv|receiv|sent"
-    r"|(?<!\w)(?:porta|port[ãa]o|puerta|port[óo]n|garage[mn]?|fechadura|cerradura|tranca|cadeado|candado|wi-?fi)(?!\w)", re.IGNORECASE,
+    r"sms|whats|verific|autentic|confirm|acc?es|login|senha|cheg|receb|recib|lleg|mand|envi|came|got|arriv|receiv|sent", re.IGNORECASE,
 )
 
 _CARD_CVC_RE = re.compile(rf"{_THE_CVC}|{_CVC}(?=\s+{_OF}\s+(?:\S+\s+){{0,2}}{_CARD_WORD})", re.IGNORECASE)

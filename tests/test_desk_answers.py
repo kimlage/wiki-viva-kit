@@ -1357,6 +1357,13 @@ SECRETS = [
         "código do cliente para entrar {}", "código de acesso do cliente {}", "o código do pedido é 4521 e o do cofre é {}",
         "el código de la reserva {} abre la puerta", "códigos reserva {}9921",
         "cód. {} resolvido: era o do portão", "o código do pedido chegou por SMS: {}13",
+        # The code of a booking, of a client or of an order, in a line that has a door
+        "código da reserva {} para a porta", "código da reserva {}, porta da frente", "código do cliente {} da porta", "wifi: código da reserva {}",
+        "booking code {} for the front door", "código de la reserva {} para la puerta", "código da reserva {}, portão da garagem",
+        "código do cliente {} na portaria", "código da reserva {}: cadeado", "o código da reserva é {}, na fechadura", "código da reserva {} para os portões",
+        "gate: booking code {}", "the code of the booking is {}, for the lock", "customer code {} on the keypad", "booking code {} for both doors",
+        "wi-fi, booking code {}", "garage: client code {}", "código de la reserva {} para el portón", "código de la reserva {}, garaje",
+        "código de cliente {} para la cerradura", "candado: código de la reserva {}", "código do pedido {} deixaram na porta",
     )),
     # The number of a card.
     LONG, f"meu cartão é {LONG}", LONG.replace(" ", ""), f"tarjeta {LONG.replace(' ', '-')}, vence 12/28", f"card {LONG.replace(' ', '.')}",
