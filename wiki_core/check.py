@@ -100,6 +100,12 @@ class Run:
         remote = "origin" if "origin" in remotes else remotes[0]
         prefix = f"refs/remotes/{remote}/"
         name = git(["symbolic-ref", "--quiet", f"{prefix}HEAD"]).removeprefix(prefix) or "main"
+        # In a copy of a folder that had the change open, that name is the change. To fetch it as the main
+        # branch would say that nothing changed. A name that does not exist only makes the command fail.
+        if name not in {"main", "master"} and (
+                name == git(["symbolic-ref", "--quiet", "--short", "HEAD"])
+                or git(["rev-parse", "--verify", "--quiet", f"{prefix}{name}"]) == git(["rev-parse", "HEAD"])):
+            name = "main"
         whole = "--unshallow " if git(["rev-parse", "--is-shallow-repository"]) == "true" else ""
         return f"git fetch {whole}{remote} {name}:refs/remotes/origin/main"
 

@@ -1266,6 +1266,12 @@ def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
     if kind == "one branch":
         git(path.parent, "clone", "-q", "--single-branch", "-b", "wiki/change", source, str(path))
         return fetch.format("", "main")
+    if kind.startswith("a folder that was on the change"):  # Git calls main what the folder had open.
+        git(path.parent, "clone", "-q", "--single-branch", source, str(path))
+        assert git(path, "symbolic-ref", "refs/remotes/origin/HEAD").endswith("/wiki/change")
+        if kind.endswith("without a branch"):
+            git(path, "switch", "-q", "--detach")
+        return fetch.format("", "main")
     git(wiki.path, "branch", "-qm", "main", "master")
     git(wiki.path, "update-ref", "-d", "refs/remotes/origin/main")
     if kind == "another name here":
@@ -1278,7 +1284,9 @@ def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
 
 
 @pytest.mark.parametrize("option", ["", "--changed"])
-@pytest.mark.parametrize("kind", ["the last commit", "one branch", "another name", "another name here"])
+@pytest.mark.parametrize("kind", ["the last commit", "one branch", "a folder that was on the change",
+                                  "a folder that was on the change, without a branch", "another name",
+                                  "another name here"])
 def test_a_copy_without_the_main_branch_is_not_a_change_that_touches_nothing(wiki, tmp_path, monkeypatch, kind, option):
     """It was the usual copy of an automated check, and an open action could disappear in it without a word."""
     MISTAKES["an open action that disappeared"].plant(wiki)
