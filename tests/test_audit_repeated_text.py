@@ -22,7 +22,8 @@ COPIED = ("The synthetic greenhouse opens its north gate at seven, closes it at 
           "keeps the watering plan of the season pinned next to the door, so that every\n"
           "volunteer can read it before starting.")
 OTHER = COPIED.replace("greenhouse", "workshop").replace("watering", "cleaning")
-WAY_OUT = "keep it in one and link to it from the others"
+WAY_OUT = ("keep it in one and link to it from the others; a page that must repeat it lists `repetition` "
+           "in `quality_exempt` and says why in `quality_exempt_reason`")
 
 
 def git(root: Path, *args: str) -> str:

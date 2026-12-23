@@ -2942,7 +2942,8 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
         others = [other for other in holders if other != rel]
         shown = ", ".join(others[:4]) + (f" and {len(others) - 4} more" if len(others) > 4 else "")
         errors.append(f"{rel}:{line}: this paragraph is now in {len(holders)} pages (also {shown}); "
-                      "keep it in one and link to it from the others")
+                      "keep it in one and link to it from the others; a page that must repeat it lists "
+                      "`repetition` in `quality_exempt` and says why in `quality_exempt_reason`")
 
 
 def audit_operation_page(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
