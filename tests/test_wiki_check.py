@@ -562,10 +562,11 @@ def _reasons_to_stop() -> dict[str, str]:
     """Every sentence that the kit writes when a check cannot go on, by the place that writes it."""
     found = {}
     for name in ("scripts/wiki_audit.py", "wiki_core/git_env.py", "wiki_core/git_safety.py",
-                 "wiki_core/process_safety.py"):
+                 "wiki_core/process_safety.py", "wiki_core/frontmatter.py"):
         for node in ast.walk(ast.parse((ROOT / name).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and node.args and ast.unparse(node.func) in {
-                    "AuditPathBoundaryError", "GitSafetyError", "ProcessSafetyError", "reasons.append"}:
+                    "AuditPathBoundaryError", "GitSafetyError", "ProcessSafetyError", "FrontmatterProblem",
+                    "reasons.append"}:
                 said = node.args[-1]
             elif isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "unexpected":
                 said = node.value
@@ -625,6 +626,14 @@ def test_every_rule_has_its_words_and_every_word_a_rule():
     said = {rule.code for rule in RULES} | {"other", "stopped"}
     advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "history"}
     assert (said, advised) == (WHAT["en"].keys(), HOW["en"].keys())
+
+
+def test_the_way_out_of_a_repeated_paragraph_tells_who_may_repeat_it(wiki):
+    wiki.add("memories/system/log.md", TOLD)
+    _same_paragraph(*(f"{GARDEN}{name}.md" for name in ("beds", "paths", "water")))(wiki)
+    assert "text_repeated" in {problem["code"] for problem in wiki.check()["errors"]}
+    for language, words in HOW.items():
+        assert "`quality_exempt`" in words["copy"] and "`quality_exempt_reason`" in words["copy"], language
 
 
 def test_a_secret_never_appears_in_the_answer(wiki):

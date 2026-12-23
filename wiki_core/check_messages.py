@@ -605,7 +605,8 @@ HOW: dict[str, dict[str, str]] = {
         "closure": "write in `impact_closure` what was updated, or the reason for not updating",
         "llm_pass": "do the reading with `wiki_llm_context_pass.py` and record the result",
         "llm_file": "generate the file again with `wiki_llm_context_pass.py`",
-        "copy": "keep the paragraph in one page and link to it from the others",
+        "copy": "keep the paragraph in one page and link to it from the others; a page that must repeat it lists "
+                "`repetition` in `quality_exempt` and says why in `quality_exempt_reason`",
         "thin": "write at least three lines, or join it with another page",
         "exemption": "write the reason in `quality_exempt_reason`",
         "parent": "fill in `moc_parent` with the page above it",
@@ -682,7 +683,8 @@ HOW: dict[str, dict[str, str]] = {
         "closure": "escriba en `impact_closure` lo que se actualizó, o el motivo para no actualizar",
         "llm_pass": "haga la lectura con `wiki_llm_context_pass.py` y registre el resultado",
         "llm_file": "genere el archivo de nuevo con `wiki_llm_context_pass.py`",
-        "copy": "deje el párrafo en una sola página y enlácela desde las demás",
+        "copy": "deje el párrafo en una sola página y enlácela desde las demás; la página que tiene que repetirlo "
+                "pone `repetition` en `quality_exempt` y dice por qué en `quality_exempt_reason`",
         "thin": "escriba al menos tres líneas, o únala a otra página",
         "exemption": "escriba el motivo en `quality_exempt_reason`",
         "parent": "complete `moc_parent` con la página que está por encima",
@@ -760,7 +762,8 @@ HOW: dict[str, dict[str, str]] = {
         "closure": "escreva em `impact_closure` o que foi atualizado, ou o motivo de não atualizar",
         "llm_pass": "faça a leitura com `wiki_llm_context_pass.py` e registre o resultado",
         "llm_file": "gere o arquivo de novo com `wiki_llm_context_pass.py`",
-        "copy": "deixe o parágrafo em uma página só e coloque nas outras um link para ela",
+        "copy": "deixe o parágrafo em uma página só e coloque nas outras um link para ela; a página que precisa "
+                "repetir põe `repetition` em `quality_exempt` e diz por quê em `quality_exempt_reason`",
         "thin": "escreva pelo menos três linhas, ou junte a página a outra",
         "exemption": "escreva o motivo em `quality_exempt_reason`",
         "parent": "preencha `moc_parent` com a página que fica acima",
