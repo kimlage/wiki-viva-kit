@@ -73,6 +73,7 @@ def test_real_async_worker_groups_current_deficit_and_never_certifies_discovery(
     runner.start();deadline=time.monotonic()+8
     while runner.get(job_id)['status'] in {'queued','running'} and time.monotonic()<deadline:
         time.sleep(.02)
+    runner.stop()
     result=runner.get(job_id)
     assert result['status']=='delivered',result
     assert result['adapter_calls']==2 and result['model_calls']==0
@@ -139,11 +140,11 @@ def test_cancel_during_preview_bars_apply_and_reports_completed_read(tmp_path,mo
 def test_restart_matches_exact_attempt_and_success_without_resend(tmp_path,status,returncode,own,expected):
     config,manager,session=fixture(tmp_path);runner=JobRunner(tmp_path,config,autostart=False)
     result=submit(runner,plan(tmp_path,config),manager,session);record=result['queued_jobs'][0]
-    record.update(status='running',source_preview_token='same-content-token',source_config_sha256='same-config')
+    record.update(status='running',source_preview_token='same-preview',source_config_sha256='same-config')
     runner._write(record)
     folder=WikiPaths(tmp_path,config).derived_root/'source-operations';folder.mkdir(parents=True)
     (folder/'sop-synthetic.json').write_text(json.dumps({'source_id':'source-a',
-        'operation_id':'sop-synthetic','preview_token':'same-content-token','config_sha256':'same-config',
+        'operation_id':'sop-synthetic','preview_token':'same-preview','config_sha256':'same-config',
         'request_id':record['source_attempt_id'] if own else 'older-attempt','status':status,'returncode':returncode}))
     restarted=JobRunner(tmp_path,config,autostart=False)
     assert restarted.get(record['job_id'])['status']==expected
