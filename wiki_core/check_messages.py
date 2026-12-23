@@ -89,6 +89,8 @@ RULES = _rules(
      r"nested repository must be inspected separately|invalid (?:primary page )?path.*|invalid configured path for audit"
      r"|[^:]*crosses a (?:nested )?repository or symlink boundary|nested repository or symlink boundary limits .+"
      r"|configured audit location is invalid|symlink memory cannot establish freshness evidence"),
+    ("no_repository", "repository", r"this folder is not in a Git repository"),
+    ("no_inventory", "git_status", r"Git did not say which files this wiki has"),
     ("closed", "permission", r"no permission to open it, so what it has was not read"),
     # Links and references.
     ("link_broken", "link", r"markdown link target does not exist: `(?P<target>.*)`"),
@@ -277,6 +279,8 @@ WHAT: dict[str, dict[str, str]] = {
         "context_hub": "a subject of the wiki does not have one entry page: {reason}",
         "queue_page": "this page may only point to the list of actions, and it has something else",
         "outside": "this path leaves the wiki or enters another repository, so it was not read",
+        "no_repository": "this folder is not a copy made with Git, so nothing says which files the wiki has",
+        "no_inventory": "Git did not answer which files this wiki has",
         "closed": "whoever runs this command cannot open it, so what it has was not read",
         "link_broken": "the link leads to a file that does not exist: `{target}`",
         "path_not_link": "the path `{target}` is written as text and nobody can open it",
@@ -376,6 +380,8 @@ WHAT: dict[str, dict[str, str]] = {
         "context_hub": "un tema de la wiki no tiene una única página de entrada: {reason}",
         "queue_page": "esta página solo puede apuntar a la lista de acciones, y tiene otra cosa",
         "outside": "esta ruta sale de la wiki o entra en otro repositorio, y por eso no se leyó",
+        "no_repository": "esta carpeta no es una copia hecha con Git, así que nada dice qué archivos tiene la wiki",
+        "no_inventory": "Git no respondió qué archivos tiene esta wiki",
         "closed": "quien ejecuta este comando no puede abrirlo, y por eso no se leyó lo que tiene",
         "link_broken": "el enlace lleva a un archivo que no existe: `{target}`",
         "path_not_link": "la ruta `{target}` está escrita como texto y nadie puede abrirla",
@@ -475,6 +481,8 @@ WHAT: dict[str, dict[str, str]] = {
         "context_hub": "um assunto da wiki não tem uma única página de entrada: {reason}",
         "queue_page": "esta página só pode apontar para a lista de ações, e tem outra coisa",
         "outside": "este caminho sai da wiki ou entra em outro repositório, e por isso não foi lido",
+        "no_repository": "esta pasta não é uma cópia feita com o Git, então nada diz quais arquivos a wiki tem",
+        "no_inventory": "o Git não respondeu quais arquivos esta wiki tem",
         "closed": "quem roda este comando não consegue abrir, e por isso o que há ali não foi lido",
         "link_broken": "o link leva a um arquivo que não existe: `{target}`",
         "path_not_link": "o caminho `{target}` está escrito como texto e ninguém consegue abrir",
@@ -559,6 +567,8 @@ HOW: dict[str, dict[str, str]] = {
         "header": "correct the header between the two `---` lines; a value with `: ` or `#` goes in quotes",
         "yaml": "correct it near this line: what opens with `[`, `{{` or a quote has to close, and a value with "
                 "`: ` or `#` goes in quotes",
+        "repository": "run it inside the copy of the repository; in a new wiki, `git init` starts one",
+        "git_status": "run `git status` in this folder: it tells what is wrong",
         "permission": "give yourself permission to read it, and run it again",
         "encoding": "save the file again in UTF-8, and look at the letters with accents in it",
         "date": "write the date as YYYY-MM-DD, of today or before, and the days as a number",
@@ -641,6 +651,8 @@ HOW: dict[str, dict[str, str]] = {
         "header": "corrija el encabezado entre las dos líneas `---`; un valor con `: ` o `#` va entre comillas",
         "yaml": "corríjalo cerca de esta línea: lo que abre con `[`, `{{` o comillas tiene que cerrar, y un valor "
                 "con `: ` o `#` va entre comillas",
+        "repository": "ejecútela dentro de la copia del repositorio; en una wiki nueva, `git init` empieza uno",
+        "git_status": "ejecute `git status` en esta carpeta: dice qué está mal",
         "permission": "dese permiso para leerlo y ejecútela de nuevo",
         "encoding": "guarde el archivo de nuevo en UTF-8 y revise las letras con acento",
         "date": "escriba la fecha como AAAA-MM-DD, de hoy o antes, y los días como número",
@@ -725,6 +737,8 @@ HOW: dict[str, dict[str, str]] = {
         "header": "corrija o cabeçalho entre as duas linhas `---`; um valor com `: ` ou `#` vai entre aspas",
         "yaml": "corrija perto desta linha: o que abre com `[`, `{{` ou aspas precisa fechar, e um valor com "
                 "`: ` ou `#` vai entre aspas",
+        "repository": "rode dentro da cópia do repositório; em uma wiki nova, `git init` começa um",
+        "git_status": "rode `git status` nesta pasta: ele diz o que está errado",
         "permission": "dê a si mesmo permissão de leitura e rode de novo",
         "encoding": "salve o arquivo de novo em UTF-8 e confira as letras com acento",
         "date": "escreva a data como AAAA-MM-DD, de hoje ou antes, e os dias como número",

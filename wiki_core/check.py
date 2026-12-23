@@ -444,9 +444,12 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         return len(new)
 
     # The names of the files say if the check can see the whole wiki. Without that, it opens none.
-    audit.audit_nested_repository_boundary(context.errors)
-    audit.audit_configured_path_boundaries(context.errors, config)
-    audit.audit_selected_path_boundaries(context.errors, config, [row for row in audit.CHECKS if row[0] in named])
+    if unknown_files := _files_that_git_does_not_tell(audit):
+        run.say(unknown_files)
+    else:
+        audit.audit_nested_repository_boundary(context.errors)
+        audit.audit_configured_path_boundaries(context.errors, config)
+        audit.audit_selected_path_boundaries(context.errors, config, [row for row in audit.CHECKS if row[0] in named])
     if told_by("boundary", 0):
         report.outcomes.extend(Outcome(check.name, "not_run") for check in chosen)
         return
@@ -480,6 +483,20 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
     compared = [check.name for check in chosen if JUDGE_THE_CHANGE.intersection(check.parts)]
     if compared and run.first_version:
         report.not_checked.append(NOTES[report.language]["no_base"].format(names=", ".join(compared)))
+
+
+def _files_that_git_does_not_tell(audit: ModuleType) -> str | None:
+    """Why Git cannot list the files of the wiki, which is no mistake of its configuration."""
+    try:
+        audit._audit_git_inventory()
+        return None
+    except audit.AuditPathBoundaryError:
+        try:
+            inside = audit.run_git(["rev-parse", "--is-inside-work-tree"]) == "true"
+        except OSError:  # This computer does not have Git.
+            inside = True
+        return ".git: " + ("Git did not say which files this wiki has" if inside
+                           else "this folder is not in a Git repository")
 
 
 def _configuration_problem(audit: ModuleType, exc: Exception) -> tuple[str, str]:

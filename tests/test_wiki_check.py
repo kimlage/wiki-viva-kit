@@ -37,7 +37,7 @@ from scripts import (
 )
 from wiki_core import check
 from wiki_core.action_queue import DERIVED_POINTER
-from wiki_core.check_messages import HOW, NOTES, RULES, WHAT, explain
+from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, RULES, WHAT, explain
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, config_from_mapping
 
@@ -971,6 +971,25 @@ def test_a_check_that_breaks_is_told_and_does_not_hide_the_others(wiki, monkeypa
     assert [problem["code"] for problem in report["errors"]] == ["field_missing"]
     assert "links" in wiki.text and NOTES["en"]["incomplete"] in wiki.text and NOTES["en"]["clean"] not in wiki.text
     assert "synthetic scanner broke" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+@pytest.mark.parametrize("wrong", ["not a copy", "an index that cannot be read"])
+def test_a_folder_that_git_does_not_know_is_not_a_mistake_of_the_configuration(wiki, tmp_path, monkeypatch, wrong,
+                                                                               language):
+    wiki.swap("wiki.config.yaml", "check:\n", f"language: {language}\ncheck:\n")
+    if wrong == "not a copy":
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))  # The folder of the tests may be in a repository.
+        shutil.rmtree(wiki.path / ".git")
+    else:
+        (wiki.path / ".git/index").write_bytes(b"not an index")
+    report = wiki.check()
+    code = "no_repository" if wrong == "not a copy" else "no_inventory"
+    assert [(problem["path"], problem["code"], problem["what"]) for problem in report["errors"]] == [
+        (".git", code, WHAT[language][code])]
+    assert (report["ok"], report["complete"], report["pages_read"]) == (False, False, 0)
+    assert "`git init`" in wiki.text or "`git status`" in wiki.text
+    assert CONFIG_FILE not in wiki.text[:wiki.text.index("\n")]
 
 
 def test_a_name_with_a_line_break_does_not_take_the_answer_away(wiki):
