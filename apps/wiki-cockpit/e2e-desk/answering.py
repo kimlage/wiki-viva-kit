@@ -114,6 +114,11 @@ class Desk:
     def later(self, days: int) -> None:
         self.days = days
 
+    def still(self) -> None:
+        """All the answers are given in the same minute."""
+        now = self.answers._now()
+        self.answers._now = lambda: now
+
     def page(self) -> str:
         return self.place.page()
 

@@ -158,7 +158,7 @@ function withAnswers() {
     const a = r.kind === "answered" && row(r);
     return a ? banner("pen", `<b>${h("record_answered")}:</b> ${esc(words(r))}<br><span class="muted" id="a-${a.key}"></span>`, undoes(a, "sec")) : was.record(r);
   };
-  const same = (r, a) => ["at", "label", "text", "day"].every(k => r[k] === a[k]), row = r => rows().find(a => a.code === S.key && same(r, a));
+  const same = (r, a) => ["at", "label", "text", "day", "time"].every(k => r[k] === a[k]), row = r => rows().find(a => a.code === S.key && same(r, a));
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
@@ -254,7 +254,7 @@ function withAnswers() {
     i.comes_back = away && last.day > today ? last.day : null;
     d.front = (away ? open : [a.code, ...open]).slice(0, A.size); apply(d);
   }
-  // The next reading says when the service does not answer
+  // The next reading says if the service is silent
   function fail({ code }, other) {
     const title = is(code) || other;
     if (title) { set("notice", { bad: true, title }); say(title); }

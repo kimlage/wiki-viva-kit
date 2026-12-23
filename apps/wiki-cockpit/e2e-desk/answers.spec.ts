@@ -475,6 +475,31 @@ for (const what of ["undone", "answered again", "handled"]) {
   });
 }
 
+test("of two answers of the same minute that only differ in the hour, each one has its own undo", async ({ page, wiki }) => {
+  await wiki.tell("still");
+  await wiki.tell("replace", "    - **Keep.** Closes the item.", "    - **Call them.** Say when. (asks: time)");
+  await arrived(page, wiki, "Call them");
+  await wiki.open();
+  const undos = page.locator('#card [data-do^="undo:"]');
+  for (const [hour, before] of [["10:00", 0], ["11:00", 1]] as const) {
+    await page.goto(`${wiki.url}#/item/paid-plan`);
+    await expect(undos).toHaveCount(before);
+    await page.locator('[data-do="answer:1"]').click();
+    await page.locator("#asked").fill(hour);
+    await page.locator(".panel form button").click();
+    await expect(notice(page)).toContainText(`Paid plan: Call them, ${hour}`);
+    await expect(note(page)).toHaveText(WAITING);
+  }
+  await page.goto(`${wiki.url}#/item/paid-plan`);
+  await expect(undos).toHaveCount(2);
+  await undos.last().click();
+  await expect(notice(page)).toContainText("Undone.");
+  await expect(page.locator("#card")).toContainText("Call them, 10:00");
+  await expect(page.locator("#card")).not.toContainText("Call them, 11:00");
+  await expect.poll(async () => times(await wiki.tell("page"), "**Answered:**")).toBe(1);
+  expect(await wiki.tell("page")).toMatch(/\*\*Answered:\*\* \*\*Call them\.\*\*.*10:00/);
+});
+
 test("an item of the second lot leaves the queue when it is answered", async ({ page, wiki }) => {
   await wiki.tell("replace", "- **Winter tyres.**", "- **Yellow chair.** Fix it? `yellow-chair`\n- **Zinc roof.** Paint it? `zinc-roof`\n- **Winter tyres.**");
   await arrived(page, wiki, "yellow-chair");
