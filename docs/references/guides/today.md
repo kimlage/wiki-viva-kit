@@ -271,8 +271,9 @@ day waits for nobody, and is not there.
 
 `--only-answers` says whether the approved branch moved only because of answers:
 from `A` to `B`, which comes after it, only whole lines of the owner came into the
-pages of `today.lists` or went out of them. How an item was handled is not an
-answer. A wiki may use it in a rule of its own, such as not reviewing again a
+pages of `today.lists` or went out of them, in items that are the same. How an item
+was handled is not an answer. One that went from an item to another counts as one out
+and one in. A wiki may use it in a rule of its own, such as not reviewing again a
 proposal that touches none of those pages.
 
 ## Check

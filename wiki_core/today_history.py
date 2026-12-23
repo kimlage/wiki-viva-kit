@@ -23,7 +23,7 @@ from wiki_core.config import config_from_mapping, load_config
 from wiki_core.git_env import local_git_environment, local_git_executable
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.today_answers import is_answer_line
-from wiki_core.today_items import ListItem, read_request_list
+from wiki_core.today_items import ListItem, read_request_list, without_answers
 from wiki_core.today_text import today_strings
 
 # A commit that puts answers in or takes them out for the owner ends with "Answer-Via: desk".
@@ -58,10 +58,21 @@ def _blobs(root: Path, names: Iterable[str]) -> dict[str, str]:
 
 def only_answers(root: Path, revisions: str) -> tuple[int, int, list[str]]:
     """How many answers came in and went out from ``A`` to ``B``, and the pages with any other change.
+def _split(page: str, language: str) -> tuple[Counter[tuple[str, str]], object]:
+    """The answers in a list, each with the code of its item, and all the rest of the page."""
+    read = read_request_list(page, language=language, page_date=dt.date.today())
+    answers = Counter((item.code, record.raw) for item in read.items for record in item.history if record.answered)
+    lines = page.split("\n")
+    rest = [line for line in lines if not is_answer_line(line)]
+    loose = len(lines) - len(rest) - answers.total()  # the ones that are in no item
+    return answers, (rest, loose, without_answers(read.items), [(problem.code, problem.excerpt) for problem in read.problems])
+
+
 
     ``revisions`` is ``A..B``, and ``B`` has to come after ``A``. Only the pages
     in ``today.lists`` may change, and only by whole lines that
-    :func:`read_answer` reads. How an item was handled is not an answer.
+    :func:`read_answer` reads, in items that stay as they were. How an item was
+    handled is not an answer. One that goes to another item goes out and comes in.
     """
     names = revisions.split("..")
     if len(names) != 2 or not all(names) or any(name.startswith(("-", ".")) for name in names):
@@ -69,20 +80,20 @@ def only_answers(root: Path, revisions: str) -> tuple[int, int, list[str]]:
     first, last = (_git(root, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}").strip() for name in names)
     if _git(root, "rev-list", "--max-count=1", f"{last}..{first}"):
         raise ValueError(f"{names[1]} does not come after {names[0]}")
-    lists = config_from_mapping(yaml.safe_load(_git(root, "show", f"{last}:wiki.config.yaml"))).today["lists"]
+    config = config_from_mapping(yaml.safe_load(_git(root, "show", f"{last}:wiki.config.yaml")))
     came, went, others = 0, 0, []
     fields = _git(root, "diff-tree", "-r", "-z", "--no-renames", first, last).split("\0")
     for facts, path in zip(fields[::2], fields[1::2]):
         old_mode, new_mode, old, new, status = facts.removeprefix(":").split()
-        if status != "M" or old_mode != new_mode or path not in lists:
+        if status != "M" or old_mode != new_mode or path not in config.today["lists"]:
             others.append(path)
             continue
         pages = _blobs(root, (old, new))
-        before, after = pages[old].split("\n"), pages[new].split("\n")
-        if [line for line in before if not is_answer_line(line)] != [line for line in after if not is_answer_line(line)]:
+        (before, rest_before), (after, rest_after) = (_split(pages[name], config.language) for name in (old, new))
+        if rest_before != rest_after:
             others.append(path)
-        came += (Counter(after) - Counter(before)).total()
-        went += (Counter(before) - Counter(after)).total()
+        came += (after - before).total()
+        went += (before - after).total()
     return came, went, others
 
 

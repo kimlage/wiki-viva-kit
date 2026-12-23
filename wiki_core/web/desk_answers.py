@@ -29,7 +29,7 @@ from wiki_core.today import RepositoryFacts, build_today, owner_zone, repository
 from wiki_core.today_answers import LEAVE_UNTIL, Answered, clean_text, is_answer_line, write_answer
 from wiki_core.today_dates import in_zone
 from wiki_core.today_history import ANSWER_TRAILER, only_answers
-from wiki_core.today_items import ListItem, read_request_list
+from wiki_core.today_items import ListItem, read_request_list, without_answers
 from wiki_core.web.desk_clone import KEY_TRAILER, Clone, GitProblem
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
 
@@ -162,9 +162,6 @@ def change_page(page: str, changes: list[tuple[int, Entry]], language: str) -> t
     def read(text: str) -> list[ListItem]:
         return read_request_list(text, language=language, page_date=today).items
 
-    def same(items: list[ListItem]) -> list[ListItem]:
-        return [replace(item, line=0, next_answer=(0, 0), history=[]) for item in items]
-
     items, refused = read(page), {}
     places = {item.line: index for index, item in enumerate(items)}
     for number, entry in changes:
@@ -190,7 +187,7 @@ def change_page(page: str, changes: list[tuple[int, Entry]], language: str) -> t
                 del history[index][found[-1]]
         changed = "\n".join(lines)
         after = read(changed)
-        if same(after) == same(items) and [[record.raw for record in item.history] for item in after] == history:
+        if without_answers(after) == without_answers(items) and [[record.raw for record in item.history] for item in after] == history:
             page, items = changed, after
         else:
             refused[entry.key] = "unplaced"

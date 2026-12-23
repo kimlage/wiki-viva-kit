@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
 from wiki_core.detectors.secrets import scan_secrets
@@ -165,6 +166,11 @@ class ListItem:
     card: Card = field(default_factory=Card)
     history: list[Record] = field(default_factory=list)
     next_answer: tuple[int, int] = (0, 0)  # the line that a new answer takes, and its indentation
+
+
+def without_answers(items: Iterable[ListItem]) -> list[ListItem]:
+    """The same items as if nobody had answered them, wherever they are in the page."""
+    return [replace(item, line=0, next_answer=(0, 0), history=[]) for item in items]
 
 
 @dataclass(frozen=True)

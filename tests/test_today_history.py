@@ -73,6 +73,36 @@ def test_any_other_change_to_a_list_is_named(wiki: Repository, change) -> None:
     assert others == ["memories/home/requests.md"]
 
 
+OPEN = "- **Violin.** It is out of tune,\n  since the winter. `violin`, since 2026-03-10"
+
+
+@pytest.mark.parametrize("before, after", [
+    ([OPEN, HOSE], [OPEN.replace("\n", f"\n{YES}\n"), HOSE]),  # inside the text of the item, which loses its code
+    ([VIOLIN, "", "Some words."], [VIOLIN, "", "Some words.", YES]),
+    ([VIOLIN, "", "| Code | Closed |", "|---|---|", "| `hose` | 2026-03-17 |"],
+     [VIOLIN, "", "| Code | Closed |", "|---|---|", YES, "| `hose` | 2026-03-17 |"]),
+])
+def test_an_answer_that_is_not_in_its_place_is_another_change(wiki: Repository, before: list[str], after: list[str]) -> None:
+    wiki.answers(*before)
+    wiki.answers(*after)
+    assert only_answers(wiki.root, "HEAD~1..HEAD")[2] == ["memories/home/requests.md"]
+
+
+def test_an_answer_in_the_header_of_the_page_is_another_change(wiki: Repository) -> None:
+    page = wiki.root / "memories/home/requests.md"
+    for tags in ("  - garden", f"  - garden\n{YES}"):
+        wiki.requests(VIOLIN)
+        page.write_text(page.read_text(encoding="utf-8").replace("---\n", f"---\ntags:\n{tags}\n", 1), encoding="utf-8")
+        wiki.commit()
+    assert only_answers(wiki.root, "HEAD~1..HEAD")[2] == ["memories/home/requests.md"]
+
+
+def test_an_answer_that_goes_to_another_item_is_counted(wiki: Repository) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.answers(VIOLIN, HOSE, YES)
+    assert only_answers(wiki.root, "HEAD~1..HEAD") == (1, 1, [])
+
+
 def test_a_change_to_any_other_file_is_named(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
     wiki.page("home/notes.md", "page_type: context_note", YES + "\n")
     wiki.write("wiki.config.yaml", (wiki.root / "wiki.config.yaml").read_text(encoding="utf-8") + "# note\n")
