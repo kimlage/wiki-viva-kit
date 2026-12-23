@@ -1342,6 +1342,19 @@ SECRETS = [
     f"CVC {CARD}, válida hasta 12/28", f"CVC {CARD} caduca en diciembre", f"CVC {CARD}, valid until 12/28", f"CVC {CARD}4 val 12/28",
     f"CVC ({CARD}) 12/2028", f"CVC: é {CARD}, val. 12/28", f"a CVC {CARD}, validade 12/28", f"validade 12/28, CVC {CARD}, nome Dana",
     f"Cartão final 4321. CVC {CARD}, nome Dana", f"CVC number is {CARD}", f"o CVC número {CARD}", f"CVC {CARD}, 12-28",
+    # Whose it is, when the sentence goes on after the number
+    *(f"{whose} CVC {CARD}{after}" for whose, after in (
+        ("meu", ", obrigado"), ("o", ", obrigado"), ("use o", " para pagar"), ("seu", " serve"), ("o", "4, obrigado"),
+        ("my", ", thanks"), ("your", " works"), ("el", " para pagar"), ("mi", ", gracias"), ("su", ", gracias"), ("usa tu", " aquí"),
+    )),
+    # When the card expires, in other ways to write a month and a year, and on another line
+    *(f"CVC {CARD}{after}" for after in (
+        " 1228", " 12 28", " 12.28", " 122028", " 12 2028", " 03.2029", "4 1228", "4 12 28", ", nome Dana, 12 28", ", nome Dana\n1228",
+        ", dezembro de 2028", ", dezembro de 28", ", dez/28", ", março 2029", ", marco de 2029", " diciembre de 2028", ", setiembre del 2028",
+        ", December 2028", " Dec 2028, Dana", ", nome Dana\nvalidade 12/28", ", nome Dana\ncartão final 4321",
+    )),
+    f"cartão final 4321\nCVC {CARD}, nome Dana", f"tarjeta final 4321\nCVC {CARD}, nombre Dana", f"my card ends in 4321\nCVC {CARD}, name Dana",
+    f"12 28, CVC {CARD}, nome Dana", f"dezembro de 2028, CVC {CARD}, nome Dana",
     f"código de segurança do meu cartão novo {CARD}", f"código de segurança do Visa {CARD}", f"código de segurança do banco {CARD}", f"security code of the card {CARD}",
     "o código de segurança do prédio é 45" + "21", f"o código de segurança do prédio: {CARD}",
     # A short code that came, that lets somebody in or that says nothing else.
@@ -1436,6 +1449,10 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     "Pacote da CVC sai 1890 no cartão", "CVC 3200 reais no cartão", "CVC respondeu: 1890 à vista", "la CVC cuesta 1890 por persona",
     "the CVC trip costs 1890 in total", "Pagar a CVC 1890, vence 12/03", "o boleto da CVC 1890 vence dia 12", "a CVC - 1890 por pessoa",
     "CVC 3200 reais, vence 12/03", "CVC 3200, 10-15 dias de viagem", "a loja CVC número 731 fica no centro",
+    "Paguei a CVC 450 em dezembro de 2026", "CVC 1890, dezembro de 2026", "CVC 1890, viagem em dezembro de 2026", "CVC 450 em dezembro de 2026",
+    "CVC 450 por pessoa, dezembro de 2026", "CVC 450 para 10 de dezembro de 2026", "CVC 450, 10 dez 2026", "CVC 450, saída 10.12.2026",
+    "CVC 1890, Decolar 1230", "a CVC 450, a Decolar 1230", "Viagem em março de 2027, CVC 450 por pessoa", "CVC 3200 trip in December 2026",
+    "la CVC 450 por persona en diciembre de 2026", "Paguei no cartão.\nCVC 1890, hotel 450", "Paguei a CVC no cartão.\nO hotel saiu 450",
     # The code of an order, of a product, of a client, of a booking, of a flight or of a place
     "O cód. do pedido é 4521", "O código do pedido é 452198", "Cód. 4521 já foi pago", "Cód. 4521 e cód. 4522 já foram pagos", "cód. barras 7891000",
     "código de barras: 7891000100103", "cód. do produto 88120", "código postal 28013", "o código de rastreio é QB123456789BR",

@@ -29,7 +29,7 @@ from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.revision_folder import RevisionError, RevisionFolder
 from wiki_core.today import RepositoryFacts, build_today, owner_zone, repository_facts
 from wiki_core.today_answers import LEAVE_UNTIL, Answered, clean_text, is_answer_line, write_answer
-from wiki_core.today_dates import in_zone
+from wiki_core.today_dates import MONTHS, in_zone
 from wiki_core.today_history import ANSWER_TRAILER, only_answers
 from wiki_core.today_items import ListItem, read_request_list, without_answers
 from wiki_core.web.desk_clone import KEY_TRAILER, UNDONE_TRAILER, Clone, GitProblem
@@ -111,6 +111,7 @@ _SECRET_RES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     rf"{_CVC}\s*[:=]\s*(?P<value>{_CARD_NUMBER})",
     rf"{_THE_CVC}\s*(?:-+>?|→|–|—)\s*(?P<value>{_CARD_NUMBER})",
     rf"{_THE_CVC}\s+{_IS}\s+(?P<value>{_CARD_NUMBER})",
+    rf"(?<!\w)(?:o|meu|seu|el|mi|su|tu|my|your)\s+{_CVC}\s+(?P<value>{_CARD_NUMBER})",
     rf"{_CVC}(?:\s+{_IS})?\s+(?P<value>{_CARD_NUMBER})[.!]?\s*(?:$|\n)",
     rf"(?P<value>{_CARD_NUMBER})(?:\s+{_IS}\s+(?:o|el|the|my|meu|mi)\s+|\s*\((?:o\s+)?){_CVC}",
     rf"{_STRONG}{_WHOSE}[:=]\s*(?!//)(?!{_UNKNOWN})(?P<value>\S{{3,}})",
@@ -165,10 +166,20 @@ _CARD_WORD_RE = re.compile(_CARD_WORD, re.IGNORECASE)
 _BESIDE = rf"(?:[:\s]\s*{_IS})?[^\w\n$€£]{{0,4}}"
 _THE_CVC_IS_RE = re.compile(rf"{_THE_CVC}{_BESIDE}{_CARD_NUMBER}", re.IGNORECASE)
 _A_CVC_IS_RE = re.compile(rf"{_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}", re.IGNORECASE)  # a trip costs more than that
+_SHORT_CVC_RE = re.compile(rf"{_THE_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}(?!\s+(?:por|per)\s)", re.IGNORECASE)  # nor 450 per day
 _EXPIRES_RE = re.compile(
     r"(?<!\w)(?:validade|v[áa]lid[oa]s?|valid|val|venc\w*|expir\w*|exp|caduc\w*|vto|good\s+(?:until|thru|through))(?!\w)"
-    # or a month and a year
-    r"|(?<![\d/])(?:0?[1-9]|1[0-2])\s*(?:/\s*(?:20)?(?:1[3-9]|[2-9]\d)|-\s*(?:20)?(?:2[4-9]|3\d))(?![\d/])", re.IGNORECASE,
+    # or a month and a year, as 12/28, 12-28, 12.28, 12 28 or 1228. The last one is a price after a word, as in "the other 1228".
+    r"|(?<![\d/])(?:0?[1-9]|1[0-2])\s*(?:/\s*(?:20)?(?:1[3-9]|[2-9]\d)|-\s*(?:20)?(?:2[4-9]|3\d))(?![\d/])"
+    r"|(?<![\w/.,:$€£-])(?<![$€£]\s)(?:(?:0?[1-9]|1[0-2])(?:\.|[^\S\n]{1,2})|(?<![^\W\d][^\S\n])(?:0[1-9]|1[0-2]))(?:20)?(?:2[4-9]|3\d)"
+    r"(?![\w/]|[.,:-]\d)",
+    re.IGNORECASE,
+)
+_MONTHS = {part for names in MONTHS.values() for name in names for part in (name, name.replace("ç", "c"), name[:3])} | {"setiembre", "sept"}
+# The month of a trip comes after "in", after "for" or after its day
+_MONTH_AND_YEAR_RE = re.compile(
+    rf"(?<!\w)(?<!\b(?:em|en|in|de)\s)(?<!\b(?:for|pra)\s)(?<!\bpara\s)(?<!\b\d[\s/-])(?<!\b\d\d[\s/-])(?:{'|'.join(sorted(_MONTHS))})"
+    r"(?:\.?,?\s+(?:(?:de|del|of)\s+)?20\d\d|\s?/\s?(?:20)?(?:2[4-9]|3\d)|\s+del?\s+(?:2[4-9]|3\d))(?!\w)", re.IGNORECASE,
 )
 # A question about the code itself, and not about what the agency took
 _ASKS_CVC_RE = re.compile(
@@ -202,10 +213,18 @@ def _meant(text: str) -> str:
     return "\n".join(lines)
 
 
-def _has_card_code(line: str) -> bool:
-    """Whether a CVC has its number beside it, and the line is about a card or says when it expires."""
-    the_cvc = _THE_CVC_IS_RE.search(line)
-    return bool(the_cvc and _CARD_WORD_RE.search(line) or (the_cvc or _A_CVC_IS_RE.search(line)) and _EXPIRES_RE.search(line))
+def _has_card_code(text: str) -> bool:
+    """Whether a CVC has its number beside it, and its line is about a card or says when it expires.
+
+    With three digits, which is less than a trip costs, any other line may say it, and the month may have its name.
+    """
+    if _SHORT_CVC_RE.search(text) and any(pattern.search(text) for pattern in (_CARD_WORD_RE, _EXPIRES_RE, _MONTH_AND_YEAR_RE)):
+        return True
+    for line in text.split("\n"):
+        the_cvc = _THE_CVC_IS_RE.search(line)
+        if the_cvc and _CARD_WORD_RE.search(line) or (the_cvc or _A_CVC_IS_RE.search(line)) and _EXPIRES_RE.search(line):
+            return True
+    return False
 
 
 def _has_card(text: str) -> bool:
@@ -244,7 +263,7 @@ def looks_secret(text: str, asked: str = "") -> bool:
     nothing, unless it answers a question about a code.
     """
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
-    if scan_secrets(text) or _has_card(text) or any(map(_has_card_code, text.split("\n"))):
+    if scan_secrets(text) or _has_card(text) or _has_card_code(text):
         return True
     text, asked = _meant(text), _meant(asked)
     alone = re.sub(r"\A(?:(?:it\s+)?is|it['’]s|[ée]|es)\s+|[\s.!]+\Z", "", text, flags=re.IGNORECASE)
