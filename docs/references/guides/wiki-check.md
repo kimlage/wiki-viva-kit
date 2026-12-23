@@ -73,7 +73,7 @@ end of the answer names the ones that leave something off:
 
 | Group | Name | What it looks for |
 | --- | --- | --- |
-| `wiki` | `secrets` | A password or an access key in any file. Runs whatever the list says. |
+| `wiki` | `secrets` | A password or an access key in a text file. Runs whatever the list says. |
 | `wiki` | `personal_data` | Personal data in a page that others can see, and a page opened to others without what that requires. Runs whatever the list says. |
 | `wiki` | `fields` | A header that cannot be read, a missing field, a wrong type or date |
 | `wiki` | `links` | A link that leads nowhere, or a path that nobody can click |
@@ -94,6 +94,15 @@ end of the answer names the ones that leave something off:
 | `kit` | `methodology` | A page or a template that the method requires |
 | none | `impact` | Who uses what changed and was not reviewed. Only runs when its name is in the list. |
 
+`secrets` reads the files that end in `.md`, `.py`, `.yaml`, `.yml`, `.json`, `.txt`,
+`.csv`, `.toml`, `.ini`, `.cfg` or `.sh`. A new file is read before `git add`, unless
+`.gitignore` leaves it out. No other file is read: not `.env`, not `.pem`, not the code
+of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` and
+`wiki_core/detectors/`, which have invented keys as examples.
+
+All checks read the files as they are in the folder. What `git add` took from an
+older version of a file is not read.
+
 ## What it does not check
 
 - If what is written is true. No page is compared with its source, and no address
@@ -102,6 +111,8 @@ end of the answer names the ones that leave something off:
   `wiki_audit.py` lists them.
 - Who uses what changed, and the record of those reviews, unless `impact` is in
   the list. It asked for a review of what did not change.
+- If the lists of what waits for the owner can be read. `python3 scripts/wiki_today.py
+  --check` says it, and which line is wrong. The [Today guide](today.md) has the format.
 - What works on one item at a time or on the kit itself: `wiki_pack.py validate`,
   `wiki_okf_check.py`, `wiki_build_demo.py --check`, `wiki_integral_map.py --check`,
   `wiki_web_snapshot.py --check-contract` and the results of a deep read that are

@@ -973,6 +973,14 @@ def test_a_check_that_breaks_is_told_and_does_not_hide_the_others(wiki, monkeypa
     assert "synthetic scanner broke" in capsys.readouterr().err
 
 
+def test_the_guide_says_which_files_the_search_for_secrets_reads():
+    guide = (ROOT / "docs/references/guides/wiki-check.md").read_text(encoding="utf-8")
+    paragraph = next(text for text in guide.split("\n\n") if text.startswith("`secrets` reads"))
+    # The words after the list name what is not read.
+    assert set(re.findall(r"`(\.\w+)`", paragraph.split(". ")[0])) == audit.TEXT_SCAN_SUFFIXES
+    assert {name for name in re.findall(r"`(\w[\w/]*/)`", paragraph)} == set(audit.SECRET_SCAN_SKIP_PREFIXES)
+
+
 @pytest.mark.parametrize("language", ["en", "es", "pt"])
 @pytest.mark.parametrize("wrong", ["not a copy", "an index that cannot be read"])
 def test_a_folder_that_git_does_not_know_is_not_a_mistake_of_the_configuration(wiki, tmp_path, monkeypatch, wrong,
