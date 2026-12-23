@@ -184,7 +184,7 @@ function withAnswers() {
       open && (ended || !why) && way(`resend:${a.key}`, "tryAgain"), !changed && !failed && way(`copyOne:${a.key}`, "copy", "copy"),
       (open || !a.state) && way(`discard:${a.key}`, failed ? "gotIt" : "discard")
     ];
-    return box({ bad: true, title, note: line(a) }, `<div>${ways.filter(Boolean).join("")}</div>`);
+    return box({ bad: true, title, note: line(a) }, `<div role="group" aria-label="${esc(line(a))}">${ways.filter(Boolean).join("")}</div>`);
   }
   const texts = q => $$(q).map(el => el.textContent);
   center = () => {
@@ -247,7 +247,8 @@ function withAnswers() {
   // What was just done shows at once
   function sooner(a, given) {
     A.size = Math.max(A.size, S.batch);
-    A.told = [];
+    // The next notice is new, also with the same words
+    A.told = texts("#news b");
     const d = S.data, i = d.items.find(x => x.code === a.code), open = S.mine.map(x => x.code).filter(c => c !== a.code);
     if (!i) return;
     for (const k of ["answered", "to_handle", "left_out_due", "snoozed"]) d[k] = arr(d[k]).filter(c => c !== a.code);

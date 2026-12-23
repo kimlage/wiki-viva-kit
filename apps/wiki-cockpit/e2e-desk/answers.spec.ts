@@ -621,6 +621,22 @@ test("the browser asks before the page leaves with an answer that nobody saved",
   expect(asked).toEqual(["beforeunload"]);
 });
 
+test("whoever only hears the page hears what is new, and of which item each button is", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await wiki.tell("down");
+  for (const code of ["old-lamp", "garden-tools", "bike-brakes"]) {
+    await page.goto(`${wiki.url}#/item/${code}`);
+    await write(page, "next week");
+    await expect(news(page).last()).toContainText("next week");
+  }
+  await expect(news(page)).toHaveCount(3);
+  await wiki.tell("start");
+  await page.getByRole("group", { name: "Old lamp: «next week»" }).getByRole("button", { name: "Try again" }).click();
+  await expect(note(page)).toHaveText(SAVED);
+  await expect(page.locator("#live")).toHaveText(`Old lamp: «next week» ${SAVED}`);
+});
+
 test("doing it for me, and an item that is only an action, are copied for the conversation", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
