@@ -30,7 +30,7 @@ from wiki_core.today_answers import LEAVE_UNTIL, Answered, clean_text, is_answer
 from wiki_core.today_dates import in_zone
 from wiki_core.today_history import ANSWER_TRAILER, only_answers
 from wiki_core.today_items import ListItem, read_request_list, without_answers
-from wiki_core.web.desk_clone import KEY_TRAILER, Clone, GitProblem
+from wiki_core.web.desk_clone import KEY_TRAILER, UNDONE_TRAILER, Clone, GitProblem
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
 
 try:
@@ -40,13 +40,13 @@ except ImportError:  # pragma: no cover - Windows
 
 SCHEMA = "wiki_desk_answers.v1"
 SUBJECT = "Update the answers given on the desk"
-UNDONE_TRAILER = "Answer-Undone"
 QUIET_SECONDS, LONGEST_SECONDS = 20, 60  # after the last answer, and after the first one
 DOWNLOAD_SECONDS = 60  # the page may ask for the approved branch once in this time
 READ_WAIT_SECONDS = 2  # and waits this long for it
 LONGEST_PAUSE_SECONDS = 900
 AWAKE_SECONDS = 5  # a computer that slept does not count the time, so the clock is looked at again
 MOVED_TRIES = 5
+LATE_SECONDS = 600  # a push may still arrive after its answer was lost, or after the desk that began it ended, but not so late
 KEPT_DAYS = 90
 TEXT_LIMIT, LABEL_LIMIT = 2000, 300
 STOPS = {"credential", "protected", "off"}  # to wait solves none of these
@@ -109,8 +109,10 @@ class Entry:
 
     ``state`` is ``saved`` while it waits, ``in_wiki`` once the approved branch
     has it, ``undoing`` while its line has to go out, and ``refused`` when it did
-    not go in, with the ``problem``. One that was answered again while it was being
-    sent is ``replaced``. ``sent`` says that the approved branch may have the line.
+    not go in, with the ``problem``. One that could not be undone is ``in_wiki``
+    with the ``problem``, until the owner puts it away. One that was answered again
+    while it was being sent is ``replaced``. ``sent`` is when the remote was last
+    offered the line, and it is 0 when the approved branch surely does not have it.
     """
 
     key: str
@@ -125,7 +127,7 @@ class Entry:
     at: str
     queued: float
     state: str = "saved"
-    sent: bool = False
+    sent: float = 0.0
     problem: str | None = None
     in_wiki_at: str | None = None
 
@@ -302,8 +304,10 @@ class Answers:
             index, refused = self._index(), {}
             changes: dict[str, list[tuple[int, Entry]]] = {}
             for entry in entries:
-                item = index.get(entry.code)
-                if item is None or item["kind"] == "action":
+                item = _find(entry, index) if entry.state == "undoing" else index.get(entry.code)
+                if item is None and entry.code in index and not any(_since(entry, other) for other in index.values()):
+                    refused[entry.key] = "absent"  # its item is there, and nobody has the line
+                elif item is None or item["kind"] == "action":
                     refused[entry.key] = "gone"
                 elif entry.state == "saved" and item["mark"] != entry.mark:
                     refused[entry.key] = "changed"
@@ -359,9 +363,10 @@ class Answers:
             day, hour = answered.day and answered.day.isoformat(), answered.time and f"{answered.time:%H:%M}"
             with self._bell:
                 if (known := self._entries.get(key)) and known.state != "refused":
-                    if (code, answered.label, day, hour, answered.text) == (known.code, known.label, known.day, known.time, known.text):
+                    same = (code, answered.label, day, hour, answered.text) == (known.code, known.label, known.day, known.time, known.text)
+                    if same and known.state in ("saved", "in_wiki"):
                         return
-                    raise Refused(409, "repeated_key", "another answer already has this key")
+                    raise Refused(409, "repeated_key", "another answer, or one that was taken back, already has this key")
             if not self._config.today["answers"]:
                 raise Refused(409, "read_only", "answers are off in the approved branch")
             if item is None:
@@ -379,12 +384,15 @@ class Answers:
             with self._bell:
                 entries = dict(self._entries)
                 for old in self._entries.values():
-                    if old.code == code and old.state in ("saved", "refused"):
+                    if old.code == code and (old.state == "saved" or old.problem):
                         _drop(entries, old, "replaced")
                 self._go_on({**entries, key: entry})
 
     def undo(self, request: dict[str, Any]) -> None:
-        """Take an answer back: from the disk, or from the approved branch with one more commit."""
+        """Take an answer back: from the disk, or from the approved branch with one more commit.
+
+        One with a problem was already told, and to undo it is to put the problem away.
+        """
         key = request.get("key")
         with self._reading:
             index = self._index()
@@ -392,8 +400,10 @@ class Answers:
                 entry = self._entries.get(key) if set(request) == {"key"} and isinstance(key, str) else None
                 if entry is None:
                     raise Refused(404, "unknown", "no answer of this desk has this key")
-                if entry.state == "in_wiki" and not _open_to_undo(entry, index):
-                    raise Refused(409, "handled", "an agent already handled it, or the item is closed: answer it again")
+                if entry.state == "in_wiki" and not entry.problem and not _open_to_undo(entry, index):
+                    if _find(entry, index) is None:
+                        raise Refused(409, "gone", "the item with this answer is no longer on the list")
+                    raise Refused(409, "handled", "an agent already handled it: answer it again")
                 if entry.state in ("saved", "refused", "in_wiki"):
                     entries = dict(self._entries)
                     _drop(entries, entry, "undoing")
@@ -411,17 +421,21 @@ class Answers:
         self._bell.notify_all()
 
     def status(self) -> dict[str, Any]:
-        """Each answer that is not in the wiki yet, and each one there that can still be taken back."""
+        """Each answer that is not in the wiki yet, and each one there that can still be taken back, or could not be."""
         with self._reading:
             index = self._index()
             commit = self._pages.short_commit()[0]
         with self._bell:
             rows = [
                 {name: getattr(entry, name) for name in (
-                    "key", "code", "title", "label", "day", "time", "text", "at", "state", "problem", "in_wiki_at",
-                )} | {"undo": entry.state in ("saved", "refused", "in_wiki")}
+                    "key", "title", "label", "day", "time", "text", "at", "state", "problem", "in_wiki_at",
+                )} | {
+                    "code": item["code"] if (item := _find(entry, index)) else entry.code,  # an agent may have changed it
+                    "undo": entry.state in ("saved", "refused") or entry.state == "in_wiki" and not entry.problem,
+                }
                 for entry in self._entries.values()
-                if entry.state in ("saved", "refused", "undoing") or entry.state == "in_wiki" and _open_to_undo(entry, index)
+                if entry.state in ("saved", "refused", "undoing")
+                or entry.state == "in_wiki" and (entry.problem or _open_to_undo(entry, index))
             ]
             problem = self.problem and {
                 "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
@@ -458,7 +472,7 @@ class Answers:
                 try:
                     taken = self.clone.push(commit)
                 except GitProblem as problem:
-                    if problem.code in STOPS:
+                    if problem.code in STOPS:  # any other may have left the commit there
                         self._offered(batch, False)
                     raise
                 if not taken:
@@ -474,6 +488,7 @@ class Answers:
         """What goes now, and the pages with it. What cannot go says why, and does not hold the others."""
         if not self._waiting(*TO_SEND):
             return [], {}
+        late, held = time.time() - LATE_SECONDS, False
         with self._reading:
             self._index()
             if not self._config.today["answers"]:
@@ -482,37 +497,49 @@ class Answers:
             there = self.clone.recorded(entry.key for entry in waiting)
             with self._bell:
                 for entry in [self._entries[found.key] for found in waiting if found.key in self._entries]:
-                    if entry.key in there and entry.state in ("saved", "replaced"):
+                    if there.get(entry.key) and entry.state in ("saved", "replaced"):
                         self._in_wiki(entry)
+                    elif entry.sent >= late:
+                        held = held or entry.state == "replaced"
                     elif entry.state == "replaced":
                         del self._entries[entry.key]
                     elif entry.state == "saved":
-                        entry.sent = False
+                        entry.sent = 0.0
                 self._save()
             waiting = self._waiting("saved", "undoing")
             pages, refused = self._compose(waiting)
             with self._bell:
-                for entry in [self._entries[key] for key in refused if key in self._entries]:
-                    why = refused[entry.key]
+                for old in waiting:
+                    entry, why = self._entries.get(old.key), refused.get(old.key)
+                    if entry is None or why is None or entry.state != old.state:
+                        continue
+                    nowhere = why in ("absent", "gone")
                     if entry.state == "saved":
-                        entry.state, entry.problem = "refused", why
-                    elif why == "absent":
+                        entry.state, entry.problem, entry.sent = "refused", why, 0.0  # the branch moved, so no push can bring it
+                    elif nowhere and entry.key not in there and entry.sent >= late:
+                        held = True
+                    elif why == "absent" or nowhere and not there.get(entry.key):
                         del self._entries[entry.key]
-                    elif entry.state == "undoing":
+                    else:
                         entry.state, entry.problem = "in_wiki", why
                 self._save()
         going = [entry for entry in waiting if entry.key not in refused]
+        if held and not going:
+            raise GitProblem("offline", "an answer that was taken back may still arrive in the approved branch")
         return going, {path: text.encode("utf-8", "surrogateescape") for path, text in pages.items()}
 
     def _offered(self, batch: list[Entry], sent: bool) -> bool:
-        """Note on the disk that the remote may have these answers, or that it surely has not. ``False``: they are others now."""
+        """Note on the disk that the remote may have these answers, or that this time it surely did not take them.
+
+        ``False``: they are others now.
+        """
         with self._bell:
             now = [self._entries.get(entry.key) for entry in batch]
             if sent and any(entry is None or entry.state != old.state for entry, old in zip(now, batch)):
                 return False
             for entry, old in zip(now, batch):
                 if entry and old.state == "saved":
-                    entry.sent = sent
+                    entry.sent = time.time() if sent else old.sent
             self._save()
             return True
 
@@ -527,7 +554,7 @@ class Answers:
             self._save()
 
     def _in_wiki(self, entry: Entry) -> None:
-        entry.state, entry.sent, entry.problem = "in_wiki", True, None
+        entry.state, entry.sent, entry.problem = "in_wiki", time.time(), None
         entry.in_wiki_at, entry.queued = self._now().isoformat(timespec="minutes"), time.time()
 
     # -- the thread ------------------------------------------------------------
@@ -575,8 +602,13 @@ class Answers:
 
 
 def _drop(entries: dict[str, Entry], entry: Entry, state: str) -> None:
-    """Forget an answer that no commit had. Any other waits, because its line may be in the approved branch."""
-    if entry.sent:
+    """Forget an answer that no commit had. Any other waits, because its line may be in the approved branch.
+
+    One that could not be undone stays there, and only its problem goes away.
+    """
+    if entry.state == "in_wiki" and entry.problem:
+        entries[entry.key] = replace(entry, problem=None)
+    elif entry.sent:
         entries[entry.key] = replace(entry, state=state, queued=time.time(), problem=None)
     else:
         del entries[entry.key]
@@ -587,9 +619,21 @@ def _message(batch: list[Entry]) -> str:
     return "\n".join([SUBJECT, "", *trailers, f"{ANSWER_TRAILER}: desk", ""])
 
 
-def _open_to_undo(entry: Entry, index: dict[str, dict[str, Any]]) -> bool:
-    """Whether the item still has this answer, and no agent handled it."""
-    rows = index.get(entry.code, {}).get("history", [])
+def _since(entry: Entry, item: dict[str, Any]) -> list[dict[str, Any]]:
+    """The history of the item from this answer on, or nothing when the answer is not there."""
+    rows = item["history"]
     same = [place for place, row in enumerate(rows) if row["kind"] == "answered"
             and all(row[name] == getattr(entry, name) for name in ("label", "day", "time", "text", "at"))]
-    return bool(same) and all(row["kind"] == "answered" for row in rows[same[-1]:])
+    return rows[same[-1]:] if same else []
+
+
+def _find(entry: Entry, index: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """The item with this answer: the one that was answered, also when an agent gave it another code."""
+    return next((item for name in ("code", "title") for item in index.values()
+                 if item[name] == getattr(entry, name) and _since(entry, item)), None)
+
+
+def _open_to_undo(entry: Entry, index: dict[str, dict[str, Any]]) -> bool:
+    """Whether the item still has this answer, and no agent handled it."""
+    item = _find(entry, index)
+    return item is not None and all(row["kind"] == "answered" for row in _since(entry, item))

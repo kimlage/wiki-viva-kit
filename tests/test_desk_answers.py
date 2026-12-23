@@ -479,6 +479,64 @@ def test_what_was_not_sent_before_a_crash_goes_at_the_next_start(place: Place) -
 
 
 @pytest.mark.parametrize("then", ["", "undo", "answer again"])
+def test_a_remote_that_does_not_say_whether_it_took_the_answer(place: Place, monkeypatch: pytest.MonkeyPatch, then: str) -> None:
+    with place.desk() as answers:
+        key, remote = ask(answers), answers.clone._remote
+
+        def silent(*args: str, **options: Any) -> tuple[int, str, str]:
+            done = remote(*args, **options)
+            return done if args[0] == "fetch" else (1, "!\tx:y\t[remote failure] (remote failed to report status)\nDone\n", "")
+
+        with monkeypatch.context() as lost:
+            lost.setattr(answers.clone, "_remote", silent)
+            answers.attempt(answers.send)
+        problem = answers.status()["problem"]
+        assert (problem["code"], problem["stopped"]) == ("offline", False) and len(added(PAGE, place.page())) == 1
+        if then == "undo":
+            answers.undo({"key": key})
+        elif then:
+            ask(answers, label="Keep")
+        answers.attempt(answers.send)
+        labels = [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())]
+        assert labels == {"": ["Cancel"], "undo": [], "answer again": ["Cancel", "Keep"]}[then]
+        assert answers.status()["problem"] is None and set(rows(answers).values()) <= {("in_wiki", None)}
+
+
+@pytest.mark.parametrize("then", ["", "undo", "answer again"])
+@pytest.mark.parametrize("arrives", [True, False])
+def test_a_push_that_outlives_the_desk(place: Place, monkeypatch: pytest.MonkeyPatch, then: str, arrives: bool) -> None:
+    def stopped(commit: str) -> bool:
+        pushed.append(commit)
+        raise SystemExit  # the desk ends, and Git goes on by itself
+
+    pushed: list[str] = []
+    with place.desk() as answers:
+        key = ask(answers)
+        monkeypatch.setattr(answers.clone, "push", stopped)
+        with pytest.raises(SystemExit):
+            answers.send()
+    with place.desk() as answers:
+        if then == "undo":
+            answers.undo({"key": key})
+            answers.attempt(answers.send)
+            # Nobody knows yet whether it will arrive, so it is not forgotten.
+            assert rows(answers) == {"paid-plan": ("undoing", None)} and answers.status()["problem"]["code"] == "offline"
+            assert answers._due() > time.time()
+        elif then:
+            ask(answers, label="Keep")
+        if arrives:
+            git(place.base / "state/wiki.git", "push", "--quiet", str(place.remote), f"{pushed[0]}:refs/heads/main")
+            assert len(added(PAGE, place.page())) == 1
+        else:
+            now = time.time()
+            monkeypatch.setattr(time, "time", lambda: now + desk_answers.LATE_SECONDS + 1)
+        answers.attempt(answers.send)
+        labels = [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())]
+        assert labels == {"": ["Cancel"], "undo": [], "answer again": ["Cancel", "Keep"][not arrives:]}[then]
+        assert answers.status()["problem"] is None and set(rows(answers).values()) <= {("in_wiki", None)}
+
+
+@pytest.mark.parametrize("then", ["", "undo", "answer again"])
 def test_what_was_sent_right_before_a_crash_is_not_sent_twice(place: Place, monkeypatch: pytest.MonkeyPatch, then: str) -> None:
     def stopped(commit: str) -> bool:
         assert push(commit)
@@ -631,13 +689,95 @@ def test_what_an_agent_handled_is_not_undone(place: Place) -> None:
         answers.undo({"key": key})
         place.push({LIST: handled})  # at the same time
         answers.send()
-        assert place.page() == handled and rows(answers) == {}
+        assert place.page() == handled and rows(answers) == {"paid-plan": ("in_wiki", "handled")}
+        assert answers.status()["answers"][0]["undo"] is False
+    with place.desk() as answers:  # it is told until the owner puts it away
+        assert rows(answers) == {"paid-plan": ("in_wiki", "handled")}
+        answers.undo({"key": key})
+        assert rows(answers) == {} and answers._due() == float("inf")
         with pytest.raises(Refused) as refused:
             answers.undo({"key": key})
         assert refused.value.code == "handled"
         ask(answers, label="Keep")
         answers.send()
         assert len(added(handled, place.page())) == 1
+
+
+OTHER = "- **New plan.** Another thing. `paid-plan`, since 2026-03-18\n"
+
+
+@pytest.mark.parametrize("change", [
+    lambda page: page.replace("`paid-plan`", "`plan-2026`"),
+    lambda page: page.replace("- **2026-03-25", f"{OTHER}- **2026-03-25"),
+    lambda page: page.replace("`paid-plan`", "`plan-2026`").replace("## Closed", f"{OTHER}\n## Closed"),
+])
+def test_an_answer_is_undone_also_when_its_item_has_another_code(place: Place, change: Any) -> None:
+    with place.desk() as answers:
+        keys = [ask(answers), ask(answers, "old-lamp")]
+        answers.send()
+        answers.undo({"key": keys[0]})
+        place.push({LIST: change(place.page())})
+        # The same words in the same minute are in another item, which keeps them.
+        answers.send()
+        assert len(added(change(PAGE), place.page())) == 1 and rows(answers) == {"old-lamp": ("in_wiki", None)}
+        assert "`old-lamp`" in place.page().split(read_answer_line(place))[0].rstrip().split("\n")[-1]
+
+
+def test_an_answer_whose_item_has_another_code_is_still_shown(place: Place) -> None:
+    with place.desk() as answers:
+        key = ask(answers)
+        answers.send()
+        place.push({LIST: place.page().replace("`paid-plan`", "`plan-2026`")})
+        answers._download()
+        assert rows(answers) == {"plan-2026": ("in_wiki", None)}
+        answers.undo({"key": key})
+        assert "plan-2026" in answers.read()["front"]
+        answers.send()
+        assert place.page() == PAGE.replace("`paid-plan`", "`plan-2026`") and rows(answers) == {}
+
+
+@pytest.mark.parametrize("change", [
+    lambda page: re.sub(r"- \*\*2026-03-25(?s:.*?)(?=- \*\*Kitchen)", "", page),
+    # Neither the code nor the title says that it is the same item, and the answer is still there.
+    lambda page: page.replace("`paid-plan`", "`plan-2026`").replace("Paid plan", "The plan"),
+    lambda page: page.replace("Paid plan", "The plan").replace("- **2026-03-25", f"{OTHER}- **2026-03-25"),
+])
+def test_what_could_not_be_undone_is_told_until_it_is_put_away(place: Place, change: Any) -> None:
+    with place.desk() as answers:
+        key = ask(answers)
+        answers.send()
+        answers.undo({"key": key})
+        page = change(place.page())
+        place.push({LIST: page})
+        answers.send()
+        assert place.page() == page and rows(answers) == {"paid-plan": ("in_wiki", "gone")}
+        assert answers._due() == float("inf") and answers.status()["waiting"] == 0
+        with contextlib.suppress(StopIteration):
+            ask(answers)  # to answer the item of that code again is to know it
+            assert rows(answers) == {"paid-plan": ("saved", None)}
+            return
+        answers.undo({"key": key})
+        assert rows(answers) == {}
+        with pytest.raises(Refused) as refused:
+            answers.undo({"key": key})
+        assert refused.value.code == "gone"
+
+
+def test_an_answer_that_was_taken_back_needs_another_key(place: Place) -> None:
+    with place.desk() as answers:
+        request = {"key": str(uuid.uuid4()), "code": "paid-plan", "mark": mark(answers, "paid-plan"), "label": "Cancel"}
+        answers.add(request)
+        answers.send()
+        answers.undo({"key": request["key"]})
+        with pytest.raises(Refused) as refused:
+            answers.add(request)
+        assert refused.value.code == "repeated_key"
+        answers.send()
+        assert place.page() == PAGE and rows(answers) == {}
+        # Nothing here remembers it now, and the approved branch says that it was undone.
+        answers.add(request)
+        answers.send()
+        assert len(added(PAGE, place.page())) == 1 and rows(answers) == {"paid-plan": ("in_wiki", None)}
 
 
 def test_a_copy_that_cannot_be_read_is_made_again(place: Place) -> None:

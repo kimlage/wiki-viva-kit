@@ -21,7 +21,7 @@ from pathlib import Path
 from wiki_core.git_env import local_git_environment, local_git_executable
 from wiki_core.git_safety import GitSafetyError
 
-KEY_TRAILER = "Answer-Key"
+KEY_TRAILER, UNDONE_TRAILER = "Answer-Key", "Answer-Undone"
 SECONDS = 120
 FIRST_SECONDS = 1800  # the first time it downloads the whole history
 _MOVED_RE = re.compile(r"\[rejected\]|cannot lock ref|failed to update ref|incorrect old value")
@@ -126,14 +126,18 @@ class Clone:
         return self._git("rev-parse", "--verify", self.ref)
 
     def push(self, commit: str) -> bool:
-        """Offer the commit to the approved branch. ``False`` means that the branch moved meanwhile."""
+        """Offer the commit to the approved branch. ``False`` means that the branch moved meanwhile.
+
+        Only a refusal of the remote is ``protected``. When it did not say what it
+        did, or was not heard, the commit may be there.
+        """
         code, out, err = self._remote("push", "--porcelain", "--no-verify", "origin", f"{commit}:refs/heads/{self.branch}")
         if code == 0:
             return True
         refused = next((line.split("\t")[-1] for line in out.splitlines() if line.startswith("!")), "")
         if _MOVED_RE.search(refused):
             return False
-        if refused and not _BROKEN_RE.search(refused):
+        if refused.startswith("[remote rejected]") and not _BROKEN_RE.search(refused):
             raise GitProblem("protected", f"the remote does not take commits in {self.branch}: {refused}")
         raise _reason(refused or err)
 
@@ -175,14 +179,15 @@ class Clone:
             return False
         return True
 
-    def recorded(self, keys: Iterable[str]) -> set[str]:
-        """Which of these answers are already in the approved branch, by the trailer of their commit."""
+    def recorded(self, keys: Iterable[str]) -> dict[str, bool]:
+        """What the commits of the approved branch did with these answers: ``True`` put it there, ``False`` took it out."""
         wanted = set(keys)
         found = self._git(
-            "log", "--fixed-strings", *(f"--grep={KEY_TRAILER}: {key}" for key in wanted),
-            f"--format=%(trailers:key={KEY_TRAILER},valueonly)", self.ref,
+            "log", "--topo-order", "--fixed-strings", *(f"--grep={key}" for key in wanted),
+            f"--format=%(trailers:key={KEY_TRAILER},key={UNDONE_TRAILER})", self.ref,
         ) if wanted else ""
-        return wanted & set(found.split())
+        did = [line.split(": ") for line in reversed(found.splitlines()) if line]  # the last commit counts
+        return {key: trailer == KEY_TRAILER for trailer, key in did if key in wanted}
 
 
 def _reason(error: str) -> GitProblem:
