@@ -1494,7 +1494,9 @@ def test_a_field_with_the_path_of_a_page_that_does_not_exist(wiki, field):
     "Ana and Bruno decide together", "decision-not-written-yet", "https://example.invalid/memories/pond.md",
     "memories/garden/water.md", "memories/garden/water.md#first", "../garden/water.md", "memories/garden/",
     "other-wiki/memories/pond.md", "docs/pond.md", "memories/<name>.md", "memories/garden/*.md", "GH-12",
-    "memories/garden/pond.md in the older wiki", "/srv/memories/pond.md",
+    "memories/garden/pond.md in the older wiki", "/srv/memories/pond.md", "memories/garden/bed-?.md",
+    "memories/garden/bed-[0-9].md", "memories/garden/pond.md,memories/garden/lake.md",
+    "memories/garden/pond.md;memories/garden/lake.md",
 ])
 def test_the_same_fields_also_take_a_person_a_code_an_address_or_a_sentence(wiki, value):
     fields = "\n".join(f'{name}: "{value}"' for name in PAGE_FIELDS)

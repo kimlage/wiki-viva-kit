@@ -383,7 +383,7 @@ def missing_reference_messages(root: Path, config: WikiConfig,
 def _written_as_page(ref: str, memory: str) -> bool:
     """Whether a value has the form of the path of a page, and not of a sentence or a pattern."""
     path = ref.partition("#")[0]
-    return path.startswith(memory) and path.endswith(".md") and not re.search(r"[\s<>{}*|`]", path)
+    return path.startswith(memory) and path.endswith(".md") and not re.search(r"[\s<>{}\[\]*?|`,;]", path)
 
 
 def authored_relation_errors(root: Path, config: WikiConfig) -> list[str]:
