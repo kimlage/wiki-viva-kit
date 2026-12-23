@@ -97,9 +97,11 @@ An answer is first kept in `~/.local/state/wiki-desk/<repo_id>/`, which only thi
 user can read. It goes 20 seconds after the last answer, or 60 after the first,
 and what was waiting when the computer slept or the service stopped goes when they
 are back. The service has a whole copy of the approved branch there, and reads the
-page from it. That copy, `wiki.git`, has nothing of its own: deleted or broken, it is
-downloaded again. It writes each answer on top of the latest commit, checks that
-nothing but answers changes, and pushes one commit without force. An answer counts
+page from it. That copy, `wiki.git`, has nothing of its own. When it is gone, or any
+part of it cannot be read, the service downloads it again by itself, and the answers
+that wait go after that. Meanwhile the page shows what the last `git fetch` of this
+computer brought. The service writes each answer on top of the latest commit, checks
+that nothing but answers changes, and pushes one commit without force. An answer counts
 as recorded only after the branch is downloaded again with it. The folder, the
 branch and the index of whoever works in the wiki are never touched.
 

@@ -9,6 +9,7 @@ written, and an answer authorizes nothing by itself. See docs/references/guides/
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import re
@@ -24,7 +25,7 @@ from typing import Any
 
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors.secrets import scan_secrets
-from wiki_core.revision_folder import RevisionFolder
+from wiki_core.revision_folder import RevisionError, RevisionFolder
 from wiki_core.today import RepositoryFacts, build_today, owner_zone, repository_facts
 from wiki_core.today_answers import LEAVE_UNTIL, Answered, clean_text, is_answer_line, write_answer
 from wiki_core.today_dates import in_zone
@@ -215,8 +216,8 @@ def change_page(page: str, changes: list[tuple[int, Entry]], language: str) -> t
 class Answers:
     """What waits, the thread that sends it, and the list of the day with it.
 
-    ``pages`` is the revision that the page shows. It is read until the desk has
-    its own copy of the approved branch, and then the copy is.
+    ``pages`` is the revision that the page shows. It is read while the desk has no
+    copy of the approved branch of its own, or has one that cannot be read.
     """
 
     def __init__(self, root: Path, pages: RevisionFolder | None, folder: Path | None = None) -> None:
@@ -235,7 +236,6 @@ class Answers:
             raise GitProblem("other_desk", "another desk of this computer already records the answers of this wiki") from None
         self.clone.tidy()
         self._facts = repository_facts(root)
-        self._pages: Any = pages
         self._entries = self._load()
         # The first lock is of the pages and the second of the entries. Whoever needs both takes them in this order.
         self._reading, self._bell = threading.RLock(), threading.Condition()
@@ -245,7 +245,9 @@ class Answers:
         self._failures, self._not_before = 0, 0.0
         self._asked, self._downloaded, self._looks = True, 0.0, 0
         self._closing, self._thread = False, threading.Thread(target=self._work, name="desk-answers", daemon=True)
-        if self.clone.ready:
+        self._person: Any = pages
+        self._pages, self._own = self._person, RevisionFolder(self.clone.path, self.clone.ref)
+        with contextlib.suppress(GitProblem):
             self._own_pages()
 
     def start(self) -> None:
@@ -257,7 +259,8 @@ class Answers:
             self._bell.notify_all()
         if self._thread.is_alive():
             self._thread.join(timeout=2)
-        self._pages.close()
+        self._person.close()
+        self._own.close()
         self._lock.close()
 
     # -- the disk --------------------------------------------------------------
@@ -285,10 +288,29 @@ class Answers:
     # -- the pages -------------------------------------------------------------
 
     def _own_pages(self) -> None:
+        """Read the copy of the desk from now on, as it was last downloaded."""
         with self._reading:
-            if self._pages.root != self.clone.path.resolve():
-                self._pages.close()
-                self._pages = RevisionFolder(self.clone.path, self.clone.ref)
+            try:
+                self._own.refresh()
+            except RevisionError as error:
+                raise GitProblem("failed", str(error)) from error
+            self._pages = self._own
+
+    def _refresh(self) -> None:
+        """Bring the pages to the last download. When they cannot be read, the page has the ones of the person.
+
+        The thread is told, and makes the copy again. Only the page is read in this way: what is sent never is.
+        """
+        try:
+            self._pages.refresh()
+        except RevisionError:
+            if self._pages is self._person:
+                raise
+            self._pages = self._person
+            self._pages.refresh()
+            with self._bell:
+                self._asked = True
+                self._bell.notify_all()
 
     def _own_lines(self) -> frozenset[str]:
         with self._bell:
@@ -300,9 +322,8 @@ class Answers:
         return build_today(self._pages.path, repository=facts, own_answers=own, texts=texts, **options)
 
     def _index(self) -> dict[str, dict[str, Any]]:
-        """The items of the page that is on the disk, by code. Our own lines do not change their marks."""
+        """The items of the pages, by code. Our own lines do not change their marks."""
         with self._reading:
-            self._pages.refresh()
             own = self._own_lines()
             version = self._pages.commit, own, dt.date.today()
             if self._known[0] != version:
@@ -341,11 +362,9 @@ class Answers:
                 self._bell.notify_all()
                 self._bell.wait_for(lambda: self._looks > looks, timeout=READ_WAIT_SECONDS)
         with self._reading:
-            pages: dict[str, str] = {}
-            if waiting := self._waiting("saved", "undoing"):
-                pages, _refused = self._compose(waiting)
-            else:
-                self._pages.refresh()
+            self._refresh()
+            waiting = self._waiting("saved", "undoing")
+            pages, _refused = self._compose(waiting)
             texts = {
                 path: text.encode("utf-8", "surrogateescape").decode("utf-8", "replace").replace("\r\n", "\n")
                 for path, text in pages.items()
@@ -367,6 +386,7 @@ class Answers:
         """Keep an answer on the disk. It takes the place of another one to the same item that was not sent."""
         key, code, mark, answered = _read_request(request)
         with self._reading:
+            self._refresh()
             item = self._index().get(code)
             answered = replace(answered, at=self._now())
             line = write_answer(answered, self._config.language)
@@ -408,6 +428,7 @@ class Answers:
         """
         key = request.get("key")
         with self._reading:
+            self._refresh()
             index = self._index()
             with self._bell:
                 entry = self._entries.get(key) if set(request) == {"key"} and isinstance(key, str) else None
@@ -436,6 +457,7 @@ class Answers:
     def status(self) -> dict[str, Any]:
         """Each answer that is not in the wiki yet, and each one there that can still be taken back, or could not be."""
         with self._reading:
+            self._refresh()
             index = self._index()
             commit = self._pages.short_commit()[0]
         with self._bell:
@@ -503,6 +525,7 @@ class Answers:
             return [], {}
         late, held = time.time() - LATE_SECONDS, False
         with self._reading:
+            self._own_pages()
             self._index()
             if not self._config.today["answers"]:
                 raise GitProblem("off", "answers are off in the approved branch")
@@ -594,14 +617,9 @@ class Answers:
 
     def attempt(self, step: Callable[[], Any], sending: bool = True) -> None:
         """Send or download, and note what went wrong and when to try again."""
-        problem = None
-        try:
-            step()
-        except GitProblem as found:
-            problem = found
-        except Exception as error:  # an answer waits on the disk, and whoever started the desk sees the defect
-            traceback.print_exc(file=sys.stderr)
-            problem = GitProblem("failed", str(error) or type(error).__name__)
+        problem = _try(step)
+        if problem and problem.code in ("failed", "offline") and self.clone.mend():
+            problem = _try(step)
         with self._bell:
             self._asked = False
             if problem:
@@ -612,6 +630,18 @@ class Answers:
             elif sending or not self._waiting(*TO_SEND) or not self.problem or self.problem.code not in STOPS:
                 self._failures, self._not_before, self.problem = 0, 0.0, None
             self._bell.notify_all()
+
+
+def _try(step: Callable[[], Any]) -> GitProblem | None:
+    """Do it, and return what went wrong."""
+    try:
+        step()
+    except GitProblem as problem:
+        return problem
+    except Exception as error:  # an answer waits on the disk, and whoever started the desk sees the defect
+        traceback.print_exc(file=sys.stderr)
+        return GitProblem("failed", str(error) or type(error).__name__)
+    return None
 
 
 def _drop(entries: dict[str, Entry], entry: Entry, state: str) -> None:

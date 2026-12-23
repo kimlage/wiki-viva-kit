@@ -76,7 +76,7 @@ class RevisionFolder:
 
     def short_commit(self) -> tuple[str, str]:
         """The short name and the date of the commit in the folder."""
-        name, _, date = self._git("log", "-1", "--format=%h %cI", self.commit).decode().strip().partition(" ")
+        name, _, date = self._git("log", "--no-walk", "--format=%h %cI", self.commit).decode().strip().partition(" ")
         return name, date
 
     def _pages(self, commit: str) -> dict[str, str]:

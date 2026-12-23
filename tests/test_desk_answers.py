@@ -782,22 +782,109 @@ def test_an_answer_that_was_taken_back_needs_another_key(place: Place) -> None:
         assert len(added(PAGE, place.page())) == 1 and rows(answers) == {"paid-plan": ("in_wiki", None)}
 
 
-def test_a_copy_that_cannot_be_read_is_made_again(place: Place) -> None:
-    with place.desk() as answers:
-        answers.send()
-        answers._download()
-        ask(answers)
-    head = place.head()
-    broken = place.base / "state/wiki.git/objects" / head[:2] / head[2:]
-    if not broken.exists():  # it came inside a pack
-        pack, = (place.base / "state/wiki.git/objects/pack").glob("*.pack")
-        broken = pack
+def spoil(place: Place, what: str) -> None:
+    """Empty one object in the copy of the desk, as a computer that lost its power may do."""
+    copy = place.base / "state/wiki.git"
+    if what == "all of it":
+        return shutil.rmtree(copy)
+    name = git(copy, "rev-parse", what)
+    broken = copy / "objects" / name[:2] / name[2:]
     broken.chmod(0o600)
     broken.write_bytes(b"")
+
+
+COPIED = ["all of it", "origin/main", "origin/main^{tree}", "origin/main:memories/home", f"origin/main:{LIST}", "origin/main:wiki.config.yaml",
+          "origin/main~1", f"origin/main~1:{LIST}"]
+
+
+@pytest.mark.parametrize(("what", "when"), [
+    *((what, when) for what in COPIED for when in ("running", "started again")),
+    ("origin/main:memories/home", "the branch moved"), (f"origin/main:{LIST}", "the branch moved"),
+])
+def test_a_copy_that_cannot_be_read_is_made_again(place: Place, what: str, when: str) -> None:
+    page = PAGE.replace("Two samples", "Three samples")
+    place.push({LIST: page})
+    git(place.root, "fetch", "--quiet")
+    with contextlib.ExitStack() as stack:
+        answers = stack.enter_context(place.desk())
+        answers._download()
+        ask(answers)
+        if when == "started again":
+            stack.pop_all().close()
+        spoil(place, what)
+        if when == "started again":
+            answers = stack.enter_context(place.desk())
+        elif when == "the branch moved":
+            page = page.replace("Three samples", "Four samples")
+            place.push({LIST: page})
+        assert answers.read()["answered"] == ["paid-plan"] and rows(answers) == {"paid-plan": ("saved", None)}
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert len(added(page, place.page())) == 1
+        assert answers.read()["content"]["commit"] == git(place.remote, "rev-parse", "--short", "main")
+        assert sorted(path.name for path in (place.base / "state").iterdir()) == ["answers.json", "lock", "wiki.git"]
+
+
+def test_the_thread_makes_the_copy_again_and_goes_back_to_it(place: Place) -> None:
     with place.desk() as answers:
-        assert answers.read()["answered"] == ["paid-plan"]  # from the folder of the person
+        answers._download()
+        spoil(place, f"origin/main:{LIST}")
+    with place.desk() as answers:
+        assert answers._pages is answers._person and answers.read()["front"]
+        answers.start()
+        until(lambda: answers._pages is answers._own)
+        assert answers.read()["front"] and answers.status()["problem"] is None
+
+
+def test_a_copy_that_cannot_be_read_waits_for_the_network(place: Place) -> None:
+    with place.desk() as answers:
+        ask(answers, "old-lamp")
         answers.send()
-        assert len(added(PAGE, place.page())) == 1 and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        git(place.root, "fetch", "--quiet")
+        ask(answers)
+        place.push({LIST: place.page().replace("Two samples", "Three samples")})
+        answers._download()
+        spoil(place, f"origin/main:{LIST}")
+        away = place.remote.rename(place.base / "away.git")
+        answers._own.close()  # the system took the pages that nobody changed for days
+        for _ in range(2):
+            # What the person has is older, and it has the list.
+            assert answers.read()["answered"] == ["paid-plan", "old-lamp"] and rows(answers)["paid-plan"] == ("saved", None)
+            answers.attempt(answers.send)
+            assert answers.status()["problem"]["code"] == "offline"
+        away.rename(place.remote)
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and set(rows(answers).values()) == {("in_wiki", None)}
+        assert "Three samples" in place.page() and place.page().count("**Answered:**") == 2
+
+
+def test_what_a_stopped_computer_left_half_written_does_not_hold_the_answer(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    def stopped(commit: str) -> bool:
+        made.append(commit)
+        raise SystemExit
+
+    made: list[str] = []
+    with place.desk() as answers:
+        ask(answers)
+        monkeypatch.setattr(answers.clone, "push", stopped)
+        with pytest.raises(SystemExit):
+            answers.send()
+    # The next try writes the same page, and Git does not write again what it thinks it has.
+    spoil(place, f"{made[0]}:{LIST}")
+    with place.desk() as answers:
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+    assert len(added(PAGE, place.page())) == 1
+
+
+def test_a_problem_with_a_copy_that_can_be_read_does_not_download_it_again(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    with place.desk() as answers:
+        ask(answers)
+        answers._download()
+        copy = answers.clone.path.stat().st_ino
+        for step in (lambda: 1 / 0, lambda: place.remote.rename(place.base / "away.git"), answers.send):
+            answers.attempt(step)
+        assert answers.status()["problem"]["code"] == "offline" and answers.clone.path.stat().st_ino == copy
 
 
 def test_answers_turned_off_in_the_approved_branch_stay_on_the_disk(place: Place) -> None:

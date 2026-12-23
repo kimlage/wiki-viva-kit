@@ -9,6 +9,7 @@ the commits of anyone.
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 import shutil
@@ -124,6 +125,26 @@ class Clone:
         if code:
             raise _reason(err)
         return self._git("rev-parse", "--verify", self.ref)
+
+    def mend(self) -> bool:
+        """Download everything again when something in the copy cannot be read, and say whether it was done.
+
+        Git looks at the whole copy, and so this is asked only after a problem. The
+        copy has nothing that is not in the remote, and it stays until the new one is here.
+        """
+        fresh = copy.copy(self)
+        fresh.path = self.path.with_name("wiki-new.git")
+        try:
+            if _run((f"--git-dir={self.path}", "fsck", "--no-dangling", "--no-progress"), local_git_environment())[0] == 0:
+                return False
+            shutil.rmtree(fresh.path, ignore_errors=True)
+            fresh.download()
+            shutil.rmtree(self.path, ignore_errors=True)
+            fresh.path.rename(self.path)
+        except (GitProblem, OSError):
+            shutil.rmtree(fresh.path, ignore_errors=True)
+            return False
+        return True
 
     def push(self, commit: str) -> bool:
         """Offer the commit to the approved branch. ``False`` means that the branch moved meanwhile.
