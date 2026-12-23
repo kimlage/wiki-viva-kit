@@ -146,6 +146,10 @@ def copied_paragraphs(
         return repeated_blocks_for_page(strip_frontmatter(text))
 
     from_template = _TemplateParagraphs(paths)
+
+    def own(blocks: set[str], text: str) -> set[str]:
+        return from_template.leave_out(blocks, parse_frontmatter(text)) if blocks else blocks
+
     before = {rel: paragraphs(rel, text) if text else set() for rel, text in previous.items()}
     after = {rel: paragraphs(rel, read(rel)) for rel in sorted(before.keys() & known)}
     received = {rel: blocks - before[rel] for rel, blocks in after.items()}
@@ -154,9 +158,9 @@ def copied_paragraphs(
         return []
     holders: dict[str, list[str]] = defaultdict(list)
     for rel in sorted(known):
-        for block in from_template.leave_out(copied & paragraphs(rel, read(rel)), read(rel)):
+        for block in own(copied & paragraphs(rel, read(rel)), read(rel)):
             holders[block].append(rel)
-    held = {rel: from_template.leave_out(copied & blocks, previous[rel] or "") for rel, blocks in before.items()}
+    held = {rel: own(copied & blocks, previous[rel] or "") for rel, blocks in before.items()}
     answers = []
     for block, rels in holders.items():
         earlier = sum(block in blocks for blocks in held.values()) + sum(rel not in before for rel in rels)
@@ -193,11 +197,10 @@ class _TemplateParagraphs:
         except (OSError, ValueError, YAMLError):
             return None
 
-    def leave_out(self, blocks: set[str], text: str) -> set[str]:
-        """The paragraphs of a page that did not come from its template."""
+    def leave_out(self, blocks: set[str], values: Mapping[str, Any]) -> set[str]:
+        """The paragraphs of a page, with the values of its header, that did not come from its template."""
         if not blocks or self.registry is None:
             return blocks
-        values = parse_frontmatter(text)
         page_type, title, context = (str(values.get(name) or "") for name in ("page_type", "title", "context"))
         key = page_type, title, context
         if key not in self.given:
@@ -376,8 +379,7 @@ def build_quality_report(
     paths = WikiPaths(root, config)
     graph = graph if graph is not None else build_page_graph(root, config)
     pages: list[dict[str, Any]] = []
-    repeated_index: dict[str, list[str]] = defaultdict(list)
-    body_text_by_rel: dict[str, str] = {}
+    blocks_by_rel: dict[str, set[str]] = {}
     frontmatter_by_rel: dict[str, dict[str, Any]] = {}
     quality_exempt_pages: list[dict[str, str]] = []
     quality_exemption_missing_reason: list[str] = []
@@ -390,7 +392,6 @@ def build_quality_report(
         frontmatter_by_rel[rel] = values
         text = page_path.read_text(encoding="utf-8", errors="replace")
         body = strip_frontmatter(text)
-        body_text_by_rel[rel] = body
         body_words = len(words(body))
         useful = useful_lines(body)
         outbound = len(node.outbound_links)
@@ -422,8 +423,15 @@ def build_quality_report(
             if not reason:
                 quality_exemption_missing_reason.append(rel)
         if not _is_event_rel(paths, rel) and rel not in instruction_paths:
-            for block in repeated_blocks_for_page(body):
-                repeated_index[block].append(rel)
+            blocks_by_rel[rel] = repeated_blocks_for_page(body)
+
+    times = Counter(block for blocks in blocks_by_rel.values() for block in blocks)
+    from_template = _TemplateParagraphs(paths)
+    repeated_index: dict[str, list[str]] = defaultdict(list)
+    for rel, blocks in blocks_by_rel.items():
+        shared = {block for block in blocks if times[block] > 1}
+        for block in from_template.leave_out(shared, frontmatter_by_rel[rel]):
+            repeated_index[block].append(rel)
 
     by_type = Counter(page["page_type"] for page in pages)
     by_context = Counter(page["context"] for page in pages)

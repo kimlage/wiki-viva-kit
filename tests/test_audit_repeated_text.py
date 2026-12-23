@@ -14,8 +14,10 @@ from pathlib import Path
 import pytest
 
 import scripts.wiki_audit as audit
+from wiki_core.config import load_config
 from wiki_core.markdown_link_roles import declare_link_role
 from wiki_core.page_creation import create_page, prepare_page
+from wiki_core.quality import build_quality_report
 
 KIT = Path(__file__).resolve().parents[1]
 COPIED = ("The synthetic greenhouse opens its north gate at seven, closes it at noon and\n"
@@ -227,6 +229,24 @@ def test_the_text_of_the_registered_template_is_not_a_copy(wiki, kind, place):
     assert wiki.errors() == []
     wiki.write(copies("c", body=given))
     assert [error.split(" (also")[0] for error in wiki.errors()] == ["memories/a/page.md:12: this paragraph is now in 3 pages"]
+
+
+def test_the_quality_report_does_not_take_a_template_for_a_copy_either(wiki):
+    """It refuses the second page of one context and type, and all sources of a context come from one template."""
+    use_the_templates_of_the_kit(wiki, "source")
+
+    def repeated() -> list[tuple[str, list[str]]]:
+        found = build_quality_report(wiki.path, load_config(wiki.path))["quality_flags"]
+        return [(row["text_preview"][:24], row["pages"]) for row in found["bad_repetition_blocks"]]
+
+    names = []
+    for name in ("Garden", "Library"):
+        output, text = prepare_page(wiki.path, "source", name, "system")
+        create_page(wiki.path, output, text)
+        names.append(output)
+    assert repeated() == []
+    wiki.write({name: (wiki.path / name).read_text() + f"\n{COPIED}\n" for name in names})
+    assert repeated() == [(" ".join(COPIED.split())[:24].lower(), names)]
 
 
 def test_a_template_is_compared_as_the_page_received_it(wiki):
