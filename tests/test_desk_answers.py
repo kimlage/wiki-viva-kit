@@ -667,6 +667,41 @@ def test_answered_again_while_it_was_being_sent(place: Place, monkeypatch: pytes
         assert [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())] == ["Cancel", "Keep"]
 
 
+@pytest.mark.parametrize("arrived", [True, False])
+@pytest.mark.parametrize("handled", [True, False])
+def test_an_answer_that_was_already_changed_is_undone_too(
+    place: Place, monkeypatch: pytest.MonkeyPatch, arrived: bool, handled: bool
+) -> None:
+    def unheard(commit: str) -> bool:
+        if arrived:
+            assert push(commit)
+        raise GitProblem("offline", "nobody knows")
+
+    with place.desk() as answers:
+        key, push = ask(answers), answers.clone.push
+        with monkeypatch.context() as network:
+            network.setattr(answers.clone, "push", unheard)
+            answers.attempt(answers.send)
+        ask(answers, label="Keep")
+        # A window that was open before does not know about the second answer.
+        answers.undo({"key": key})
+        assert [(row["label"], row["state"]) for row in answers.status()["answers"]] == [("Cancel", "undoing"), ("Keep", "saved")]
+        page = PAGE
+        if arrived and handled:
+            line = read_answer_line(place)
+            page = place.page().replace(line, f"{line}\n  - **Handled:** It ends on March 25. (2026-03-18, 09:40)")
+            place.push({LIST: page})
+        for _ in range(3):
+            answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and answers.status()["waiting"] == 0
+        if arrived and handled:  # it says why, and the second one waits for the owner to look at the item again
+            assert [(row["state"], row["problem"]) for row in answers.status()["answers"]] == [("in_wiki", "handled"), ("refused", "changed")]
+            assert place.page() == page
+        else:
+            assert [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())] == ["Keep"]
+            assert rows(answers) == {"paid-plan": ("in_wiki", None)}
+
+
 def test_two_desks_on_the_same_item(place: Place) -> None:
     with place.desk("one") as one, place.desk("two") as two:
         ask(one)

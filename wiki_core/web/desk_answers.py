@@ -440,7 +440,7 @@ class Answers:
                     if _find(entry, index) is None:
                         raise Refused(409, "gone", "the item with this answer is no longer on the list")
                     raise Refused(409, "handled", "an agent already handled it: answer it again")
-                if entry.state in ("saved", "refused", "in_wiki"):
+                if entry.state != "undoing":
                     entries = dict(self._entries)
                     _drop(entries, entry, "undoing")
                     self._go_on(entries)
