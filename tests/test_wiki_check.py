@@ -1052,6 +1052,26 @@ def test_an_open_action_that_disappeared_is_not_hidden_by_a_copy_without_the_his
     assert "action_deleted" in {problem["code"] for problem in copy.check()["errors"]}
 
 
+@pytest.mark.parametrize("main", ["absent", "one commit behind"])
+@pytest.mark.parametrize("command", ["the new check", "the audit"])
+def test_the_log_is_compared_with_the_main_branch_that_was_downloaded(wiki, main, command):
+    """The branch of this copy may be old or not exist, and then no change had to be told."""
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.commit("A change of somebody else, with its line in the log")
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    if main == "absent":
+        git(wiki.path, "branch", "-qD", "main")
+    wiki.add(GARDEN + "beds.md", "\nOne more line.\n")
+    wiki.commit()
+    if command == "the audit":
+        assert wiki.old(audit, "--check", "--only", "log_changed") == 1
+        return
+    report = wiki.check()
+    assert [problem["code"] for problem in report["errors"]] == ["log"] and report["complete"]
+    wiki.add("memories/system/log.md", TOLD)
+    assert wiki.check()["ok"]
+
+
 def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
     """Answers what the copy has to run to compare the change."""
     fetch = "git fetch {}origin {}:refs/remotes/origin/main"
@@ -1093,7 +1113,7 @@ def test_a_copy_without_the_main_branch_is_not_a_change_that_touches_nothing(wik
     git(copy.path, *way_out.split()[1:])
     report = copy.check(*filter(None, [option]))
     assert report["complete"] or kind == "another name here", copy.text  # ``impact`` asks for origin/main by name.
-    assert "action_deleted" in {problem["code"] for problem in report["errors"]}
+    assert {"action_deleted", "log"} <= {problem["code"] for problem in report["errors"]}
 
 
 @pytest.mark.parametrize("branch", ["main", "master"])

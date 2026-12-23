@@ -2927,8 +2927,7 @@ def audit_log_changed(errors: list[str], config: WikiConfig) -> None:
     paths = wiki_paths(config)
     prefix = memory_prefix(config)
     log_rel = paths.rel(paths.log_page)
-    changed = {path for args in (["main...HEAD"], [], ["--cached"])
-               for path in run_git(["diff", "-z", "--name-only", *args]).split("\0")}
+    changed = changed_paths_for_audit()
     memory_changes = {p for p in changed if p.startswith(prefix) and p != log_rel}
     if memory_changes and log_rel not in changed:
         errors.append(f"{prefix.rstrip('/')} changed without updating {log_rel}")
