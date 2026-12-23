@@ -1,4 +1,4 @@
-"""One check of the whole wiki, in one process and with each page read once.
+"""One check of the whole wiki, in one command and with each page read once.
 
 A change used to go through a dozen commands. Each one opened every page again,
 and each one named the problem in its own way or only counted it. Here the same
@@ -19,21 +19,24 @@ import re
 import time
 import traceback
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from wiki_core import check_apart
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped, unexplained
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors import detector_scan_cache
-from wiki_core.frontmatter import frontmatter_parsing_cache, yaml_problem
+from wiki_core.frontmatter import frontmatter_parsing_cache, parse_frontmatter, yaml_problem
+from wiki_core.git_env import is_partial_clone
 from wiki_core.information_relations import authored_relation_errors, body_link_cache
 from wiki_core.page_reads import NotUtf8Error, page_reading_cache, pages_read, read_page_text
 from wiki_core.paths import WikiPaths
-from wiki_core.traversal import nested_git_boundary_cache
+from wiki_core.traversal import nested_git_boundary_cache, wiki_markdown_files
 
 SCHEMA_VERSION = "wiki_check.v1"
 
@@ -313,6 +316,10 @@ CHECKS: tuple[Check, ...] = (
 )
 
 ALWAYS = ("secrets", "personal_data")
+# In a wiki with this many pages, each of these groups runs in a copy of the process while the others run here.
+# No check uses what another one found, and those that use the same reading of the pages are together.
+LARGE_WIKI = 500
+APART: tuple[tuple[str, ...], ...] = (("impact",), ("secrets", "personal_data", "links", "orphans", "quality"))
 # Keys of ``audit`` that turn on, in the audit alone, a check that the list already asks for here.
 ASKED_BY_THE_LIST = ("orphan_check", "reachability_check")
 
@@ -377,6 +384,16 @@ class Outcome:
 
 
 @dataclass
+class _Done:
+    """What one check found, before any word is chosen for it."""
+
+    messages: list[str] = field(default_factory=list)
+    stops: list[tuple[str, str]] = field(default_factory=list)
+    seconds: float = 0.0
+    refused_download: bool = False
+
+
+@dataclass
 class Report:
     language: str = "en"
     changed_only: bool = False
@@ -411,13 +428,14 @@ def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: b
     # A text is read, interpreted and scanned once; nothing is remembered after the run.
     with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),
           detector_scan_cache(), nested_git_boundary_cache()):
-        _run(audit, report, public_export)
-        report.pages = pages_read()
+        read_apart = _run(audit, report, public_export)
+        report.pages = len(pages_read() | read_apart)
     report.seconds = time.monotonic() - started
     return report
 
 
-def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
+def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[str]:
+    """Fill the report, and answer with the pages that only a copy of this process read."""
     root = audit.ROOT
     try:
         audit._guard_audit_path(root / CONFIG_FILE)
@@ -428,20 +446,18 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         _tell(audit, report, "configuration", [message], "")
         report.outcomes.append(outcome := Outcome("configuration"))
         outcome.stop(NOTES[report.language]["no_configuration"], how)
-        return
+        return frozenset()
     report.language = config.language
     chosen, unknown = selected_checks(config.check["run"])
     _name_what_is_left_out(report, chosen, config)
     config = replace(config, audit={**config.audit, **dict.fromkeys(ASKED_BY_THE_LIST, True)})
     context = audit.AuditContext(config, public_export=public_export)
     run = Run(audit, config, context)
-    of_the_audit = dict(audit.CHECKS)
     named = {part for check in chosen for part in check.parts if isinstance(part, str)}
 
-    def told_by(check: str, before: int) -> int:
-        new = context.errors[before:]
-        _tell(audit, report, check, new, str(config.paths["memory_root"]).rstrip("/"))
-        return len(new)
+    def tell(check: str, messages: Sequence[str]) -> int:
+        _tell(audit, report, check, messages, str(config.paths["memory_root"]).rstrip("/"))
+        return len(messages)
 
     # The names of the files say if the check can see the whole wiki. Without that, it opens none.
     if unknown_files := _files_that_git_does_not_tell(audit):
@@ -450,39 +466,103 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         audit.audit_nested_repository_boundary(context.errors)
         audit.audit_configured_path_boundaries(context.errors, config)
         audit.audit_selected_path_boundaries(context.errors, config, [row for row in audit.CHECKS if row[0] in named])
-    if told_by("boundary", 0):
+    if tell("boundary", context.errors):
         report.outcomes.extend(Outcome(check.name, "not_run") for check in chosen)
-        return
-    run.say(*(f"config: unknown check `{name}` in check.run" for name in unknown))
-    told_by("configuration", 0)
+        return frozenset()
+    tell("configuration", [f"config: unknown check `{name}` in check.run" for name in unknown])
 
-    downloads = False
+    done, read_apart = _perform_all(run, chosen, report)
     for check in chosen:
-        outcome = Outcome(check.name, "not_run" if downloads else "done")
-        report.outcomes.append(outcome)
-        started, before = time.monotonic(), len(context.errors)
-        for part in () if downloads else check.parts:
-            try:
-                if part in JUDGE_THE_CHANGE:
-                    if run.first_version:
-                        continue  # The end of the answer says so.
-                    run.need_history()
-                with audit.judging_only(run.judged if report.changed_only else None):
-                    of_the_audit[part](context) if isinstance(part, str) else part(run)
-            except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
-                outcome.stop(*(_no_history(run, exc, report.language) if isinstance(exc, _NoHistory)
-                               else _why_it_stopped(audit, exc, report.language)))
-                # In a partial clone, going on could download what the clone left out.
-                downloads = downloads or audit._refused_download(exc)
-                if downloads:
-                    break
-        outcome.errors = told_by(check.name, before)
-        outcome.seconds = time.monotonic() - started
+        report.outcomes.append(outcome := Outcome(check.name))
+        if (found := done.get(check.name)) is None:
+            outcome.state = "not_run"
+            continue
+        for stop in found.stops:
+            outcome.stop(*stop)
+        started = time.monotonic()
+        outcome.errors = tell(check.name, found.messages)
+        outcome.seconds = found.seconds + time.monotonic() - started
     if report.changed_only and vars(run).get("judged") is not None:
         report.not_checked.append(NOTES[report.language]["unchanged"])
     compared = [check.name for check in chosen if JUDGE_THE_CHANGE.intersection(check.parts)]
     if compared and run.first_version:
         report.not_checked.append(NOTES[report.language]["no_base"].format(names=", ".join(compared)))
+    return read_apart
+
+
+def _perform_all(run: Run, chosen: Sequence[Check], report: Report) -> tuple[dict[str, _Done], frozenset[str]]:
+    """What each check found, and the pages that only a copy of this process read."""
+    def perform(checks: Iterable[Check]) -> tuple[dict[str, _Done], frozenset[str]]:
+        done: dict[str, _Done] = {}
+        for check in checks:
+            done[check.name] = _perform(run, check, report)
+            if done[check.name].refused_download:
+                break  # In a partial clone, going on could download what the clone left out.
+        return done, pages_read()
+
+    apart = _start_apart(run, chosen, report, perform)
+    try:
+        beside = {check.name for checks, _work in apart for check in checks}
+        done, _pages = perform(check for check in chosen if check.name not in beside)
+        read: set[str] = set()
+        for checks, work in apart:
+            answer = work.answer()  # A copy that ended before the end leaves its checks to be done here.
+            there, pages = perform(checks) if answer is None else answer
+            done.update(there)
+            read |= pages
+        return done, frozenset(read)
+    finally:
+        for _checks, work in apart:
+            work.stop()
+
+
+def _start_apart(run: Run, chosen: Sequence[Check], report: Report, perform: Callable[[Sequence[Check]], object],
+                 ) -> list[tuple[list[Check], check_apart.Apart]]:
+    """Begin the groups of checks that do not wait for the others in a large wiki."""
+    groups = [[check for check in chosen if check.name in names] for names in APART]
+    groups = [checks for checks in groups if checks][:check_apart.processors() - 1]
+    if sum(map(len, groups)) == len(chosen):
+        groups = groups[:-1]  # This process does something too.
+    if not groups:
+        return []
+    try:
+        pages = wiki_markdown_files(run.paths.memory_root, wiki_root=run.root)
+        if len(pages) < LARGE_WIKI or is_partial_clone(run.root):
+            return []
+        # Known before the copies are made, so that all of them judge the same change and the same
+        # content, and nobody asks or reads it twice.
+        _known = run.fork, run.first_version, run.judged if report.changed_only else None
+    except (OSError, ValueError):
+        return []  # The check that needs what could not be read is the one that says it.
+    for page in pages:
+        with suppress(Exception):
+            parse_frontmatter(page)
+    started = [(checks, check_apart.start(lambda checks=checks: perform(checks))) for checks in groups]
+    return [(checks, work) for checks, work in started if work is not None]
+
+
+def _perform(run: Run, check: Check, report: Report) -> _Done:
+    """Run the parts of one check. One that breaks does not hide what the others found."""
+    of_the_audit = dict(run.audit.CHECKS)
+    done, errors = _Done(), run.context.errors
+    started, before = time.monotonic(), len(errors)
+    for part in check.parts:
+        try:
+            if part in JUDGE_THE_CHANGE:
+                if run.first_version:
+                    continue  # The end of the answer says so.
+                run.need_history()
+            with run.audit.judging_only(run.judged if report.changed_only else None):
+                of_the_audit[part](run.context) if isinstance(part, str) else part(run)
+        except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
+            done.stops.append(_no_history(run, exc, report.language) if isinstance(exc, _NoHistory)
+                              else _why_it_stopped(run.audit, exc, report.language))
+            if run.audit._refused_download(exc):
+                done.refused_download = True
+                break
+    done.messages = errors[before:]
+    done.seconds = time.monotonic() - started
+    return done
 
 
 def _files_that_git_does_not_tell(audit: ModuleType) -> str | None:

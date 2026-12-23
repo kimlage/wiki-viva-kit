@@ -11,11 +11,14 @@ import dataclasses
 import datetime as dt
 import io
 import json
+import multiprocessing
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -36,7 +39,7 @@ from scripts import (
     wiki_semantic_inventory,
     wiki_source_registry,
 )
-from wiki_core import check
+from wiki_core import check, check_apart
 from wiki_core.action_queue import DERIVED_POINTER
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, RULES, WHAT, explain
 from wiki_core.check_reasons import reason_in
@@ -1371,3 +1374,155 @@ def test_the_audit_knows_no_file_of_a_wiki_after_the_run(wiki, command):
     assert len(remembered) > 5
     assert wiki.check()["ok"] if command == "the new check" else wiki.old(audit, "--check") == 0
     assert [function.__name__ for function in remembered if function.cache_info().currsize] == []
+
+
+# In a large wiki --------------------------------------------------------------
+
+@pytest.fixture
+def large(monkeypatch) -> list[check_apart.Apart | None]:
+    """Any wiki is a large one, for a computer with enough processors. The copies of the process that were made."""
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("this system does not copy a process")
+    monkeypatch.setattr(check, "LARGE_WIKI", 1)
+    monkeypatch.setattr(check_apart, "processors", lambda: 3)
+    made: list[check_apart.Apart | None] = []
+    start = check_apart.start
+    monkeypatch.setattr(check_apart, "start", lambda work: made.append(start(work)) or made[-1])
+    return made
+
+
+def _answer(wiki: Wiki, *args: str) -> tuple[dict, str]:
+    """Everything that the check says, except how long it took."""
+    report = wiki.check(*args)
+    for timed in (report, *report["checks"]):
+        timed.pop("seconds")
+    return report, re.sub(r"\d+\.\d(?= s\b)", "?", wiki.text)
+
+
+def _one_after_the_other(wiki: Wiki, *args: str) -> tuple[dict, str]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(check, "LARGE_WIKI", 10**9)
+        return _answer(wiki, *args)
+
+
+def _ask_for_every_check(wiki: Wiki) -> None:
+    """In the main branch, so that the rules are not part of the change."""
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [wiki, kit, impact]")
+    wiki.commit()
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+
+def _plant_several(wiki: Wiki) -> set[str]:
+    _ask_for_every_check(wiki)
+    names = ("a key in a page", "personal data in a public page", "a link that leads nowhere", "a page that nobody links",
+             "a source that does not exist", "a source state changed by hand", "a page with nothing in it",
+             "the input stage edited by hand", "a command that nobody documented")
+    for name in names:
+        MISTAKES[name].plant(wiki)
+    git(wiki.path, "add", "-A")
+    return {MISTAKES[name].check for name in names}
+
+
+@pytest.mark.parametrize("option", [(), ("--changed",), ("--public-export",)])
+def test_the_copies_of_a_large_wiki_answer_what_one_process_does(wiki, large, option):
+    planted = _plant_several(wiki)
+    alone = _one_after_the_other(wiki, *option)
+    assert large == []
+    assert _answer(wiki, *option) == alone
+    assert len(large) == 2 and None not in large
+    assert {problem["check"] for problem in alone[0]["errors"]} >= planted
+    assert multiprocessing.active_children() == []
+
+
+def test_no_page_is_read_again_by_a_copy(wiki, large, monkeypatch, tmp_path):
+    seen, real = tmp_path / "opened", io.open
+
+    def counted(file: object, *args: object, **more: object) -> object:
+        with real(seen, "a", encoding="utf-8") as told:
+            told.write(f"{file}\n")
+        return real(file, *args, **more)
+
+    monkeypatch.setattr(io, "open", counted)
+    assert wiki.check()["ok"] and len(large) == 1
+    pages = [name for name in seen.read_text(encoding="utf-8").splitlines() if name.startswith(f"{wiki.path}/memories/")]
+    assert len(pages) == len(set(pages)) == len(list((wiki.path / "memories").rglob("*.md")))
+
+
+def test_a_copy_that_ends_before_the_end_leaves_its_checks_to_be_done_here(wiki, large, monkeypatch):
+    planted, this_process, links = _plant_several(wiki), os.getpid(), audit.audit_clickable_local_links
+
+    def killed(*args: object) -> None:
+        if os.getpid() != this_process:
+            os.kill(os.getpid(), signal.SIGKILL)
+        links(*args)
+
+    alone = _one_after_the_other(wiki)
+    monkeypatch.setattr(audit, "audit_clickable_local_links", killed)
+    assert _answer(wiki) == alone
+    assert len(large) == 2 and "links" in planted
+
+
+def _no_process(*_args: object, **_more: object) -> None:
+    raise BlockingIOError("synthetic limit of processes")
+
+
+@pytest.mark.parametrize("obstacle", ["no way to copy", "no more processes", "one processor", "other threads",
+                                      "a partial clone"])
+def test_a_large_wiki_is_checked_where_a_process_cannot_be_copied(wiki, large, monkeypatch, obstacle):
+    _plant_several(wiki)
+    if obstacle == "a partial clone":  # A check that needs what the clone left out stops the ones after it.
+        git(wiki.path, "config", "remote.origin.url", "https://example.invalid/garden.git")
+        git(wiki.path, "config", "remote.origin.promisor", "true")
+    alone = _one_after_the_other(wiki)
+    if obstacle == "no way to copy":
+        monkeypatch.setattr(multiprocessing, "get_all_start_methods", lambda: ["spawn"])
+    elif obstacle == "no more processes":
+        monkeypatch.setattr(os, "fork", _no_process)
+    elif obstacle == "one processor":
+        monkeypatch.setattr(check_apart, "processors", lambda: 1)
+    elif obstacle == "other threads":
+        monkeypatch.setattr(check_apart.threading, "active_count", lambda: 2)
+    assert _answer(wiki) == alone
+    assert [work for work in large if work is not None] == []
+
+
+def test_what_a_copy_says_to_the_error_output_arrives(wiki, large, monkeypatch, capsys):
+    def broken(*_args: object, **_more: object) -> None:
+        raise RuntimeError("the synthetic scanner broke")
+
+    monkeypatch.setattr(audit, "audit_clickable_local_links", broken)
+    report = wiki.check()
+    assert [row["name"] for row in report["checks"] if row["state"] != "done"] == ["links"]
+    assert "synthetic scanner broke" in capsys.readouterr().err and len(large) == 1
+
+
+def test_the_copies_end_when_the_check_is_interrupted(wiki, large, monkeypatch, tmp_path):
+    def slow(*_args: object, **_more: object) -> None:
+        try:
+            (tmp_path / "begun").touch()
+            time.sleep(60)
+        finally:
+            (tmp_path / "removed").touch()
+
+    def interrupted(*_args: object, **_more: object) -> None:
+        while not (tmp_path / "begun").exists():
+            time.sleep(0.01)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(audit, "audit_clickable_local_links", slow)
+    monkeypatch.setattr(audit, "audit_frontmatter", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        wiki.check()
+    assert multiprocessing.active_children() == [] and (tmp_path / "removed").is_file()
+
+
+def test_a_small_wiki_needs_no_copy(wiki, large, monkeypatch):
+    monkeypatch.setattr(check, "LARGE_WIKI", len(list((wiki.path / "memories").rglob("*.md"))) + 1)
+    assert wiki.check()["ok"] and large == []
+
+
+def test_the_groups_that_run_beside_the_others_have_known_checks():
+    names = [name for group in check.APART for name in group]
+    assert len(names) == len(set(names)) and set(names) < CHECKS.keys()
+    guide = (ROOT / "docs/references/guides/wiki-check.md").read_text(encoding="utf-8")
+    assert f"In a wiki with {check.LARGE_WIKI} pages or more" in guide

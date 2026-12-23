@@ -41,6 +41,11 @@ older pages. They stop, and the command fails; the others work.
 | `--public-export` | For what is about to be published: personal data is a problem in any page. |
 | `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. |
 
+In a wiki with 500 pages or more, the checks that take longest run in one or two copies
+of the process while the others go on, if the computer has processors for that. The
+answer is the same. Where a process cannot be copied, as on Windows, one check runs
+after the other and the command takes longer.
+
 ## What it checks
 
 `check.run` in `wiki.config.yaml` is the list of what runs. It takes the names of
