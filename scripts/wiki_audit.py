@@ -3680,9 +3680,33 @@ def main() -> int:
     return _run_global_audit(parser, args, selected)
 
 
+def forget_previous_run() -> None:
+    """Start from the files and the base as they are now."""
+    _audit_base_ref.cache_clear()
+    _text_at_audit_base.cache_clear()
+    _base_action_candidate_texts_by_path.cache_clear()
+    _base_action_texts_by_page_id.cache_clear()
+    _malformed_base_actions.cache_clear()
+    _base_source_texts_by_page_id.cache_clear()
+    _audit_git_inventory.cache_clear()
+    tracked_files.cache_clear()
+    parse_frontmatter.cache_clear()
+
+
+@contextmanager
+def one_run() -> Iterator[None]:
+    """Remember the files and the base only while one run of the checks lasts."""
+    forget_previous_run()
+    try:
+        yield
+    finally:
+        forget_previous_run()
+
+
 # Most checks ask about the same pages. During one run each text is interpreted
 # once and each folder is checked once; nothing is remembered after the run. The
 # guarded routes above keep checking their boundaries before every read.
+@one_run()
 @frontmatter_parsing_cache()
 @body_link_cache()
 @detector_scan_cache()
@@ -3691,15 +3715,6 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
     global STRICT_LOCAL, LIST_STALE_GAPS
     STRICT_LOCAL = args.strict_local
     LIST_STALE_GAPS = args.list_stale_gaps
-    _audit_base_ref.cache_clear()
-    _text_at_audit_base.cache_clear()
-    _base_action_candidate_texts_by_path.cache_clear()
-    _base_action_texts_by_page_id.cache_clear()
-    _malformed_base_actions.cache_clear()
-    _base_source_texts_by_page_id.cache_clear()
-    _audit_git_inventory.cache_clear()
-    tracked_files.cache_clear()  # fresh file set on each invocation
-    parse_frontmatter.cache_clear()  # fresh frontmatter parses on each invocation
 
     try:
         _guard_audit_path(ROOT / 'wiki.config.yaml')

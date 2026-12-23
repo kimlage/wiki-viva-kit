@@ -135,6 +135,7 @@ def test_only_a_template_may_have_placeholders():
 
 def test_every_header_that_the_kit_ships_can_be_read():
     """The main skill of the kit had a header that no strict reader accepted."""
+    audit.forget_previous_run()  # Another test may have asked the audit about its own wiki.
     errors: list[str] = []
     audit.audit_page_headers(errors, load_config(ROOT))
     assert errors == []
