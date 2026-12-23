@@ -1290,6 +1290,17 @@ def test_a_comparison_that_git_could_not_make_is_not_a_change_that_touches_nothi
         assert not wiki.check(*options)["complete"]
 
 
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_what_a_page_says_does_not_command_the_terminal(wiki, language):
+    """The destination of a link is written by whoever wrote the page, and one could erase the line that names it."""
+    wiki.swap("wiki.config.yaml", "check:\n", f"language: {language}\ncheck:\n")
+    wiki.add(GARDEN + "beds.md", "\nSee [the plan](plan\x1b[2K\x1b[1A\u202e.md).\n")
+    [found] = [problem for problem in wiki.check()["errors"] if problem["code"] == "link_broken"]
+    assert "\x1b" in found["what"]  # Another tool receives what the page has.
+    [line] = [line for line in wiki.text.splitlines() if "plan" in line]
+    assert line.isprintable() and r"plan\x1b[2K\x1b[1A\u202e.md" in line
+
+
 def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
     """Answers what the copy has to run to compare the change."""
     fetch = "git fetch {}origin {}:refs/remotes/origin/main"

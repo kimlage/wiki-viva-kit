@@ -679,8 +679,7 @@ def render_text(report: Report) -> str:
         if previous not in (None, problem.path):
             lines.append("")
         previous = problem.path
-        path = "".join(letter if letter.isprintable() else repr(letter)[1:-1] for letter in problem.path)
-        place = path if problem.line is None else f"{path}:{problem.line}"
+        place = problem.path if problem.line is None else f"{problem.path}:{problem.line}"
         lines.append(f"{place} \u00b7 {problem.what} \u00b7 {problem.how}")
     if lines:
         lines.append("")
@@ -703,7 +702,13 @@ def render_text(report: Report) -> str:
     lines.append(notes["read"].format(pages=report.pages, seconds=f"{report.seconds:.1f}"))
     lines.append(notes["not_checked"])
     lines.extend(f"- {note}" for note in report.not_checked)
-    return "\n".join(lines) + "\n"
+    return "".join(f"{_shown(line)}\n" for line in lines)
+
+
+def _shown(line: str) -> str:
+    """A line with what a page or a file name wrote in it, without what would command the terminal."""
+    return line if line.isprintable() else "".join(
+        letter if letter.isprintable() else repr(letter)[1:-1] for letter in line)
 
 
 def report_to_dict(report: Report) -> dict[str, Any]:
