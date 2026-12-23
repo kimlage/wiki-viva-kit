@@ -196,7 +196,7 @@ function record(r) {
 }
 const said = r => [r.label && `${r.label}.`, r.day && long(r.day), hour(r.time), r.text && `«${r.text}»`].filter(Boolean).join(" ");
 function card(i) {
-  const m = S.marks[i.code], d = i.due, ready = i.complete === true, gone = arr(i.missing), has = k => gone.includes(k) ? "" : i[k];
+  const m = S.marks[i.code], d = i.due, ready = i.complete, gone = arr(i.missing), has = k => gone.includes(k) ? "" : i[k];
   const checked = arr(i.checked), who = i.others && plain(i.waiting_on), next = !ready && i.action?.next_action, head = lead(i), length = head.length;
   const seen = new Set([i.resolve?.url, i.verify?.url, i.page?.url]), more = arr(i.links).filter(l => address(l?.url) && !seen.has(l.url) && seen.add(l.url));
   const dates = arr(d.dates).filter(x => x > d.date + (d.time ? `T${d.time}` : "")).slice(0, 2).map(x => `<span>${esc(cap(near(x)))}${x[15] ? `, ${hour(x)}` : ""}</span>`).join("");
@@ -244,7 +244,7 @@ function receipt() {
 
 const source = s => plain(s.title).replace(/^(?:source|fonte|fuente)\s*[-–—:]\s+/i, "");
 const matches = (q, ...parts) => fold(q).split(/\s+/).every(w => fold(parts.join(" ")).includes(w));
-const inBand = (i, b) => ({ all: true, notReady: i.complete !== true, copied: !!S.marks[i.code], withOthers: i.others, answered: i.pending || i.aside === b })[b] ?? place(i) === b;
+const inBand = (i, b) => ({ all: true, notReady: !i.complete, copied: !!S.marks[i.code], withOthers: i.others, answered: i.pending || i.aside === b })[b] ?? place(i) === b;
 const pick = (b, area) => S.items.filter(i => inBand(i, b) && (!area || i.context === area) && matches(S.q, i.title, i.question, i.why, i.text, i.code, i.area, i.waiting_on, when(i)));
 const chip = (what, on, html, n) => act(what, html + (n === undefined ? "" : `<b>${n}</b>`), "", `aria-pressed="${on}" ${n === 0 && !on ? "disabled" : ""}`);
 const chips = (k, l) => `<div class="chips" role="group" aria-label="${h(k)}">${l.join("")}</div>`, none = (k, more = "") => `<p class="none">${h(k)}${more}</p>`;
@@ -259,7 +259,7 @@ const VIEWS = {
     const areas = lots && !S.open.areas ? names.filter(a => a[0] === S.area || large.includes(a)) : names;
     const rows = l.map((i, x) => {
       const p = place(i), m = S.marks[i.code];
-      const head = lead(i), sub = dots(head !== i.ask && i.ask, i.area, i.others && i.waiting_on && t("withWho", { who: plain(i.waiting_on) }), i.complete !== true && low(t("notReady")));
+      const head = lead(i), sub = dots(head !== i.ask && i.ask, i.area, i.others && i.waiting_on && t("withWho", { who: plain(i.waiting_on) }), !i.complete && low(t("notReady")));
       const aside = `${m ? `<span class="copied">${esc(copiedAt(m))}</span>` : ""}<span class="${hot(i)}">${esc(term(i))}</span>`;
       return (x && p === place(l[x - 1]) ? "" : label(p, "h2")) + act(`open:${i.code}`, `${picture(i, 1.8)}<span class="grow">${two(head, sub)}</span><span class="aside">${aside}</span>`, "row", `data-tone="${tone(i)}"`);
     }).join("");
@@ -368,7 +368,7 @@ function climb(from) {
 }
 function go(view, key = S.key, listed = false) {
   const from = view === "today" && nodeOf(key);
-  Object.assign(S, { view, key: S.by.has(key) ? key : null, listed, panel: null, notice: null });
+  Object.assign(S, { view, key: S.by.has(key) ? key : nextOpen(), listed, panel: null, notice: null });
   render(); trace(); enter(); climb(from); settle();
 }
 function step(by) {
@@ -456,7 +456,7 @@ async function refresh() {
     const next = await read(), was = S.key; S.offline = false;
     // The item of an open question may have left the list: the reading waits for the person
     if (S.panel && !arr(next.items).some(i => i?.code === was)) S.readAt = 0;
-    else { apply(next); if (was && !S.key) S.key = nextOpen(); }
+    else { apply(next); if (!S.key && (was || !byTime()[0])) S.key = nextOpen(); }
   } catch { S.offline = true; }
   S.busy = false; render();
 }

@@ -214,6 +214,65 @@ test("an item that left the list gives the text back", async ({ page, wiki }) =>
   await expect(state(page)).toHaveText("");
 });
 
+// An agent takes the item of this line out of the list, and the page reads it
+const takeOut = async (page: Page, wiki: Wiki, code: string) => {
+  const line = (await wiki.tell("page")).split("\n").find((each: string) => each.includes(`\`${code}\``));
+  await wiki.tell("replace", `${line}\n`, "");
+  await expect.poll(async () => (await page.request.get(`${wiki.url}today.json`)).text()).not.toContain(`\`${code}\``);
+  await comeBack(page, () => expect.poll(() => page.evaluate(`S.by.has('${code}')`), { timeout: 1000 }).toBe(false));
+};
+
+test("to undo the answer of an item that left the list stays where the person is", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await wiki.show("old-lamp", "Old lamp");
+  await write(page, "sell it");
+  await expect(note(page)).toHaveText(SAVED);
+  await expect(page.locator("#card-title")).toHaveText("Winter tyres");
+  await takeOut(page, wiki, "old-lamp");
+  await undo(page).click();
+  await expect(note(page)).toHaveText("Undone.");
+  await expect(page.locator("#card-title")).toHaveText("Winter tyres");
+  await expect(page.locator("#receipt")).toHaveCount(0);
+  expect(await wiki.tell("kept")).not.toContain("sell it");
+});
+
+test("an answer that was not saved, of an item that left the list, goes nowhere else", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await wiki.show("old-lamp", "Old lamp");
+  await wiki.tell("down");
+  await write(page, "sell it");
+  await expect(news(page).locator("b")).toHaveText("Your answer was not saved.");
+  await wiki.show("bike-brakes", "Bike brakes");
+  await wiki.tell("start");
+  await takeOut(page, wiki, "old-lamp");
+  await news(page).locator('[data-do^="resend:"]').click();
+  await expect(news(page).locator("b")).toHaveText("The item left the list. Your answer did not go in.");
+  await expect(page.locator("#card-title")).toHaveText("Bike brakes");
+  await expect(page.locator("#receipt")).toHaveCount(0);
+  await expect(stop(page, "bike-brakes")).toHaveCount(1);
+  expect(await wiki.tell("kept")).not.toContain("sell it");
+});
+
+test("an undo that takes long does not take the person away from another item", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await first(page).click();
+  await expect(note(page)).toHaveText(SAVED);
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route("**/answers/undo", async (route) => { await held; await route.continue(); });
+  await undo(page).click();
+  await stop(page, "garden-tools").click();
+  await page.locator("#free").fill("in spr");
+  go();
+  await expect(note(page)).toHaveText("Undone. The item is back.");
+  await expect(page.locator("#card-title")).toHaveText("Garden tools");
+  await expect(page.locator("#free")).toHaveValue("in spr");
+  await expect(stop(page, "paid-plan")).toHaveCount(1);
+});
+
 test("a password is not kept, and stays only in the field", async ({ page, wiki }) => {
   await wiki.open();
   await wiki.show("old-lamp", "Old lamp");

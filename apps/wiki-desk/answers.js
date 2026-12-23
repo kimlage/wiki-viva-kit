@@ -263,12 +263,14 @@ function withAnswers() {
   }
   Object.assign(DO, {
     undo: async key => {
-      const a = find(key);
+      const a = find(key), at = location.hash;
       try { await post("answers/undo", { key }); } catch (e) { return fail(e, t("notUndone")); }
       sooner(a, false); if (!a.label) S.drafts[a.code] = a.text;
-      DO.open(a.code); set("notice", { answer: key, undone: a.code, title: a.title }); refresh();
+      // Not for whoever went to another item meanwhile, or when this one left the list
+      if (at === location.hash && S.by.has(a.code)) DO.open(a.code);
+      set("notice", { answer: key, undone: a.code, title: a.title }); refresh();
     },
-    confirm: key => give(find(key)), resend: key => { const a = find(key); DO.open(a.code); if (S.key) give(a, key, a); else { a.problem = "gone"; render(); } },
+    confirm: key => give(find(key)), resend: key => { const a = find(key); if (S.by.has(a.code)) { DO.open(a.code); give(a, key, a); } else { a.problem = "gone"; render(); } },
     discard: async key => {
       keepStuck(a => a.key !== key);
       if (find(key)) await post("answers/undo", { key }).catch(fail);

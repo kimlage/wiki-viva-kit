@@ -676,6 +676,20 @@ test("an empty list says so and shows no empty box", async ({ desk }) => {
   await expect(page.locator("#part")).toHaveText("No work in progress.");
 });
 
+test("what enters the list, or stays in it, takes the place of the empty page", async ({ desk }) => {
+  const only = (...codes: string[]) => (day: Day) => { day.items = day.items.filter((each: { code: string }) => codes.includes(each.code)); day.front = codes; };
+  const page = await desk("/", only()), title = page.locator("#card-title");
+  await expect(page.locator("#receipt h1")).toHaveText("Nothing is waiting for you");
+  await comeBack(page, "2026-03-18T07:20:00-03:00", only("photo-rights"));
+  await expect(title).toHaveText(headline("photo-rights"));
+  // Everything in front was copied, and then closed in the conversation
+  await page.locator('[data-do="general:did"]').click();
+  await expect(page.locator("#receipt h1")).toHaveText("You copied one answer");
+  await comeBack(page, "2026-03-18T07:30:00-03:00", only("storage-key"));
+  await expect(title).toHaveText(headline("storage-key"));
+  await expect(page.locator("#receipt")).toHaveCount(0);
+});
+
 test("what is due now and did not fit in front is still announced", async ({ desk }) => {
   const page = await desk("/", (day) => { day.front = ["kiln-inspection"]; day.left_out_due = ["storage-key", "garden-permit", "glaze-delivery"]; });
   if (isWide(page)) await expect(page.locator('.band.hot[data-do="all:today"]')).toHaveText("Today3");
