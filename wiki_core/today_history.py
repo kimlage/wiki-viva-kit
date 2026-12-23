@@ -23,7 +23,7 @@ from wiki_core.config import config_from_mapping, load_config
 from wiki_core.git_env import local_git_environment, local_git_executable
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.today_answers import is_answer_line
-from wiki_core.today_items import ListItem, read_request_list, without_answers
+from wiki_core.today_items import RequestList, read_request_list, without_answers
 from wiki_core.today_text import today_strings
 
 # A commit that puts answers in or takes them out for the owner ends with "Answer-Via: desk".
@@ -104,14 +104,16 @@ def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object
 
     An answer that the owner undid is not lost: that commit has the trailer of the
     desk. Neither is one that left with its item, whose code may open again later.
+    An item that only took another code, in the same commit and with the same
+    title, did not leave.
     """
     config = load_config(folder)
     lists = [rel for rel in config.today["lists"] if (folder / rel).is_file()]
     messages = today_strings(config.language)["messages"]
 
     @cache
-    def items(page: str) -> list[ListItem]:
-        return read_request_list(page, language=config.language, page_date=dt.date.today()).items
+    def listed(page: str) -> RequestList:
+        return read_request_list(page, language=config.language, page_date=dt.date.today())
 
     def answers(page: str) -> set[tuple[str, str]]:
         """Each answer with the code of its item. Only the items that have one are read."""
@@ -120,7 +122,7 @@ def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object
             if _ITEM_RE.match(line):
                 item = []
             if is_answer_line(line):
-                found.update((read.code, line.strip()) for read in items("\n".join(item))[:1])
+                found.update((read.code, line.strip()) for read in listed("\n".join(item)).items[:1])
             else:
                 item.append(line)
         return found
@@ -144,12 +146,17 @@ def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object
         before, after = (set().union(*(stored.get(pair[side], ()) for pair in pairs)) for side in (0, 1))
         went = before - after
         if went and not via:
-            still = {item.code for _old, new in pairs for item in items(pages_then.get(new, ""))}
+            then, now = ([listed(pages_then.get(pair[side], "")) for pair in pairs] for side in (0, 1))
+            still = {item.code for page in now for item in page.items}
             went = {(code, line) for code, line in went if code not in still}
+            titles = {item.code: item.title for page in then for item in page.items}
+            new = {item.title: item.code for page in now for item in page.items if item.code not in titles}
+            closed = {row.code for page in now for row in page.closed}
+            had |= {(new[titles[code]], line) for code, line in went if code not in closed and titles.get(code) in new}
         settled |= went
     pages = {rel: (folder / rel).read_text(encoding="utf-8", errors="replace") for rel in lists}
     lost = {code for code, _line in (had - settled).difference(*map(answers, pages.values()))}
     return [
         {"code": "lost_answer", "path": rel, "line": item.line, "message": messages["lost_answer"].format(text=item.title), "severity": "error"}
-        for rel, page in pages.items() for item in items(page) if item.code in lost
+        for rel, page in pages.items() for item in listed(page).items if item.code in lost
     ]

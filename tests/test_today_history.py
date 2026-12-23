@@ -178,6 +178,47 @@ def test_an_item_that_was_closed_may_open_again_with_the_same_code(
     assert check(wiki, capsys)[0] == 1
 
 
+CLOSED = ["", "| Code | Item | Closed | Evidence |", "|---|---|---|---|", "| `violin` | Violin | 2026-03-18 | Seen. |"]
+
+
+def test_an_answer_is_looked_for_in_the_item_that_took_another_code(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.answers(line("Violin", "old-violin"), HOSE)
+    lost = ["ERROR memories/home/requests.md:7: an answer that was in this open item is gone, and nobody undid it: Violin"]
+    assert check(wiki, capsys) == (1, lost)
+    # It is enough to put the line back, and then it is an answer of the new code.
+    wiki.answers(line("Violin", "old-violin"), YES, HOSE)
+    assert check(wiki, capsys) == (0, [])
+    wiki.answers(HOSE)
+    assert check(wiki, capsys) == (0, [])
+
+
+@pytest.mark.parametrize("after", [
+    [line("Violin", "old-violin"), YES, HOSE],  # the line went with it
+    [line("Violin", "violin-april"), HOSE, *CLOSED],  # one was closed, and the next one opened
+    [line("Viola", "viola"), HOSE],  # another item
+])
+def test_a_new_item_does_not_owe_the_answer_of_another(wiki: Repository, capsys: pytest.CaptureFixture[str], after: list[str]) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.answers(*after)
+    assert check(wiki, capsys) == (0, [])
+
+
+def test_an_item_with_the_same_title_that_was_already_there_does_not_owe_it(
+    wiki: Repository, capsys: pytest.CaptureFixture[str]
+) -> None:
+    wiki.answers(VIOLIN, YES, line("Violin", "other-violin"), HOSE)
+    wiki.answers(line("Violin", "other-violin"), HOSE)
+    assert check(wiki, capsys) == (0, [])
+
+
+def test_an_undone_answer_is_not_looked_for_in_another_code(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
+    wiki.answers(VIOLIN, YES, HOSE)
+    wiki.answers(VIOLIN, HOSE, message=f"Undo\n\n{ANSWER_TRAILER}: desk")
+    wiki.answers(line("Violin", "old-violin"), HOSE)
+    assert check(wiki, capsys) == (0, [])
+
+
 def test_an_item_that_goes_to_another_list_is_not_closed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     wiki = Repository(tmp_path, lists=["memories/home/requests.md", "memories/studio/requests.md"])
     wiki.git("init", "--quiet", "--initial-branch=main")
