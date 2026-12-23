@@ -105,7 +105,7 @@ def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object
     An answer that the owner undid is not lost: that commit has the trailer of the
     desk. Neither is one that left with its item, whose code may open again later.
     An item that only took another code, in the same commit and with the same
-    title, did not leave.
+    title, did not leave, unless the table of closed items had the old code then or has it now.
     """
     config = load_config(folder)
     lists = [rel for rel in config.today["lists"] if (folder / rel).is_file()]
@@ -140,6 +140,8 @@ def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object
     except ValueError:  # such as a partial clone: the other problems of the list are still worth telling
         return [{"code": "unread_history", "path": lists[0], "line": 1, "message": messages["unread_history"], "severity": "warning"}]
     stored = {name: answers(page) for name, page in pages_then.items()}
+    pages = {rel: (folder / rel).read_text(encoding="utf-8", errors="replace") for rel in lists}
+    closed_since = {row.code for page in pages.values() for row in listed(page).closed}  # the row may come in a later commit
     had = set().union(*stored.values())
     settled: set[tuple[str, str]] = set()  # undone by the owner, or gone with its item
     for via, pairs in commits:
@@ -151,10 +153,9 @@ def lost_answers(folder: Path, root: Path, commit: str) -> list[dict[str, object
             went = {(code, line) for code, line in went if code not in still}
             titles = {item.code: item.title for page in then for item in page.items}
             new = {item.title: item.code for page in now for item in page.items if item.code not in titles}
-            closed = {row.code for page in now for row in page.closed}
+            closed = closed_since | {row.code for page in now for row in page.closed}
             had |= {(new[titles[code]], line) for code, line in went if code not in closed and titles.get(code) in new}
         settled |= went
-    pages = {rel: (folder / rel).read_text(encoding="utf-8", errors="replace") for rel in lists}
     lost = {code for code, _line in (had - settled).difference(*map(answers, pages.values()))}
     return [
         {"code": "lost_answer", "path": rel, "line": item.line, "message": messages["lost_answer"].format(text=item.title), "severity": "error"}

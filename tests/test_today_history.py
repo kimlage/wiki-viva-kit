@@ -204,6 +204,26 @@ def test_a_new_item_does_not_owe_the_answer_of_another(wiki: Repository, capsys:
     assert check(wiki, capsys) == (0, [])
 
 
+@pytest.mark.parametrize("page", ["home/requests.md", "studio/requests.md"])
+def test_the_row_of_a_closed_item_may_come_later(tmp_path: Path, capsys: pytest.CaptureFixture[str], page: str) -> None:
+    wiki = Repository(tmp_path, lists=["memories/home/requests.md", "memories/studio/requests.md"])
+    wiki.git("init", "--quiet", "--initial-branch=main")
+    wiki.requests(HOSE, path="studio/requests.md")
+    wiki.answers(VIOLIN, YES)
+    wiki.answers(line("Violin", "violin-april"))
+    assert check(wiki, capsys)[0] == 1
+    if page.startswith("studio"):
+        wiki.requests(HOSE, *CLOSED, path=page)
+        wiki.commit()
+    else:
+        wiki.answers(line("Violin", "violin-april"), *CLOSED)
+    assert check(wiki, capsys) == (0, []) == check(wiki, capsys, "--ref", "main")
+    # What is said about the next one, and then lost, is still looked for.
+    wiki.answers(line("Violin", "violin-april"), NO, *CLOSED)
+    wiki.answers(line("Violin", "violin-april"), *CLOSED)
+    assert check(wiki, capsys)[0] == 1
+
+
 def test_an_item_with_the_same_title_that_was_already_there_does_not_owe_it(
     wiki: Repository, capsys: pytest.CaptureFixture[str]
 ) -> None:
