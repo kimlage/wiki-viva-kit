@@ -115,6 +115,7 @@ class Clone:
         """Bring the approved branch, and return its commit."""
         first = not self.ready
         if first:
+            shutil.rmtree(self.path, ignore_errors=True)  # it has nothing that is not in the remote, and it may be broken
             self._git("init", "--quiet", "--bare", "--template=")
         code, _out, err = self._remote(
             "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", f"+refs/heads/{self.branch}:{self.ref}",
@@ -126,7 +127,7 @@ class Clone:
 
     def push(self, commit: str) -> bool:
         """Offer the commit to the approved branch. ``False`` means that the branch moved meanwhile."""
-        code, out, err = self._remote("push", "--porcelain", "origin", f"{commit}:refs/heads/{self.branch}")
+        code, out, err = self._remote("push", "--porcelain", "--no-verify", "origin", f"{commit}:refs/heads/{self.branch}")
         if code == 0:
             return True
         refused = next((line.split("\t")[-1] for line in out.splitlines() if line.startswith("!")), "")
@@ -140,8 +141,8 @@ class Clone:
 
     @property
     def ready(self) -> bool:
-        """Whether the approved branch was already downloaded."""
-        asked = (f"--git-dir={self.path}", "rev-parse", "--verify", "--quiet", self.ref)
+        """Whether the approved branch was already downloaded, and can be read."""
+        asked = (f"--git-dir={self.path}", "rev-parse", "--verify", "--quiet", f"{self.ref}^{{commit}}")
         return self.path.is_dir() and _run(asked, local_git_environment())[0] == 0
 
     def _git(self, *args: str, data: bytes = b"", **environment: str) -> str:

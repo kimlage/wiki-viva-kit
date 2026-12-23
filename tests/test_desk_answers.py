@@ -640,6 +640,24 @@ def test_what_an_agent_handled_is_not_undone(place: Place) -> None:
         assert len(added(handled, place.page())) == 1
 
 
+def test_a_copy_that_cannot_be_read_is_made_again(place: Place) -> None:
+    with place.desk() as answers:
+        answers.send()
+        answers._download()
+        ask(answers)
+    head = place.head()
+    broken = place.base / "state/wiki.git/objects" / head[:2] / head[2:]
+    if not broken.exists():  # it came inside a pack
+        pack, = (place.base / "state/wiki.git/objects/pack").glob("*.pack")
+        broken = pack
+    broken.chmod(0o600)
+    broken.write_bytes(b"")
+    with place.desk() as answers:
+        assert answers.read()["answered"] == ["paid-plan"]  # from the folder of the person
+        answers.send()
+        assert len(added(PAGE, place.page())) == 1 and rows(answers) == {"paid-plan": ("in_wiki", None)}
+
+
 def test_answers_turned_off_in_the_approved_branch_stay_on_the_disk(place: Place) -> None:
     with place.desk() as answers:
         ask(answers)
@@ -781,7 +799,10 @@ def test_the_folder_the_branch_and_the_index_of_the_person_stay_as_they_are(plac
     hook.write_text("#!/bin/sh\nexit 1\n", encoding="ascii")
     hook.chmod(0o755)
     (place.base.parent / "home").mkdir()
-    (place.base.parent / "home/.gitconfig").write_text(f"[core]\n\thooksPath = {hook.parent}\n", encoding="utf-8")  # also of every repository
+    # Also of every repository, and in the way of the newer versions of Git.
+    (place.base.parent / "home/.gitconfig").write_text(
+        f'[core]\n\thooksPath = {hook.parent}\n[hook "guard"]\n\tevent = pre-push\n\tcommand = exit 1\n', encoding="utf-8",
+    )
     before = seen(place.root)
     with place.desk() as answers:
         key = ask(answers)
