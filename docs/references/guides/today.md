@@ -180,8 +180,10 @@ last seven days are listed as resolved.
 
 `Today` is the day in `updated_at` of the page, not the day of the run, so keep
 that field true. `This week` is its Friday, marked as approximate. An English
-page writes the month by name or in ISO, because `03/04` is ambiguous. Any other
-note in parentheses, such as `(Lisbon time)`, stays beside the date.
+page writes the month by name or in ISO, because `03/04` is ambiguous. The day is
+always in figures: one in words, as in `March eighteenth`, is only part of the
+title, and the check does not report it. Any other note in parentheses, such as
+`(Lisbon time)`, stays beside the date.
 
 A deadline without a year within 60 days of `updated_at`, before or after, is
 that day. Farther away, it may be long overdue or be next year's, so three things

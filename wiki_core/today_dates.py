@@ -561,7 +561,8 @@ def sign_of_a_date(text: str, *, language: str, page_date: dt.date) -> str:
     A day to come always counts. One that went by is usually part of the story,
     as in *Pay the bill of March 2*, unless it opens the text or a word such as
     *by* comes before it. A weekday needs such a word too, and a number alone
-    must not be followed by what it counts, as in *until 10-12 people*.
+    must not be followed by what it counts, as in *until 10-12 people*. In *by
+    03-18 at noon* the next word is about the day.
     """
     plain = normalized(text)
     if len(plain) != len(text):
@@ -569,8 +570,9 @@ def sign_of_a_date(text: str, *, language: str, page_date: dt.date) -> str:
     found = [match.span() for match in _SOON_RE.finditer(plain)]
     for pattern in (_DOTTED_RE, _LOOSE_DAY_RE):
         for match in pattern.finditer(plain):
-            counts = _BARE_NUMBER_RE.fullmatch(match.group()) and re.match(r" ?[^\W\d]|%", plain[match.end():])
-            if not counts and _DUE_RE.search(plain[: match.start()]):
+            after = _scanner(language).match(plain, match.end() + plain.startswith(" ", match.end()))
+            counts = after and ((after["word"] and after["word"] not in _ALL_JOINERS) or after.group() in "%€$£")
+            if not (counts and _BARE_NUMBER_RE.fullmatch(match.group())) and _DUE_RE.search(plain[: match.start()]):
                 found.append(match.span())
     for match in _scanner(language).finditer(plain):
         sign = _day_sign(match, language, page_date)
