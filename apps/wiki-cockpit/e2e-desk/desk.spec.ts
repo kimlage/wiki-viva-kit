@@ -701,6 +701,15 @@ test("what is due now and did not fit in front is still announced", async ({ des
   }
 });
 
+test("one item or many that did not fit in front are said with the same words", async ({ desk }) => {
+  const due = ["kiln-inspection", "storage-key", "garden-permit", "glaze-delivery"];
+  for (const [language, says] of [["en", "{n} more due now"], ["es", "Otros que ya vencen: {n}"], ["pt", "Outros que já vencem: {n}"]])
+    for (const n of [1, 2]) {
+      const page = await desk("/", (day) => { day.language = language; day.front = due.slice(n); day.left_out_due = due.slice(0, n); });
+      await expect(page.locator(".left-out:not(.bad)")).toHaveText(says.replace("{n}", `${n}`));
+    }
+});
+
 test("the phone says on arrival what is due and at what time", async ({ desk }) => {
   const page = await desk(), counts = page.locator(".queue-head p"), soon = page.locator(".soon");
   await expect(soon).toBeVisible({ visible: isPhone(page) });

@@ -19,7 +19,7 @@ const DESK_STRINGS = {
 "waiting":["Waiting for you","Te esperan","Precisa de você"],
 "calm":["Nothing due by tomorrow","Nada vence hasta mañana","Nada vence até amanhã"],
 "asideDue":["{what}, but due now: {n}","{what} que ya vencen: {n}","{what} que já vencem: {n}"],
-"leftOut":["{n} more due now","{n} más vencen ya","Mais {n} vencem já"],
+"leftOut":["{n} more due now","Otros que ya vencen: {n}","Outros que já vencem: {n}"],
 "seeAll":["See all","Ver todos","Ver todos"],
 "all":["All","Todos","Todos"],
 "overdue":["Overdue","Fuera de plazo","Fora do prazo"],
