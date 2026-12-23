@@ -7,6 +7,7 @@ the new check have to refuse it.
 from __future__ import annotations
 
 import ast
+import contextlib
 import dataclasses
 import datetime as dt
 import io
@@ -1485,6 +1486,9 @@ def test_a_page_of_the_ontology_names_a_missing_page_once(wiki):
 
 # In a large wiki --------------------------------------------------------------
 
+BUSY = 120  # Seconds that no test gets to, unless something is wrong or the computer has too much to do.
+
+
 @pytest.fixture
 def large(monkeypatch) -> list[check_apart.Apart | None]:
     """Any wiki is a large one, for a computer with enough processors. The copies of the process that were made."""
@@ -1607,20 +1611,80 @@ def test_the_copies_end_when_the_check_is_interrupted(wiki, large, monkeypatch, 
     def slow(*_args: object, **_more: object) -> None:
         try:
             (tmp_path / "begun").touch()
-            time.sleep(60)
-        finally:
+            time.sleep(BUSY)
+        except KeyboardInterrupt:
             (tmp_path / "removed").touch()
+            raise
 
     def interrupted(*_args: object, **_more: object) -> None:
-        while not (tmp_path / "begun").exists():
+        assert len(large) == 1 and None not in large  # Without a copy, nobody would begin.
+        limit = time.monotonic() + BUSY
+        while not (tmp_path / "begun").exists() and time.monotonic() < limit:
             time.sleep(0.01)
         raise KeyboardInterrupt
 
+    monkeypatch.setattr(check_apart, "PATIENCE", BUSY)
     monkeypatch.setattr(audit, "audit_clickable_local_links", slow)
     monkeypatch.setattr(audit, "audit_frontmatter", interrupted)
-    with pytest.raises(KeyboardInterrupt):
-        wiki.check()
+    # A command that a script leaves in the background ignores Ctrl-C, and so would the copies of these tests.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            wiki.check()
+    finally:
+        signal.signal(signal.SIGINT, before)
     assert multiprocessing.active_children() == [] and (tmp_path / "removed").is_file()
+
+
+def test_a_copy_that_does_not_end_when_asked_is_killed(large, monkeypatch):
+    monkeypatch.setattr(check_apart, "PATIENCE", 0.1)
+    asked = (signal.SIGINT, signal.SIGTERM)
+    before = [signal.signal(number, signal.SIG_IGN) for number in asked]
+    try:  # A copy is born with what this process ignores. One that is suspended does not hear either.
+        copy = check_apart.start(lambda: time.sleep(BUSY))
+    finally:
+        for number, handler in zip(asked, before):
+            signal.signal(number, handler)
+    copy.stop()
+    assert multiprocessing.active_children() == []
+
+
+ABANDONED = """
+import multiprocessing.connection, os, time
+from wiki_core import check_apart
+
+this, letters = os.getpid(), "x" * 1_000_000  # More than a pipe holds without a reader.
+
+def first_work():
+    while os.getppid() == this:
+        time.sleep(0.01)
+    return letters
+
+def second_work():
+    multiprocessing.connection.wait([first._process.sentinel])
+    return letters
+
+first = check_apart.start(first_work)
+second = check_apart.start(second_work)
+print(first._process.pid, second._process.pid, flush=True)
+time.sleep(600)
+"""
+
+
+def test_no_copy_is_left_when_only_the_first_process_ends(large):
+    """Killed alone, as by ``subprocess.run`` with a limit of time."""
+    with subprocess.Popen([sys.executable, "-c", ABANDONED], cwd=ROOT, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as first:
+        copies = [int(pid) for pid in first.stdout.readline().split()]
+        first.kill()
+        try:  # Each copy has the two outputs open, and they only end with the last one.
+            assert first.communicate(timeout=BUSY) == ("", "")
+        except subprocess.TimeoutExpired:
+            for pid in copies:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+            pytest.fail("a copy was left waiting for someone to read its answer")
+    assert len(copies) == 2
 
 
 def test_a_small_wiki_needs_no_copy(wiki, large, monkeypatch):

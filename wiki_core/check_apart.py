@@ -22,6 +22,10 @@ from collections.abc import Callable
 from multiprocessing.connection import Connection
 from typing import Any
 
+PATIENCE = 10  # Seconds that a copy has to end after each way of asking for it.
+# Where this process reads the answers that did not come yet. A copy is born with these ends open too.
+_read_here: set[Connection] = set()
+
 
 def processors() -> int:
     """How many processors this process may use."""
@@ -31,10 +35,13 @@ def processors() -> int:
 
 
 def _answer(work: Callable[[], Any], pipe: Connection) -> None:
+    for end in _read_here:
+        end.close()  # If the first process ends, nobody reads, and writing has to fail instead of waiting.
     said = io.StringIO()
     with contextlib.suppress(KeyboardInterrupt), contextlib.redirect_stderr(said):
         answer = work()
-        pipe.send((answer, said.getvalue()))
+        with contextlib.suppress(BrokenPipeError):
+            pipe.send((answer, said.getvalue()))
     pipe.close()
 
 
@@ -60,10 +67,16 @@ class Apart:
         if self._process.is_alive():
             with contextlib.suppress(OSError):
                 os.kill(self._process.pid, signal.SIGINT)
-            self._process.join(timeout=10)
-            self._process.terminate()  # For the one that did not end in time on a busy computer.
-            self._process.join(timeout=10)
-        self._pipe.close()
+            for harder in (self._process.terminate, self._process.kill):
+                self._process.join(timeout=PATIENCE)
+                harder()  # For the one that did not end in time on a busy computer, or that is suspended.
+            self._process.join()
+        _close(self._pipe)
+
+
+def _close(end: Connection) -> None:
+    _read_here.discard(end)
+    end.close()
 
 
 def start(work: Callable[[], Any]) -> Apart | None:
@@ -77,10 +90,11 @@ def start(work: Callable[[], Any]) -> Apart | None:
     except OSError:
         return None
     process = context.Process(target=_answer, args=(work, there), daemon=True)
+    _read_here.add(here)
     try:
         process.start()
     except OSError:
-        here.close()
+        _close(here)
         return None
     finally:
         there.close()
