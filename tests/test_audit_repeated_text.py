@@ -15,7 +15,9 @@ import pytest
 
 import scripts.wiki_audit as audit
 from wiki_core.markdown_link_roles import declare_link_role
+from wiki_core.page_creation import create_page, prepare_page
 
+KIT = Path(__file__).resolve().parents[1]
 COPIED = ("The synthetic greenhouse opens its north gate at seven, closes it at noon and\n"
           "keeps the watering plan of the season pinned next to the door, so that every\n"
           "volunteer can read it before starting.")
@@ -203,6 +205,45 @@ def test_a_comment_that_nobody_sees_is_not_text(wiki):
     wiki.write({f"memories/{name}/page.md": page(name, f"{hidden}\n<!-- {name} -->\n{COPIED} <!-- {name} -->")
                 for name in "abc"})
     assert [error.split(" (")[0] for error in wiki.errors()] == ["memories/a/page.md:18: this paragraph is now in 3 pages"]
+
+
+def use_the_templates_of_the_kit(wiki, *types: str) -> None:
+    names = [f"docs/references/templates/wiki/{name.replace('_', '-')}.md" for name in types]
+    wiki.approve({name: (KIT / name).read_text(encoding="utf-8") for name in ("wiki.page-types.yaml", *names)})
+
+
+@pytest.mark.parametrize(("kind", "place"), [("context_hub", "{}/index.md"), ("source", "sources/{}.md")])
+def test_the_text_of_the_registered_template_is_not_a_copy(wiki, kind, place):
+    """The third subject created with the command of the kit was refused."""
+    use_the_templates_of_the_kit(wiki, kind)
+    for name in ("garden", "library", "workshop"):
+        output, text = prepare_page(wiki.path, kind, f"The {name}", "system", "memories/" + place.format(name))
+        create_page(wiki.path, output, text)
+    assert wiki.errors() == []
+    # In a page of another type, the same text did not come from its template.
+    given = next(block for block in text.split("\n\n") if len(block) > 160 and block[0].isalpha())
+    wiki.write(copies("a", "b", body=given))
+    assert wiki.errors() == []
+    wiki.write(copies("c", body=given))
+    assert [error.split(" (also")[0] for error in wiki.errors()] == ["memories/a/page.md:12: this paragraph is now in 3 pages"]
+
+
+def test_a_template_is_compared_as_the_page_received_it(wiki):
+    template = "```yaml\n---\npage_id: {{page_id}}\npage_type: note\n---\n```\n\n# {{title}}\n\nFor {{context}}: " + COPIED
+    registry = "page_types:\n  note:\n    template: docs/note.md\n    allowed_dirs: [memories]\n"
+    wiki.approve({"wiki.page-types.yaml": registry, "docs/note.md": template})
+    pages = {}
+    for name in ("one", "two", "three"):
+        output, pages[name] = prepare_page(wiki.path, "note", name, "system", f"memories/{name}.md")
+        assert "For system: " in pages[name]
+        create_page(wiki.path, output, pages[name])
+    assert wiki.errors() == []
+    # What was written after that is of whoever wrote it, also when no template can be read.
+    wiki.write({f"memories/{name}.md": f"{text}\n\n{OTHER}\n" for name, text in pages.items()})
+    assert [error.split(" (")[0] for error in wiki.errors()] == [
+        f"memories/one.md:{pages['one'].count(chr(10)) + 3}: this paragraph is now in 3 pages"]
+    (wiki.path / "docs/note.md").unlink()
+    assert len(wiki.errors()) == 2
 
 
 def test_a_wiki_without_an_approved_version_has_nothing_to_compare(wiki):

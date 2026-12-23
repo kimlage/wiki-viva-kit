@@ -6,8 +6,11 @@ import re
 import stat
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from functools import cached_property
 from pathlib import Path
 from typing import Any
+
+from yaml import YAMLError
 
 from wiki_core.config import DEFAULT_CONTEXT_DEEP_READ_PROMPT_VERSION, WikiConfig
 from wiki_core.events import EVENT_INDEX_FILENAMES
@@ -18,7 +21,9 @@ from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
 from wiki_core.graph import build_page_graph
 from wiki_core.graph.page_graph import DEFAULT_ORPHAN_EXEMPT_TYPES, PageGraph, is_context_instruction
 from wiki_core.llm.context_pass import CONTEXT_PASS_SCHEMA_VERSION, read_matching_result
+from wiki_core.page_types import PageTypeRegistry, load_page_type_registry
 from wiki_core.paths import WikiPaths
+from wiki_core.templates import instantiate_template, resolve_template
 
 QUALITY_REPORT_SCHEMA_VERSION = "wiki_quality_report.v1"
 
@@ -126,9 +131,9 @@ def copied_paragraphs(
     ``previous`` has the text of each changed page before the change, ``None``
     when it did not exist. The report below refuses two pages of the same context
     and type; a copy spread over several contexts was only counted there. Text
-    that was already repeated, or that only moved, is not answered, and neither is
-    a correction of it. Each answer is a page that received the paragraph, its line
-    there and every page that has it.
+    that was already repeated, or that only moved, is not answered, and neither are
+    a correction of it and what the template of the page brought. Each answer is a
+    page that received the paragraph, its line there and every page that has it.
     """
     known = set(pages)
     memory_root = str(paths.config.paths["memory_root"])
@@ -140,6 +145,7 @@ def copied_paragraphs(
             return set()
         return repeated_blocks_for_page(strip_frontmatter(text))
 
+    from_template = _TemplateParagraphs(paths)
     before = {rel: paragraphs(rel, text) if text else set() for rel, text in previous.items()}
     after = {rel: paragraphs(rel, read(rel)) for rel in sorted(before.keys() & known)}
     received = {rel: blocks - before[rel] for rel, blocks in after.items()}
@@ -148,14 +154,15 @@ def copied_paragraphs(
         return []
     holders: dict[str, list[str]] = defaultdict(list)
     for rel in sorted(known):
-        for block in copied & paragraphs(rel, read(rel)):
+        for block in from_template.leave_out(copied & paragraphs(rel, read(rel)), read(rel)):
             holders[block].append(rel)
+    held = {rel: from_template.leave_out(copied & blocks, previous[rel] or "") for rel, blocks in before.items()}
     answers = []
     for block, rels in holders.items():
-        earlier = sum(block in blocks for blocks in before.values()) + sum(rel not in before for rel in rels)
+        earlier = sum(block in blocks for blocks in held.values()) + sum(rel not in before for rel in rels)
         if len(rels) < min_pages or len(rels) <= earlier:
             continue
-        receivers = [rel for rel, blocks in received.items() if block in blocks]
+        receivers = [rel for rel in rels if block in received.get(rel, ())]
         copies = [rel for rel in receivers if not _mostly_from(block, before[rel] - after[rel])]
         if len(rels) - (len(receivers) - len(copies)) > earlier:
             page = copies[0]
@@ -165,6 +172,42 @@ def copied_paragraphs(
             line = next((header + line for line, found in _paragraphs(body) if found == block), 1)
             answers.append((page, line, rels))
     return sorted(answers)
+
+
+class _TemplateParagraphs:
+    """What the registered template of its type gives to a page when it is created.
+
+    The wiki asks each page of a type to have that text, so nobody copied it. A
+    type without a template that can be read gives nothing; saying what is wrong
+    with it is of the check of the page types.
+    """
+
+    def __init__(self, paths: WikiPaths) -> None:
+        self.paths = paths
+        self.given: dict[tuple[str, str, str], set[str]] = {}
+
+    @cached_property
+    def registry(self) -> PageTypeRegistry | None:
+        try:
+            return load_page_type_registry(self.paths.root)
+        except (OSError, ValueError, YAMLError):
+            return None
+
+    def leave_out(self, blocks: set[str], text: str) -> set[str]:
+        """The paragraphs of a page that did not come from its template."""
+        if not blocks or self.registry is None:
+            return blocks
+        values = parse_frontmatter(text)
+        page_type, title, context = (str(values.get(name) or "") for name in ("page_type", "title", "context"))
+        key = page_type, title, context
+        if key not in self.given:
+            try:
+                template = resolve_template(self.paths.root, self.paths.config, self.registry, page_type)
+                filled = instantiate_template(template, title=title, context=context, config=self.paths.config)
+                self.given[key] = repeated_blocks_for_page(strip_frontmatter(filled))
+            except (OSError, ValueError):
+                self.given[key] = set()
+        return blocks - self.given[key]
 
 
 def _mostly_from(block: str, replaced: Iterable[str]) -> bool:
