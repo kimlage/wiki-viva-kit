@@ -428,8 +428,9 @@ def changed_paths_for_audit(*, both_names: bool = False) -> set[str]:
         if run_git(["rev-parse", "--verify", "--quiet", base]):
             diffs.append(["--name-only", f"{base}...HEAD"])
             break
-    # Without -z, Git would quote a name with an accent and no check would find the page.
-    options = ["-z", "--no-renames"] if both_names else ["-z"]
+    # Without -z, Git would quote a name with an accent and no check would find the page. Without
+    # --relative, it would tell the paths of a wiki below the top of its repository from that top.
+    options = ["-z", "--relative", "--no-renames"] if both_names else ["-z", "--relative"]
     return {path for args in diffs for path in run_git(["diff", *options, *args]).split("\0") if path}
 
 
@@ -501,7 +502,7 @@ def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
         return None
     try:
         return subprocess.check_output(
-            ["git", "show", f"{base}:{rel}"],
+            ["git", "show", f"{base}:./{rel}"],  # The path of the lines above starts at the wiki, and not at the top.
             cwd=ROOT,
             stderr=subprocess.DEVNULL,
         ).decode("utf-8")
@@ -2950,8 +2951,8 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
     if not base:
         return
     changed: set[str] = set()
-    for args in (["diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
-                 ["diff", "--name-only", "--no-renames", "-z", "HEAD"],
+    for args in (["diff", "--name-only", "--relative", "--no-renames", "-z", f"{base}...HEAD"],
+                 ["diff", "--name-only", "--relative", "--no-renames", "-z", "HEAD"],
                  ["ls-files", "--others", "--exclude-standard", "-z"]):
         changed.update(run_git(args).split("\0"))
     prefix = memory_prefix(config)

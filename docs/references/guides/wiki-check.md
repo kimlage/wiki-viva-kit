@@ -32,6 +32,9 @@ commit in a branch called `main`, the same checks have nothing to compare, and t
 alone does not make the command fail: the end of the answer names them, and all the
 others run. `git branch -m main` gives the name to a first branch that has another one.
 
+In a wiki below the top of a larger repository, `actions` and `sources` cannot read the
+older pages. They stop, and the command fails; the others work.
+
 | Option | What it does |
 | --- | --- |
 | `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or when nothing says what changed, every page is judged. |

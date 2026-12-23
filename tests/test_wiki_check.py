@@ -731,6 +731,50 @@ def test_a_new_page_that_git_does_not_follow_yet_is_part_of_the_change(wiki):
     assert [problem["code"] for problem in wiki.check("--changed")["errors"]] == ["field_missing"]
 
 
+def _in_a_folder(wiki: Wiki, top: Path, monkeypatch) -> Wiki:
+    """The same wiki, with its main branch, below the top of a larger repository."""
+    shutil.copytree(wiki.path, top / "team/wiki", ignore=shutil.ignore_patterns(".git"))
+    git(top, "init", "-q", "-b", "main")
+    lower = Wiki(top / "team/wiki")
+    lower.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [fields, repetition, mentions, log]")
+    lower.swap(GARDEN + "water.md", "title: Water\n", "")
+    lower.commit("The main branch, with an old problem")
+    git(top, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(top, "switch", "-qc", "wiki/change")
+    for command in COMMANDS:
+        monkeypatch.setattr(command, "ROOT", lower.path)
+    return lower
+
+
+@pytest.mark.parametrize("state", ["committed", "only in the index", "only in the files"])
+def test_the_change_is_found_in_a_wiki_below_the_top_of_its_repository(wiki, tmp_path, monkeypatch, state):
+    """Git told the paths from the top, no page of the wiki had them, and a key passed."""
+    lower = _in_a_folder(wiki, tmp_path / "top", monkeypatch)
+    lower.add(GARDEN + "beds.md", f"\nAna Synthetic uses {SYNTHETIC_TOKEN}\n")
+    _same_paragraph(*(f"{GARDEN}{name}.md" for name in ("beds", "paths", "map")))(lower)
+    (lower.path.parent / "beside.md").write_text("Outside of the wiki.\n", encoding="utf-8")
+    if state != "only in the files":
+        git(lower.path, "add", "-A")
+    if state == "committed":
+        lower.commit()
+    report = lower.check("--changed")
+    assert report["complete"], lower.text
+    assert {(problem["check"], problem["path"]) for problem in report["errors"]} == {
+        ("secrets", GARDEN + "beds.md"), ("mentions", GARDEN + "beds.md"), ("repetition", GARDEN + "beds.md"),
+        ("log", "memories/system/log.md")}
+    assert "fields" in {problem["check"] for problem in lower.check()["errors"]}  # The old problem, with the whole wiki.
+
+
+def test_a_repeated_text_is_compared_with_its_older_page_below_the_top_too(wiki, tmp_path, monkeypatch):
+    names = [f"{GARDEN}{name}.md" for name in ("beds", "paths", "map")]
+    _same_paragraph(*names)(wiki)
+    lower = _in_a_folder(wiki, tmp_path / "top", monkeypatch)
+    lower.add("memories/system/log.md", TOLD)
+    for name in names:
+        lower.add(name, "\nOne more line.\n")
+    assert lower.check("--changed")["ok"], lower.text
+
+
 def _require_water(wiki: Wiki) -> None:
     """The main branch says that this page has to exist."""
     wiki.setting("core_pages", f"[memories/index.md, memories/system/log.md, {GARDEN}water.md]")
