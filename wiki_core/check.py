@@ -26,6 +26,7 @@ from types import ModuleType
 from typing import Any
 
 from wiki_core.check_messages import CONFIG_FILE, NOTES, Problem, explain, stopped
+from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors import detector_scan_cache
 from wiki_core.frontmatter import frontmatter_parsing_cache, yaml_problem
@@ -474,12 +475,13 @@ def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[s
         return NOTES[language]["actions_first"], "stopped"
     if isinstance(exc, _NoHistory):
         return NOTES[language]["no_history"].format(base=exc), "history"
+    reason = reason_in(language, audit._failure_reason(exc))
     if isinstance(exc, audit.AuditPathBoundaryError):
-        return audit._failure_reason(exc), "stopped"
+        return reason, "stopped"
     if isinstance(exc, NotUtf8Error):
-        return audit._failure_reason(exc), "encoding"
+        return reason, "encoding"
     traceback.print_exception(exc)
-    return audit._failure_reason(exc), "stopped_detail"
+    return reason, "stopped_detail"
 
 
 def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str], memory_root: str) -> None:

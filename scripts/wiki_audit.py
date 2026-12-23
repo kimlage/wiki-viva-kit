@@ -135,8 +135,8 @@ def _failure_reason(exc: BaseException) -> str:
         elif isinstance(cause, subprocess.TimeoutExpired):
             reasons.append('Git did not answer in time')
         elif isinstance(cause, UnicodeError):
-            page = f'{_shown_path(cause.path)}: ' if isinstance(cause, NotUtf8Error) else ''
-            reasons.append(f'{page}the text is not valid UTF-8')
+            place = f'{_shown_path(cause.path)}: ' if isinstance(cause, NotUtf8Error) else ''
+            reasons.append(f'{place}the text is not valid UTF-8')
         elif isinstance(cause, OSError):
             reasons.append(cause.strerror or type(cause).__name__)
         elif any(Path(frame.filename).parent.name == 'yaml' for frame in traceback.extract_tb(cause.__traceback__)):

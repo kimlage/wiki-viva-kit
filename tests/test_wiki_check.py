@@ -37,6 +37,7 @@ from scripts import (
 from wiki_core import check
 from wiki_core.action_queue import DERIVED_POINTER
 from wiki_core.check_messages import HOW, NOTES, RULES, WHAT, explain
+from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, config_from_mapping
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -478,6 +479,9 @@ SAMPLES = {"lineno": "7", "finding.line": "7", "line": "7", "problem.line": "7",
            "path": "memories/a.md", "page": "memories/a.md", "page.path": "memories/a.md", "rel": "memories/a.md",
            "old_path": "memories/a.md", "diagnostic.code": "missing_action_transition_receipt", "slug": "garden",
            "updated_at": DAY, "today": DAY, "shown": "`one two`", "event": "memories/a.md", "context": "garden",
+           "args[0]": "show", "result.returncode": "128", "cause.returncode": "128", "trigger": "timeout",
+           "type(cause).__name__": "KeyError", "place": "memories/a.md: ", "locations": "memories/a.md (`Water`)",
+           "_LEGACY_PREFIX_KEY": "audit.prefixes",
            "row['path']": "memories/a.md", "row['state']": "unknown", "'page' if '/' in ref else 'page_id'": "page_id"}
 
 
@@ -496,10 +500,14 @@ def _sample(node: ast.expr) -> str | None:
 
 
 SOURCES = ("scripts/wiki_audit.py", "wiki_core/page_types.py", "wiki_core/action_queue.py", "wiki_core/context_hubs.py",
-           "wiki_core/information_relations.py", "wiki_core/action_transition.py", "wiki_core/source_lifecycle.py")
+           "wiki_core/information_relations.py", "wiki_core/action_transition.py", "wiki_core/source_lifecycle.py",
+           "wiki_core/context_selection.py", "wiki_core/context_policy.py",
+           "scripts/wiki_check_methodology_coverage.py")
 # Functions that answer the sentence, and what the caller writes before it.
 ANSWERS = {"field_type_error": "", "template_coverage_error": "", "_lifecycle_contract_error": "",
-           "_missing_target": "claims references "}
+           "_missing_target": "claims references ", "_receipt_entry_error": "action_state_history[0]: "}
+# Functions whose errors are said of the page that has what they refuse.
+REFUSALS = {"projection_input_edges", "information_requirements", "normalize_query", "reject_secrets", "safe_path"}
 
 
 def _messages(name: str) -> dict[str, int]:
@@ -514,8 +522,16 @@ def _messages(name: str) -> dict[str, int]:
     for node in ast.walk(ast.parse((ROOT / name).read_text(encoding="utf-8"))):
         if isinstance(node, ast.FunctionDef) and node.name in ANSWERS:
             for answer in ast.walk(node):
-                if isinstance(answer, ast.Return) and ast.unparse(answer.value) != "None":
+                if isinstance(answer, ast.Return) and ast.unparse(answer.value) not in {"None", "''"}:
                     keep(answer.value, "memories/a.md: " + ANSWERS[node.name])
+        if isinstance(node, ast.FunctionDef) and node.name in REFUSALS:
+            for refusal in ast.walk(node):
+                if isinstance(refusal, ast.Raise) and ast.unparse(refusal.exc.func) in {"ValueError", "PolicyError"}:
+                    keep(refusal.exc.args[0], "memories/a.md: ")
+        if isinstance(node, ast.Dict):
+            said = {ast.unparse(key): value for key, value in zip(node.keys, node.values) if key}
+            if "'detail'" in said and ast.unparse(said.get("'ok'", node)) != "True":
+                keep(said["'detail'"], "memories/a.md: methodology: ")
         if not isinstance(node, ast.Call):
             continue
         called = ast.unparse(node.func)
@@ -540,6 +556,69 @@ def test_every_message_of_the_checks_has_its_words(name):
     unknown = {f"{name}:{line}": message for message, line in messages.items()
                if explain(message, language="en", memory_root="memories", read=lambda path: None).code == "other"}
     assert unknown == {}
+
+
+def _reasons_to_stop() -> dict[str, str]:
+    """Every sentence that the kit writes when a check cannot go on, by the place that writes it."""
+    found = {}
+    for name in ("scripts/wiki_audit.py", "wiki_core/git_env.py", "wiki_core/git_safety.py",
+                 "wiki_core/process_safety.py"):
+        for node in ast.walk(ast.parse((ROOT / name).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and node.args and ast.unparse(node.func) in {
+                    "AuditPathBoundaryError", "GitSafetyError", "ProcessSafetyError", "reasons.append"}:
+                said = node.args[-1]
+            elif isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "unexpected":
+                said = node.value
+            else:
+                continue
+            if sentence := _sample(said):
+                found[f"{name}:{node.lineno}"] = sentence
+    return found
+
+
+# The audit says these at its own end; here the end of the answer does it.
+OF_THE_AUDIT_ALONE = re.compile(r"check .+ stopped: .+|the next checks did not run: .+")
+ENGLISH = re.compile(r"\b(?:the|is|are|must|not|does|has|have|with|without|missing|invalid|requires?|cannot|could"
+                     r"|unavailable|receipt|and|or|of)\b")
+
+
+@pytest.mark.parametrize("language", ["es", "pt"])
+def test_no_reason_that_the_kit_writes_is_shown_in_english(language):
+    """A wiki in another language does not get half of each sentence in English."""
+    reasons = _reasons_to_stop()
+    assert len(reasons) > 50
+    shown = {place: reason_in(language, reason) for place, reason in reasons.items()}
+    for name in SOURCES:
+        for message, line in _messages(name).items():
+            for sentence in () if OF_THE_AUDIT_ALONE.fullmatch(message) else (message, f"base: {message}"):
+                problem = explain(sentence, language=language, memory_root="memories", read=lambda path: None)
+                shown[f"{name}:{line} {sentence}"] = problem.what
+    left = {place: text for place, text in shown.items() if ENGLISH.search(re.sub(r"`[^`]*`", "", text))}
+    assert left == {}
+
+
+def test_a_reason_that_the_kit_did_not_write_is_shown_as_it_came():
+    reason = "memories/a.md: while parsing a flow sequence (line 4): the text is not valid UTF-8"
+    assert reason_in("en", reason) == reason
+    assert reason_in("pt", reason) == ("memories/a.md: while parsing a flow sequence (line 4): "
+                                       "o texto não está em UTF-8")
+
+
+def test_the_reasons_are_in_the_language_of_the_wiki(wiki):
+    wiki.swap("wiki.config.yaml", "check:\n", "language: pt\ncheck:\n")
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.swap("memories/garden/beds.md", "title: Beds\n", "title: Beds\ninformation_requirements:\n  - target: paths\n")
+    wiki.swap("memories/garden/paths.md", "title: Paths\n", "title: Paths\nprojection_inputs: all\n")
+    wiki.swap("memories/sources/almanac.md", "adoption_state: accepted", "adoption_state: sometimes")
+    wiki.swap("memories/garden/actions/prune.md", "action_state: open",
+              "action_state: open\naction_state_history:\n  - page_id: other")
+    codes = {problem["code"] for problem in wiki.check()["errors"]}
+    assert codes >= {"requirement", "projection", "source_state", "action_history", "methodology"}
+    lines = wiki.text.splitlines()
+    (wiki.path / "memories/garden/water.md").write_bytes(page("water").encode() + OTHER_ENCODING)
+    assert "memories/garden/water.md: o texto não está em UTF-8" in _stopped(wiki.check()).values()
+    lines += wiki.text.splitlines()
+    assert [line for line in lines if ENGLISH.search(re.sub(r"`[^`]*`", "", line))] == []
 
 
 def test_every_rule_has_its_words_and_every_word_a_rule():

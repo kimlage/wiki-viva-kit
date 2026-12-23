@@ -14,6 +14,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from wiki_core.check_reasons import reason_in
 from wiki_core.config import SUPPORTED_LANGUAGES
 from wiki_core.detectors import contains_secret_structure
 
@@ -120,6 +121,13 @@ RULES = _rules(
      r"(?P<field>relation_cases)\[(?P<value>\d+)\] is incomplete or its target is not a page"),
     ("relation_unusable", "reference",
      r"(?P<reason>[a-z ]+) in (?P<field>[\w.\[\]-]+)"),
+    ("requirement", "information",
+     r"(?P<reason>information_requirements must .+|(?:information|normative|query) requirement needs .+"
+     r"|invalid (?:information|query) .+|consumed_revision must .+|authority format requires .+"
+     r"|query authority proof required|invalid relative path|invalid anchored query|query scope must .+"
+     r"|bounded query filters required|duplicate query value|ambiguous query selector|secret detected in query input)"),
+    ("projection", "information",
+     r"(?P<reason>(?:invalid|empty) (?:explicit )?projection .+|projection path depth .+)"),
     ("supersede", "supersede",
      r"(?P<field>supersedes) `(?P<target>.*?)` but (?P<other>.+?) declares superseded_by .+ \(non-reciprocal supersede\)"),
     ("references_waiting", "header",
@@ -153,8 +161,8 @@ RULES = _rules(
         "invalid_current_action_state|invalid_action_lifecycle_contract")),
     ("action_dialogue", "action_restore", r"invalid_action_dialogue"),
     ("action_history", "action_restore",
-     r"(?P<field>action_state_history)(?P<reason>.+)"
-     r"|(?P<reason2>terminal `completed_at` must match its transition receipt instant)"),
+     r"`?(?P<field>action_state_history(?:\[\d+\])?)`?:? (?P<reason>.+)"
+     r"|(?P<reason2>terminal `(?P<field2>completed_at)` must match its transition receipt instant)"),
     ("action_deleted", "action_retire",
      _MESSAGE_WITH_CODE.format("action_page_deleted") + r"|action missing from current inventory"),
     ("action_no_receipt", "action_tool", _MESSAGE_WITH_CODE.format("missing_action_transition_receipt")),
@@ -193,7 +201,7 @@ RULES = _rules(
     ("event_claims", "event_claims", r"candidate claims present but none linked .+"),
     ("events_folder", "event_folder", r"missing normalized event directory"),
     ("quadrant", "quadrant",
-     r"missing (?P<value>quadrants) section|missing quadrant `(?P<value2>.*)`"
+     r"missing quadrants section|missing quadrant `(?P<value>.*)`"
      r"|quadrant `(?P<target>.*)` not filled \(placeholder/empty\)"),
     ("gate_state", "gate_state",
      r"ingestion proposal without gate_state|invalid (?P<field>gate_state) `(?P<value>.*)`"),
@@ -231,10 +239,10 @@ RULES = _rules(
      r"freshness budget exceeded: (?P<value>\d+) stale page\(s\) > budget (?P<limit>\d+) .+"),
     ("config_value", "config",
      r"(?P<reason>audit\.[\w.]+ .+|[\w ]*(?:freshness|query audit|use-scoped)[\w ]* (?:options? )?requires? .+"
-     r"|unknown check `.*` in check\.run|must be a list of relative directory prefixes.*)"),
+     r"|unknown check `.*` in check\.run|\S+ must be a list of relative directory prefixes.*)"),
     # Impact, only when it is turned on.
     ("impact", "impact", r"impacted by changed page\(s\) (?P<other>.+); update it in this diff .+"),
-    ("impact", "impact", r"(?P<reason>[^:]+) in freshness impact \((?P<other>.+)\)"),
+    ("impact", "impact", r"(?P<reason>[^:]+) in freshness impact \((?:.*; )?seed=(?P<other>.+)\)"),
     # The repository of the kit.
     ("command_unknown", "command_row",
      r"undocumented CLI: (?P<value>.+)|documented but nonexistent CLI: (?P<value2>.+)"
@@ -283,6 +291,8 @@ WHAT: dict[str, dict[str, str]] = {
         "reference_kind": "`{field}` cites `{target}`, which is a page of another kind",
         "relation_case": "`{field}` number {value} is incomplete or cites what is not a page",
         "relation_unusable": "`{field}` has a relation that cannot be used: {reason}",
+        "requirement": "`information_requirements` has an item that cannot be used: {reason}",
+        "projection": "`projection_inputs` has an item that cannot be used: {reason}",
         "supersede": "this page says it replaces `{target}`, but {other} says another page replaced it",
         "references_waiting": "{value} reference(s) to `{target}` wait until the header of this page can be read",
         "entity_repeated": "the same name is in more than one page: {other}",
@@ -298,7 +308,7 @@ WHAT: dict[str, dict[str, str]] = {
         "action_refuses": "an action in this state cannot have `{field}`",
         "action_state": "the state of the action is not valid or does not match its fields",
         "action_dialogue": "the conversation of the action was changed by hand and cannot be read",
-        "action_history": "the history of the action does not add up: {reason}",
+        "action_history": "the history of the action does not add up in `{field}`: {reason}",
         "action_deleted": "an action that was still open was deleted",
         "action_no_receipt": "the action changed without a receipt of the change",
         "action_identity": "the action lost its identity ({reason})",
@@ -316,7 +326,7 @@ WHAT: dict[str, dict[str, str]] = {
         "event_history": "the page with the history of the queue is missing or not valid",
         "event_claims": "the event lists claims and no claim page is linked",
         "events_folder": "the folder of events does not exist",
-        "quadrant": "a quadrant is missing or empty: {value}",
+        "quadrant": "a quadrant is missing or empty{value}",
         "gate_state": "the proposal does not say in which state it is, or the state is not valid",
         "closure": "this event has to change a page and does not say what was done{target}",
         "deep_read": "the reading of {value} part(s) of this source was not done",
@@ -379,6 +389,8 @@ WHAT: dict[str, dict[str, str]] = {
         "reference_kind": "`{field}` cita `{target}`, que es una página de otra clase",
         "relation_case": "`{field}` número {value} está incompleto o cita algo que no es una página",
         "relation_unusable": "`{field}` tiene una relación que no se puede usar: {reason}",
+        "requirement": "`information_requirements` tiene un elemento que no se puede usar: {reason}",
+        "projection": "`projection_inputs` tiene un elemento que no se puede usar: {reason}",
         "supersede": "esta página dice que sustituye a `{target}`, pero {other} dice que la sustituyó otra",
         "references_waiting": "{value} referencia(s) a `{target}` esperan hasta que se pueda leer el encabezado",
         "entity_repeated": "el mismo nombre está en más de una página: {other}",
@@ -394,7 +406,7 @@ WHAT: dict[str, dict[str, str]] = {
         "action_refuses": "una acción en este estado no puede tener `{field}`",
         "action_state": "el estado de la acción no es válido o no concuerda con sus campos",
         "action_dialogue": "la conversación de la acción se cambió a mano y no se puede leer",
-        "action_history": "el historial de la acción no cuadra: {reason}",
+        "action_history": "el historial de la acción no cuadra en `{field}`: {reason}",
         "action_deleted": "se borró una acción que todavía estaba abierta",
         "action_no_receipt": "la acción cambió sin el recibo del cambio",
         "action_identity": "la acción perdió su identidad ({reason})",
@@ -412,7 +424,7 @@ WHAT: dict[str, dict[str, str]] = {
         "event_history": "la página con el historial de la cola falta o no es válida",
         "event_claims": "el evento lista afirmaciones y ninguna página de afirmación está enlazada",
         "events_folder": "la carpeta de eventos no existe",
-        "quadrant": "falta un cuadrante o está vacío: {value}",
+        "quadrant": "falta un cuadrante o está vacío{value}",
         "gate_state": "la propuesta no dice en qué estado está, o el estado no es válido",
         "closure": "este evento tiene que cambiar una página y no dice qué se hizo{target}",
         "deep_read": "no se hizo la lectura de {value} parte(s) de esta fuente",
@@ -475,6 +487,8 @@ WHAT: dict[str, dict[str, str]] = {
         "reference_kind": "`{field}` cita `{target}`, que é uma página de outro tipo",
         "relation_case": "`{field}` número {value} está incompleto ou cita o que não é uma página",
         "relation_unusable": "`{field}` tem uma relação que não pode ser usada: {reason}",
+        "requirement": "`information_requirements` tem um item que não pode ser usado: {reason}",
+        "projection": "`projection_inputs` tem um item que não pode ser usado: {reason}",
         "supersede": "esta página diz que substitui `{target}`, mas {other} diz que foi substituída por outra",
         "references_waiting": "{value} referência(s) a `{target}` esperam até dar para ler o cabeçalho desta página",
         "entity_repeated": "o mesmo nome está em mais de uma página: {other}",
@@ -490,7 +504,7 @@ WHAT: dict[str, dict[str, str]] = {
         "action_refuses": "uma ação neste estado não pode ter `{field}`",
         "action_state": "o estado da ação não é válido ou não combina com os campos dela",
         "action_dialogue": "a conversa da ação foi mudada à mão e não dá para ler",
-        "action_history": "o histórico da ação não fecha: {reason}",
+        "action_history": "o histórico da ação não fecha em `{field}`: {reason}",
         "action_deleted": "uma ação que ainda estava aberta foi apagada",
         "action_no_receipt": "a ação mudou sem o recibo da mudança",
         "action_identity": "a ação perdeu a identidade ({reason})",
@@ -508,7 +522,7 @@ WHAT: dict[str, dict[str, str]] = {
         "event_history": "a página com o histórico da fila falta ou não é válida",
         "event_claims": "o evento lista afirmações e nenhuma página de afirmação está ligada",
         "events_folder": "a pasta de eventos não existe",
-        "quadrant": "um quadrante falta ou está vazio: {value}",
+        "quadrant": "um quadrante falta ou está vazio{value}",
         "gate_state": "a proposta não diz em que estado está, ou o estado não é válido",
         "closure": "este evento precisa mudar uma página e não diz o que foi feito{target}",
         "deep_read": "a leitura de {value} parte(s) desta fonte não foi feita",
@@ -562,6 +576,8 @@ HOW: dict[str, dict[str, str]] = {
         "reference": "correct what is cited, or take it out of the field",
         "reference_page": "cite here only pages of the wiki, and put the rest in the text of the page",
         "reference_root": "write the whole path from the root, or the `page_id` of the page",
+        "information": "correct the item in the header; `docs/references/guides/information-impact.md` says what each "
+                       "field is for",
         "supersede": "correct one of the two pages, so that both say the same",
         "entity": "join the pages in one, or give them names that tell them apart",
         "orphan": "link to it from the entry page of its subject, or from a page that uses it",
@@ -637,6 +653,8 @@ HOW: dict[str, dict[str, str]] = {
         "reference": "corrija lo que se cita, o quítelo del campo",
         "reference_page": "cite aquí solo páginas de la wiki, y ponga lo demás en el texto de la página",
         "reference_root": "escriba la ruta completa desde la raíz, o el `page_id` de la página",
+        "information": "corrija el elemento en el encabezado; `docs/references/guides/information-impact.md` dice "
+                       "para qué sirve cada campo",
         "supersede": "corrija una de las dos páginas, para que las dos digan lo mismo",
         "entity": "una las páginas en una sola, o deles nombres que las distingan",
         "orphan": "enlácela desde la página de entrada de su tema, o desde una página que la use",
@@ -683,7 +701,8 @@ HOW: dict[str, dict[str, str]] = {
         "methodology": "complete la página o el archivo",
         "other": "vea lo que pide esta comprobación en la guía de la verificación",
         "stopped": "corrija los otros problemas y ejecútela de nuevo",
-        "stopped_detail": "corrija los otros problemas y ejecútela de nuevo; el detalle técnico está en la salida de error",
+        "stopped_detail": "corrija los otros problemas y ejecútela de nuevo; el detalle técnico está en la salida "
+                          "de error",
         "history": "descargue el historial completo con `git fetch --unshallow`; si ya está aquí, empiece el "
                    "cambio desde la rama principal",
     },
@@ -712,6 +731,8 @@ HOW: dict[str, dict[str, str]] = {
         "reference": "corrija o que é citado, ou tire do campo",
         "reference_page": "cite aqui só páginas da wiki, e ponha o resto no texto da página",
         "reference_root": "escreva o caminho inteiro a partir da raiz, ou o `page_id` da página",
+        "information": "corrija o item no cabeçalho; `docs/references/guides/information-impact.md` diz para que "
+                       "serve cada campo",
         "supersede": "corrija uma das duas páginas, para as duas dizerem o mesmo",
         "entity": "junte as páginas em uma só, ou dê nomes que as diferenciem",
         "orphan": "coloque um link para ela na página de entrada do assunto, ou em uma página que a use",
@@ -855,6 +876,7 @@ _HOLE = re.compile(r"(?P<joined>(?<=[^\W\d_])|(?<=`))\{(?P<name>\w+)\}\Z")
 # The line that decides the problem, when the message does not name a field.
 _FIELD = {
     "type_unknown": "page_type", "type_folder": "page_type", "page_id_repeated": "page_id", "page_id_invalid": "page_id",
+    "requirement": "information_requirements", "projection": "projection_inputs",
     "dates_invalid": "updated_at", "future_date": "updated_at", "section_missing": "page_type",
     "exemption_reason": "quality_exempt", "action_needs": "action_state", "action_state": "action_state",
     "action_no_receipt": "action_state", "action_receipt": "action_state_history",
@@ -886,6 +908,10 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     if "fields" in groups:
         groups["fields"] = ", ".join(" / ".join(f"`{name.strip(' `')}`" for name in field.split(" | "))
                                      for field in groups["fields"].split(","))
+    if "reason" in groups:
+        groups["reason"] = reason_in(language, groups["reason"])
+    if "other" in groups:
+        groups["other"] = re.sub(r" and (\d+) more\Z", r" (+\1)", groups["other"])
     if "kind" in groups:
         groups["kind"] = KINDS[language][groups["kind"]]
     groups.setdefault("value", groups.get("target", ""))
