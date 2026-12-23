@@ -28,7 +28,7 @@ Useful audit modes:
 
 - `--public-export` — pre-publication: PII becomes an error on **any** page, not
   just public ones. Run `wiki_check.py --public-export` before exporting anything
-  publicly.
+  publicly. An ordinary change of a private wiki does not need it.
 - `--strict-local` — requires that links to gitignored derived/raw artifacts
   actually exist on disk.
 

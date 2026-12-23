@@ -38,7 +38,7 @@ older pages. They stop, and the command fails; the others work.
 | Option | What it does |
 | --- | --- |
 | `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or when nothing says what changed, every page is judged. |
-| `--public-export` | For what is about to be published: personal data is a problem in any page. |
+| `--public-export` | For what is about to be published: personal data is a problem in any page. An ordinary change of a private wiki does not need it. |
 | `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. |
 
 In a wiki with 500 pages or more, the checks that take longest run in one or two copies

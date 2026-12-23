@@ -170,5 +170,5 @@ python3 -m pytest tests/ -q      # the consumer's own suite (step 1)
 If [wiki_check.py](../../../scripts/wiki_check.py) says that a core page is missing, you
 renamed/omitted one of `audit.core_pages` — create it or update the config. With
 `methodology` in `check.run`, a required page/template that is missing or empty is a
-problem too. Green here means the repo is
-ready to operate — go to [operating.md](operating.md).
+problem too. Green here means the repo is ready to operate — go to
+[operating.md](operating.md).

@@ -726,6 +726,9 @@ def test_before_publishing_personal_data_is_a_problem_in_any_page(wiki):
     wiki.add("memories/garden/beds.md", f"\nThe number is {SYNTHETIC_CPF}\n")
     assert wiki.check()["errors"] == []
     assert [problem["check"] for problem in wiki.check("--public-export")["errors"]] == ["personal_data"]
+    wiki.add("memories/garden/paths.md", f"\nThe service uses {SYNTHETIC_TOKEN}\n")  # Never in a wiki, published or not.
+    assert [problem["check"] for problem in wiki.check()["errors"]] == ["secrets"]
+    assert [problem["check"] for problem in wiki.check("--public-export")["errors"]] == ["personal_data", "secrets"]
 
 
 # Only what changed -----------------------------------------------------------
