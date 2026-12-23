@@ -8,6 +8,7 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
+from dataclasses import replace
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
@@ -201,6 +202,7 @@ class _Server:
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
+        self.thread.join(timeout=20)
 
 
 @pytest.fixture()
@@ -212,6 +214,14 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         yield srv
     finally:
         srv.close()
+
+
+def test_a_closed_server_leaves_no_thread(tmp_path: Path) -> None:
+    before = set(threading.enumerate())
+    srv = _Server(tmp_path, replace(_repo(tmp_path), admin={"source_review_enabled": True}))
+    assert srv.server.jobs._worker.is_alive()
+    srv.close()
+    assert set(threading.enumerate()) <= before
 
 
 def test_health_carries_codex_capability(server: _Server) -> None:

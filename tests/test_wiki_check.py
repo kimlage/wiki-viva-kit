@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -1494,6 +1495,9 @@ def large(monkeypatch) -> list[check_apart.Apart | None]:
     """Any wiki is a large one, for a computer with enough processors. The copies of the process that were made."""
     if "fork" not in multiprocessing.get_all_start_methods():
         pytest.skip("this system does not copy a process")
+    others = [thread for thread in threading.enumerate() if thread is not threading.main_thread()]
+    if others:
+        pytest.fail(f"an earlier test of this process left threads, and a process with them is not copied: {others}")
     monkeypatch.setattr(check, "LARGE_WIKI", 1)
     monkeypatch.setattr(check_apart, "processors", lambda: 3)
     made: list[check_apart.Apart | None] = []

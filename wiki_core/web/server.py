@@ -327,6 +327,11 @@ class CockpitServer(ThreadingHTTPServer):
         # longer inhabits.
         self.admin_plans = AdminPlanStore()
 
+    def server_close(self) -> None:
+        super().server_close()
+        if hasattr(self, "jobs"):  # Not yet, when the address is taken and the server closes while it is made.
+            self.jobs.stop()
+
     def runtime_observations(self) -> dict[str, Any]:
         """Observe operator code, content and served frontend without dispatch."""
         observed_at = datetime.now(timezone.utc).isoformat()

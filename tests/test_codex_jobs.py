@@ -357,11 +357,34 @@ def test_return_continues_the_same_branch(tmp_path) -> None:
     assert branches.count(branch.split("/")[-1]) == 1
 
 
-def test_cancel_interrupts_a_running_job(tmp_path, monkeypatch) -> None:
+def test_a_stopped_runner_ends_its_worker_and_begins_no_other_job(tmp_path, monkeypatch) -> None:
+    runner = _runner(tmp_path, _repo(tmp_path))
+    begun, running, resume = [], threading.Event(), threading.Event()
+
+    def job(job_id: str) -> None:
+        begun.append(job_id)
+        running.set()
+        assert resume.wait(20)
+
+    monkeypatch.setattr(runner, "run_job", job)
+    runner.stop()  # Nothing to end yet.
+    runner.start()
+    for job_id in ("first", "second"):
+        runner._queue.put(job_id)
+    assert running.wait(20)
+    runner.stop(timeout=0)
+    assert runner._worker.is_alive()  # It ends with the job that is running, and no other one begins.
+    resume.set()
+    runner._worker.join(20)
+    assert not runner._worker.is_alive() and begun == ["first"]
+
+
+def test_cancel_interrupts_a_running_job(tmp_path, monkeypatch, request) -> None:
     config = _repo(tmp_path)
     brief = _saved_brief(tmp_path, config)
     monkeypatch.setenv("CODEX_SHIM_SLEEP", "30")
     runner = _runner(tmp_path, config, autostart=True)  # real worker drains the queue
+    request.addfinalizer(runner.stop)
     result = runner.submit(brief_id=brief["brief_id"], brief_sha=brief["brief_sha"], dry_run=True)
     job_id = result["job_id"]
     # The record is marked running before branch preparation. Wait for the
@@ -385,7 +408,7 @@ def test_cancel_interrupts_a_running_job(tmp_path, monkeypatch) -> None:
     assert proc.poll() is not None
 
 
-def test_cancel_during_branch_preparation_does_not_spawn_agent(tmp_path, monkeypatch) -> None:
+def test_cancel_during_branch_preparation_does_not_spawn_agent(tmp_path, monkeypatch, request) -> None:
     config = _repo(tmp_path)
     brief = _saved_brief(tmp_path, config)
     from wiki_core.web import codex_jobs
@@ -412,6 +435,7 @@ def test_cancel_during_branch_preparation_does_not_spawn_agent(tmp_path, monkeyp
     monkeypatch.setattr(codex_jobs, "run_git_workflow", blocked_workflow)
     monkeypatch.setattr(codex_jobs.subprocess, "Popen", tracking_popen)
     runner = _runner(tmp_path, config, autostart=True)
+    request.addfinalizer(runner.stop)
     job_id = runner.submit(brief_id=brief["brief_id"], brief_sha=brief["brief_sha"], dry_run=True)["job_id"]
     try:
         assert preparing.wait(20)
