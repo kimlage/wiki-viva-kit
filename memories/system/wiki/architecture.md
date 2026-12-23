@@ -377,7 +377,7 @@ The complete invocation reference for each CLI is in
 PR, the basic routine is:
 
 ```sh
-python3 scripts/wiki_audit.py --check
+python3 scripts/wiki_check.py
 python3 scripts/wiki_pr_summary.py
 git diff --check
 ```

@@ -43,19 +43,12 @@ here we document how it is verified.
 [wiki_check.py](../../../scripts/wiki_check.py) runs all of them in one go, for the
 daily use: it opens each page once and prints the page, the line, what is wrong and
 how to fix it. Its [guide](../../../docs/references/guides/wiki-check.md) says what it
-covers and what stays in the commands below, which still work.
+covers and what stays in the commands of the table, which still work with `--check`.
 
-Running the local gates (check mode, fails with code != 0):
+Running the local gates (fails with code != 0):
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_check_methodology_coverage.py --check
-python3 scripts/wiki_operation_compile.py --check
-python3 scripts/wiki_operational_pass.py --check
-python3 scripts/wiki_source_registry.py --check
-python3 scripts/wiki_input_stage.py --check
-python3 scripts/wiki_consolidate.py --check
-python3 scripts/wiki_quality_report.py --check
+python3 scripts/wiki_check.py
 ```
 
 The honesty gates at a glance — what each verifies and where it runs in CI:
@@ -176,11 +169,11 @@ python3 scripts/wiki_quality_report.py --check
 
 Two modes of [wiki_audit.py](../../../scripts/wiki_audit.py) harden the auditing for specific situations:
 
-- `--public-export`: pre-publication mode. PII becomes an error on every Markdown page in the memory tree, not just the public ones — used before exporting any slice outside the private boundary.
+- `--public-export`, also in [wiki_check.py](../../../scripts/wiki_check.py): pre-publication mode. PII becomes an error on every Markdown page in the memory tree, not just the public ones — used before exporting any slice outside the private boundary.
 - `--strict-local`: real-environment mode. By default, links to gitignored derived/raw artifacts ([data/raw](../../../data/raw/), [data/derived](../../../data/derived/)) are tolerated, because a clean clone/CI does not have them. With `--strict-local`, those links must actually exist on disk — it catches a dangling derived reference in a real working environment.
 
 ```sh
-python3 scripts/wiki_audit.py --check --public-export
+python3 scripts/wiki_check.py --public-export
 python3 scripts/wiki_audit.py --check --strict-local
 ```
 

@@ -73,7 +73,7 @@ as `superseded`.
   criteria was copied.
 - [memories/system/log.md](log.md) was updated.
 - Local paths cited in the diff are real Markdown links.
-- [scripts/wiki_audit.py](../../scripts/wiki_audit.py) --check passed.
+- [scripts/wiki_check.py](../../scripts/wiki_check.py) passed.
 - `git diff --check` passed.
 
 ## PR draft vs ready

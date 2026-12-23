@@ -62,7 +62,7 @@ They also describe adoption and preservation of consumer-owned source icons.
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install -r requirements.txt
-python3 scripts/wiki_audit.py --check
+python3 scripts/wiki_check.py
 python3 scripts/wiki_web_snapshot.py --check-contract
 ```
 
@@ -194,8 +194,7 @@ private keys, cookies and equivalent credentials—are blocked everywhere.
 ## Normal gates
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_audit.py --public-export --check
+python3 scripts/wiki_check.py --public-export
 python3 -m pytest tests/
 npm --prefix apps/wiki-cockpit test
 npm --prefix apps/wiki-cockpit exec -- tsc -p apps/wiki-cockpit/tsconfig.json --noEmit

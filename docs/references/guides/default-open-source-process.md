@@ -662,14 +662,7 @@ promotes the proposal to approved wiki memory.
 The default local gate suite before a PR is:
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_check_methodology_coverage.py --check
-python3 scripts/wiki_operation_compile.py --check
-python3 scripts/wiki_operational_pass.py --check
-python3 scripts/wiki_source_registry.py --check
-python3 scripts/wiki_input_stage.py --check
-python3 scripts/wiki_consolidate.py --check
-python3 scripts/wiki_quality_report.py --check
+python3 scripts/wiki_check.py
 python3 -m pytest tests/ -q
 python3 scripts/wiki_pr_summary.py
 git diff --check
@@ -678,6 +671,10 @@ git diff --check
 The gates are intentionally zero-token. They do not judge whether a synthesis is
 conceptually right; they judge whether the repository obeys the mechanical
 contract.
+
+[wiki_check.py](../../../scripts/wiki_check.py) runs the checks of the commands below
+that `check.run` lists in [wiki.config.yaml](../../../wiki.config.yaml), from the audit
+to the quality report. Its [guide](wiki-check.md) has the name of each one.
 
 | Gate | What it protects |
 | --- | --- |
@@ -708,7 +705,7 @@ This is deliberate. An operational wiki may need private facts, but it must neve
 commit credentials. Before publishing a slice outside the repo, run:
 
 ```sh
-python3 scripts/wiki_audit.py --check --public-export
+python3 scripts/wiki_check.py --public-export
 ```
 
 The open-source kit itself should stay public-safe: examples, docs and fixtures
@@ -753,10 +750,7 @@ For a new open-source or downstream repo, the default setup is:
 9. Run the baseline gates:
 
    ```sh
-   python3 scripts/wiki_audit.py --check
-   python3 scripts/wiki_check_methodology_coverage.py --check
-   python3 scripts/wiki_operation_compile.py --check
-   python3 scripts/wiki_input_stage.py --check
+   python3 scripts/wiki_check.py
    python3 -m pytest tests/ -q
    ```
 

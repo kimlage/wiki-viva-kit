@@ -1376,6 +1376,19 @@ def test_the_audit_knows_no_file_of_a_wiki_after_the_run(wiki, command):
     assert [function.__name__ for function in remembered if function.cache_info().currsize] == []
 
 
+def test_no_instruction_asks_for_the_older_commands_one_by_one():
+    """Whoever follows them ran each page through a dozen commands. The guide is the place that has them all."""
+    pages = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "AGENTS.md", ".github/pull_request_template.md")]
+    for folder in (".skills", "docs/references/guides", "docs/references/templates", "memories/system"):
+        pages.extend(sorted((ROOT / folder).rglob("*.md")))
+    pages.remove(ROOT / "docs/references/guides/wiki-check.md")
+    older = re.compile(rf"(?:python3? |`)(?:scripts/)?({'|'.join(map(re.escape, OLD_COMMANDS))})\b[^\n`]*--check\b")
+    asked = {str(path.relative_to(ROOT)): len(set(older.findall(block))) for path in pages
+             for block in re.findall(r"```sh\n(.*?)```|((?:^- \[ \] .*\n)+)", path.read_text(encoding="utf-8"), re.S | re.M)
+             for block in block if len(set(older.findall(block))) > 2}
+    assert asked == {}
+
+
 # In a large wiki --------------------------------------------------------------
 
 @pytest.fixture

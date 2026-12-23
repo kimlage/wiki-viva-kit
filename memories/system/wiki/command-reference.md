@@ -119,10 +119,8 @@ python3 scripts/wiki_find.py "pending decisions" --context system
 # Approved source stage payloads and limits: see bounded ingestion guide.
 python3 scripts/wiki_coordination.py --root REPO --context-id CONTEXT --approved-revision APPROVED_SHA --source-stage prepare < STAGE.json
 python3 scripts/wiki_sync_from_kit.py --kit . --consumer /path/to/consumer --dry-run
-python3 scripts/wiki_operation_compile.py --check
 python3 scripts/wiki_performance.py plan --profile cycle1 --out /tmp/wiki-performance-plan.json
-python3 scripts/wiki_semantic_inventory.py --check
-python3 scripts/wiki_audit.py --check
+python3 scripts/wiki_check.py
 ```
 
 For protected source stages, the [bounded ingestion guide](../../../docs/references/guides/bounded-ingestion.md)

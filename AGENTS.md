@@ -133,11 +133,12 @@ consumer migrations. No capsule or certification ceremony is required.
 
 ## Gates before a PR
 
-Run the privacy and repository-integrity audits and check the diff locally:
+Run the [check of the whole wiki](docs/references/guides/wiki-check.md) as for what is
+about to be published, which includes the privacy and repository-integrity audits,
+and check the diff locally:
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_audit.py --public-export --check
+python3 scripts/wiki_check.py --public-export
 git diff --check origin/main
 ```
 

@@ -72,7 +72,7 @@ need redaction or current evidence.
 
 ## Correspondence Rules
 
-- Public candidates must pass `wiki_audit.py --check --public-export`.
+- Public candidates must pass `wiki_check.py --public-export`.
 
 ## Inheritance Rules
 

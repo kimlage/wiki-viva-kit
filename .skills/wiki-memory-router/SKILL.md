@@ -121,7 +121,7 @@ or run global maintenance.
     Verify tools, host/session and account in the executing instance; do not
     assume the parent's capabilities transfer. Record an exact blocker and a
     bounded condition for resuming the same IDs, preserving independent work.
-12. Before finalizing a canonical change, the responsible integrator runs [scripts/wiki_audit.py](../../scripts/wiki_audit.py), [scripts/wiki_consolidate.py](../../scripts/wiki_consolidate.py) with `--check`, [scripts/wiki_quality_report.py](../../scripts/wiki_quality_report.py) with `--check`, [scripts/wiki_input_stage.py](../../scripts/wiki_input_stage.py) with `--check`, [scripts/wiki_check_methodology_coverage.py](../../scripts/wiki_check_methodology_coverage.py) when methodology files changed, [scripts/wiki_operation_compile.py](../../scripts/wiki_operation_compile.py) and [scripts/wiki_pr_summary.py](../../scripts/wiki_pr_summary.py).
+12. Before finalizing a canonical change, the responsible integrator runs [scripts/wiki_check.py](../../scripts/wiki_check.py) and [scripts/wiki_pr_summary.py](../../scripts/wiki_pr_summary.py).
 
 ## Rules
 

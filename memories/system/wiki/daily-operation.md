@@ -201,11 +201,11 @@ are the deterministic door that the PR reviewer trusts. The details of each gate
 the auditor blocks, secret and PII detection, page contract) are in
 [gates-and-audit.md](gates-and-audit.md).
 
-Structural and link audit (the rule of "only Markdown links for repo paths",
-frontmatter, sources for facts, secret detection, staleness):
+The check of the whole wiki (the rule of "only Markdown links for repo paths",
+frontmatter, sources for facts, secret detection, quality, generated pages):
 
 ```sh
-python3 scripts/wiki_audit.py --check
+python3 scripts/wiki_check.py
 ```
 
 PR summary (files changed by context and by entity type, privacy review hints
@@ -221,7 +221,7 @@ Git whitespace/diff hygiene:
 git diff --check
 ```
 
-The paths of the scripts: [scripts/wiki_audit.py](../../../scripts/wiki_audit.py) and
+The paths of the scripts: [scripts/wiki_check.py](../../../scripts/wiki_check.py) and
 [scripts/wiki_pr_summary.py](../../../scripts/wiki_pr_summary.py). The ingestion-proposal
 gate (list, transition, rebase) uses
 [scripts/wiki_gate.py](../../../scripts/wiki_gate.py); run it when the round
@@ -265,14 +265,12 @@ and the cycle begins again.
 ## Summary of the daily cycle
 
 ```sh
-python3 scripts/wiki_operation_compile.py --check   # cockpit up to date?
-python3 scripts/wiki_input_stage.py --check          # root/channels/sources up to date?
+python3 scripts/wiki_check.py                        # cockpit, sources and pages up to date?
 git switch -c wiki/<topic>                           # proposal branch
 # ... edit memories/, decisions, actions ...
-python3 scripts/wiki_audit.py --check                # gate 1: structure/links/secrets
-python3 scripts/wiki_quality_report.py --check       # gate 2: quality/hierarchy telemetry
-python3 scripts/wiki_pr_summary.py                   # gate 3: PR summary + checklist
-git diff --check                                     # gate 4: diff hygiene
+python3 scripts/wiki_check.py                        # gate 1: structure/links/secrets/quality
+python3 scripts/wiki_pr_summary.py                   # gate 2: PR summary + checklist
+git diff --check                                     # gate 3: diff hygiene
 # ... write a closeout report if this was a cross-context consolidation round ...
 python3 scripts/wiki_input_stage.py --write          # recompile root/channel/source staging
 python3 scripts/wiki_operation_compile.py --write    # recompile the cockpit

@@ -118,14 +118,12 @@ In the kit, run all of these. A consumer runs the `wiki_*` gates and its own
 tests; the kit suites (`pytest tests/` here, cockpit `test` and `test:gates`)
 are not synced and run in the kit CI at the revision pinned in `kit.lock`. See
 the [minimum consumer-owned tests](reference/setup.md#minimum-consumer-owned-tests).
+The [guide of the check](../../docs/references/guides/wiki-check.md) says what each
+name covers and which older command it took the place of.
 
 ```sh
-python3 scripts/wiki_audit.py --check
-python3 scripts/wiki_audit.py --public-export --check
-python3 scripts/wiki_check_methodology_coverage.py --check
-python3 scripts/wiki_operation_compile.py --check
-python3 scripts/wiki_input_stage.py --check
-python3 scripts/wiki_semantic_inventory.py --check
+python3 scripts/wiki_check.py                  # every check that check.run lists
+python3 scripts/wiki_check.py --public-export  # the same, before publishing: the kit is public
 python3 scripts/wiki_web_snapshot.py --check-contract
 python3 scripts/wiki_pack.py validate --all
 python3 -m pytest tests/

@@ -224,3 +224,9 @@ def test_renames_across_contexts_report_both_original_and_destination(
     assert f'`D` `{old_staged}`' in out
     assert f'`A` `{new_committed}`' in out
     assert f'`M/A` `{new_staged}`' in out or f'`A/M` `{new_staged}`' in out
+
+
+def test_the_checklist_asks_for_the_check_of_the_whole_wiki(summary, monkeypatch, capsys):
+    _status, out, _err = invoke(summary, monkeypatch, capsys)
+    checklist = out.split('## Validation checklist')[1]
+    assert checklist.split() == ('- [ ] `python3 scripts/wiki_check.py` - [ ] `git diff --check`').split()
