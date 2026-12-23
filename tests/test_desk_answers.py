@@ -885,6 +885,16 @@ SECRETS = [
     f"la contraseña es {WORD}",
     f"clave {NUMBER}", f"the password is {WORD}", f"my PIN is {NUMBER}", f"{NUMBER} is the code", f"veja https://example.org/x?token={WORD}",
     f"https://example.org/entrar?id=2&code={NUMBER}", f"https://example.org/#access_token={WORD}", "sk-" + "proj-aB3" + "-cd4_ef5-gh6-ij7",
+    # What goes between the word and the value, and what follows it.
+    "senha do gov.br: gira" + "ssol", f"senha do e-mail dana@example.org: {WORD}", f"senha do https://example.org/entrar: {WORD}",
+    f"Senha - {WORD}", f"Senha – {WORD}", f"senha nova -> {WORD}", f"senha → {WORD}", f"mudei a senha para {WORD}",
+    f"troquei a senha pra {WORD}", f"changed the password to {WORD}", f"la contraseña ahora es {WORD}, úsala",
+    "minha senha é gira" + "ssol, pode usar", "a senha é gira" + "ssol e o usuário é dana", "the password is sun" + "flower and it works",
+    f"senha padrão {WORD}", f"senha nova do wifi {WORD}", f"código gov.br {NUMBER}", f"código - {NUMBER}", f"use {WORD} como senha",
+    f"use {WORD} as the password", f"{WORD} (senha)", f"{NUMBER} (código do gov.br)", f"usa {WORD} como contraseña",
+    # The names that programs give.
+    f"client_secret={WORD}", "client_secret=gira" + "ssol", f"apikey={WORD}", f"api_key: {WORD}", f"DB_PASSWORD={WORD}", f"access_token={WORD}",
+    f"secret: {WORD}", f"minha_senha = {WORD}",
     "sk-" + "ant-api03-" + "a1B2" * 8, "AK" + "IA" + "ABCDEFGH23456789", "gh" + "p_" + "a1B2c3D4e5" * 4, f"code:\u200b {NUMBER}",
 ]
 
@@ -916,6 +926,12 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     "o PIN eu mando por telefone", "the code did not arrive", "I changed the password on 2026-03-18", "la clave es hablar antes",
     "pay $40 with the key account", "resposta no item 12, dia 20/03", "liguei para o suporte às 9h10 e pedi o código",
     "https://example.org/plans?page=2&sort=price", "sk-learn e sk-image servem", "pague R$ 1.250,00",
+    "troquei a senha em https://example.org/ajuda", "a senha eu mudo no gov.br. Falta isso: ligar para o Lee", "a senha - que já troquei - funciona",
+    "o código do pedido - entrega 20/03/2026", "a chave - com o Lee", "mudei a senha para outra", "mandei a senha para o Lee",
+    "a senha expira em 2027", "a chave fica no 1204", "peça o código até 17h40", "a senha mudou 2 vezes", "escolhi o azul como chave da sala",
+    "keep it secret", "the secret is to start early", "o segredo é começar cedo, sem pressa", "a API key do projeto antigo já foi apagada",
+    "paguei em 12/03/2026 (a senha mudou depois)", "Trocar a senha → feito", "usei 2 chaves (a chave nova é a azul)",
+    "a senha está com o Lee, ligue às 9h10", "a chave do carro está na gaveta do quarto 12", "the key point is the price of 2026-03-18",
 ])
 def test_an_ordinary_sentence_is_not_a_secret(text: str) -> None:
     assert not looks_secret(text)
