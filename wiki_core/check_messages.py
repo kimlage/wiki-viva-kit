@@ -778,6 +778,7 @@ NOTES: dict[str, dict[str, str]] = {
         "use": "who uses what changed, and the record of those reviews "
                "(`python3 scripts/wiki_audit.py --only impact --check`)",
         "others": "what is not in `check.run` of `wiki.config.yaml`: {names}",
+        "off": "what these keys of `wiki.config.yaml` leave off: {keys}",
         "no_base": "what changed since the main branch, because it is not in this copy",
         "unchanged": "the header, the secrets and the personal data of the pages that did not change",
     },
@@ -795,6 +796,7 @@ NOTES: dict[str, dict[str, str]] = {
         "use": "quién usa lo que cambió, y el registro de esas revisiones "
                "(`python3 scripts/wiki_audit.py --only impact --check`)",
         "others": "lo que no está en `check.run` de `wiki.config.yaml`: {names}",
+        "off": "lo que estas claves de `wiki.config.yaml` dejan apagado: {keys}",
         "no_base": "lo que cambió desde la rama principal, porque no está en esta copia",
         "unchanged": "el encabezado, los secretos y los datos personales de las páginas que no cambiaron",
     },
@@ -812,6 +814,7 @@ NOTES: dict[str, dict[str, str]] = {
         "use": "quem usa o que mudou, e o registro dessas revisões "
                "(`python3 scripts/wiki_audit.py --only impact --check`)",
         "others": "o que não está em `check.run` do `wiki.config.yaml`: {names}",
+        "off": "o que estas chaves do `wiki.config.yaml` deixam desligado: {keys}",
         "no_base": "o que mudou desde a branch principal, porque ela não está nesta cópia",
         "unchanged": "o cabeçalho, os segredos e os dados pessoais das páginas que não mudaram",
     },

@@ -8,7 +8,8 @@ a rule belongs to the command that already had it, and this only calls it.
 
 What runs is one list, ``check.run`` in ``wiki.config.yaml``. The group ``wiki``
 is for whoever keeps a wiki, ``kit`` for the repository of the kit. Secrets and
-personal data are always looked for, whatever the list says.
+personal data are looked for whatever the list says, and the end of the answer
+names each key that leaves something off.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import re
 import time
 import traceback
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
 from types import ModuleType
@@ -286,6 +287,36 @@ CHECKS: tuple[Check, ...] = (
 )
 
 ALWAYS = ("secrets", "personal_data")
+# Keys of ``audit`` that turn on, in the audit alone, a check that the list already asks for here.
+ASKED_BY_THE_LIST = ("orphan_check", "reachability_check")
+
+
+def _keeps_only_text(config: WikiConfig) -> bool:
+    policy = config.audit.get("wiki_text_storage")
+    return isinstance(policy, dict) and policy.get("enabled") is True
+
+
+# Keys that still decide if a check of the list has something to do, and when they say yes. The rule of each one
+# belongs to the audit. The end of the answer names those that say no, so that nobody takes them as checked.
+SWITCHES: tuple[tuple[str, tuple[str, ...], Callable[[WikiConfig], object]], ...] = (
+    ("audit.forbid_access_secrets", ("secrets",), lambda config: config.audit.get("forbid_access_secrets", True)),
+    ("audit.page_type_registry_check", ("fields",), lambda config: config.audit.get("page_type_registry_check")),
+    ("audit.perspective_coverage_check", ("sources", "events"),
+     lambda config: config.audit.get("perspective_coverage_check")),
+    ("audit.impact_closure_check", ("events",), lambda config: config.audit.get("impact_closure_check")),
+    ("llm.required_context_pass", ("events",), lambda config: config.llm.get("required_context_pass", True)),
+    ("audit.mention_links_on_changed", ("mentions",),
+     lambda config: str(config.audit.get("mention_links_on_changed")) == "error"),
+    ("audit.wiki_text_storage", ("storage",), _keeps_only_text),
+    ("approval.require_log_update", ("log",),
+     lambda config: config.approval.get("require_log_update", True) is not False),
+    ("audit.freshness_budget", ("freshness",), lambda config: config.audit.get("freshness_scope") == "impact"
+     or str(config.audit.get("freshness_budget") or 0) != "0"),
+    ("audit.impact_check", ("impact",), lambda config: config.audit.get("information_impact") == "use_scoped"
+     or config.audit.get("impact_check")),
+)
+
+
 GROUPS = tuple(dict.fromkeys(check.group for check in CHECKS if check.group))
 # Checks of the audit that are not here because they only warn, and why each one stayed there.
 ONLY_WARN = {
@@ -374,7 +405,8 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         return
     report.language = config.language
     chosen, unknown = selected_checks(config.check["run"])
-    _name_what_is_left_out(report, chosen)
+    _name_what_is_left_out(report, chosen, config)
+    config = replace(config, audit={**config.audit, **dict.fromkeys(ASKED_BY_THE_LIST, True)})
     context = audit.AuditContext(config, public_export=public_export)
     run = Run(audit, config, context)
     of_the_audit = dict(audit.CHECKS)
@@ -451,7 +483,7 @@ def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str]
             report.found.append(Found(check, problem))
 
 
-def _name_what_is_left_out(report: Report, chosen: Sequence[Check]) -> None:
+def _name_what_is_left_out(report: Report, chosen: Sequence[Check], config: WikiConfig) -> None:
     notes = NOTES[report.language]
     names = {check.name for check in chosen}
     report.not_checked += [notes["truth"], notes["age"]]
@@ -460,6 +492,10 @@ def _name_what_is_left_out(report: Report, chosen: Sequence[Check]) -> None:
     others = [check.name for check in CHECKS if check.name not in names and check.name != "impact"]
     if others:
         report.not_checked.append(notes["others"].format(names=", ".join(others)))
+    off = [f"`{key}` ({', '.join(name for name in inside if name in names)})" for key, inside, is_on in SWITCHES
+           if names & set(inside) and not is_on(config)]
+    if off:
+        report.not_checked.append(notes["off"].format(keys=", ".join(off)))
 
 
 def render_text(report: Report) -> str:

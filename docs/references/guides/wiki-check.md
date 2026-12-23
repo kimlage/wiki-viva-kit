@@ -31,18 +31,38 @@ stop, every page is judged, and the answer asks for the whole history:
 
 ## What it checks
 
-`check.run` in `wiki.config.yaml` is the only list of what runs. It takes the
-names of this table or a whole group:
+`check.run` in `wiki.config.yaml` is the list of what runs. It takes the names of
+this table or a whole group:
 
 ```yaml
 check:
   run: [wiki]
 ```
 
+Some keys of the audit still decide if a check of the list has something to do. The
+end of the answer names the ones that leave something off:
+
+| Key | What it leaves off |
+| --- | --- |
+| `audit.forbid_access_secrets: false` | All of `secrets` |
+| `audit.page_type_registry_check` | In `fields`, what each type of page requires |
+| `audit.perspective_coverage_check` | In `sources` and `events`, the perspectives that a reading has to cover |
+| `audit.impact_closure_check` | In `events`, if the pages that an event has to change were changed |
+| `llm.required_context_pass: false` | In `events`, a source with a part that nobody read |
+| `audit.mention_links_on_changed`, unless it is `error` | All of `mentions` |
+| `audit.wiki_text_storage` | All of `storage` |
+| `approval.require_log_update: false` | All of `log` |
+| `audit.freshness_budget` | All of `freshness` |
+| `audit.impact_check` | All of `impact`, unless `audit.information_impact` is `use_scoped` |
+
+`orphans` needs no other key: it runs when it is in the list, also with
+`audit.orphan_check` and `audit.reachability_check` off, as `wiki_page_graph.py
+--check` does.
+
 | Group | Name | What it looks for |
 | --- | --- | --- |
-| `wiki` | `secrets` | A password or an access key in any file. Always runs. |
-| `wiki` | `personal_data` | Personal data in a page that others can see, and a page opened to others without what that requires. Always runs. |
+| `wiki` | `secrets` | A password or an access key in any file. Runs whatever the list says. |
+| `wiki` | `personal_data` | Personal data in a page that others can see, and a page opened to others without what that requires. Runs whatever the list says. |
 | `wiki` | `fields` | A header that cannot be read, a missing field, a wrong type or date |
 | `wiki` | `links` | A link that leads nowhere, or a path that nobody can click |
 | `wiki` | `references` | A field that names a page that does not exist or is of the wrong kind, and two pages with one identity |

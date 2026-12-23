@@ -594,7 +594,8 @@ def _without_main_branch(wiki: Wiki) -> None:
 
 
 def test_the_end_says_what_was_not_checked(wiki):
-    assert wiki.check()["not_checked"] == [NOTES["en"][name] for name in ("truth", "age", "use")]
+    off = NOTES["en"]["off"].format(keys="`audit.wiki_text_storage` (storage)")
+    assert wiki.check()["not_checked"] == [*(NOTES["en"][name] for name in ("truth", "age", "use")), off]
     _without_main_branch(wiki)
     assert NOTES["en"]["no_base"] in wiki.check()["not_checked"]
     assert "Not checked:\n- " in wiki.text
@@ -704,6 +705,81 @@ def test_the_configuration_says_what_runs_and_a_wrong_name_is_a_problem(wiki):
     assert {problem["code"] for problem in report["errors"]} == {"field_missing", "config_value"}
     assert "`watering`" in wiki.text
     assert any("links" in note and "commands" in note for note in report["not_checked"])
+
+
+@pytest.mark.parametrize("keys", ["absent", "false"])
+def test_a_page_that_nobody_links_is_a_problem_when_the_list_asks_for_it(wiki, keys):
+    """The graph command never looked at these two keys, and only the audit needs them."""
+    for name in ("orphan_check", "reachability_check"):
+        if keys == "false":
+            wiki.setting(name, "false")
+        else:
+            wiki.swap("wiki.config.yaml", f"  {name}: true\n", "")
+    wiki.add("memories/system/log.md", TOLD)
+    MISTAKES["a page that nobody links"].plant(wiki)
+    assert wiki.old(wiki_page_graph, "--check") == 1
+    report = wiki.check()
+    assert [(problem["code"], problem["path"]) for problem in report["errors"]] == [
+        ("orphan", GARDEN + "lonely.md"), ("unreachable", GARDEN + "lonely.md")]
+    assert not any("orphan" in note for note in report["not_checked"])
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [links]")
+    assert wiki.check()["errors"] == []
+
+
+def _part_that_nobody_read(wiki: Wiki) -> None:
+    folder = "data/derived/wiki/"
+    wiki.write(folder + "chunks/source-frost.json", "{}")
+    wiki.write(folder + "extraction-events/source-frost-llm-context-request.json",
+               json.dumps({"source_id": "source-frost", "chunks": [{"cache_key": "a" * 64}]}))
+
+
+# The key, the value that leaves it off, and a mistake that is only found with it on.
+OFF = {
+    "audit.forbid_access_secrets": ("false", MISTAKES["a key in a page"].plant),
+    "audit.page_type_registry_check": ("false", MISTAKES["a required field"].plant),
+    "audit.perspective_coverage_check": ("false", lambda wiki: wiki.swap(
+        GARDEN + "beds.md", "title: Beds\n", "title: Beds\nperspective_bundle_required: [water]\n")),
+    "audit.impact_closure_check": ("false", lambda wiki: wiki.swap(
+        "memories/system/ingestion/events/sowing.md", "sem_claim:",
+        f"affected_pages:\n  must_update: [{GARDEN}water.md]\nsem_claim:")),
+    "llm.required_context_pass": ("false", _part_that_nobody_read),
+    "audit.mention_links_on_changed": ("warning", MISTAKES["a name without its link"].plant),
+    "audit.wiki_text_storage": ("{enabled: false, roots: [memories]}", lambda wiki: (
+        wiki.path / GARDEN / "plan.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0")),
+    "approval.require_log_update": ("false", lambda wiki: (
+        wiki.swap("memories/system/log.md", TOLD, ""), wiki.add(GARDEN + "beds.md", "\nOne more line.\n"))),
+    "audit.freshness_budget": ("0", _spend_budget),
+    "audit.impact_check": ("false", None),
+}
+
+
+def test_what_a_key_leaves_off_is_said_at_the_end():
+    assert OFF.keys() == {key for key, _names, _is_on in check.SWITCHES}
+    code = Path(audit.__file__).read_text(encoding="utf-8")
+    keys = set(re.findall(r"""\.get\(["'](\w+_check|forbid_\w+)["']""", code)) - set(check.ASKED_BY_THE_LIST)
+    assert {f"audit.{name}" for name in keys} <= OFF.keys()
+
+
+@pytest.mark.parametrize("key", [key for key, (_value, plant) in OFF.items() if plant])
+def test_a_key_that_leaves_something_off_is_named(wiki, key):
+    value, plant = OFF[key]
+    names = next(names for name, names, _is_on in check.SWITCHES if name == key)
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.swap("wiki.config.yaml", "check:\n",
+              "approval:\n  require_log_update: true\nllm:\n  required_context_pass: true\ncheck:\n")
+    if key == "audit.wiki_text_storage":
+        wiki.setting("wiki_text_storage", "{enabled: true, roots: [memories]}")
+    plant(wiki)
+    git(wiki.path, "add", "-A")
+    report = wiki.check()
+    assert {problem["check"] for problem in report["errors"]} & set(names), wiki.text
+    assert not any(key in note for note in report["not_checked"])
+    name = key.partition(".")[2]
+    text = wiki.read("wiki.config.yaml")
+    wiki.write("wiki.config.yaml", re.sub(rf"(?m)^  {name}:.*$", f"  {name}: {value}", text))
+    report = wiki.check()
+    assert not {problem["check"] for problem in report["errors"]} & set(names), wiki.text
+    assert any(f"`{key}` ({', '.join(names)})" in note for note in report["not_checked"]), wiki.text
 
 
 def test_the_uses_of_what_changed_can_be_asked_for(wiki):

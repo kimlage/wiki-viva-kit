@@ -75,7 +75,7 @@ root_entity:
 
 # What `scripts/wiki_check.py` runs: the groups `wiki` (the default) and `kit`,
 # or names of docs/references/guides/wiki-check.md. Secrets and personal data
-# are always looked for.
+# are looked for whatever the list says.
 check:
   run: [wiki, kit]
 
