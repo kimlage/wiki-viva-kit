@@ -1734,6 +1734,29 @@ def test_no_copy_is_left_when_only_the_first_process_ends(large):
     assert len(copies) == 2
 
 
+ALONE = """
+import sys
+from pathlib import Path
+import scripts.wiki_audit as audit
+from wiki_core import check, check_apart
+
+audit.ROOT, check.LARGE_WIKI, check_apart.processors = Path(sys.argv[1]), 1, lambda: 3
+made, start = [], check_apart.start
+check_apart.start = lambda work: made.append(start(work)) or made[-1]
+assert check.run_check(audit).complete
+assert len(made) == 2 and None not in made
+"""
+
+
+def test_the_process_that_is_copied_has_no_other_thread(wiki, large):
+    """From 3.12 on, Python counts the threads of the system at each copy, with the ones of a library, and warns."""
+    _ask_for_every_check(wiki)
+    result = subprocess.run([sys.executable, "-W", "always", "-c", ALONE, str(wiki.path)], cwd=ROOT, text=True,
+                            capture_output=True, timeout=BUSY)
+    assert result.returncode == 0, result.stderr
+    assert "multi-threaded" not in result.stderr
+
+
 def test_a_small_wiki_needs_no_copy(wiki, large, monkeypatch):
     monkeypatch.setattr(check, "LARGE_WIKI", len(list((wiki.path / "memories").rglob("*.md"))) + 1)
     assert wiki.check()["ok"] and large == []
