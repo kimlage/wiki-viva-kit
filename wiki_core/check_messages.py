@@ -11,7 +11,7 @@ kit to act on ``claims references missing page_id``.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from wiki_core.config import SUPPORTED_LANGUAGES
@@ -335,7 +335,7 @@ WHAT: dict[str, dict[str, str]] = {
         "prompt": "an instruction for the model changed without being recorded: {reason}",
         "methodology": "something that the methodology asks for is missing: {reason}",
         "other": "{reason}",
-        "stopped": "the check `{check}` stopped before the end: {reason}",
+        "stopped": "the check of {checks} did not reach the end: {reason}",
     },
     "es": {
         "header_unreadable": "no se puede leer el encabezado de esta página{reason}",
@@ -429,7 +429,7 @@ WHAT: dict[str, dict[str, str]] = {
         "prompt": "una instrucción para el modelo cambió sin quedar registrada: {reason}",
         "methodology": "falta algo que la metodología pide: {reason}",
         "other": "{reason}",
-        "stopped": "la comprobación `{check}` se detuvo antes del final: {reason}",
+        "stopped": "la comprobación de {checks} no llegó al final: {reason}",
     },
     "pt": {
         "header_unreadable": "não dá para ler o cabeçalho desta página{reason}",
@@ -523,7 +523,7 @@ WHAT: dict[str, dict[str, str]] = {
         "prompt": "uma instrução para o modelo mudou sem ficar registrada: {reason}",
         "methodology": "falta algo que a metodologia pede: {reason}",
         "other": "{reason}",
-        "stopped": "a verificação `{check}` parou antes do fim: {reason}",
+        "stopped": "a verificação de {checks} não chegou ao fim: {reason}",
     },
 }
 
@@ -596,6 +596,8 @@ HOW: dict[str, dict[str, str]] = {
         "methodology": "complete the page or the file",
         "other": "see what this check asks for in the guide of the wiki check",
         "stopped": "correct the other problems and run it again; any technical detail is in the error output",
+        "history": "download the whole history with `git fetch --unshallow`; if it is already here, start the "
+                   "change from the main branch",
     },
     "es": {
         "header": "corrija el encabezado entre las dos líneas `---`; un valor con `: ` o `#` va entre comillas",
@@ -665,6 +667,8 @@ HOW: dict[str, dict[str, str]] = {
         "methodology": "complete la página o el archivo",
         "other": "vea lo que pide esta comprobación en la guía de la verificación",
         "stopped": "corrija los otros problemas y ejecútela de nuevo; si hay un detalle técnico, está en la salida de error",
+        "history": "descargue el historial completo con `git fetch --unshallow`; si ya está aquí, empiece el "
+                   "cambio desde la rama principal",
     },
     "pt": {
         "header": "corrija o cabeçalho entre as duas linhas `---`; um valor com `: ` ou `#` vai entre aspas",
@@ -734,6 +738,8 @@ HOW: dict[str, dict[str, str]] = {
         "methodology": "complete a página ou o arquivo",
         "other": "veja no guia da verificação o que ela pede",
         "stopped": "corrija os outros problemas e rode de novo; se houver um detalhe técnico, ele está na saída de erro",
+        "history": "baixe o histórico inteiro com `git fetch --unshallow`; se ele já está aqui, comece a "
+                   "mudança a partir da branch principal",
     },
 }
 
@@ -766,6 +772,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_checked": "Not checked:",
         "not_run": "These checks did not run: {names}.",
         "actions_first": "an action that it lists has a problem",
+        "no_history": "this copy does not have the commit where the change left `{base}`",
         "truth": "if what is written is true, and if the addresses outside the wiki still open",
         "age": "which pages are past their review date (`python3 scripts/wiki_audit.py` lists them)",
         "use": "who uses what changed, and the record of those reviews "
@@ -782,6 +789,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_checked": "No se comprobó:",
         "not_run": "Estas comprobaciones no se ejecutaron: {names}.",
         "actions_first": "una acción que lista tiene un problema",
+        "no_history": "esta copia no tiene el punto en que el cambio salió de `{base}`",
         "truth": "si lo escrito es verdad, y si las direcciones de fuera de la wiki todavía abren",
         "age": "qué páginas pasaron la fecha de revisión (`python3 scripts/wiki_audit.py` las lista)",
         "use": "quién usa lo que cambió, y el registro de esas revisiones "
@@ -798,6 +806,7 @@ NOTES: dict[str, dict[str, str]] = {
         "not_checked": "Não foi conferido:",
         "not_run": "Estas verificações não rodaram: {names}.",
         "actions_first": "uma ação que ela lista tem um problema",
+        "no_history": "esta cópia não tem o ponto em que a mudança saiu de `{base}`",
         "truth": "se o que está escrito é verdade, e se os endereços de fora da wiki ainda abrem",
         "age": "quais páginas passaram da data de revisão (`python3 scripts/wiki_audit.py` lista)",
         "use": "quem usa o que mudou, e o registro dessas revisões "
@@ -862,10 +871,11 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     return Problem(path, line, code, _filled(WHAT[language][code], groups), _filled(HOW[language][how], groups), detail)
 
 
-def stopped(check: str, reason: str, *, language: str) -> tuple[str, str]:
-    """What to say of a check that did not reach its end."""
+def stopped(checks: Iterable[str], reason: str, how: str, *, language: str) -> tuple[str, str]:
+    """What to say of the checks that did not reach the end for one reason, and its way out."""
     language = language if language in SUPPORTED_LANGUAGES else "en"
-    return WHAT[language]["stopped"].format(check=check, reason=reason), HOW[language]["stopped"]
+    names = ", ".join(f"`{name}`" for name in checks)
+    return WHAT[language]["stopped"].format(checks=names, reason=reason), HOW[language][how]
 
 
 def _match(message: str) -> tuple[str, int | None, Rule | None, dict[str, str]]:

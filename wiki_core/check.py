@@ -53,6 +53,26 @@ class Run:
         return WikiPaths(self.root, self.config)
 
     @cached_property
+    def base(self) -> str | None:
+        """The main branch that the change is compared with, if this copy has one."""
+        return self.audit._audit_base_ref()
+
+    @cached_property
+    def fork(self) -> str:
+        """The commit where the change left the main branch, or nothing when this copy does not have it.
+
+        A clone without the whole history may have the two branches and not
+        where they part. Git then compares nothing, which is not a change that
+        touches nothing.
+        """
+        return self.audit.run_git(["merge-base", "HEAD", self.base]).strip() if self.base else ""
+
+    def need_history(self) -> None:
+        """Stop what only judges the change when nobody can say what it is."""
+        if self.base and not self.fork:
+            raise _NoHistory(self.base)
+
+    @cached_property
     def changed(self) -> frozenset[str]:
         """The files that this change touches, compared with the main branch.
 
@@ -65,9 +85,9 @@ class Run:
         """The files to judge when only the change matters, or ``None`` for all of them.
 
         A change of the rules may refuse a page that nobody touched, and without
-        a main branch nothing says what changed.
+        the commit where it left the main branch nothing says what changed.
         """
-        if not self.audit._audit_base_ref() or any(re.fullmatch(r"wiki\.[\w.-]+\.yaml|\.wiki-packs/.*", rel)
+        if not self.fork or any(re.fullmatch(r"wiki\.[\w.-]+\.yaml|\.wiki-packs/.*", rel)
                                                    for rel in self.changed):
             return None
         new = self.audit.run_git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0")
@@ -78,6 +98,14 @@ class Run:
 
 
 Part = str | Callable[[Run], None]  # The name of a check of the audit, or a function that asks another command.
+
+# The checks of the audit that judge a change, and see none when they cannot find where it began.
+JUDGE_THE_CHANGE = frozenset({"action_state_transitions", "source_lifecycle_transitions", "repeated_text",
+                              "log_changed", "impact", "freshness_budget"})
+
+
+class _NoHistory(Exception):
+    """This copy has the main branch, but not the commit where the change left it."""
 
 
 @dataclass(frozen=True)
@@ -93,6 +121,7 @@ def _declared_relations(run: Run) -> None:
 
 def _mentions(run: Run) -> None:
     # The audit only refuses them in what changed, and warns of the rest.
+    run.need_history()
     with run.audit.judging_only(run.changed):
         run.audit.audit_entity_mention_links([], run.config, run.context.errors)
 
@@ -103,10 +132,8 @@ class _ActionsFirst(Exception):
 
 def _action_queue(run: Run) -> None:
     from wiki_core.action_queue import read_queue
-    base = run.audit._audit_base_ref()
-    # The queue is compared with where the change left the main branch.
-    fork = run.audit.run_git(["merge-base", "HEAD", base]).strip() if base else ""
-    run.say(*read_queue(run.root, base=fork or None, config=run.config)[1])
+    run.say(*read_queue(run.root, base=run.fork or None, config=run.config)[1])
+    run.need_history()
 
 
 def _integration(run: Run) -> None:
@@ -284,7 +311,12 @@ class Outcome:
     state: str = "done"
     seconds: float = 0.0
     errors: int = 0
-    reason: str = ""
+    stops: list[tuple[str, str]] = field(default_factory=list)  # Each reason, and the name of its way out.
+
+    def stop(self, reason: str, how: str) -> None:
+        self.state = "stopped"
+        if (reason, how) not in self.stops:
+            self.stops.append((reason, how))
 
 
 @dataclass
@@ -337,7 +369,8 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
     except Exception as exc:  # noqa: BLE001 - without a configuration nothing else can be read
         reason = str(exc) if isinstance(exc, ValueError) and str(exc).startswith("config: ") else audit._failure_reason(exc)
         _tell(audit, report, "configuration", [f"config: {reason.removeprefix('config: ')}"], "")
-        report.outcomes.append(Outcome("configuration", "stopped", reason=reason))
+        report.outcomes.append(outcome := Outcome("configuration"))
+        outcome.stop(reason, "stopped")
         return
     report.language = config.language
     chosen, unknown = selected_checks(config.check["run"])
@@ -369,15 +402,12 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         started, before = time.monotonic(), len(context.errors)
         for part in () if downloads else check.parts:
             try:
+                if part in JUDGE_THE_CHANGE:
+                    run.need_history()
                 with audit.judging_only(run.judged if report.changed_only else None):
                     of_the_audit[part](context) if isinstance(part, str) else part(run)
             except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
-                if not isinstance(exc, (audit.AuditPathBoundaryError, _ActionsFirst)):
-                    traceback.print_exc()
-                outcome.state = "stopped"
-                reason = (NOTES[report.language]["actions_first"] if isinstance(exc, _ActionsFirst)
-                          else audit._failure_reason(exc))
-                outcome.reason = "; ".join(filter(None, [outcome.reason, reason]))
+                outcome.stop(*_why_it_stopped(audit, exc, report.language))
                 # In a partial clone, going on could download what the clone left out.
                 downloads = downloads or audit._refused_download(exc)
                 if downloads:
@@ -388,6 +418,17 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> None:
         report.not_checked.append(NOTES[report.language]["unchanged"])
     if not downloads and not audit._audit_base_ref():
         report.not_checked.append(NOTES[report.language]["no_base"])
+
+
+def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[str, str]:
+    """The reason, and the name of the way out."""
+    if isinstance(exc, _ActionsFirst):
+        return NOTES[language]["actions_first"], "stopped"
+    if isinstance(exc, _NoHistory):
+        return NOTES[language]["no_history"].format(base=exc), "history"
+    if not isinstance(exc, audit.AuditPathBoundaryError):
+        traceback.print_exc()
+    return audit._failure_reason(exc), "stopped"
 
 
 def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str], memory_root: str) -> None:
@@ -435,10 +476,12 @@ def render_text(report: Report) -> str:
         lines.append(f"{place} \u00b7 {problem.what} \u00b7 {problem.how}")
     if lines:
         lines.append("")
+    together: dict[tuple[str, str], list[str]] = {}
     for outcome in report.outcomes:
-        if outcome.state == "stopped":
-            what, how = stopped(outcome.name, outcome.reason, language=report.language)
-            lines.append(f"{what} \u00b7 {how}")
+        for stop in outcome.stops:
+            together.setdefault(stop, []).append(outcome.name)
+    for (reason, how), names in together.items():
+        lines.append(" \u00b7 ".join(stopped(names, reason, how, language=report.language)))
     left = [outcome.name for outcome in report.outcomes if outcome.state == "not_run"]
     if left:
         lines.append(notes["not_run"].format(names=", ".join(left)))
@@ -469,7 +512,8 @@ def report_to_dict(report: Report) -> dict[str, Any]:
                     "code": found.problem.code, "what": found.problem.what, "how": found.problem.how,
                     "detail": found.problem.detail} for found in _by_file(report)],
         "checks": [{"name": outcome.name, "state": outcome.state, "errors": outcome.errors,
-                    "seconds": round(outcome.seconds, 2), "reason": outcome.reason} for outcome in report.outcomes],
+                    "seconds": round(outcome.seconds, 2), "reason": "; ".join(reason for reason, _how in outcome.stops)}
+                   for outcome in report.outcomes],
         "not_checked": report.not_checked,
     }
 

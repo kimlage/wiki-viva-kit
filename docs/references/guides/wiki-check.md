@@ -17,6 +17,12 @@ The end says how many pages were read, how long it took and what was not
 checked. The command fails when there is a problem, and also when a check stopped
 before the end: then there may be more problems than the ones listed.
 
+`actions`, `sources`, `repetition`, `mentions`, `log` and `impact` compare the change
+with the commit where it left the main branch. A copy made with
+`git clone --depth` may have the two branches and not that commit. These checks then
+stop, every page is judged, and the answer asks for the whole history:
+`git fetch --unshallow`.
+
 | Option | What it does |
 | --- | --- |
 | `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or without a main branch to compare, every page is judged. |

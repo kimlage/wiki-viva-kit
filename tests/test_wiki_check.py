@@ -544,7 +544,7 @@ def test_every_message_of_the_checks_has_its_words(name):
 
 def test_every_rule_has_its_words_and_every_word_a_rule():
     said = {rule.code for rule in RULES} | {"other", "stopped"}
-    advised = {rule.how for rule in RULES} | {"other", "stopped"}
+    advised = {rule.how for rule in RULES} | {"other", "stopped", "history"}
     assert (said, advised) == (WHAT["en"].keys(), HOW["en"].keys())
 
 
@@ -776,6 +776,60 @@ def test_no_page_is_opened_when_one_leads_out_of_the_wiki(wiki, tmp_path):
     assert {problem["code"] for problem in report["errors"]} == {"outside"}
     assert {row["state"] for row in report["checks"]} == {"not_run"}
     assert not report["complete"] and report["pages_read"] <= 1
+
+
+COMPARED = ["actions", "sources", "repetition", "mentions", "log"]  # With the commit where the change began.
+
+
+def _copy_without_history(wiki: Wiki, path: Path, monkeypatch) -> Wiki:
+    """The last commit of the change and the last one of the main branch, as an automated check may clone them."""
+    wiki.commit()
+    git(path.parent, "clone", "-q", "--depth", "1", "-b", "wiki/change", f"file://{wiki.path}", str(path))
+    git(path, "fetch", "-q", "--depth", "1", "origin", "main:refs/remotes/origin/main")
+    for command in COMMANDS:
+        monkeypatch.setattr(command, "ROOT", path)
+    return Wiki(path)
+
+
+@pytest.mark.parametrize("option", ["", "--changed"])
+def test_a_copy_without_the_history_is_not_a_change_that_touches_nothing(wiki, tmp_path, monkeypatch, option):
+    """Git compares nothing without the commit where the branches part, and the check read it as no change."""
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.add(GARDEN + "beds.md", f"\nThe service uses {SYNTHETIC_TOKEN}\n")
+    copy = _copy_without_history(wiki, tmp_path / "copy", monkeypatch)
+    report = copy.check(*filter(None, [option]))
+    assert [(problem["check"], problem["path"]) for problem in report["errors"]] == [("secrets", GARDEN + "beds.md")]
+    assert (report["ok"], report["complete"]) == (False, False)
+    assert [row["name"] for row in report["checks"] if row["state"] == "stopped"] == COMPARED
+    assert NOTES["en"]["unchanged"] not in report["not_checked"]
+    told = [line for line in copy.text.splitlines() if "git fetch --unshallow" in line]
+    assert len(told) == 1 and all(f"`{name}`" in told[0] for name in (*COMPARED, "origin/main"))
+    git(copy.path, "fetch", "-q", "--unshallow")
+    assert copy.check(*filter(None, [option]))["complete"]
+
+
+def test_an_open_action_that_disappeared_is_not_hidden_by_a_copy_without_the_history(wiki, tmp_path, monkeypatch):
+    MISTAKES["an open action that disappeared"].plant(wiki)
+    wiki.add("memories/system/log.md", TOLD)
+    copy = _copy_without_history(wiki, tmp_path / "copy", monkeypatch)
+    copy.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [actions]")
+    assert copy.old(wiki_action_queue, "--check") == 1
+    report = copy.check()
+    assert (report["errors"], report["ok"], report["complete"]) == ([], False, False)
+    git(copy.path, "fetch", "-q", "--unshallow")
+    assert "action_deleted" in {problem["code"] for problem in copy.check()["errors"]}
+
+
+def test_two_branches_that_never_met_are_not_compared(wiki):
+    """The way out is another one: the whole history is already here."""
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [log, impact]")
+    wiki.commit()
+    git(wiki.path, "update-ref", "HEAD", git(wiki.path, "commit-tree", "HEAD^{tree}", "-m", "Without a parent"))
+    report = wiki.check()
+    assert report["errors"] == []  # What the use of a page says without a base is about Git, not about a page.
+    assert {row["name"]: row["state"] for row in report["checks"] if row["state"] != "done"} == {
+        "log": "stopped", "impact": "stopped"}
+    assert "start the change from the main branch" in wiki.text
 
 
 def test_each_page_is_opened_once_and_nothing_is_kept_for_the_next_run(wiki, monkeypatch):
