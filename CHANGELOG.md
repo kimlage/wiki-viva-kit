@@ -22,7 +22,9 @@
   in a commit made in a copy that only the service uses, and counts as recorded only
   when the branch is downloaded with it. Only a browser opened with
   `wiki_desk.py --open` may answer. The page says where each answer is, why one did
-  not go in, and undoes it with one tap; with answers off it does not change. See
+  not go in, and undoes it with one tap. With answers off it still only copies, and
+  only some of its words changed, such as the ones for the search, the links, the time
+  of a copy, the approved changes that are missing and a service that stopped. See
   [Recording answers](docs/references/guides/desk.md#recording-answers).
 - Let `due_at` of an action carry an hour with its offset in the page contract,
   the cockpit snapshot and the page reader, and add the optional fields

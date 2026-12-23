@@ -115,7 +115,8 @@ branch and the index of whoever works in the wiki are never touched.
 - What looks like a password, a code or a key is refused before it reaches the disk.
   An ordinary sentence with one of these words and a number may be refused too.
 - An answer can be taken back until an agent handles it, with one more commit. When it
-  is too late, the page says so.
+  is too late, the page says so. That commit takes the line out of the page, but the
+  text stays in the history of the repository, so never write there what nobody may see.
 
 ### What the owner sees
 
@@ -124,9 +125,9 @@ branch and the index of whoever works in the wiki are never touched.
 | The answer is given | The item leaves the front. «Saved on this Mac. It goes to the wiki in a moment.», with **Undo** |
 | It is in the approved branch | «In the wiki at 07:12. Waiting for an agent.», with **Undo** until an agent handles it |
 | It could not be sent | The reason, with the text kept, **Try again** and **Copy** |
-| The service does not answer | «Your answer was not saved.» Each one stays in the open page until you send it again or discard it |
-| The item changed | «The item changed. Your answer did not go in.» One tap confirms it for the item as it is now |
-| It is too late to undo | «It could not be undone.», and why: an agent handled it, or its item left the list. The answer stays in the wiki |
+| The service does not answer | «Your answer was not saved.» Each one stays in the open page until you send it again or discard it, and the browser asks before that page closes |
+| The item changed | «The item changed. Your answer did not go in.» One tap confirms it for the item as it is now. **Try again** never does that by itself |
+| It is too late to undo | «It could not be undone.», and why: an agent handled it, its item left the list, or two items may have it. The answer stays in the wiki |
 | It looks like a password or a code | It says so. The text stays in the field, and nowhere else |
 
 The top of the page counts the answers that are not in the wiki yet. **Answered**
@@ -153,6 +154,10 @@ approved branch. Without one of them the page only reads, and says why.
 browser, because it can read the same files. An agent never answers on the desk,
 opens it with `--open` or calls these addresses, even when asked to test it. It adds
 a `Handled` line in a proposal.
+
+**Use it on a computer that only one person uses.** `--open` trusts whatever answers at
+the port of the desk. When the service is stopped, a program of another user of the same
+computer could be there, take the code of `--open` and show a page of its own.
 
 To have the service at every login on macOS, save this as
 `~/Library/LaunchAgents/org.example.wiki-desk.plist`, with your paths, and run
