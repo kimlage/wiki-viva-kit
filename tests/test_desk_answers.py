@@ -815,6 +815,31 @@ def test_an_answer_is_undone_also_when_its_item_has_another_code(place: Place, c
         assert "`old-lamp`" in place.page().split(read_answer_line(place))[0].rstrip().split("\n")[-1]
 
 
+TWIN = "- **Paid plan.** The one of the studio. `studio-plan`, since 2026-03-18\n"
+
+
+@pytest.mark.parametrize("change", [
+    # Two items have the title, and both have the words.
+    lambda page: page.replace("`studio-plan`", "`house-plan`"),
+    # Only the other one has it now, and it has its own answer.
+    lambda page: page.replace("**Paid plan.** The one of the studio. `studio-plan`", "**House plan.** The one of the studio. `house-plan`"),
+])
+def test_of_two_items_that_may_have_the_answer_none_is_chosen(place: Place, monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
+    place.push({LIST: PAGE.replace("- **Kitchen", f"{TWIN}- **Kitchen")})
+    git(place.root, "fetch", "--quiet")
+    with place.desk() as answers:
+        monkeypatch.setattr(answers, "_now", lambda: dt.datetime(2026, 3, 18, 9, 5))
+        _first, second = ask(answers), ask(answers, "studio-plan")
+        answers.send()
+        answers.undo({"key": second})
+        page = change(place.page())
+        assert page.count(read_answer_line(place)) == 2
+        place.push({LIST: page})
+        answers.send()
+        assert place.page() == page
+        assert rows(answers) == {"paid-plan": ("in_wiki", None), "studio-plan": ("in_wiki", "gone")}
+
+
 def test_an_answer_whose_item_has_another_code_is_still_shown(place: Place) -> None:
     with place.desk() as answers:
         key = ask(answers)

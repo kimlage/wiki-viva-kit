@@ -340,7 +340,7 @@ class Answers:
             index, refused = self._index(), {}
             changes: dict[str, list[tuple[int, Entry]]] = {}
             for entry in entries:
-                item = _find(entry, index) if entry.state == "undoing" else index.get(entry.code)
+                item = self._find(entry, index) if entry.state == "undoing" else index.get(entry.code)
                 if item is None and entry.code in index and not any(_since(entry, other) for other in index.values()):
                     refused[entry.key] = "absent"  # its item is there, and nobody has the line
                 elif item is None or item["kind"] == "action":
@@ -378,6 +378,25 @@ class Answers:
     def _waiting(self, *states: str) -> list[Entry]:
         with self._bell:
             return [replace(entry) for entry in self._entries.values() if entry.state in states]
+
+    def _find(self, entry: Entry, index: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+        """The item with this answer: the one that was answered, also when an agent gave it another code.
+
+        Then only its title says so. When two items have the title, or the one that has it
+        got the same answer on its own, there is no telling and none is chosen.
+        """
+        item = index.get(entry.code)
+        if item is None or not _since(entry, item):
+            named = [other for other in index.values() if other["title"] == entry.title]
+            with self._bell:
+                own = {other.code for other in self._entries.values() if other.line == entry.line and other.key != entry.key}
+            item = named[0] if len(named) == 1 and named[0]["code"] not in own else None
+        return item if item and _since(entry, item) else None
+
+    def _open_to_undo(self, entry: Entry, index: dict[str, dict[str, Any]]) -> bool:
+        """Whether the item still has this answer, and no agent handled it."""
+        item = self._find(entry, index)
+        return item is not None and all(row["kind"] == "answered" for row in _since(entry, item))
 
     def _now(self) -> dt.datetime:
         """The minute, where the owner is."""
@@ -436,8 +455,8 @@ class Answers:
                 entry = self._entries.get(key) if set(request) == {"key"} and isinstance(key, str) else None
                 if entry is None:
                     raise Refused(404, "unknown", "no answer of this desk has this key")
-                if entry.state == "in_wiki" and not entry.problem and not _open_to_undo(entry, index):
-                    if _find(entry, index) is None:
+                if entry.state == "in_wiki" and not entry.problem and not self._open_to_undo(entry, index):
+                    if self._find(entry, index) is None:
                         raise Refused(409, "gone", "the item with this answer is no longer on the list")
                     raise Refused(409, "handled", "an agent already handled it: answer it again")
                 if entry.state != "undoing":
@@ -467,12 +486,12 @@ class Answers:
                 {name: getattr(entry, name) for name in (
                     "key", "title", "label", "day", "time", "text", "at", "state", "problem", "in_wiki_at",
                 )} | {
-                    "code": item["code"] if (item := _find(entry, index)) else entry.code,  # an agent may have changed it
+                    "code": item["code"] if (item := self._find(entry, index)) else entry.code,  # an agent may have changed it
                     "undo": entry.state in ("saved", "refused") or entry.state == "in_wiki" and not entry.problem,
                 }
                 for entry in self._entries.values()
                 if entry.state in ("saved", "refused", "undoing")
-                or entry.state == "in_wiki" and (entry.problem or _open_to_undo(entry, index))
+                or entry.state == "in_wiki" and (entry.problem or self._open_to_undo(entry, index))
             ]
             problem = self.problem and {
                 "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
@@ -679,15 +698,3 @@ def _since(entry: Entry, item: dict[str, Any]) -> list[dict[str, Any]]:
     same = [place for place, row in enumerate(rows) if row["kind"] == "answered"
             and all(row[name] == getattr(entry, name) for name in ("label", "day", "time", "text", "at"))]
     return rows[same[-1]:] if same else []
-
-
-def _find(entry: Entry, index: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
-    """The item with this answer: the one that was answered, also when an agent gave it another code."""
-    return next((item for name in ("code", "title") for item in index.values()
-                 if item[name] == getattr(entry, name) and _since(entry, item)), None)
-
-
-def _open_to_undo(entry: Entry, index: dict[str, dict[str, Any]]) -> bool:
-    """Whether the item still has this answer, and no agent handled it."""
-    item = _find(entry, index)
-    return item is not None and all(row["kind"] == "answered" for row in _since(entry, item))
