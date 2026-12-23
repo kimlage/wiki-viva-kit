@@ -115,7 +115,7 @@ class Run:
 
         A page that moved is in it by its two names: the old one may be required.
         """
-        return frozenset(self.audit.changed_paths_for_audit(both_names=True))
+        return frozenset(self.audit.changed_paths_for_audit(both_names=True, strict=True))
 
     @cached_property
     def judged(self) -> frozenset[str] | None:

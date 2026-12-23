@@ -1256,6 +1256,40 @@ def test_the_log_is_compared_with_the_main_branch_that_was_downloaded(wiki, main
     assert wiki.check()["ok"]
 
 
+def test_a_page_that_leaves_the_memory_is_a_change_to_tell(wiki):
+    """Git only gave the new name of a page that moved, and the memory seemed untouched."""
+    wiki.setting("reachability_check", "false")
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [log]")
+    wiki.write("docs/readme.md", "Notes.\n")
+    wiki.commit()
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(wiki.path, "mv", GARDEN + "water.md", "docs/water.md")
+    wiki.commit()
+    assert [problem["code"] for problem in wiki.check()["errors"]] == ["log"]
+    assert wiki.old(audit, "--check", "--only", "log_changed") == 1
+    git(wiki.path, "mv", "memories/system/log.md", "docs/log.md")  # It tells nothing by leaving too.
+    assert wiki.old(audit, "--check", "--only", "log_changed") == 1
+
+
+@pytest.mark.parametrize("why", ["a damaged copy", "two branches that never met"])
+def test_a_comparison_that_git_could_not_make_is_not_a_change_that_touches_nothing(wiki, capsys, why):
+    """The log had nothing to tell, and with --changed no page was judged."""
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [log, repetition, fields]")
+    wiki.write(GARDEN + "new.md", "# Without a header\n")
+    wiki.commit()
+    if why == "a damaged copy":
+        lost = git(wiki.path, "rev-parse", "origin/main:memories/garden")
+        (wiki.path / ".git/objects" / lost[:2] / lost[2:]).unlink()
+    else:
+        git(wiki.path, "update-ref", "HEAD", git(wiki.path, "commit-tree", "HEAD^{tree}", "-m", "Without a parent"))
+    for name in ("log_changed", "repeated_text"):
+        assert wiki.old(audit, "--check", "--only", name) == 1
+        assert f"check {name} stopped: git diff could not read the audit base" in capsys.readouterr().out
+    for options in ((), ("--changed",)):
+        assert {"log", "repetition"} <= _stopped(wiki.check(*options)).keys()
+        assert not wiki.check(*options)["complete"]
+
+
 def _copy_without_the_main_branch(wiki: Wiki, path: Path, kind: str) -> str:
     """Answers what the copy has to run to compare the change."""
     fetch = "git fetch {}origin {}:refs/remotes/origin/main"
