@@ -20,6 +20,7 @@ import traceback
 import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.revision_folder import RevisionError, RevisionFolder
 from wiki_core.today import RepositoryFacts, build_today, owner_zone, repository_facts
 from wiki_core.today_answers import LEAVE_UNTIL, Answered, clean_text, is_answer_line, write_answer
-from wiki_core.today_dates import in_zone
+from wiki_core.today_dates import MONTHS, in_zone
 from wiki_core.today_history import ANSWER_TRAILER, only_answers
 from wiki_core.today_items import ListItem, read_request_list, without_answers
 from wiki_core.web.desk_clone import KEY_TRAILER, UNDONE_TRAILER, Clone, GitProblem
@@ -64,12 +65,20 @@ _STRONG = (
 _WEAK = r"(?<![^\W_])(?:c[óo]d(?:igos?|\.)?|codes?|chaves?|claves?|llaves?|keys?|secrets?|segredos?)(?![^\W_])"
 _ANY = rf"(?:{_STRONG}|{_WEAK})"
 _NUMBER = r"(?<!\w)(?<![$€£]\s)(?:\d{3}[ -]\d{3}|(?=\S*\d)\S{4,})"  # such as 482 913 or abc123, and not R$ 1200
-# The code of a card is a short number, so it counts only beside its own name.
-_CARD = (
-    r"(?<![^\W_])(?:cvv2?|cvc2?|c[óo]d(?:igo|\.)?\s+(?:de\s+)?(?:seguran[çc]a|seguridad)|security\s+code)(?![^\W_])"
-)
-_CARD_NUMBER = r"(?<!\w)(?<![$€£]\s)\d{3,4}(?![/:.,-]?\d)"
 _IS = r"(?:é|eh|es|is)"
+_OF = r"(?:d[aeo]s?|del|of)"
+# The code of a card is a short number, so it counts only beside its own name, and not when it is the number of a place,
+# such as in "the security code of the building 101".
+_PLACE = r"(?:pr[ée]dio|edif[íi]cio|building|blo(?:co|que)|torre|tower|casa|house|sala|room|ap(?:artamento|to)|apartment|andar|piso|floor)"
+_CARD_WORD = r"(?<!\w)(?:cart(?:[ãa]o|[õo]es)|cards?|tarjetas?|visa|mastercard|amex)(?!\w)"
+_CARD = (
+    r"(?<![^\W_])(?:cvv2?|cvc2|c[óo]d(?:igo|\.)?\s+(?:de\s+)?(?:seguran[çc]a|seguridad)|security\s+code)(?![^\W_])"
+    rf"(?!\s+{_OF}\s+(?:(?:the|la|el)\s+)?{_PLACE}\s+\d)"
+)
+_CARD_NUMBER = r"(?<!\w)(?<![$€£]\s)\d{3,4}(?![/:.,-]?\d)(?!\s+(?:reais|euros?|d[óo]lares|dollars|pesos)\b)"
+# CVC is also a travel agency, which in Portuguese and Spanish is "a CVC", and never "o CVC".
+_CVC = r"(?<![^\W_])cvc(?:\s+(?:code|number|c[óo]digo|n[úu]mero|n[ºo°]\.?))?(?![^\W_])"
+_THE_CVC = rf"(?<!\b[aà]\s)(?<!\b[dnl]a\s)(?<!\bpela\s){_CVC}"
 _WAS = rf"(?:{_IS}|e|era|foi|ficou|fica|fue|was)"
 _WHOSE = r"(?:\.(?=\w)|:(?=//)|[^\n.;:=]){0,40}"  # what it opens, such as an address, in the same sentence
 # Up to three words, such as "nova do wifi". A word of place or time says that the number is about something else.
@@ -98,6 +107,15 @@ def _near(word: str, number: str) -> tuple[str, ...]:
 
 _SECRET_RES = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     *_near(_ANY, _NUMBER), *_near(_CARD, _CARD_NUMBER),
+    # Without a word for the card, a CVC counts only right beside its number.
+    rf"{_CVC}\s*[:=]\s*(?P<value>{_CARD_NUMBER})",
+    rf"{_THE_CVC}\s*(?:-+>?|→|–|—|\((?=\d{{3}}\)))\s*(?P<value>{_CARD_NUMBER})",
+    rf"{_CVC}_+(?P<value>\d{{3}})(?!\w)",
+    rf"{_THE_CVC}\s+{_IS}\s+(?P<value>{_CARD_NUMBER})",
+    rf"(?<!\w)(?:o|meu|seu|el|mi|su|tu|my|your)\s+{_CVC}\s+(?P<value>{_CARD_NUMBER})",
+    rf"{_CVC}(?:\s+{_IS})?\s+(?P<value>{_CARD_NUMBER})[.!]?\s*(?:$|\n)",
+    rf"(?P<value>{_CARD_NUMBER})(?:\s+{_IS}\s+(?:o|el|the|my|meu|mi)\s+|\s*\((?:o\s+)?){_CVC}",
+    rf"(?<![^\n])[^\S\n]*(?P<value>\d{{3}})\s+{_CVC}[.!]?\s*(?:$|\n)",
     rf"{_STRONG}{_WHOSE}[:=]\s*(?!//)(?!{_UNKNOWN})(?P<value>\S{{3,}})",
     rf"{_STRONG}(?:\s+\S+){{0,4}}?\s+{_IS}\s+(?P<value>\S{{3,}}?)(?:[.,;!]?\s*(?:$|\n)|[.,;!]\s|\s+(?:e|y|and)\s)",
     r"[?&#;](?:[\w-]*[_-])?(?:token|code|key|apikey|otp|pin|password|passwd|senha|secret|auth|signature)=(?P<value>[^&\s#]+)",
@@ -110,20 +128,155 @@ _DATE_OR_PRICE_RE = re.compile(
 )
 
 
+# The code of an order, of a product, of a client or of a flight opens nothing.
+_PUBLIC = (
+    r"(?:pedidos?|barras|produtos?|productos?|ite(?:m|ns)|rastre(?:io|o|amento)|seguimiento|posta(?:l|is)|cep|clientes?|voos?|vuelos?"
+    r"|orders?|products?|tracking|zip|bar|customers?|clients?|flights?)"
+)
+_OF_PUBLIC = (
+    rf"(?:(?:{_OF}\s+)?(?:(?:the|la|el|my|mi|meu)\s+)?{_PUBLIC}|{_OF}\s+(?:(?:the|la|my|mi|minha)\s+)?(?:reserva|reservation|booking))(?!\w)"
+)
+_PUBLIC_RE = re.compile(
+    rf"(?<!\w)(?:(?:c[óo]d(?:igos?|\.)?|codes?)(?=\s+{_OF_PUBLIC})|(?:{_PUBLIC}|reservation|booking)\s+codes?(?!\w))", re.IGNORECASE,
+)
+# With any of these words in the line, no code is one that everybody may know: the one of a booking is often the one of its door.
+_DOOR = (
+    r"(?:portas?|puertas?|doors?|port[ãa]o|port[õo]es|port[óo]n(?:es)?|gates?|portarias?|garage[mn]?s?|garajes?|fechaduras?"
+    r"|cerraduras?|trancas?|cadeados?|candados?|locks?|keypads?|wi-?fi)"
+)
+# What says that it does open something, or that the line has another code, as in "and the one of the door"
+_OPENS_RE = re.compile(
+    r"(?<!\w)(?:abre[mn]?|opens|unlocks?|destrava\w*|desbloque\w*|entrar?(?!\s+em\s+contato)|get\s+in|log\s?in|sign\s+in|acesso|acceso|access"
+    r"|cofre|caja\s+fuerte|the\s+safe|alarm\w*|sms|verifica(?:[çc][ãa]o|ci[óo]n|tion)|(?:e|y)\s+(?:o|el)\s+d(?:[ao]s?|e|el)"
+    rf"|(?:abrir|open)\s+(?:\w+\s+)?(?:casa|house)|{_DOOR})(?!\w)", re.IGNORECASE,
+)
+# A short number after "cód." may open a door too, so the line has to say whose it is, or that it was settled
+_SETTLED = (
+    r"(?:(?:(?:j[áa]|ya)\s+)?(?:(?:foi|foram|fue|fueron|est[áa]n?|est[ãa]o)\s+)?"
+    r"(?:pag(?:ad)?|quitad|resolvid|resuelt|cancelad|conclu[íi]d|encerrad|finalizad|devolvid|devuelt)[oa]s?"
+    r"|(?:j[áa]|ya)\s+(?:lo\s+|os?\s+)?(?:paguei|quitei|cancelei|resolvi|pagamos|pagu[ée]|cancel[ée]|resolv[íi]))(?!\w)"
+)
+_WHICH_ONE_RE = re.compile(
+    rf"(?<!\w)c[óo]d\.?(?=\s+\d{{4,5}}(?:\s+{_OF_PUBLIC}|(?:(?:\s*,|\s+[ey])\s+(?:c[óo]d\.?\s+)?\d{{4,5}})*\s+{_SETTLED}))", re.IGNORECASE,
+)
+_CAME_RE = re.compile(
+    r"sms|whats|verific|autentic|confirm|acc?es|login|senha|cheg|receb|recib|lleg|mand|envi|came|got|arriv|receiv|sent", re.IGNORECASE,
+)
+
+_CARD_CVC_RE = re.compile(rf"{_THE_CVC}|{_CVC}(?=\s+{_OF}\s+(?:\S+\s+){{0,2}}{_CARD_WORD})", re.IGNORECASE)
+_CARD_WORD_RE = re.compile(_CARD_WORD, re.IGNORECASE)
+_BESIDE = rf"(?:[:\s]\s*{_IS})?[^\w\n$€£]{{0,4}}"
+_THE_CVC_IS_RE = re.compile(rf"{_THE_CVC}{_BESIDE}{_CARD_NUMBER}", re.IGNORECASE)
+_A_CVC_IS_RE = re.compile(rf"{_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}", re.IGNORECASE)  # a trip costs more than that
+_SHORT_CVC_RE = re.compile(rf"{_THE_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}(?!\s+(?:por|per)\s)", re.IGNORECASE)  # nor 450 per day
+# A month and a year, as 12/28, 12-28, 12.28, 12 28 or 1228. The last one is a price after a word, as in "the other 1228".
+_MONTH_YEAR = (
+    r"(?:(?<![\d/])(?:0?[1-9]|1[0-2])\s*(?:/\s*(?:20)?(?:1[3-9]|[2-9]\d)|-\s*(?:20)?(?:2[4-9]|3\d))(?![\d/])"
+    r"|(?<![\w/.,:$€£-])(?<![$€£]\s)(?:(?:0?[1-9]|1[0-2])(?:\.|[^\S\n]{1,2})|(?<![^\W\d][^\S\n])(?:0[1-9]|1[0-2]))"
+    r"(?:20)?(?:2[4-9]|3\d)(?![\w/]|[.,:-]\d))"
+)
+_EXPIRES_RE = re.compile(
+    r"(?<!\w)(?:validade|v[áa]lid[oa]s?|valid|val|venc\w*|expir\w*|exp|caduc\w*|vto|good\s+(?:until|thru|through))(?!\w)"
+    rf"|{_MONTH_YEAR}", re.IGNORECASE,
+)
+_MONTHS = {part for names in MONTHS.values() for name in names for part in (name, name.replace("ç", "c"), name[:3])} | {"setiembre", "sept"}
+# The name of a month comes after "in", after "for" or after a day when it is the one of a trip
+_MONTH_AND_YEAR_RE = re.compile(
+    rf"{_MONTH_YEAR}"
+    rf"|(?<!\w)(?<!\b(?:em|en|in|de)\s)(?<!\b(?:for|pra)\s)(?<!\bpara\s)(?<!\b\d[\s/-])(?<!\b\d\d[\s/-])(?:{'|'.join(sorted(_MONTHS))})"
+    r"(?:\.?,?\s+(?:(?:de|del|of)\s+)?20\d\d|\s?/\s?(?:20)?(?:2[4-9]|3\d)|\s+del?\s+(?:2[4-9]|3\d))(?!\w)", re.IGNORECASE,
+)
+# A question about the code itself, and not about what the agency took
+_ASKS_CVC_RE = re.compile(
+    rf"(?<!\w)(?:[on]o?|do|ao|el|del|al|meu|seu|teu|mi|su|tu|my|your)\s+{_CVC}"
+    rf"|\A(?!.*(?<!\w)(?:quant[oa]s?|cu[áa]nt[oa]s?|how\s+(?:much|many)|pre[çc]o|precio|price|valor|cust\w+|cost\w*)(?!\w)).*{_THE_CVC}",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# The number of a card has from 13 to 19 digits, and how it begins goes with how long it is
+_CARD_DIGITS_RE = re.compile(
+    r"(?:2[2-7]|[3-6]\d)\d{14}|4\d{12}|4\d{18}|3[0689]\d{12}|3[47]\d{13}|(?:3[05689]|5[06-9]|6\d)\d{15,17}"
+    r"|(?:50(?:18|20|38)|5893|6304|6759|676[1-3])\d{9,11}"
+)
+_CARD_SPACES = ({4, 8, 12, 16}, {4, 10}, {4, 7, 10})  # after how many digits it may have a sign
+_DIGITS_RE = re.compile(r"\d+(?:(?:[^\w$€£]|_){1,4}\d+)*")
+# A number that says what it is may be as long as a card
+_OTHER_NUMBER_RE = re.compile(
+    r"(?:(?<!\w)(?:barras|bar\s?code|ean|gtin|isbn|upc|cnpj|rastre(?:io|o|amento)|seguimiento|tracking|processo|proceso|protocolo"
+    rf"|tel(?:efone|[ée]fono)?|phone|celular|whatsapp)(?:\s+(?:{_IS}|n[ºo°]?|n[úu]mero|number))*[\s:.#º°-]*|wa\.me/|\+)\Z", re.IGNORECASE,
+)
+
+
+def _meant(text: str) -> str:
+    """The same text, where a code that everybody may know is an item, and the CVC of a card has its other name."""
+    lines = text.split("\n")
+    for place, line in enumerate(lines):
+        if not _OPENS_RE.search(line):
+            line = _PUBLIC_RE.sub("item", line)
+            line = line if _CAME_RE.search(line) else _WHICH_ONE_RE.sub("item", line)
+        lines[place] = re.sub(r"[^.;!?]+", lambda part: _CARD_CVC_RE.sub("cvv", part[0]) if _CARD_WORD_RE.search(part[0]) else part[0], line)
+    return "\n".join(lines)
+
+
+def _has_card_code(text: str) -> bool:
+    """Whether a CVC has its number beside it, and its line is about a card or says when it expires.
+
+    With three digits, which is less than a trip costs, any other line may have the card, or a month and a year.
+    """
+    if _SHORT_CVC_RE.search(text) and (_CARD_WORD_RE.search(text) or _MONTH_AND_YEAR_RE.search(text)):
+        return True
+    for line in text.split("\n"):
+        the_cvc = _THE_CVC_IS_RE.search(line)
+        if the_cvc and _CARD_WORD_RE.search(line) or (the_cvc or _A_CVC_IS_RE.search(line)) and _EXPIRES_RE.search(line):
+            return True
+    return False
+
+
+def _has_card(text: str) -> bool:
+    """Whether there is the number of a card, with any sign between its groups."""
+    for run in _DIGITS_RE.finditer(text):
+        parts = re.split(r"(\D+)", run[0])
+        groups, signs = parts[::2], parts[1::2]
+        for first in range(len(groups)):
+            for end in range(first + 1, min(first + 5, len(groups)) + 1):
+                number, inside = "".join(groups[first:end]), signs[first:end - 1]
+                places = set(accumulate(map(len, groups[first:end - 1])))
+                if not (_CARD_DIGITS_RE.fullmatch(number) and _is_card(number) and any(places <= each for each in _CARD_SPACES)):
+                    continue
+                # Not a part of a longer number, such as the one of an invoice, nor two telephones
+                sides = (groups[max(first - 2, 0):first], signs[max(first - 2, 0):first]), (groups[end:end + 2], signs[end - 1:end + 1])
+                longer = any([len(group) for group in near] == [4, 4] and set(between) <= set(inside) for near, between in sides)
+                pair = len(inside) == 3 and inside[0] == inside[2] != inside[1] and "-" in inside[0] and re.search(r"[,/;]", inside[1])
+                before = text[:run.start() + len("".join(parts[:2 * first]))][-40:]
+                named = len(number) not in (15, 16) and _OTHER_NUMBER_RE.search(before) and not _CARD_WORD_RE.search(text)
+                if not (longer or pair or named):
+                    return True
+    return False
+
+
+def _is_card(number: str) -> bool:
+    """Whether the last digit is the one that the others ask for, as in the number of every card."""
+    digits = [int(digit) for digit in reversed(number)]
+    return sum(digits[::2] + [sum(divmod(2 * digit, 10)) for digit in digits[1::2]]) % 10 == 0
+
+
 def looks_secret(text: str, asked: str = "") -> bool:
-    """Whether the words of the owner seem to have a password, a code or a key.
+    """Whether the words of the owner seem to have a password, a code, a key or the number of a card.
 
     They go to a repository, so this is stricter than the audit, and only here:
     a sentence that is refused can be written in another way. A number alone says
     nothing, unless it answers a question about a code.
     """
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
+    if scan_secrets(text) or _has_card(text) or _has_card_code(text):
+        return True
+    text, asked = _meant(text), _meant(asked)
+    alone = re.sub(r"\A(?:(?:it\s+)?is|it['’]s|[ée]|es)\s+|[\s.!]+\Z", "", text, flags=re.IGNORECASE)
+    asks_cvc = _ASKS_CVC_RE.search(asked)
     for word, number in ((_ANY, _NUMBER), (_CARD, _CARD_NUMBER)):
-        if re.fullmatch(number, text) and re.search(word, asked, re.IGNORECASE):
-            return not _DATE_OR_PRICE_RE.fullmatch(text)
-    return bool(scan_secrets(text)) or any(
-        not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text)
-    )
+        if re.fullmatch(number, alone) and (re.search(word, asked, re.IGNORECASE) or word is _CARD and asks_cvc):
+            return not _DATE_OR_PRICE_RE.fullmatch(alone)
+    return any(not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text))
 
 
 # --- one answer ---------------------------------------------------------------
@@ -239,7 +392,8 @@ class Answers:
     """What waits, the thread that sends it, and the list of the day with it.
 
     ``pages`` is the revision that the page shows. It is read while the desk has no
-    copy of the approved branch of its own, or has one that cannot be read.
+    copy of the approved branch of its own, or has one that cannot be read, and then
+    the list may be an old one.
     """
 
     def __init__(self, root: Path, pages: RevisionFolder | None, folder: Path | None = None) -> None:
@@ -265,10 +419,11 @@ class Answers:
         self._config = WikiConfig()
         self.problem: GitProblem | None = None
         self._failures, self._not_before = 0, 0.0
-        self._asked, self._downloaded, self._looks = True, 0.0, 0
+        self._asked, self._again, self._downloaded, self._looks = True, False, 0.0, 0
         self._closing, self._thread = False, threading.Thread(target=self._work, name="desk-answers", daemon=True)
         self._person: Any = pages
         self._pages, self._own = self._person, RevisionFolder(self.clone.path, self.clone.ref)
+        self._own.root = self.clone.path  # also when it is a link now, because the person will take it away
         with contextlib.suppress(GitProblem):
             self._own_pages()
 
@@ -321,18 +476,18 @@ class Answers:
     def _refresh(self) -> None:
         """Bring the pages to the last download. When they cannot be read, the page has the ones of the person.
 
-        The thread is told, and makes the copy again. Only the page is read in this way: what is sent never is.
+        The thread is told once, and makes the copy again. Without the network it cannot, and so the copy is tried
+        again at every reading. Only the page is read in this way: what is sent never is.
         """
         try:
+            self._own_pages()
+        except GitProblem:
+            if self._pages is self._own:
+                self._pages = self._person
+                with self._bell:
+                    self._asked = True
+                    self._bell.notify_all()
             self._pages.refresh()
-        except RevisionError:
-            if self._pages is self._person:
-                raise
-            self._pages = self._person
-            self._pages.refresh()
-            with self._bell:
-                self._asked = True
-                self._bell.notify_all()
 
     def _own_lines(self) -> frozenset[str]:
         with self._bell:
@@ -485,8 +640,9 @@ class Answers:
                     self._go_on(entries)
 
     def retry(self) -> None:
-        """Send now what waits."""
+        """Send now what waits, also after a try that is failing now."""
         with self._bell:
+            self._again = True
             self._go_on({key: replace(entry, queued=0.0) if entry.state in TO_SEND else entry for key, entry in self._entries.items()})
 
     def _go_on(self, entries: dict[str, Entry]) -> None:
@@ -500,7 +656,9 @@ class Answers:
         with self._reading:
             self._refresh()
             index = self._index()
-            commit = self._pages.short_commit()[0]
+            commit, state = self._pages.short_commit()[0], None
+            if self._pages is self._person:
+                state = "old" if self._looks or self.problem or self.clone.ready else "downloading"
         with self._bell:
             rows = [
                 {name: getattr(entry, name) for name in (
@@ -516,7 +674,8 @@ class Answers:
             problem = self.problem and {
                 "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
             }
-        return {"commit": commit, "waiting": sum(row["state"] in ("saved", "undoing") for row in rows), "problem": problem, "answers": rows}
+        waiting = sum(row["state"] in ("saved", "undoing") for row in rows)
+        return {"commit": commit, "list": state, "waiting": waiting, "problem": problem, "answers": rows}
 
     # -- the way to the approved branch ----------------------------------------
 
@@ -667,12 +826,14 @@ class Answers:
 
     def attempt(self, step: Callable[[], Any], sending: bool = True) -> None:
         """Send or download, and note what went wrong and when to try again."""
-        problem = _try(step)
-        if problem and problem.code in ("failed", "offline") and self.clone.mend():
-            problem = _try(step)
+        self._asked = self._again = False  # whoever asks from here on is about the next try, because this one may have failed already
+        problem, mended = _try(step), []
+        if problem and problem.code in ("failed", "offline"):
+            problem = _try(lambda: mended.append(self.clone.mend())) or (_try(step) if mended[0] else problem)
         with self._bell:
-            self._asked = False
-            if problem:
+            if problem and self._again:
+                self._asked = True  # the next try begins now, and only that one says what is wrong
+            elif problem:
                 self._failures = 1 if problem.code == "late" else self._failures + 1  # the remote answers, so it is asked soon
                 pause = min(LONGEST_PAUSE_SECONDS, 15 * 2 ** self._failures)
                 self._not_before = float("inf") if problem.code in STOPS else time.time() + pause

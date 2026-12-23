@@ -324,6 +324,12 @@ def test_a_title_with_a_loose_day_needs_a_word_that_makes_it_a_deadline(language
         ("pt", "Pagar até 18-03-2026 o aluguel", "18-03-2026"), ("pt", "Pagar até 20.03.2026 o aluguel", "20.03.2026"),
         ("pt", "Pagar até dia 18 o aluguel", "dia 18"), ("en", "Pay by the end of the month the rent", "end of the month"),
         ("pt", "Convidar até 10-12 pessoas até 18-03", "18-03"),
+        # A word that joins, a weekday or an hour after it goes on about the day.
+        ("en", "Pay by 03-18 at noon", "03-18"), ("en", "Pay by 03-18 Wednesday", "03-18"), ("es", "Pagar hasta el 18 a las 10:00", "el 18"),
+        ("es", "Vence el 20 la factura", "el 20"), ("pt", "Pagar até 18-03 às 10h", "18-03"), ("pt", "Pagar até 18-03 o aluguel", "18-03"),
+        # And so may a number that was written in words before it.
+        ("en", "Pay the two bills by 03-18", "03-18"), ("es", "Pagar las dos cuentas hasta el 18", "el 18"), ("pt", "Pagar as duas contas até 18-03", "18-03"),
+        ("en", "Save by 10-12 %", ""), ("es", "Ahorrar hasta 10-12 €", ""), ("pt", "Orçamento até 10-12 %", ""), ("pt", "Orçamento até 5-10 $", ""),
     ],
 )
 def test_a_number_that_counts_something_is_not_a_deadline(language: str, text: str, sign: str) -> None:

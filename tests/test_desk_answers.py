@@ -21,12 +21,13 @@ from typing import Any
 
 import pytest
 
-from wiki_core.revision_folder import RevisionFolder
+from test_today_history import use_older_git
+from wiki_core.revision_folder import RevisionError, RevisionFolder
 from wiki_core.today_answers import LEAVE_UNTIL, read_answer
 from wiki_core.today_history import lost_answers, only_answers
-from wiki_core.web import desk, desk_answers
+from wiki_core.web import desk, desk_answers, desk_clone
 from wiki_core.web.desk_answers import Answers, Entry, Refused, change_page, looks_secret
-from wiki_core.web.desk_clone import GitProblem
+from wiki_core.web.desk_clone import Clone, GitProblem, _reason
 
 pytest.importorskip("fcntl", reason="answers need macOS or Linux")
 
@@ -308,6 +309,17 @@ def test_another_answer_takes_the_place_of_the_one_that_was_not_sent(place: Plac
         assert [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())] == ["Keep", "Cancel"]
 
 
+def test_an_older_git_makes_the_copy_and_sends_it(place: Place, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use_older_git(tmp_path, monkeypatch)
+    clone = Clone(place.root, tmp_path / "wiki.git", "origin/main")
+    parent = clone.download()
+    page = place.page().encode()
+    commit = clone.commit(parent, {LIST: page.replace(b"\n# ", b"\n\n# ", 1)}, "change")
+    assert clone.push(commit) and clone.download() == commit == place.head()
+    assert clone.ready and clone.has(parent) and clone.went_on(parent) and not clone.mend()
+    assert only_answers(clone.path, f"{parent}..{commit}") == (0, 0, [LIST])
+
+
 def test_the_language_of_the_wiki(place: Place) -> None:
     place.push({"wiki.config.yaml": place.config("pt")})
     git(place.root, "fetch", "--quiet")
@@ -433,13 +445,16 @@ def test_without_the_network_the_answer_waits(place: Place) -> None:
 def test_the_first_start_without_the_network_reads_what_the_person_has(place: Place) -> None:
     away = place.remote.rename(place.base / "away.git")
     with place.desk() as answers:
-        assert answers.clone.ready is False
+        assert answers.clone.ready is False and answers.status()["list"] == "downloading"
+        answers.attempt(answers._download, sending=False)
+        assert answers.status()["list"] == "old" and answers.status()["problem"]["code"] == "offline"
         ask(answers)
+        assert answers.status()["list"] == "old" and answers.status()["problem"] is None  # nobody downloads it yet
         answers.attempt(answers.send)
         assert answers.status()["problem"]["code"] == "offline" and answers.read()["answered"] == ["paid-plan"]
         away.rename(place.remote)
         answers.attempt(answers.send)
-        assert answers.clone.ready and len(added(PAGE, place.page())) == 1
+        assert answers.clone.ready and len(added(PAGE, place.page())) == 1 and answers.status()["list"] is None
 
 
 @pytest.mark.parametrize(("status", "code"), [(401, "credential"), (403, "credential"), (404, "credential"), (502, "offline")])
@@ -940,6 +955,35 @@ def test_a_copy_that_cannot_be_read_is_made_again(place: Place, what: str, when:
         assert sorted(path.name for path in (place.base / "state").iterdir()) == ["answers.json", "lock", "wiki.git"]
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="the superuser opens any file")
+@pytest.mark.parametrize("what", ["origin/main", "origin/main^{tree}", "origin/main:memories/home", f"origin/main:{LIST}"])
+def test_a_file_of_the_copy_that_cannot_be_opened_is_not_a_wrong_password(place: Place, what: str) -> None:
+    with place.desk() as answers:
+        answers._download()
+        ask(answers)
+        copy = place.base / "state/wiki.git"
+        name = git(copy, "rev-parse", what)
+        (copy / "objects" / name[:2] / name[2:]).chmod(0)
+        page = PAGE.replace("Two samples", "Three samples")
+        place.push({LIST: page})
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert len(added(page, place.page())) == 1
+
+
+@pytest.mark.parametrize(("said", "code"), [
+    ("git@example.org: Permission denied (publickey).\nfatal: Could not read from remote repository.", "credential"),
+    ('Load key "/home/dana/.ssh/id": Permission denied\ngit@example.org: Permission denied (publickey).', "credential"),
+    ("remote: Permission denied\nfatal: unable to access the remote", "credential"),
+    ("remote: Permission to dana/wiki.git denied to lee.\nfatal: The requested URL returned error: 403", "credential"),
+    ("error: unable to open loose object 1a2b3c4d: Permission denied\nfatal: bad object 1a2b3c4d", "failed"),
+    ("error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/x/main.lock': Permission denied", "failed"),
+    ("ssh: Could not resolve hostname example.org\nfatal: Could not read from remote repository.", "offline"),
+])
+def test_who_was_not_let_in(said: str, code: str) -> None:
+    assert _reason(said).code == code
+
+
 def test_the_thread_makes_the_copy_again_and_goes_back_to_it(place: Place) -> None:
     with place.desk() as answers:
         answers._download()
@@ -973,6 +1017,29 @@ def test_a_copy_that_cannot_be_read_waits_for_the_network(place: Place) -> None:
         assert "Three samples" in place.page() and place.page().count("**Answered:**") == 2
 
 
+def test_the_copy_is_tried_again_at_every_reading(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the network nothing makes the copy again, and the one of the desk may only have failed once."""
+    def fails() -> None:
+        raise RevisionError("not now")
+
+    with place.desk() as answers:
+        ask(answers)
+        answers.send()
+        place.remote.rename(place.base / "away.git")
+        assert answers.status()["list"] is None
+        with monkeypatch.context() as once:
+            once.setattr(answers._own, "refresh", fails)
+            assert answers._asked is True
+            answers.attempt(answers._download, sending=False)
+            # The person did not download the answer, and so the list is an old one. The page says so.
+            assert answers.read()["answered"] == [] and answers.status()["list"] == "old"
+            assert answers._asked is True  # the thread is asked for another copy, once
+            answers._asked = False
+            assert answers.read()["answered"] == [] and answers._asked is False
+        assert answers.read()["answered"] == ["paid-plan"] and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert answers.status()["list"] is None
+
+
 def test_what_a_stopped_computer_left_half_written_does_not_hold_the_answer(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     def stopped(commit: str) -> bool:
         made.append(commit)
@@ -992,6 +1059,133 @@ def test_what_a_stopped_computer_left_half_written_does_not_hold_the_answer(plac
     assert len(added(PAGE, place.page())) == 1
 
 
+def test_a_copy_that_a_stopped_computer_left_half_made_is_removed(place: Place, tmp_path: Path) -> None:
+    state, others = place.base / "state", tmp_path / "others"
+    with place.desk() as answers:
+        ask(answers)
+        answers._download()
+    shutil.copytree(state / "wiki.git", state / "wiki-new.git")
+    with place.desk() as answers:
+        assert not (state / "wiki-new.git").exists() and answers.clone.ready
+        answers.send()
+    assert len(added(PAGE, place.page())) == 1
+    # What is not a folder of the desk stays as it is.
+    others.mkdir()
+    (others / "notes.md").write_text("mine", encoding="utf-8")
+    (state / "wiki-new.git").symlink_to(others)
+    with place.desk():
+        assert (state / "wiki-new.git").is_symlink() and (others / "notes.md").read_text(encoding="utf-8") == "mine"
+
+
+def whole_copies(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The name of each copy that is downloaded from the beginning."""
+    remote, made = Clone._remote, []
+
+    def noted(clone: Clone, *args: str, **options: Any) -> tuple[int, str, str]:
+        if options.get("seconds") == desk_clone.FIRST_SECONDS:
+            made.append(clone.path.name)
+        return remote(clone, *args, **options)
+
+    monkeypatch.setattr(Clone, "_remote", noted)
+    return made
+
+
+@pytest.mark.parametrize("started", ["running", "started again"])
+@pytest.mark.parametrize("name", ["wiki.git", "wiki-new.git"])
+def test_a_link_in_the_place_of_the_copy_is_told_and_nothing_goes_into_what_it_points_to(
+    place: Place, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, started: str
+) -> None:
+    state, others = place.base / "state", tmp_path / "others"
+    others.mkdir()
+    (others / "notes.md").write_text("mine", encoding="utf-8")
+    (others / "packed-refs.lock").write_text("mine", encoding="utf-8")
+    with contextlib.ExitStack() as stack:
+        answers = stack.enter_context(place.desk())
+        answers._download()
+        ask(answers)
+        if name == "wiki.git":
+            shutil.rmtree(state / name)
+        else:
+            spoil(place, f"origin/main:{LIST}")
+        (state / name).symlink_to(others)
+        before = seen(others)
+        if started == "started again":
+            stack.pop_all().close()
+            answers = stack.enter_context(place.desk())
+        copies = whole_copies(monkeypatch)
+        for _ in range(3):
+            answers.attempt(answers.send)
+        problem = answers.status()["problem"]
+        assert problem["code"] == "failed" and f"{name} is a link" in problem["message"] and copies == []
+        assert seen(others) == before and (state / name).is_symlink() and rows(answers) == {"paid-plan": ("saved", None)}
+        # Once the person takes the link away, the answer goes.
+        (state / name).unlink()
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert len(copies) == 1 and seen(others) == before
+
+
+@pytest.mark.parametrize("started", ["running", "started again"])
+@pytest.mark.parametrize("what", ["a file", "it cannot be moved"])
+def test_a_copy_that_cannot_be_replaced_is_told_and_not_downloaded_each_time(
+    place: Place, monkeypatch: pytest.MonkeyPatch, what: str, started: str
+) -> None:
+    copy, rename, held = place.base / "state/wiki.git", Path.rename, what != "a file"
+
+    def cannot(path: Path, target: Path) -> Path:
+        if held and path == copy:
+            raise PermissionError(1, "Operation not permitted", str(path))
+        return rename(path, target)
+
+    with contextlib.ExitStack() as stack:
+        answers = stack.enter_context(place.desk())
+        answers._download()
+        ask(answers)
+        if what == "a file":
+            shutil.rmtree(copy)
+            copy.write_text("mine", encoding="utf-8")
+        else:
+            spoil(place, f"origin/main:{LIST}")
+        monkeypatch.setattr(Path, "rename", cannot)
+        if started == "started again":
+            stack.pop_all().close()
+            answers = stack.enter_context(place.desk())
+        copies = whole_copies(monkeypatch)
+        for _ in range(4):
+            answers.attempt(answers.send)
+        problem = answers.status()["problem"]
+        assert problem["code"] == "failed" and str(copy) in problem["message"] and copies == []
+        assert rows(answers) == {"paid-plan": ("saved", None)}
+        held = False
+        if what == "a file":
+            assert copy.read_text(encoding="utf-8") == "mine"
+            copy.unlink()
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and len(copies) == 1 and len(added(PAGE, place.page())) == 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="the superuser opens any folder")
+@pytest.mark.parametrize("started", ["running", "started again"])
+@pytest.mark.parametrize("folder", ["", "objects", "refs"])
+def test_a_copy_that_lost_its_permissions_is_made_again_once(
+    place: Place, monkeypatch: pytest.MonkeyPatch, folder: str, started: str
+) -> None:
+    with contextlib.ExitStack() as stack:
+        answers = stack.enter_context(place.desk())
+        answers._download()
+        ask(answers)
+        (place.base / "state/wiki.git" / folder).chmod(0)
+        if started == "started again":
+            stack.pop_all().close()
+            answers = stack.enter_context(place.desk())
+        copies = whole_copies(monkeypatch)
+        for _ in range(3):
+            answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+        assert len(copies) == 1 and len(added(PAGE, place.page())) == 1
+        assert sorted(path.name for path in (place.base / "state").iterdir()) == ["answers.json", "lock", "wiki.git"]
+
+
 def test_a_problem_with_a_copy_that_can_be_read_does_not_download_it_again(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     with place.desk() as answers:
         ask(answers)
@@ -1000,6 +1194,39 @@ def test_a_problem_with_a_copy_that_can_be_read_does_not_download_it_again(place
         for step in (lambda: 1 / 0, lambda: place.remote.rename(place.base / "away.git"), answers.send):
             answers.attempt(step)
         assert answers.status()["problem"]["code"] == "offline" and answers.clone.path.stat().st_ino == copy
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("author", [
+    "A <a@example.org> 1700000000 +051800", "A <a@example.org 1700000000 +0000", "A <a@example.org> 01700000000 +0000", "<a@example.org> 1700000000 +0000",
+])
+def test_an_old_commit_that_git_does_not_like_is_not_a_broken_copy(
+    place: Place, monkeypatch: pytest.MonkeyPatch, author: str, known: bool
+) -> None:
+    """A history from many years and programs may have one, and to download it again brings it again."""
+    head = place.head()
+    old = f"tree {git(place.remote, 'rev-parse', 'main^{tree}')}\nparent {head}\nauthor {author}\ncommitter A <a@example.org> 1700000000 +0000\n\nold\n"
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin", "--literally"], cwd=place.remote, input=old.encode(),
+                          capture_output=True, check=True).stdout.decode().strip()
+    git(place.remote, "update-ref", "refs/heads/main", made)
+    place.push({"notes.md": "more\n"})
+    if not known:  # another version of Git may say it in another way
+        monkeypatch.setattr(desk_clone, "_FORM_RE", re.compile("(?!)"))
+    with place.desk() as answers:
+        ask(answers)
+        answers._download()
+        first, copies = answers.clone.path.stat().st_ino, []
+        with monkeypatch.context() as network:
+            network.setattr(answers.clone, "push", lambda commit: (_ for _ in ()).throw(GitProblem("offline", "nobody knows")))
+            for _ in range(4):
+                answers.attempt(answers.send)
+                copies.append(answers.clone.path.stat().st_ino)
+        assert answers.status()["problem"]["code"] == "offline" and rows(answers) == {"paid-plan": ("saved", None)}
+        assert len(set(copies)) == 1 and (copies[0] == first) is known
+        # What is broken after that is still made again.
+        spoil(place, f"origin/main:{LIST}")
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and len(added(PAGE, place.page())) == 1
 
 
 def test_answers_turned_off_in_the_approved_branch_stay_on_the_disk(place: Place) -> None:
@@ -1081,6 +1308,7 @@ def test_what_the_answer_asked_for_goes_with_it(place: Place) -> None:
 WORD = "gira" + "ssol77"
 NUMBER = "48" + "2913"
 CARD = "7" + "31"
+LONG = "4111 1111 " + "1111 1111"  # the number that every shop uses to try a payment
 SECRETS = [
     f"a senha é {WORD}", f"senha: {WORD}", f"A senha do wifi é {WORD}, tá?", f"senha do wifi {WORD}", f"Senha nova = {WORD}",
     "a senha é gira" + "ssol", f"o código é {NUMBER}", f"código {NUMBER}", f"código de acesso: {NUMBER}",
@@ -1105,6 +1333,61 @@ SECRETS = [
     f"cvv2 - {CARD}", f"código de segurança {CARD}", f"o código de segurança do cartão é {CARD}.", f"Cód. de segurança: {CARD}",
     f"el código de seguridad es {CARD}", f"the security code is {CARD}", f"{CARD} (código de segurança)",
     "senha: não sei, acho que gira" + "ssol", f"senha: não lembro se {WORD}",
+    # CVC is also a travel agency. It is the code beside its number, or in a sentence about a card.
+    f"CVC {CARD}", f"CVC: {CARD}, validade 12/28", f"CVC={CARD}", f"a CVC é {CARD}", f"o CVC é {CARD} e vence em 12/28", f"{CARD} é o CVC",
+    f"{CARD} (CVC)", f"Cartão final 4321, CVC {CARD}, validade 12/28", f"meu cartão tem CVC {CARD}4 e vence logo", f"a CVC do cartão: {CARD}",
+    f"el CVC es {CARD}, vence en diciembre", f"mi tarjeta tiene CVC {CARD} y vence pronto", f"the CVC is {CARD}, right?",
+    f"my card has CVC {CARD} and expires soon", f"CVC {CARD}, validade 12/28", f"cvc {CARD} vence 12/28", f"CVC {CARD} exp 12/28",
+    f"CVC - {CARD}", f"CVC – {CARD}", f"CVC -> {CARD}", f"CVC {CARD}, expires next year", f"CVC {CARD}. Validade 12/28",
+    f"CVC {CARD}, válida hasta 12/28", f"CVC {CARD} caduca en diciembre", f"CVC {CARD}, valid until 12/28", f"CVC {CARD}4 val 12/28",
+    f"CVC ({CARD}) 12/2028", f"CVC: é {CARD}, val. 12/28", f"a CVC {CARD}, validade 12/28", f"validade 12/28, CVC {CARD}, nome Dana",
+    f"Cartão final 4321. CVC {CARD}, nome Dana", f"CVC number is {CARD}", f"o CVC número {CARD}", f"CVC {CARD}, 12-28",
+    # Whose it is, when the sentence goes on after the number
+    *(f"{whose} CVC {CARD}{after}" for whose, after in (
+        ("meu", ", obrigado"), ("o", ", obrigado"), ("use o", " para pagar"), ("seu", " serve"), ("o", "4, obrigado"),
+        ("my", ", thanks"), ("your", " works"), ("el", " para pagar"), ("mi", ", gracias"), ("su", ", gracias"), ("usa tu", " aquí"),
+    )),
+    # When the card expires, in other ways to write a month and a year, and on another line
+    *(f"CVC {CARD}{after}" for after in (
+        " 1228", " 12 28", " 12.28", " 122028", " 12 2028", " 03.2029", "4 1228", "4 12 28", ", nome Dana, 12 28", ", nome Dana\n1228",
+        ", dezembro de 2028", ", dezembro de 28", ", dez/28", ", março 2029", ", marco de 2029", " diciembre de 2028", ", setiembre del 2028",
+        ", December 2028", " Dec 2028, Dana", ", nome Dana\nvalidade 12/28", ", nome Dana\ncartão final 4321",
+    )),
+    f"cartão final 4321\nCVC {CARD}, nome Dana", f"tarjeta final 4321\nCVC {CARD}, nombre Dana", f"my card ends in 4321\nCVC {CARD}, name Dana",
+    f"12 28, CVC {CARD}, nome Dana", f"dezembro de 2028, CVC {CARD}, nome Dana",
+    f"CVC_{CARD}", f"cvc_{CARD}, Dana", f"CVC ({CARD})", f"CVC({CARD}), obrigado", f"{CARD} cvc", f"{CARD} CVC.",
+    f"código de segurança do meu cartão novo {CARD}", f"código de segurança do Visa {CARD}", f"código de segurança do banco {CARD}", f"security code of the card {CARD}",
+    "o código de segurança do prédio é 45" + "21", f"o código de segurança do prédio: {CARD}",
+    # A short code that came, that lets somebody in or that says nothing else.
+    "cód. 45" + "21", "Cód.: 45" + "21.", "cód. de verificação 45" + "21", "Cód. de acesso 45" + "21 chegou", "Chegou o cód. 45" + "21 agora",
+    "cód. 45" + "21 veio por SMS", "o cód. do wifi é 45" + "21", "o código do pedido chegou, e o código do banco é 45" + "21",
+    f"código do pedido 4521 e a senha é {WORD}",
+    # After "cód." a number is a secret, unless the line says whose it is or that it was settled.
+    *(line.format("48" + "21") for line in (
+        "O cód. {} abre o portão da casa", "cód. {} do cofre", "digite o cód. {} para entrar no banco", "cód. {}3 do alarme",
+        "el cód. {} abre la puerta", "cód. {} do Google", "Cód. {} vale 5 minutos", "cód. {} da tranca", "cód. {} já abre o portão",
+        "cód. {} entregue ao porteiro", "cód. {} já foi trocado", "el cód. {} ya funciona", "cód. {} já foi pago e abre o portão",
+        "cód. {} do pedido chegou por SMS", "código da reserva: {}, para abrir a porta", "the booking code {} opens the door",
+        "código do cliente para entrar {}", "código de acesso do cliente {}", "o código do pedido é 4521 e o do cofre é {}",
+        "el código de la reserva {} abre la puerta", "códigos reserva {}9921",
+        "cód. {} resolvido: era o do portão", "o código do pedido chegou por SMS: {}13",
+        # The code of a booking, of a client or of an order, in a line that has a door
+        "código da reserva {} para a porta", "código da reserva {}, porta da frente", "código do cliente {} da porta", "wifi: código da reserva {}",
+        "booking code {} for the front door", "código de la reserva {} para la puerta", "código da reserva {}, portão da garagem",
+        "código do cliente {} na portaria", "código da reserva {}: cadeado", "o código da reserva é {}, na fechadura", "código da reserva {} para os portões",
+        "gate: booking code {}", "the code of the booking is {}, for the lock", "customer code {} on the keypad", "booking code {} for both doors",
+        "wi-fi, booking code {}", "garage: client code {}", "código de la reserva {} para el portón", "código de la reserva {}, garaje",
+        "código de cliente {} para la cerradura", "candado: código de la reserva {}", "código do pedido {} deixaram na porta",
+    )),
+    # The number of a card.
+    LONG, f"meu cartão é {LONG}", LONG.replace(" ", ""), f"tarjeta {LONG.replace(' ', '-')}, vence 12/28", f"card {LONG.replace(' ', '.')}",
+    "3782 822463 " + "10005",
+    *(f"meu cartão é {LONG.replace(' ', sign)}, vence 12/28" for sign in ("  ", "/", ",", "_", " - ", ", ", " / ", "|", "\t")),
+    *(sign.join(groups) for sign in ("", " ", "  ", "/", ",", "_") for groups in (
+        ("3782", "822463", "1000" + "5"), ("3056", "930902", "590" + "4"), ("3852", "000002", "323" + "7"), ("4222", "222", "222", "22" + "2"),
+        ("4222", "2222", "2222", "2"), ("5555", "5555", "5555", "444" + "4"), ("6799", "9901", "0000", "0000", "01" + "9"),
+    )),
+    f"{LONG} 1228 {CARD}", f"pedido {LONG}", f"cartão {LONG}, 2028, 1234", "código de barras do cartão 4222222222" + "222",
     "sk-" + "ant-api03-" + "a1B2" * 8, "AK" + "IA" + "ABCDEFGH23456789", "gh" + "p_" + "a1B2c3D4e5" * 4, f"code:\u200b {NUMBER}",
 ]
 
@@ -1120,6 +1403,21 @@ def test_a_number_alone_is_a_secret_only_when_a_code_was_asked_for() -> None:
     assert not looks_secret("Pedi outro", "Qual é o código que chegou?")
     assert looks_secret(CARD, "Qual é o código de segurança do cartão?") and looks_secret(CARD + "4", "What is the CVV?")
     assert not looks_secret(CARD, "Qual é o código da sala?") and not looks_secret("20/03", "Quando chega o código de segurança?")
+    assert looks_secret(CARD, "Qual é o CVC do cartão?") and looks_secret(CARD, "What is the CVC on the card?")
+    assert not looks_secret("1450", "Viagem com a CVC: quanto custou?") and not looks_secret("4521", "Qual é o cód. do pedido?")
+    assert not looks_secret("28013", "¿Cuál es el código postal?") and not looks_secret("90210", "What is the zip code?")
+    assert not looks_secret("48291", "Qual é o código do cliente?") and not looks_secret("QB12345", "¿Cuál es el código de la reserva?")
+
+
+@pytest.mark.parametrize("asked", ["What is the CVC?", "Qual é o CVC?", "¿Cuál es el CVC?", "Paid plan: CVC", "CVC (3 digits)?", "Qual é o valor do CVC?"])
+def test_a_number_alone_is_the_code_of_the_card_when_a_question_asked_for_it(asked: str) -> None:
+    assert all(looks_secret(text, asked) for text in ("12" + "3", CARD + "4", f"{CARD}.", f"é {CARD}", f"it's {CARD}"))
+    assert not looks_secret("not now", asked) and not looks_secret("20/03", asked)
+
+
+@pytest.mark.parametrize("asked", ["Pacote CVC: quanto custou?", "How much did the CVC trip cost?", "Falta pagar a CVC?", "¿Cuánto costó el viaje de CVC?"])
+def test_a_number_alone_is_a_price_when_the_question_is_about_the_agency(asked: str) -> None:
+    assert not looks_secret("1890", asked)
 
 
 def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place) -> None:
@@ -1147,6 +1445,33 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     "a chave: R$ 45,00", "chave nova R$ 1200", "a cópia da chave é R$ 45,00", "chave - R$ 1.250,00", "a key $ 1200", "chave: 45,00",
     "o código de segurança ainda não chegou", "o cvv não aparece no cartão", "o cód. do pedido ainda não chegou", "o cvv mudou 2 vezes",
     "a sala 731 tem código de segurança", "o código de segurança venceu 2026-03-18",
+    # A travel agency
+    "Pacote da CVC sai 1890", "a CVC respondeu, 450 por dia", "CVC 3200 reais", "fechei com a CVC por 1890", "O pacote da CVC é 1890 por pessoa",
+    "Pacote da CVC sai 1890 no cartão", "CVC 3200 reais no cartão", "CVC respondeu: 1890 à vista", "la CVC cuesta 1890 por persona",
+    "the CVC trip costs 1890 in total", "Pagar a CVC 1890, vence 12/03", "o boleto da CVC 1890 vence dia 12", "a CVC - 1890 por pessoa",
+    "CVC 3200 reais, vence 12/03", "CVC 3200, 10-15 dias de viagem", "a loja CVC número 731 fica no centro",
+    "Paguei a CVC 450 em dezembro de 2026", "CVC 1890, dezembro de 2026", "CVC 1890, viagem em dezembro de 2026", "CVC 450 em dezembro de 2026",
+    "CVC 450 por pessoa, dezembro de 2026", "CVC 450 para 10 de dezembro de 2026", "CVC 450, 10 dez 2026", "CVC 450, saída 10.12.2026",
+    "CVC 1890, Decolar 1230", "a CVC 450, a Decolar 1230", "Viagem em março de 2027, CVC 450 por pessoa", "CVC 3200 trip in December 2026",
+    "la CVC 450 por persona en diciembre de 2026", "Paguei no cartão.\nCVC 1890, hotel 450", "Paguei a CVC no cartão.\nO hotel saiu 450",
+    "CVC 450, hotel 300\nO boleto vence dia 12", "CVC 1890, hotel 450\nO boleto vence 10/12",
+    "opções: CVC (1890), Decolar (1750)", "CVC (450 por dia)", "a CVC (731) fica no centro", "paguei 450 CVC", "orçamento_CVC_2026.pdf",
+    # The code of an order, of a product, of a client, of a booking, of a flight or of a place
+    "O cód. do pedido é 4521", "O código do pedido é 452198", "Cód. 4521 já foi pago", "Cód. 4521 e cód. 4522 já foram pagos", "cód. barras 7891000",
+    "código de barras: 7891000100103", "cód. do produto 88120", "código postal 28013", "o código de rastreio é QB123456789BR",
+    "el cód. del pedido es 4521", "el código de barras 7891000", "el código de seguimiento es QB12345678", "the order code is 4521",
+    "the code of the order is 4521", "zip code 90210", "the bar code is 7891000",
+    "cód. 4521 do pedido", "cód. 88120 do produto", "código do cliente 48291", "o código da reserva é QB12345", "código do voo LA3456",
+    "cód. CEP 01310100", "el código de cliente 48291", "el código de la reserva es QB12345", "the customer code is 48291",
+    "the booking code is QB12345", "flight code LA3456", "Cód. 4521, 4522 e 4523 já foram pagos", "Cód. 4521 já paguei",
+    "el cód. 4521 ya fue pagado", "cód. 4521 cancelado", "Cód. 4521 já foi pago no banco, é importante",
+    "mandei o código do pedido 4521 por whats", "código do pedido 4521, entrar em contato com a loja",
+    "código de segurança do prédio 101", "código de seguridad del edificio 101", "security code of the building 101",
+    # Long numbers that are not the one of a card
+    "pedido 4111 1111 1111 1112", "3520 0114 2001 6600 0187 5500 1000 0000 4611 7876 5432", "protocolo 2026031200001234",
+    "+55 11 91234-5678", "whatsapp 5511912345678", "+49151123456" + "86", "4004-1234, 3003-4320", "(11) 3222-1111 / (11) 3222-2222",
+    "processo 0001234-56.2026.8.26.0100", "código de barras: 4006381333931", "EAN 4000000000" + "006", "CNPJ 11.222.333/0001-81",
+    "CNPJ 361234560001" + "97", "23793.38128 60007.827136 95000.063305 1 96610000005000", "2026, 2027, 2028 e 2029", "3000-3500, 4000-4500",
     "a senha está com o Lee, ligue às 9h10", "a chave do carro está na gaveta do quarto 12", "the key point is the price of 2026-03-18",
 ])
 def test_an_ordinary_sentence_is_not_a_secret(text: str) -> None:
@@ -1265,3 +1590,60 @@ def test_the_thread_sends_by_itself_and_goes_on_after_a_problem(place: Place, mo
         assert "Very old lamp" in titles()
     assert "ZeroDivisionError" in capfd.readouterr().err  # a defect of the program is not hidden
     assert not answers._thread.is_alive()
+
+
+def test_a_reading_at_the_end_of_a_try_that_failed_gets_another_try(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    away = place.remote.rename(place.base / "away.git")
+    monkeypatch.setattr(desk_answers, "READ_WAIT_SECONDS", 0)
+    with place.desk() as answers:
+        mend = answers.clone.mend
+
+        def slow() -> bool:
+            """The network is back, and the page is opened, while the desk still looks at its copy."""
+            monkeypatch.setattr(answers.clone, "mend", mend)
+            away.rename(place.remote)
+            answers._downloaded = 0
+            answers.read()
+            return mend()
+
+        monkeypatch.setattr(answers.clone, "mend", slow)
+        answers.start()
+        until(lambda: answers.status()["list"] is None)
+        assert answers.status()["problem"] is None
+
+
+@pytest.mark.parametrize("waits", [True, False])
+@pytest.mark.parametrize("back", [True, False])
+def test_to_try_again_while_a_try_fails_gets_another_try(place: Place, monkeypatch: pytest.MonkeyPatch, waits: bool, back: bool) -> None:
+    """Also when no answer waits. If the network is not back, the next try says so."""
+    monkeypatch.setattr(desk_answers, "QUIET_SECONDS", 0)
+    away = place.base / "away.git"
+    with place.desk() as answers:
+        answers.start()
+        until(lambda: answers.clone.ready and not answers._asked)
+        place.remote.rename(away)
+        mend, asked, looks = answers.clone.mend, threading.Event(), []
+
+        def slow() -> bool:
+            """The person tries again while the desk still looks at its copy."""
+            monkeypatch.setattr(answers.clone, "mend", mend)
+            if back:
+                away.rename(place.remote)
+            answers.retry()
+            looks.append(answers._looks)
+            asked.set()
+            return mend()
+
+        monkeypatch.setattr(answers.clone, "mend", slow)
+        if waits:
+            ask(answers)
+        else:
+            answers._downloaded = 0
+            answers.read()
+        assert asked.wait(20)
+        until(lambda: answers._looks > looks[0])
+        if back:
+            until(lambda: answers.status()["waiting"] == 0 and answers.status()["problem"] is None)
+            assert rows(answers) == ({"paid-plan": ("in_wiki", None)} if waits else {})
+        else:
+            until(lambda: answers.problem and answers.problem.code == "offline")

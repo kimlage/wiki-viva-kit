@@ -42,9 +42,10 @@ With `today.answers: true` in the approved branch the page also
   too. Until the hour of an appointment its title leads, because the question is
   often about how it went; after that hour the question leads.
 - **The queue**, with everything overdue or due today, and one square for each of
-  the others. An item due now that did not fit in the short list is announced.
-  So are an item that was put off and whose deadline has come, and a part of the
-  wiki that could not be read, because it may hide an item. The page says above
+  the others. An item due now that did not fit in the short list is announced. So
+  are an item that was put off and whose deadline has come, and a part of the wiki
+  that could not be read, because it may hide an item. One that was answered and
+  only waits for an agent is told without the color of an alarm. The page says above
   the queue how many are due. The phone adds the next hour of today, and so does a
   wider window when its item is not in the queue.
 - **All of them**, with a search and filters by date and by area.
@@ -100,10 +101,13 @@ are back. The service has a whole copy of the approved branch there, and reads t
 page from it. That copy, `wiki.git`, has nothing of its own. When it is gone, or any
 part of it cannot be read, the service downloads it again by itself, and the answers
 that wait go after that. Meanwhile the page shows what the last `git fetch` of this
-computer brought. The service writes each answer on top of the latest commit, checks
-that nothing but answers changes, and pushes one commit without force. An answer counts
-as recorded only after the branch is downloaded again with it. The folder, the
-branch and the index of whoever works in the wiki are never touched.
+computer brought, says that the list may be old, and tries the copy again at every
+reading. The first time, while the copy is on its way, it says that it is getting the
+newest list. A link or a file in the place of that copy is never written or removed: the
+service sends nothing, and says what to take away. The service writes each answer on top of the
+latest commit, checks that nothing but answers changes, and pushes one commit without
+force. An answer counts as recorded only after the branch is downloaded again with it.
+The folder, the branch and the index of whoever works in the wiki are never touched.
 
 - If the item changed or closed meanwhile, that answer does not go in, and the others do.
 - If the branch moved, the service starts again on top of it, up to five times.
@@ -112,8 +116,12 @@ branch and the index of whoever works in the wiki are never touched.
 - A push may go in after its connection was lost. Its answer is looked for in the
   branch before it is sent again or forgotten. To undo one of those waits until the
   branch has it or goes on without it, for ten minutes at most, and the page says so.
-- What looks like a password, a code or a key is refused before it reaches the disk.
-  An ordinary sentence with one of these words and a number may be refused too.
+- What looks like a password, a code, a key or the number of a card is refused before it
+  reaches the disk. The code of an order, a product, a client, a booking or a flight is not
+  one of them, unless the same line says that it opens something or has a door, a gate, a
+  lock or the wifi in it. In doubt the service refuses, because what goes into the history
+  does not come out: another ordinary sentence with one of these words and a number may be
+  refused, and can be written in another way.
 - An answer can be taken back until an agent handles it, with one more commit. When it
   is too late, the page says so. That commit takes the line out of the page, but the
   text stays in the history of the repository, so never write there what nobody may see.
@@ -210,7 +218,7 @@ The other three return what `GET /answers.json` does:
 
 ```json
 {"schema_version": "wiki_desk_answers.v1", "repo_id": "example", "read_only": null, "session": true,
- "commit": "1a2b3c4", "waiting": 1, "problem": null,
+ "commit": "1a2b3c4", "list": null, "waiting": 1, "problem": null,
  "answers": [{"key": "0b6f6b52-6f0e-4b43-9d0a-5a3f8a1c2d4e", "code": "paid-plan", "title": "Paid plan",
    "label": "Cancel", "day": null, "time": null, "text": "export the files first", "at": "2026-03-18T07:12",
    "state": "saved", "problem": null, "in_wiki_at": null, "undo": true}]}
@@ -227,6 +235,10 @@ The other three return what `GET /answers.json` does:
 - `waiting` counts what is still on its way. While it is not zero, ask again every
   few seconds. When `commit` is not the one in `content` of `/today.json`, the list
   has something new.
+- `list` is `null` when the list comes from the copy of the service. It is `downloading`
+  while the first copy is on its way, and `old` when the copy could not be downloaded or
+  read. The list is then the one of the last `git fetch`, and may be older than what this
+  page already showed.
 - `problem` is why the last try failed: `offline`, `busy`, `late`, `failed`,
   `credential`, `protected` or `off`, with a `message` in English. `late` is an answer that
   was undone and may still arrive. `stopped` says that it waits for the person to try

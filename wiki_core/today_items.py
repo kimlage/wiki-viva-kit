@@ -478,17 +478,20 @@ def _lines(body: str, first_line: int, unclosed: list[int] | None = None):
 
     Only a closed comment that opens a line counts: a stray ``<!--`` in a
     sentence must not hide the items after it, and one inside code is code. A
-    code block that opens at a bullet and never closes ends with the bullet, as
-    in Markdown: at the first line with less indentation than its text. Any other
-    that never closes hides the rest of the page; its line goes to ``unclosed``.
+    code block of a bullet that is not closed before the next one ends with its
+    bullet, as in Markdown: at the first line with less indentation than its text.
+    Any other that never closes hides the rest of the page; its line goes to
+    ``unclosed``.
     """
     lines = [line.rstrip("\r") for line in body.split("\n")]
     last_end = max((number for number, line in enumerate(lines, first_line) if "-->" in line), default=0)
     fence, opened, column, comment = "", first_line, 0, False
+    bullets, after_blank = [0], False  # the indentation of what is below each open bullet
     for number, line in enumerate(lines, first_line):
         if fence and line.strip() and _indent(line) < column:
             fence = ""
         if fence:
+            after_blank = True
             yield number, line, True
             if _closes(line, fence):
                 fence = ""
@@ -499,10 +502,16 @@ def _lines(body: str, first_line: int, unclosed: list[int] | None = None):
         if comment:
             _hidden, end, line = line.partition("-->")
             comment = not end
-        if match := _FENCE_RE.match(line):
+        match, bullet = _FENCE_RE.match(line), _BULLET_RE.match(line)
+        if line.strip() and (match or bullet or after_blank or _HEADING_RE.match(line)):
+            bullets = [below for below in bullets if below <= _indent(line)]
+        after_blank = not line.strip()
+        if bullet:
+            bullets.append(_indent(line) + 2)
+        if match:
             fence, opened = match.group(1), number
             marker = line[: match.start(1)]
-            column = len(marker.expandtabs(4)) if marker.strip() else 0
+            column = len(marker.expandtabs(4)) if marker.strip() else bullets[-1]
             # Code may be pasted out of its column, so a fence before the next bullet still closes the block.
             for later in lines[number - first_line + 1:]:
                 if _closes(later, fence):

@@ -189,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
         facts = {"schema_version": ANSWERS_SCHEMA, "repo_id": self.server.repo_id}
         if isinstance(answers, GitProblem):
             return {**facts, "read_only": {"code": answers.code, "message": str(answers)}, "session": False,
-                    "commit": None, "waiting": 0, "problem": None, "answers": []}
+                    "commit": None, "list": None, "waiting": 0, "problem": None, "answers": []}
         return {**facts, "read_only": None, "session": answers.sessions.valid(self.headers.get(SESSION_HEADER, "")), **answers.status()}
 
     def do_POST(self) -> None:

@@ -180,8 +180,10 @@ last seven days are listed as resolved.
 
 `Today` is the day in `updated_at` of the page, not the day of the run, so keep
 that field true. `This week` is its Friday, marked as approximate. An English
-page writes the month by name or in ISO, because `03/04` is ambiguous. Any other
-note in parentheses, such as `(Lisbon time)`, stays beside the date.
+page writes the month by name or in ISO, because `03/04` is ambiguous. The day is
+always in figures: one in words, as in `March eighteenth`, is only part of the
+title, and the check does not report it. Any other note in parentheses, such as
+`(Lisbon time)`, stays beside the date.
 
 A deadline without a year within 60 days of `updated_at`, before or after, is
 that day. Farther away, it may be long overdue or be next year's, so three things
@@ -292,8 +294,8 @@ more, as when a conflict is solved with the wrong side. A commit that ends with
 `Answer-Via: desk` is the owner undoing an answer, and is no error. Neither is an
 answer that left with its item, even if another item takes the code later. An item
 that took another code in that same commit, with the same title, did not leave, unless
-the table of closed items has the old code. When this copy of the repository does not
-have that history, the check says so and goes on.
+the table of closed items had the old code in that commit or has it now. When this copy
+of the repository does not have that history, the check says so and goes on.
 
 The rest is advice: an answer that no agent handled in two days, two dates that
 disagree, an action still active after its date, a second `Resolve` link or one

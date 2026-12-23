@@ -438,6 +438,35 @@ def test_a_code_block_of_a_bullet_ends_with_the_bullet(block: str) -> None:
         assert ([item.code for item in found.items], found.problems) == (["first", "pay", "read"], [])
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        # Lists pasted out of their column end the block, and then its fence opens another one.
+        "  - ```yaml\n- a\n- b\n  ```\n", "  - ```yaml\n  - a\n  - b\n  ```\n", "  - ```yaml\n- a\n- b\n    ```\n",
+        "  - **Why now:** see the file.\n    - ```yaml\n- a\n- b\n      ```\n",
+        # On a line of its own, closed, never closed, or below a bullet of the item.
+        "  ```sh\n  echo\n  ```\n", "  ```sh\n  echo\n", "\n  ~~~\n  echo\n\n", "  - Run it:\n    ```sh\n    echo\n",
+        "  - Run it:\n\n  ```sh\necho\n  ```\n",
+    ],
+)
+def test_a_code_block_never_takes_the_items_after_it(block: str) -> None:
+    closed = "  - ```sh\n    echo\n    ```\n"
+    for bullet in ("-", "1.", "- [ ]"):
+        first = f"{bullet} **First.** `first`, since 2026-03-10\n{block}"
+        for body in (f"{first}{PAY}{READ}", f"{first}{PAY}{block}{READ}", f"{first}{PAY}{closed}{READ}"):
+            found = read(body)
+            assert ([item.code for item in found.items], found.problems) == (["first", "pay", "read"], [])
+
+
+def test_an_example_that_is_not_below_a_bullet_is_only_code() -> None:
+    for example in (
+        f"  ```\n{PAY}  ```\n", f"Text.\n\n   ~~~\n{PAY}   ~~~\n", f"- a\n\nText.\n\n  ```\n{PAY}  ```\n",
+        f"- a\n## Now\n  ```\n{PAY}  ```\n", f"- a\n\n```\nx\n```\nText.\n  ```\n{PAY}  ```\n",
+    ):
+        found = read(f"{example}\n{READ}")
+        assert ([item.code for item in found.items], found.problems) == (["read"], [])
+
+
 UNREAD = {
     "en": {
         "Today – pay": ("Today", "pay"), "March 20: pay": ("March 20", "pay"), "Tonight · pay": ("Tonight", "pay"),

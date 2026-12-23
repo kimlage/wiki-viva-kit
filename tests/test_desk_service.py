@@ -74,7 +74,7 @@ def test_from_the_code_to_the_wiki(place: Place) -> None:
         port = server.server_port
         assert send(port, "/answers.json").body == {
             "schema_version": "wiki_desk_answers.v1", "repo_id": "example", "read_only": None, "session": False,
-            "commit": answers.status()["commit"], "waiting": 0, "problem": None, "answers": [],
+            "commit": answers.status()["commit"], "list": "downloading", "waiting": 0, "problem": None, "answers": [],
         }
         code = answers.sessions.new_code()
         entered = send(port, "/session", {"code": code})
@@ -92,7 +92,7 @@ def test_from_the_code_to_the_wiki(place: Place) -> None:
         assert send(port, "/answers/retry", {}, **session).status == 200
         answers.send()
         sent = send(port, "/answers.json", **session).body
-        assert (sent["waiting"], sent["answers"][0]["state"]) == (0, "in_wiki")
+        assert (sent["list"], sent["waiting"], sent["answers"][0]["state"]) == (None, 0, "in_wiki")
         assert sent["commit"] == git(place.remote, "rev-parse", "--short", "main")
         gone = send(port, "/answers/undo", {"key": key}, **session)
         assert gone.status == 200 and gone.body["answers"][0]["state"] == "undoing"
@@ -217,7 +217,7 @@ def test_on_without_a_remote_the_page_only_reads_and_says_why(place: Place) -> N
     with serving(reason) as server:
         found = send(server.server_port, "/answers.json")
         assert found.body["read_only"] == {"code": "no_remote", "message": "the repository has no remote called origin"}
-        assert set(found.body) == {"schema_version", "repo_id", "read_only", "session", "commit", "waiting", "problem", "answers"}
+        assert set(found.body) == {"schema_version", "repo_id", "read_only", "session", "commit", "list", "waiting", "problem", "answers"}
         for path in ("/session", "/answers"):
             reply = send(server.server_port, path, ANSWER)
             assert (reply.status, reply.body["error"]["code"]) == (409, "read_only")

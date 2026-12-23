@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 
 from test_today import Wiki, line, run
 from test_today_answers import HANDLED, said
+from wiki_core import git_env
 from wiki_core.today_history import ANSWER_TRAILER, only_answers
 
 VIOLIN, HOSE = line("Violin", "violin"), line("Hose", "hose")
@@ -42,7 +44,30 @@ def wiki(tmp_path: Path) -> Repository:
     return made
 
 
+def use_older_git(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Git learned ``--no-lazy-fetch`` in 2.45, and an older one stops at an option that it does not know."""
+    older = folder / "older/git"
+    older.parent.mkdir()
+    refuses = 'for each in "$@"; do [ "$each" = "--no-lazy-fetch" ] && exit 129; done'
+    older.write_text(f'#!/bin/sh\n{refuses}\nexec "{shutil.which("git")}" "$@"\n', encoding="utf-8")
+    older.chmod(0o755)
+    monkeypatch.setattr(git_env, "resolved_git_executable", lambda: str(older))
+
+
 # --- a range that only has answers --------------------------------------------
+
+
+def test_an_older_git_finds_the_same(wiki: Repository, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    use_older_git(wiki.root / ".git", monkeypatch)
+    wiki.answers(VIOLIN, YES, HOSE)
+    assert only_answers(wiki.root, "HEAD~1..HEAD") == (1, 0, []) and check(wiki, capsys) == (0, [])
+    wiki.answers(VIOLIN, HOSE)
+    code, [lost] = check(wiki, capsys)
+    assert code == 1 and "is gone, and nobody undid it: Violin" in lost
+    # It cannot promise that it downloads nothing, and says so instead of reading.
+    wiki.git("config", "remote.origin.promisor", "true")
+    code, out, _err = run(wiki, capsys, "--check")
+    assert code == 0 and "the history of this list could not be read" in out
 
 
 def test_a_range_with_answers_and_nothing_else(wiki: Repository, capsys: pytest.CaptureFixture[str]) -> None:
@@ -202,6 +227,26 @@ def test_a_new_item_does_not_owe_the_answer_of_another(wiki: Repository, capsys:
     wiki.answers(VIOLIN, YES, HOSE)
     wiki.answers(*after)
     assert check(wiki, capsys) == (0, [])
+
+
+@pytest.mark.parametrize("page", ["home/requests.md", "studio/requests.md"])
+def test_the_row_of_a_closed_item_may_come_later(tmp_path: Path, capsys: pytest.CaptureFixture[str], page: str) -> None:
+    wiki = Repository(tmp_path, lists=["memories/home/requests.md", "memories/studio/requests.md"])
+    wiki.git("init", "--quiet", "--initial-branch=main")
+    wiki.requests(HOSE, path="studio/requests.md")
+    wiki.answers(VIOLIN, YES)
+    wiki.answers(line("Violin", "violin-april"))
+    assert check(wiki, capsys)[0] == 1
+    if page.startswith("studio"):
+        wiki.requests(HOSE, *CLOSED, path=page)
+        wiki.commit()
+    else:
+        wiki.answers(line("Violin", "violin-april"), *CLOSED)
+    assert check(wiki, capsys) == (0, []) == check(wiki, capsys, "--ref", "main")
+    # What is said about the next one, and then lost, is still looked for.
+    wiki.answers(line("Violin", "violin-april"), NO, *CLOSED)
+    wiki.answers(line("Violin", "violin-april"), *CLOSED)
+    assert check(wiki, capsys)[0] == 1
 
 
 def test_an_item_with_the_same_title_that_was_already_there_does_not_owe_it(
