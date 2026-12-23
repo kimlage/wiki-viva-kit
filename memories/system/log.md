@@ -14,6 +14,12 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-23] Describe the new checks of the audit
+
+The [gates and auditing](wiki/gates-and-audit.md) page tells of the checks of the
+page headers and of the repeated text, and that the check of relations reads every
+page of the memory. This change does not renew source dates.
+
 ## [2026-12-22] Index the desk
 
 The [command reference](wiki/command-reference.md) lists the local, read-only page

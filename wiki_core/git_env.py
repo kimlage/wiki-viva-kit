@@ -104,6 +104,11 @@ def _is_partial_clone(command: Sequence[str]) -> bool:
     return False
 
 
+def is_partial_clone(root: Path | str) -> bool:
+    """Whether an ordinary Git command could download an object of this repository."""
+    return _is_partial_clone([local_git_executable(), '-C', str(root)])
+
+
 def local_git_command(root: Path | str) -> list[str]:
     """Start a Git command on a local repository without letting it download.
 
@@ -147,7 +152,7 @@ def local_git_tree(root: Path, *args: str, input_bytes: bytes | None = None) -> 
     except ProcessSafetyError as exc:
         raise GitSafetyError('git tree enumeration unavailable or exceeded limit') from exc
     if result.returncode:
-        raise GitSafetyError('git tree enumeration unavailable')
+        raise GitSafetyError(f'git tree enumeration unavailable (Git ended with status {result.returncode})')
     return result.output
 
 

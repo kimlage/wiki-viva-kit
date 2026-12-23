@@ -2432,6 +2432,7 @@ def test_source_transition_audit_uses_base_identity_and_rejects_reset(
 # main(), now the source of truth for the registry invariant. Reordering or
 # dropping any entry would change gate behavior, so the test pins it exactly.
 EXPECTED_CHECK_ORDER = [
+    "page_headers",
     "frontmatter",
     "action_state_transitions",
     "source_lifecycle_transitions",
@@ -2467,11 +2468,12 @@ EXPECTED_CHECK_ORDER = [
     "source_recipes",
     "impact_closure",
     "log_changed",
+    "repeated_text",
 ]
 
 
 def test_registry_matches_canonical_order(audit):
-    # The registry must contain exactly the historical checks, in the same order.
+    # The registry must contain exactly these checks, in this order.
     assert audit.CHECK_NAMES == tuple(EXPECTED_CHECK_ORDER)
     assert [name for name, _ in audit.CHECKS] == EXPECTED_CHECK_ORDER
     # No duplicate names.
@@ -2600,7 +2602,7 @@ def test_only_default_run_uses_full_registry(audit):
     # source -- the loop iterates `selected` which defaults to CHECKS.
     source = WIKI_AUDIT_PATH.read_text(encoding="utf-8")
     assert "selected = CHECKS" in source
-    assert "for _name, run in selected:" in source
+    assert "in enumerate(selected):" in source
 
 
 def test_text_at_audit_base_preserves_trailing_newline(tmp_path, monkeypatch, audit):

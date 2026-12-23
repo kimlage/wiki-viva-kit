@@ -144,6 +144,13 @@ def test_a_partial_clone_downloads_nothing_with_any_git(source, older_git, monke
     assert missing_objects(partial) == missing
 
 
+NOT_RUN = (
+    "ERROR: the next checks did not run: they could download the objects that this partial clone does not have; "
+    "use a complete clone\n"
+    "wiki_audit: audit coverage unavailable; checks not completed: "
+    "action_state_transitions, source_lifecycle_transitions, freshness_budget\n")
+
+
 def run_audit(root: Path, monkeypatch, capsys) -> tuple[int, str]:
     monkeypatch.setattr(audit, "ROOT", root)
     monkeypatch.setattr(sys, "argv", ["wiki_audit.py", "--check", "--only",
@@ -160,10 +167,21 @@ def test_the_audit_of_a_complete_clone_does_not_depend_on_the_git_version(source
 
 
 def test_the_audit_says_why_an_older_git_cannot_read_a_partial_clone(source, older_git, monkeypatch, capsys):
+    """Later checks read with plain Git, which would download what was refused."""
     partial = clone(source, "partial", "--filter=blob:none")
     missing = missing_objects(partial)
     assert run_audit(partial, monkeypatch, capsys) == (1, (
-        "ERROR: this Git is older than 2.45 and could download objects missing from this partial clone; "
-        "use a complete clone or a newer Git\n"
-        "wiki_audit: audit coverage unavailable; checks not completed\n"))
+        "ERROR: check action_state_transitions stopped: git rev-parse could not read the audit base: "
+        "this Git is older than 2.45 and could download objects missing from this partial clone; "
+        "use a complete clone or a newer Git\n" + NOT_RUN))
     assert missing_objects(partial) == missing
+
+
+def test_the_audit_of_a_git_that_does_not_work_still_ends_with_a_report(source, tmp_path, monkeypatch, capsys):
+    path = wrapper(tmp_path / "broken", "exit 1")
+    monkeypatch.setattr(git_env, "local_git_executable", lambda: path)
+    code, output = run_audit(source, monkeypatch, capsys)
+    assert code == 1
+    assert output.startswith("ERROR: check action_state_transitions stopped: git rev-parse could not read "
+                             "the audit base: local Git is unavailable\n")
+    assert "wiki_audit: audit coverage unavailable; checks not completed: action_state_transitions" in output

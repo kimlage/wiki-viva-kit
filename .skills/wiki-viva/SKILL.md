@@ -1,6 +1,6 @@
 ---
 name: wiki-viva
-description: Set up and operate a Markdown/Git living operational wiki: configure the repo, ingest sources, run delegated deep reading, consolidate memory, compile the cockpit, sync kit updates and ship through privacy-aware PR gates.
+description: "Set up and operate a Markdown/Git living operational wiki: configure the repo, ingest sources, run delegated deep reading, consolidate memory, compile the cockpit, sync kit updates and ship through privacy-aware PR gates."
 ---
 
 # Wiki Viva — setup and operation

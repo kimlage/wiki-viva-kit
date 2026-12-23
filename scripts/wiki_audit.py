@@ -18,6 +18,7 @@ import re
 import stat
 import subprocess
 import sys
+import traceback
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -43,15 +44,17 @@ from wiki_core.action_adoption import (
 from wiki_core.action_queue import pointer_errors
 from wiki_core.action_state import resolve_action_state
 from wiki_core.action_transition import action_transition_diagnostics
-from wiki_core.detectors import detector_scan_cache, scan_file
+from wiki_core.detectors import contains_secret_structure, detector_scan_cache, scan_file
 from wiki_core.experience_packs import PackError
 from wiki_core.freshness import is_stale, is_stale_exempt
-from wiki_core.frontmatter import frontmatter_parsing_cache, parse_frontmatter_flat_with_errors
+from wiki_core.frontmatter import frontmatter_parsing_cache, frontmatter_problem, parse_frontmatter_flat_with_errors
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
 from wiki_core.graph.page_graph import is_context_instruction
-from wiki_core.information_relations import body_link_cache
+from wiki_core.git_env import is_partial_clone
+from wiki_core.git_safety import GitSafetyError
+from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
     load_page_type_registry,
@@ -59,6 +62,7 @@ from wiki_core.page_types import (
     validate_shape,
 )
 from wiki_core.paths import WikiPaths
+from wiki_core.process_safety import ProcessSafetyError
 from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
     source_lifecycle_transition_diagnostics,
@@ -66,24 +70,74 @@ from wiki_core.source_lifecycle import (
 
 
 class AuditPathBoundaryError(ValueError):
-    """An audit selection crosses a repository or symlink boundary."""
+    """What a check selected cannot be read inside this repository, and why."""
 
 
-class AuditPartialCloneError(AuditPathBoundaryError):
-    """The base cannot be read without letting the local Git download objects."""
+def _shown_path(path: Path) -> str:
+    """A selected path as the reader of the report knows it."""
+    path = Path(path)
+    if path.name == '_audit_selection_':
+        path = path.parent  # Stands for whatever a folder contains.
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _guard_audit_path(path: Path) -> Path:
     path = Path(path)
+    from wiki_core.traversal import is_protected_artifact
+    if is_protected_artifact(path):
+        raise AuditPathBoundaryError('a protected artifact is read only through its bound command')
     try:
-        from wiki_core.traversal import is_protected_artifact
-        if is_protected_artifact(path):
-            raise AuditPathBoundaryError('protected artifact requires bound dispatch')
-        if is_in_nested_git(path, wiki_root=ROOT):
-            raise AuditPathBoundaryError('audit selection crosses a repository or symlink boundary')
+        crossed = is_in_nested_git(path, wiki_root=ROOT)
     except ValueError as exc:
-        raise AuditPathBoundaryError('audit selection unavailable or outside the wiki') from exc
+        raise AuditPathBoundaryError(f'{_shown_path(path)}: not a path inside this wiki') from exc
+    if crossed:
+        raise AuditPathBoundaryError(f'{_shown_path(path)}: a symlink or another repository is in the way')
     return path
+
+
+def _causes(exc: BaseException) -> Iterator[BaseException]:
+    cause: BaseException | None = exc
+    while cause is not None:
+        yield cause
+        cause = cause.__cause__
+
+
+def _refused_download(exc: BaseException) -> bool:
+    """Whether Git did not read something that an ordinary command could download."""
+    if not any(isinstance(cause, GitSafetyError) for cause in _causes(exc)):
+        return False
+    try:
+        return is_partial_clone(ROOT)
+    except (OSError, GitSafetyError):
+        return False  # A Git that does not work downloads nothing either.
+
+
+def _failure_reason(exc: BaseException) -> str:
+    """Why a check stopped, in the words of the kit and never in those of a page.
+
+    A library may quote in its message the text it was reading, so an error that
+    the kit did not write contributes only what kind of error it is.
+    """
+    reasons = []
+    for cause in _causes(exc):
+        if isinstance(cause, (AuditPathBoundaryError, GitSafetyError, ProcessSafetyError)):
+            reasons.append(str(cause))
+        elif isinstance(cause, subprocess.CalledProcessError):
+            reasons.append(f'Git ended with status {cause.returncode}')
+        elif isinstance(cause, subprocess.TimeoutExpired):
+            reasons.append('Git did not answer in time')
+        elif isinstance(cause, UnicodeError):
+            reasons.append('the text is not valid UTF-8')
+        elif isinstance(cause, OSError):
+            reasons.append(cause.strerror or type(cause).__name__)
+        elif any(Path(frame.filename).parent.name == 'yaml' for frame in traceback.extract_tb(cause.__traceback__)):
+            reasons.append('a page header has a value that does not fit its type')
+        elif cause is exc:
+            reasons.append(f'unexpected {type(cause).__name__}, detailed on the error stream')
+    return ': '.join(dict.fromkeys(reasons))
 
 
 def _audit_read_text(path: Path, *args, **kwargs) -> str:
@@ -378,9 +432,9 @@ def _audit_base_ref() -> str | None:
     return None
 
 
-# What changed pages were at the audit base, read together. ``None`` is a page
-# that the base does not have; a path that is not here is asked by itself.
-_base_page_bodies: ContextVar[Mapping[str, bytes | None]] = ContextVar(
+# What changed pages were at the audit base, or at another commit, read together.
+# ``None`` is a page that it does not have; what is not here is asked by itself.
+_base_page_bodies: ContextVar[Mapping[tuple[str, str], bytes | None]] = ContextVar(
     'wiki_audit_base_page_bodies', default=MappingProxyType({}))
 
 
@@ -391,7 +445,7 @@ def _is_plain_git_name(rel: str) -> bool:
 
 
 @contextmanager
-def _audit_base_batch(paths: Iterable[str]) -> Iterator[None]:
+def _audit_base_batch(paths: Iterable[str], base: str | None = None) -> Iterator[None]:
     """Prepare ``_text_at_audit_base`` for the changed pages with few processes.
 
     Each answer equals the one of the single commands. They still run for a name
@@ -404,16 +458,17 @@ def _audit_base_batch(paths: Iterable[str]) -> Iterator[None]:
         return subprocess.run(["git", *args], cwd=ROOT, input=input_bytes, check=True,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
-    base = _audit_base_ref()
+    base = base or _audit_base_ref()
     selected = [rel for rel in paths if _is_plain_git_name(rel)]
-    bodies: dict[str, bytes | None] = {}
+    bodies: dict[tuple[str, str], bytes | None] = {}
     if base and selected:
         try:
             if not read(["rev-parse", "--show-prefix"], None).strip():
                 blobs = git_tree_blobs(read(["ls-tree", "-r", "-z", base], None))
                 present = [rel for rel in selected if rel in blobs]
                 contents = list(read_git_blobs(read, [blobs[rel] for rel in present]))
-                bodies = {**dict.fromkeys(selected), **dict(zip(present, contents))}
+                texts = {**dict.fromkeys(selected), **dict(zip(present, contents))}
+                bodies = {(base, rel): text for rel, text in texts.items()}
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
     token = _base_page_bodies.set(bodies)
@@ -424,15 +479,16 @@ def _audit_base_batch(paths: Iterable[str]) -> Iterator[None]:
 
 
 @functools.lru_cache(maxsize=None)
-def _text_at_audit_base(rel: str) -> str | None:
-    base = _audit_base_ref()
+def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
+    base = base or _audit_base_ref()
     if not base:
         return None
     prepared = _base_page_bodies.get()
-    if rel in prepared:
-        raw = prepared[rel]
+    if (base, rel) in prepared:
+        raw = prepared[base, rel]
         return None if raw is None else raw.decode("utf-8")
-    if rel not in run_git(["ls-tree", "-r", "--name-only", base, "--", rel]).splitlines():
+    # Without -z, Git would quote a name with an accent and the page would look new.
+    if rel not in run_git(["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
         return None
     try:
         return subprocess.check_output(
@@ -446,25 +502,23 @@ def _text_at_audit_base(rel: str) -> str | None:
 
 def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:
     """Run bounded local Git for historical inventory and blob reads."""
-    from wiki_core.git_env import PartialCloneError, local_git_tree
+    from wiki_core.git_env import local_git_tree
     try:
         return local_git_tree(ROOT, '-c', 'core.fsmonitor=false',
                               '-c', 'core.untrackedCache=false',
                               '-c', 'core.hooksPath=/dev/null',
                               '-c', 'core.useReplaceRefs=false', *args, input_bytes=input_bytes)
-    except PartialCloneError as exc:
-        raise AuditPartialCloneError(str(exc)) from exc
     except (OSError, ValueError) as exc:
-        raise AuditPathBoundaryError('historical audit selection unavailable') from exc
+        raise AuditPathBoundaryError(f'git {args[0]} could not read the audit base') from exc
 
 
 def _history_base_sha(base: str) -> str:
     try:
         sha = _history_git_tree('rev-parse', '--verify', f'{base}^{{commit}}').decode('ascii').strip()
     except UnicodeError as exc:
-        raise AuditPathBoundaryError('historical audit revision unavailable') from exc
+        raise AuditPathBoundaryError(f'the audit base {base} is not a commit') from exc
     if not re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})', sha):
-        raise AuditPathBoundaryError('historical audit revision unavailable')
+        raise AuditPathBoundaryError(f'the audit base {base} is not a commit')
     return sha
 
 
@@ -477,17 +531,18 @@ def _historical_markdown_paths(base_sha: str, canonical_prefix: str) -> list[str
     """
     raw = _history_git_tree('ls-tree', '-r', '-z', '--name-only', base_sha)
     if raw and not raw.endswith(b'\0'):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+        raise AuditPathBoundaryError('Git listed only part of the audit base')
     try:
         paths = [item.decode('utf-8') for item in raw.split(b'\0') if item]
     except UnicodeError as exc:
-        raise AuditPathBoundaryError('historical audit selection unavailable') from exc
+        raise AuditPathBoundaryError('the audit base has a file name that cannot be read') from exc
     if len(paths) != len(set(paths)):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+        raise AuditPathBoundaryError('Git listed a file of the audit base twice')
     selected = sorted(rel for rel in paths if rel.endswith('.md') and rel.startswith(canonical_prefix))
     # A literal backslash can be reinterpreted as a separator on Windows.
-    if any('\\' in rel for rel in selected):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+    for rel in selected:
+        if '\\' in rel:
+            raise AuditPathBoundaryError(f'{rel}: the file name has a backslash in the audit base')
     return selected
 
 
@@ -497,7 +552,8 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
     if not paths:
         return set()
     if len(paths) != len(set(paths)) or any('\\' in rel for rel in paths):
-        raise AuditPathBoundaryError('historical audit selection unavailable')
+        raise AuditPathBoundaryError('the audit base cannot be searched by these file names')
+    unexpected = 'git grep answered something else about the audit base'
     matches: set[str] = set()
     batch: list[str] = []
     size = 0
@@ -514,24 +570,26 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
                     *(':(literal)' + item for item in batch)]
             result = subprocess.run(argv, capture_output=True, env=local_git_environment(), timeout=30)
         except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
-            raise AuditPathBoundaryError('historical audit search unavailable') from exc
-        if (result.returncode not in (0, 1) or (result.returncode == 1 and result.stdout)
-                or (result.returncode == 0 and not result.stdout)
+            raise AuditPathBoundaryError('git grep could not search the audit base') from exc
+        if result.returncode not in (0, 1):
+            raise AuditPathBoundaryError('git grep could not search the audit base: '
+                                         f'Git ended with status {result.returncode}')
+        if ((result.returncode == 1 and result.stdout) or (result.returncode == 0 and not result.stdout)
                 or (result.stdout and not result.stdout.endswith(b'\0')) or len(result.stdout) > 1_000_000):
-            raise AuditPathBoundaryError('historical audit search unavailable')
+            raise AuditPathBoundaryError(unexpected)
         prefix = (base_sha + ':').encode('ascii')
         allowed = set(batch)
         for entry in result.stdout.split(b'\0'):
             if not entry:
                 continue
             if not entry.startswith(prefix):
-                raise AuditPathBoundaryError('historical audit search unavailable')
+                raise AuditPathBoundaryError(unexpected)
             try:
                 rel = entry[len(prefix):].decode('utf-8')
             except UnicodeError as exc:
-                raise AuditPathBoundaryError('historical audit search unavailable') from exc
+                raise AuditPathBoundaryError(unexpected) from exc
             if rel not in allowed or rel in matches:
-                raise AuditPathBoundaryError('historical audit search unavailable')
+                raise AuditPathBoundaryError(unexpected)
             matches.add(rel)
         batch.clear()
         size = 0
@@ -539,7 +597,7 @@ def _grep_selected_history(base_sha: str, pattern: str, paths: list[str]) -> set
     for rel in paths:
         encoded_size = len(rel.encode('utf-8')) + len(':(literal)')
         if encoded_size > 6000:
-            raise AuditPathBoundaryError('historical audit selection unavailable')
+            raise AuditPathBoundaryError(f'{rel}: the file name is too long to search in the audit base')
         if len(batch) >= 32 or size + encoded_size > 6000:
             flush()
         batch.append(rel)
@@ -584,12 +642,12 @@ def _history_batch(base_sha: str, paths: Iterable[str]) -> Iterator[None]:
 
 def _history_text(base_sha: str, rel: str) -> str:
     raw = _history_bodies.get().get((base_sha, rel))
-    if raw is None:
-        raw = _history_git_tree('show', f'{base_sha}:{rel}')
     try:
+        if raw is None:
+            raw = _history_git_tree('show', f'{base_sha}:{rel}')
         return raw.decode('utf-8')
-    except UnicodeError as exc:
-        raise AuditPathBoundaryError('historical audit body unavailable') from exc
+    except (AuditPathBoundaryError, UnicodeError) as exc:
+        raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from exc
 
 
 def _action_candidate_texts_by_path_at_ref(base: str) -> dict[str, str]:
@@ -629,7 +687,7 @@ def _action_candidate_texts_by_path_at_ref(base: str) -> dict[str, str]:
             ):
                 candidates[rel] = text
     if _history_base_sha(base) != base_sha:
-        raise AuditPathBoundaryError('historical audit revision changed')
+        raise AuditPathBoundaryError(f'the audit base {base} moved during the audit; run it again')
     return dict(sorted(candidates.items()))
 
 
@@ -716,7 +774,7 @@ def _base_source_texts_by_page_id() -> dict[str, tuple[tuple[str, str], ...]]:
             if page_id:
                 grouped.setdefault(page_id, []).append((rel, text))
     if _history_base_sha(base) != base_sha:
-        raise AuditPathBoundaryError('historical audit revision changed')
+        raise AuditPathBoundaryError(f'the audit base {base} moved during the audit; run it again')
     return {
         page_id: tuple(sorted(candidates))
         for page_id, candidates in grouped.items()
@@ -1080,7 +1138,7 @@ def audit_nested_repository_boundary(errors: list[str]) -> None:
     try:
         inventory = _audit_git_inventory()
     except AuditPathBoundaryError as exc:
-        errors.append(str(exc))
+        errors.append(_failure_reason(exc))
         return
     for rel in inventory:
         try:
@@ -1160,7 +1218,7 @@ def audit_selected_path_boundaries(errors: list[str], config: WikiConfig, select
         try:
             _guard_audit_path(location)
         except AuditPathBoundaryError:
-            errors.append('selected audit path crosses a repository or symlink boundary')
+            errors.append(f'{_shown_path(location)}: selected audit path crosses a repository or symlink boundary')
 
 
 def markdown_files() -> list[str]:
@@ -1326,9 +1384,59 @@ def page_catalog(errors: list[str], config: WikiConfig) -> dict[str, tuple[str, 
         if not isinstance(page_id, str) or not page_id:
             continue
         if page_id in catalog:
-            errors.append(f"{rel}: duplicate page_id `{page_id}` also in {catalog[page_id][0]}")
+            duplicate = f"{rel}: duplicate page_id `{page_id}` also in {catalog[page_id][0]}"
+            if duplicate not in errors:  # The impact graph may have named it already.
+                errors.append(duplicate)
         catalog[page_id] = (rel, values)
     return catalog
+
+
+HEADER_START_RE = re.compile(r"\A---\n[A-Za-z_][\w-]*[ \t]*:")
+UPDATED_AT_LINE_RE = re.compile(r"^updated_at[ \t]*:", re.MULTILINE)
+
+
+def _calendar_day(value: object) -> dt.date | None:
+    """The day that a header value states, or None when it does not state one."""
+    if isinstance(value, dt.datetime):
+        return value.date()
+    if isinstance(value, dt.date):
+        return value
+    try:
+        return dt.date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        return None
+
+
+def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
+    """Every page header can be read, and no page was updated in the future.
+
+    Every reader of the kit takes an invalid header for an empty one, so the
+    page would lose its identity, its relations and its freshness in silence.
+    Outside the memory, a Markdown file may open with a horizontal rule and a
+    template has ``{{placeholders}}``; neither is a mistake. Source captures are
+    kept as they came and test fixtures may be wrong on purpose.
+    """
+    memory = memory_prefix(config)
+    exempt = ("tests/", *(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root")))
+    today = dt.date.today()
+    for rel in markdown_files():
+        if rel.startswith(exempt):
+            continue
+        text = _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace")
+        in_memory = rel.startswith(memory)
+        if not in_memory and not HEADER_START_RE.match(text):
+            continue
+        problem = frontmatter_problem(text, template=not in_memory)
+        if problem:
+            errors.append(f"{rel}:{problem.line}: invalid YAML header: {problem.reason}")
+            continue
+        values, _body = canonical_parse_frontmatter(text)
+        updated_at = _calendar_day(values.get("updated_at"))
+        # It may already be tomorrow where the page was written.
+        if updated_at and updated_at > today + dt.timedelta(days=1):
+            found = UPDATED_AT_LINE_RE.search(text)
+            line = text.count("\n", 0, found.start()) + 1 if found else 1
+            errors.append(f"{rel}:{line}: updated_at {updated_at} is in the future (today is {today})")
 
 
 def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
@@ -1463,7 +1571,7 @@ def audit_freshness_budget(
             return
         for row in report["blockers"]:
             errors.append(f"{row['path']}: {row['state']} in freshness impact ({row['reason']}; seed={row['seed']})")
-        errors.extend(f"freshness relation integrity: {error}" for error in report["relation_errors"])
+        errors.extend(report["relation_errors"])
         for row in report.get("pending_reviews", []):
             if row.get("reason") == "legacy_query_retired":
                 warnings.append(f"{row['path']}: obsolete historical query retired; no revalidation performed")
@@ -1759,6 +1867,12 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
 def audit_relations(errors: list[str], config: WikiConfig) -> None:
     catalog = page_catalog(errors, config)
     page_ids = set(catalog)
+
+    def report_missing(rel: str, key: str, target: str, said: str = "references missing page_id") -> None:
+        shown = f"references {SECRET_REFERENCE}" if contains_secret_structure(target) else f"{said} `{target}`"
+        if f"{rel}: {key} {shown}" not in errors:
+            errors.append(f"{rel}: {key} {shown}")
+
     for rel in markdown_files():
         if not ontology_dir_for(rel, config):
             continue
@@ -1766,7 +1880,7 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
         for key, prefixes in RELATION_PREFIXES.items():
             for target in list_values(values, key):
                 if target not in page_ids:
-                    errors.append(f"{rel}: {key} references missing page_id `{target}`")
+                    report_missing(rel, key, target)
                 elif prefixes and not target.startswith(prefixes):
                     errors.append(f"{rel}: {key} target `{target}` has unexpected prefix")
         for target in list_values(values, "evidence_refs"):
@@ -1774,8 +1888,8 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
                 continue  # URL or external/machine absolute path (unversioned)
             if target.startswith(GITIGNORED_LINK_PREFIXES):
                 continue  # unversioned cache (data/raw, data/derived)
-            if not (ROOT / target).exists():
-                errors.append(f"{rel}: evidence_refs path does not exist: `{target}`")
+            if not os.path.exists(ROOT / target):  # A token may be too long for a file name.
+                report_missing(rel, "evidence_refs", target, "path does not exist:")
 
         # Claim conflict/supersede vocabulary (consolidation): optional fields,
         # but when present they must point at real claim pages — and supersede
@@ -1783,13 +1897,13 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
         for key in ("supersedes", "conflicts_with"):
             for target in list_values(values, key):
                 if target not in page_ids:
-                    errors.append(f"{rel}: {key} references missing page_id `{target}`")
+                    report_missing(rel, key, target)
                 elif not target.startswith("claim-"):
                     errors.append(f"{rel}: {key} target `{target}` has unexpected prefix")
         superseded_by = str(values.get("superseded_by") or "").strip()
         if superseded_by:
             if superseded_by not in page_ids:
-                errors.append(f"{rel}: superseded_by references missing page_id `{superseded_by}`")
+                report_missing(rel, "superseded_by", superseded_by)
             elif not superseded_by.startswith("claim-"):
                 errors.append(f"{rel}: superseded_by target `{superseded_by}` has unexpected prefix")
         this_id = str(values.get("page_id") or "")
@@ -1798,10 +1912,15 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
                 other_rel, other_values = catalog[target]
                 other_back = str(other_values.get("superseded_by") or "").strip()
                 if other_back and other_back != this_id:
+                    shown = SECRET_REFERENCE if contains_secret_structure(other_back) else f"`{other_back}`"
                     errors.append(
                         f"{rel}: supersedes `{target}` but {other_rel} declares "
-                        f"superseded_by `{other_back}` (non-reciprocal supersede)"
+                        f"superseded_by {shown} (non-reciprocal supersede)"
                     )
+
+    # The fields above are read in the folders of the ontology. The relations
+    # that any other page declares are held to the same rule.
+    errors.extend(message for message in missing_reference_messages(ROOT, config) if message not in errors)
 
 
 # Retired pre-wiki layout of this project family. `docs/memories/` is the
@@ -2573,7 +2692,7 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
                     if selected.exists():
                         reject_nested_git(selected)
                 except (OSError, RuntimeError, ValueError) as exc:
-                    raise AuditPathBoundaryError('selected pack crosses a repository boundary') from exc
+                    raise AuditPathBoundaryError(f'the pack {pack_id} crosses a repository boundary') from exc
         registry = load_page_type_registry(ROOT)
     except PackError as exc:
         errors.append(
@@ -2784,6 +2903,47 @@ def audit_log_changed(errors: list[str], config: WikiConfig) -> None:
     memory_changes = {p for p in changed if p.startswith(prefix) and p != log_rel}
     if memory_changes and log_rel not in changed:
         errors.append(f"{prefix.rstrip('/')} changed without updating {log_rel}")
+
+
+# Two pages of the same context and type are already refused by the quality
+# report. From three pages on, a paragraph is a copy wherever the pages are.
+REPEATED_TEXT_MIN_PAGES = 3
+
+
+def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
+    """A proposal does not copy one paragraph into several pages.
+
+    Only what the proposal adds counts, so text repeated before it stays as debt
+    of the quality report. A page that must repeat a text lists ``repetition``
+    in its ``quality_exempt``, with the reason, as it does for that report.
+    """
+    from wiki_core.quality import copied_paragraphs
+    base = _audit_base_ref()
+    if not base:
+        return
+    changed: set[str] = set()
+    for args in (["diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
+                 ["diff", "--name-only", "--no-renames", "-z", "HEAD"],
+                 ["ls-files", "--others", "--exclude-standard", "-z"]):
+        changed.update(run_git(args).split("\0"))
+    prefix = memory_prefix(config)
+    changed = {rel for rel in changed if rel.startswith(prefix) and rel.endswith(".md")}
+    if not changed:
+        return
+    # What the main branch took out after that is not a copy that the proposal made.
+    start = run_git(["merge-base", base, "HEAD"]) or base
+    with _audit_base_batch(changed, start):
+        previous = {rel: _text_at_audit_base(rel, start) for rel in changed}
+    for rel, line, holders in copied_paragraphs(
+        wiki_paths(config), [rel for rel in markdown_files() if rel.startswith(prefix)],
+        lambda rel: _audit_read_text(ROOT / rel, encoding="utf-8", errors="replace"),
+        previous, min_pages=REPEATED_TEXT_MIN_PAGES,
+    ):
+        others = [other for other in holders if other != rel]
+        shown = ", ".join(others[:4]) + (f" and {len(others) - 4} more" if len(others) > 4 else "")
+        errors.append(f"{rel}:{line}: this paragraph is now in {len(holders)} pages (also {shown}); "
+                      "keep it in one and link to it from the others; a page that must repeat it lists "
+                      "`repetition` in `quality_exempt` and says why in `quality_exempt_reason`")
 
 
 def audit_operation_page(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
@@ -3321,12 +3481,12 @@ def _run_freshness_check(ctx):
     scoped = ctx.config.audit.get('information_impact') == 'use_scoped'
     if scoped and ctx.information_audited:
         return
+    # Also when it stops: the impact check would only stop again for the same reason.
+    ctx.information_audited = scoped
     audit_freshness_budget(ctx.errors, ctx.warnings, ctx.config,
         base_ref=ctx.freshness_base, report_path=ctx.freshness_report,
         documentary_only=ctx.documentary_only, freshness_reviews=ctx.freshness_reviews,
         query_context=ctx.query_context, query_policy_revision=ctx.query_policy_revision, query_head=ctx.query_head)
-    if scoped:
-        ctx.information_audited = True
 
 
 def _run_impact_check(ctx):
@@ -3349,6 +3509,7 @@ def _run_impact_check(ctx):
 # accumulators, preserving the errors-vs-warnings separation (warnings never
 # block).
 CHECKS: tuple[tuple[str, "callable"], ...] = (
+    ("page_headers", lambda ctx: audit_page_headers(ctx.errors, ctx.config)),
     ("frontmatter", lambda ctx: audit_frontmatter(ctx.errors, ctx.warnings, ctx.config)),
     ("action_state_transitions", lambda ctx: audit_action_state_transitions(ctx.errors)),
     ("source_lifecycle_transitions", lambda ctx: audit_source_lifecycle_transitions(ctx.errors)),
@@ -3385,6 +3546,7 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("source_recipes", lambda ctx: audit_source_recipes(ctx.warnings, ctx.config)),
     ("impact_closure", lambda ctx: audit_impact_closure(ctx.errors, ctx.config)),
     ("log_changed", lambda ctx: audit_log_changed(ctx.errors, ctx.config)),
+    ("repeated_text", lambda ctx: audit_repeated_text(ctx.errors, ctx.config)),
 )
 
 # Ordered names only -- introspectable without building a context (used by
@@ -3522,9 +3684,33 @@ def main() -> int:
     return _run_global_audit(parser, args, selected)
 
 
+def forget_previous_run() -> None:
+    """Start from the files and the base as they are now."""
+    _audit_base_ref.cache_clear()
+    _text_at_audit_base.cache_clear()
+    _base_action_candidate_texts_by_path.cache_clear()
+    _base_action_texts_by_page_id.cache_clear()
+    _malformed_base_actions.cache_clear()
+    _base_source_texts_by_page_id.cache_clear()
+    _audit_git_inventory.cache_clear()
+    tracked_files.cache_clear()
+    parse_frontmatter.cache_clear()
+
+
+@contextmanager
+def one_run() -> Iterator[None]:
+    """Remember the files and the base only while one run of the checks lasts."""
+    forget_previous_run()
+    try:
+        yield
+    finally:
+        forget_previous_run()
+
+
 # Most checks ask about the same pages. During one run each text is interpreted
 # once and each folder is checked once; nothing is remembered after the run. The
 # guarded routes above keep checking their boundaries before every read.
+@one_run()
 @frontmatter_parsing_cache()
 @body_link_cache()
 @detector_scan_cache()
@@ -3533,20 +3719,11 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
     global STRICT_LOCAL, LIST_STALE_GAPS
     STRICT_LOCAL = args.strict_local
     LIST_STALE_GAPS = args.list_stale_gaps
-    _audit_base_ref.cache_clear()
-    _text_at_audit_base.cache_clear()
-    _base_action_candidate_texts_by_path.cache_clear()
-    _base_action_texts_by_page_id.cache_clear()
-    _malformed_base_actions.cache_clear()
-    _base_source_texts_by_page_id.cache_clear()
-    _audit_git_inventory.cache_clear()
-    tracked_files.cache_clear()  # fresh file set on each invocation
-    parse_frontmatter.cache_clear()  # fresh frontmatter parses on each invocation
 
     try:
         _guard_audit_path(ROOT / 'wiki.config.yaml')
-    except AuditPathBoundaryError:
-        print('ERROR: audit configuration crosses a repository or symlink boundary')
+    except AuditPathBoundaryError as exc:
+        print(f'ERROR: audit configuration crosses a repository or symlink boundary ({_failure_reason(exc)})')
         print('wiki_audit: audit coverage unavailable; checks not completed')
         return 1
     config = load_config(ROOT)
@@ -3588,15 +3765,21 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
             print(f"ERROR: {error}")
         print("wiki_audit: audit coverage unavailable; checks not completed")
         return 1
-    boundary_failed = False
-    for _name, run in selected:
+    stopped: list[str] = []
+    for position, (name, run) in enumerate(selected):
         try:
             run(ctx)
-        except AuditPathBoundaryError as exc:
-            ctx.errors.append(str(exc) if isinstance(exc, AuditPartialCloneError)
-                              else 'audit selection unavailable or crosses a repository/symlink boundary')
-            boundary_failed = True
-            break
+        except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
+            if not isinstance(exc, AuditPathBoundaryError):
+                traceback.print_exc()
+            ctx.errors.append(f"check {name} stopped: {_failure_reason(exc)}")
+            stopped.append(name)
+            following = [name for name, _run in selected[position + 1:]]
+            if following and _refused_download(exc):
+                ctx.errors.append("the next checks did not run: they could download the objects that this "
+                                  "partial clone does not have; use a complete clone")
+                stopped.extend(following)
+                break
     errors = ctx.errors
     warnings = ctx.warnings
 
@@ -3604,8 +3787,8 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
         print(f"WARN: {warning}")
     for error in errors:
         print(f"ERROR: {error}")
-    if boundary_failed:
-        print("wiki_audit: audit coverage unavailable; checks not completed")
+    if stopped:
+        print(f"wiki_audit: audit coverage unavailable; checks not completed: {', '.join(stopped)}")
         return 1
     print(f"wiki_audit: {len(errors)} error(s), {len(warnings)} warning(s)")
     return 1 if args.check and errors else 0

@@ -237,6 +237,39 @@ Build the cockpit first, then run `--demo --out tmp/vercel-preview` with a new
 directory. See the [deployment template guide](../docs/references/templates/deploy/web-cockpit/README.md)
 for the routing contract and separate provider-protection checks.
 
+## Audit messages
+
+[wiki_audit.py](wiki_audit.py) names the page and, when it can, the line. An
+invalid YAML header is an error in every Markdown file of the repository, except
+source captures and tests: until it is fixed the page has no identity and no
+relations. The message gives the line and the reason of the YAML reader without
+repeating the text of the page. A closing `---` with a space or any other text
+after it is an error too, because one reader of the kit ends the header there and
+the other does not. In a page of the memory, so is an opening `---` with a space, a
+blank line or a byte order mark around it, because no reader finds the header
+after it. `updated_at` may be at most one day ahead, for pages written in another
+time zone.
+
+A check that cannot run is an error of its own, `check NAME stopped: REASON`. The
+other checks still run and the audit fails, with or without `--check`. The one
+exception is a partial clone whose approved version could not be read: the next
+checks would download it, so they do not run and are named.
+
+A proposal may not leave one paragraph in three or more pages. Only a copy that
+the proposal adds counts, compared with the commit where it left the main branch.
+What the registered template of a page type gives to each page is not a copy.
+Comments, tables and blocks of code are not compared. Correcting, shortening or
+splitting a paragraph that the pages already had adds none; putting a mostly
+different text in its place, in three or more pages, does. A page that must repeat
+a paragraph lists `repetition` in `quality_exempt` and says why in
+`quality_exempt_reason`:
+
+```yaml
+quality_exempt:
+  - repetition
+quality_exempt_reason: "Both forms must carry the legal notice in full."
+```
+
 ## Privacy
 
 Private consumer PII is valid. Use `wiki_audit.py --public-export --check` at

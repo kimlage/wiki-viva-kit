@@ -4,6 +4,8 @@ The expected inventory is compiled directly from structured YAML frontmatter.
 It never derives expectations from ``graph.json`` itself.  Snapshot read models
 are then treated as observations and compared by opaque counts and hashes so a
 private downstream can publish the result without publishing page identities.
+Only this report is opaque: the declarations it cannot use are collected as
+``InventoryProblem`` and private evidence, such as the audit, names them.
 """
 
 from __future__ import annotations
@@ -83,6 +85,22 @@ class AuthoredPage:
     page_id: str
     page_type: str
     values: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class InventoryProblem:
+    """One authored declaration that the inventory cannot use.
+
+    ``detail`` is private: a page path, a field and what the page wrote there.
+    The published report carries ``digest`` instead.
+    """
+
+    kind: str
+    detail: tuple[Any, ...]
+    pages: tuple[str, ...]
+
+    def digest(self) -> str:
+        return _opaque(self.kind, *self.detail)
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -200,14 +218,14 @@ def _authored_pages(root: Path, config: WikiConfig) -> list[AuthoredPage]:
 
 def _page_indexes(
     pages: Sequence[AuthoredPage],
-) -> tuple[dict[str, AuthoredPage], dict[str, str], list[str]]:
+) -> tuple[dict[str, AuthoredPage], dict[str, str], list[InventoryProblem]]:
     by_id_all: dict[str, list[AuthoredPage]] = defaultdict(list)
     by_path: dict[str, str] = {}
     for page in pages:
         by_id_all[page.page_id].append(page)
         by_path[page.path] = page.page_id
     duplicates = [
-        _opaque("duplicate_page_id", page_id)
+        InventoryProblem("duplicate_page_id", (page_id,), tuple(page.path for page in records))
         for page_id, records in sorted(by_id_all.items())
         if len(records) > 1
     ]
@@ -385,9 +403,12 @@ def _expected_relations(
     by_id: Mapping[str, AuthoredPage],
     by_path: Mapping[str, str],
     authored_events: Mapping[str, IngestionEventIdentity],
-) -> tuple[Counter[RelationKey], list[str]]:
+) -> tuple[Counter[RelationKey], list[InventoryProblem]]:
     expected: Counter[RelationKey] = Counter()
-    unresolved: list[str] = []
+    unresolved: list[InventoryProblem] = []
+
+    def reject(kind: str, page: AuthoredPage, *detail: Any) -> None:
+        unresolved.append(InventoryProblem(kind, (page.path, *detail), (page.path,)))
 
     def add(
         page: AuthoredPage,
@@ -404,14 +425,12 @@ def _expected_relations(
     ) -> None:
         target = _resolve_ref(raw_ref, by_id, by_path)
         if target is None:
-            unresolved.append(_opaque("unresolved_relation", page.path, field, raw_ref))
+            reject("unresolved_relation", page, field, raw_ref)
             return
         source_id, target_id = (target, page.page_id) if reverse else (page.page_id, target)
         relation_direction = direction or RELATION_DIRECTIONS.get(relation_type)
         if relation_direction is None:
-            unresolved.append(
-                _opaque("unknown_relation_type", page.path, field, relation_type)
-            )
+            reject("unknown_relation_type", page, field, relation_type)
             return
         key = _relation_key(
             source_id,
@@ -482,9 +501,7 @@ def _expected_relations(
             for ref in _unique_values(collection.get("members")):
                 target = _resolve_ref(ref, by_id, by_path)
                 if target is None:
-                    unresolved.append(
-                        _opaque("unresolved_relation", page.path, "collection", ref)
-                    )
+                    reject("unresolved_relation", page, "collection", ref)
                     continue
                 key = _relation_key(
                     target,
@@ -502,9 +519,7 @@ def _expected_relations(
         if isinstance(relation_cases, list):
             for index, raw_case in enumerate(relation_cases):
                 if not isinstance(raw_case, Mapping):
-                    unresolved.append(
-                        _opaque("invalid_relation_case", page.path, index)
-                    )
+                    reject("invalid_relation_case", page, index)
                     continue
                 relation_type = str(raw_case.get("type") or "")
                 target = _resolve_ref(raw_case.get("target"), by_id, by_path)
@@ -522,9 +537,7 @@ def _expected_relations(
                         and not provenance_map
                     )
                 ):
-                    unresolved.append(
-                        _opaque("invalid_relation_case", page.path, index)
-                    )
+                    reject("invalid_relation_case", page, index)
                     continue
                 key = _relation_key(
                     page.page_id,
@@ -602,7 +615,7 @@ def build_semantic_inventory(
         payloads,
         root,
         config,
-        duplicate_page_ids,
+        [problem.digest() for problem in duplicate_page_ids],
     )
     expected_relations, unresolved_relations = _expected_relations(
         pages, by_id, by_path, authored_events
@@ -617,7 +630,7 @@ def build_semantic_inventory(
         "expected": _counter_summary(expected_relations),
         "actual": _counter_summary(actual_relations),
         "comparison": relation_comparison,
-        "unresolved": _opaque_summary(unresolved_relations),
+        "unresolved": _opaque_summary(problem.digest() for problem in unresolved_relations),
         "scope": {
             "markdown_body_links": "excluded",
             "derived_collection_member_types": "excluded",
@@ -697,6 +710,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
 
 
 __all__ = [
+    "InventoryProblem",
     "SEMANTIC_INVENTORY_SCHEMA_VERSION",
     "SemanticInventoryError",
     "build_semantic_inventory",

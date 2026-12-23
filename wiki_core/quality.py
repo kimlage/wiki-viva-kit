@@ -5,8 +5,12 @@ import os
 import re
 import stat
 from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from functools import cached_property
 from pathlib import Path
 from typing import Any
+
+from yaml import YAMLError
 
 from wiki_core.config import DEFAULT_CONTEXT_DEEP_READ_PROMPT_VERSION, WikiConfig
 from wiki_core.events import EVENT_INDEX_FILENAMES
@@ -17,7 +21,9 @@ from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
 from wiki_core.graph import build_page_graph
 from wiki_core.graph.page_graph import DEFAULT_ORPHAN_EXEMPT_TYPES, PageGraph, is_context_instruction
 from wiki_core.llm.context_pass import CONTEXT_PASS_SCHEMA_VERSION, read_matching_result
+from wiki_core.page_types import PageTypeRegistry, load_page_type_registry
 from wiki_core.paths import WikiPaths
+from wiki_core.templates import instantiate_template, resolve_template
 
 QUALITY_REPORT_SCHEMA_VERSION = "wiki_quality_report.v1"
 
@@ -25,6 +31,11 @@ WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9_]+")
 MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n?", re.DOTALL)
 CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+PARAGRAPH_RE = re.compile(r"(?:^[^\n]*\S[^\n]*(?:\n|\Z))+", re.MULTILINE)
+# What is not the text of a paragraph: a comment, which nobody sees on the page, and a block of code.
+NOT_PROSE_RE = re.compile(
+    r"<!--.*?-->|```.*?```|^[ \t]*(?P<fence>~{3,})[^\n]*\n.*?^[ \t]*(?P=fence)~*[ \t]*$", re.DOTALL | re.MULTILINE)
+TABLE_RULE_RE = re.compile(r"(?=.*-)(?=.*\|)[|:\-\s]+")
 
 NAV_EXEMPT_TYPES = DEFAULT_ORPHAN_EXEMPT_TYPES | {"ingestion_event"}
 QUALITY_EXEMPT_ALL = "all"
@@ -88,15 +99,131 @@ def normalize_repeated_block(text: str) -> str:
 
 
 def repeated_blocks_for_page(body: str) -> set[str]:
-    blocks: set[str] = set()
-    for raw in re.split(r"\n\s*\n", strip_code_fences(body)):
-        block = " ".join(line.strip() for line in raw.splitlines() if line.strip())
-        if not block or block.startswith("#") or block.startswith("|"):
+    return {block for _line, block in _paragraphs(body)}
+
+
+def _paragraphs(body: str) -> Iterator[tuple[int, str]]:
+    """Each paragraph that may be a copy, as it is compared, and its line in ``body``."""
+    prose = NOT_PROSE_RE.sub(lambda found: "\n" * found.group().count("\n"), body)
+    for found in PARAGRAPH_RE.finditer(prose):
+        block = _repeatable_block(found.group())
+        if block:
+            yield prose.count("\n", 0, found.start()) + 1, block
+
+
+def _repeatable_block(raw: str) -> str:
+    """A paragraph as it is compared, or nothing when it is a heading, a table or short."""
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    rule = next((number for number, line in enumerate(lines) if TABLE_RULE_RE.fullmatch(line)), 0)
+    block = " ".join(lines[:rule - 1] if rule else lines)  # A table may have its caption on the line above it.
+    if not block or block.startswith("#") or block.startswith("|"):
+        return ""
+    normalized = normalize_repeated_block(block)
+    return normalized if len(normalized) >= 120 else ""
+
+
+def copied_paragraphs(
+    paths: WikiPaths, pages: Iterable[str], read: Callable[[str], str],
+    previous: Mapping[str, str | None], *, min_pages: int,
+) -> list[tuple[str, int, list[str]]]:
+    """Paragraphs that a change copied until ``min_pages`` pages or more have them.
+
+    ``previous`` has the text of each changed page before the change, ``None``
+    when it did not exist. The report below refuses two pages of the same context
+    and type; a copy spread over several contexts was only counted there. Text
+    that was already repeated, or that only moved, is not answered, and neither are
+    a correction of it and what the template of the page brought. Each answer is a
+    page that received the paragraph, its line there and every page that has it.
+    """
+    known = set(pages)
+    memory_root = str(paths.config.paths["memory_root"])
+
+    def paragraphs(rel: str, text: str) -> set[str]:
+        values = parse_frontmatter(text)
+        if (_is_event_rel(paths, rel) or is_context_instruction(rel, memory_root, known)
+                or _is_quality_exempt(values, "repetition") or _is_quality_exempt(values, "bad_repetition")):
+            return set()
+        return repeated_blocks_for_page(strip_frontmatter(text))
+
+    from_template = _TemplateParagraphs(paths)
+
+    def own(blocks: set[str], text: str) -> set[str]:
+        return from_template.leave_out(blocks, parse_frontmatter(text)) if blocks else blocks
+
+    before = {rel: paragraphs(rel, text) if text else set() for rel, text in previous.items()}
+    after = {rel: paragraphs(rel, read(rel)) for rel in sorted(before.keys() & known)}
+    received = {rel: blocks - before[rel] for rel, blocks in after.items()}
+    copied = set().union(*received.values())
+    if not copied:
+        return []
+    holders: dict[str, list[str]] = defaultdict(list)
+    for rel in sorted(known):
+        for block in own(copied & paragraphs(rel, read(rel)), read(rel)):
+            holders[block].append(rel)
+    held = {rel: own(copied & blocks, previous[rel] or "") for rel, blocks in before.items()}
+    answers = []
+    for block, rels in holders.items():
+        earlier = sum(block in blocks for blocks in held.values()) + sum(rel not in before for rel in rels)
+        if len(rels) < min_pages or len(rels) <= earlier:
             continue
-        normalized = normalize_repeated_block(block)
-        if len(normalized) >= 120:
-            blocks.add(normalized)
-    return blocks
+        receivers = [rel for rel in rels if block in received.get(rel, ())]
+        copies = [rel for rel in receivers if not _mostly_from(block, before[rel] - after[rel])]
+        if len(rels) - (len(receivers) - len(copies)) > earlier:
+            page = copies[0]
+            text = read(page)
+            body = strip_frontmatter(text)
+            header = text.count("\n") - body.count("\n")
+            line = next((header + line for line, found in _paragraphs(body) if found == block), 1)
+            answers.append((page, line, rels))
+    return sorted(answers)
+
+
+class _TemplateParagraphs:
+    """What the registered template of its type gives to a page when it is created.
+
+    The wiki asks each page of a type to have that text, so nobody copied it. A
+    type without a template that can be read gives nothing; saying what is wrong
+    with it is of the check of the page types.
+    """
+
+    def __init__(self, paths: WikiPaths) -> None:
+        self.paths = paths
+        self.given: dict[tuple[str, str, str], set[str]] = {}
+
+    @cached_property
+    def registry(self) -> PageTypeRegistry | None:
+        try:
+            return load_page_type_registry(self.paths.root)
+        except (OSError, ValueError, YAMLError):
+            return None
+
+    def leave_out(self, blocks: set[str], values: Mapping[str, Any]) -> set[str]:
+        """The paragraphs of a page, with the values of its header, that did not come from its template."""
+        if not blocks or self.registry is None:
+            return blocks
+        page_type, title, context = (str(values.get(name) or "") for name in ("page_type", "title", "context"))
+        key = page_type, title, context
+        if key not in self.given:
+            try:
+                template = resolve_template(self.paths.root, self.paths.config, self.registry, page_type)
+                filled = instantiate_template(template, title=title, context=context, config=self.paths.config)
+                self.given[key] = repeated_blocks_for_page(strip_frontmatter(filled))
+            except (OSError, ValueError):
+                self.given[key] = set()
+        return blocks - self.given[key]
+
+
+def _mostly_from(block: str, replaced: Iterable[str]) -> bool:
+    """Whether most of a paragraph was in the ones it replaced: a correction, or a part of one.
+
+    Pairs of words are compared, because unrelated texts share many single words.
+    """
+    def pairs(text: str) -> set[tuple[str, str]]:
+        found = words(text)
+        return set(zip(found, found[1:]))
+
+    now, earlier = pairs(block), set().union(*map(pairs, replaced))
+    return 2 * len(now & earlier) > len(now)
 
 
 def _quality_exemptions(values: dict[str, Any]) -> set[str]:
@@ -252,8 +379,7 @@ def build_quality_report(
     paths = WikiPaths(root, config)
     graph = graph if graph is not None else build_page_graph(root, config)
     pages: list[dict[str, Any]] = []
-    repeated_index: dict[str, list[str]] = defaultdict(list)
-    body_text_by_rel: dict[str, str] = {}
+    blocks_by_rel: dict[str, set[str]] = {}
     frontmatter_by_rel: dict[str, dict[str, Any]] = {}
     quality_exempt_pages: list[dict[str, str]] = []
     quality_exemption_missing_reason: list[str] = []
@@ -266,7 +392,6 @@ def build_quality_report(
         frontmatter_by_rel[rel] = values
         text = page_path.read_text(encoding="utf-8", errors="replace")
         body = strip_frontmatter(text)
-        body_text_by_rel[rel] = body
         body_words = len(words(body))
         useful = useful_lines(body)
         outbound = len(node.outbound_links)
@@ -298,8 +423,15 @@ def build_quality_report(
             if not reason:
                 quality_exemption_missing_reason.append(rel)
         if not _is_event_rel(paths, rel) and rel not in instruction_paths:
-            for block in repeated_blocks_for_page(body):
-                repeated_index[block].append(rel)
+            blocks_by_rel[rel] = repeated_blocks_for_page(body)
+
+    times = Counter(block for blocks in blocks_by_rel.values() for block in blocks)
+    from_template = _TemplateParagraphs(paths)
+    repeated_index: dict[str, list[str]] = defaultdict(list)
+    for rel, blocks in blocks_by_rel.items():
+        shared = {block for block in blocks if times[block] > 1}
+        for block in from_template.leave_out(shared, frontmatter_by_rel[rel]):
+            repeated_index[block].append(rel)
 
     by_type = Counter(page["page_type"] for page in pages)
     by_context = Counter(page["context"] for page in pages)
