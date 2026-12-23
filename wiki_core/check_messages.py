@@ -854,6 +854,9 @@ NOTES: dict[str, dict[str, str]] = {
         "clean": "No problem found.",
         "problems": "{problems} problem(s) in {files} file(s).",
         "incomplete": "The check did not reach the end, so there may be more problems.",
+        "old_entries": "{count} citation(s) in old entries of the log or of the ingestion events no longer match the "
+                       "files. They are not problems: an old entry stays as it was written. "
+                       "`python3 scripts/wiki_check.py --json` lists them in `old_entries`.",
         "read": "{pages} pages read in {seconds} s.",
         "not_checked": "Not checked:",
         "not_run": "These checks did not run: {names}.",
@@ -877,6 +880,9 @@ NOTES: dict[str, dict[str, str]] = {
         "clean": "Ningún problema encontrado.",
         "problems": "{problems} problema(s) en {files} archivo(s).",
         "incomplete": "La verificación no llegó al final, así que puede haber más problemas.",
+        "old_entries": "{count} cita(s) en entradas antiguas del log o de los eventos de ingestión ya no coinciden "
+                       "con los archivos. No son problemas: una entrada antigua queda como se escribió. "
+                       "`python3 scripts/wiki_check.py --json` las lista en `old_entries`.",
         "read": "{pages} páginas leídas en {seconds} s.",
         "not_checked": "No se comprobó:",
         "not_run": "Estas comprobaciones no se ejecutaron: {names}.",
@@ -900,6 +906,9 @@ NOTES: dict[str, dict[str, str]] = {
         "clean": "Nenhum problema encontrado.",
         "problems": "{problems} problema(s) em {files} arquivo(s).",
         "incomplete": "A verificação não chegou ao fim, então pode haver mais problemas.",
+        "old_entries": "{count} citação(ões) em entradas antigas do log ou dos eventos de ingestão não batem mais "
+                       "com os arquivos. Não são problemas: uma entrada antiga fica como foi escrita. "
+                       "`python3 scripts/wiki_check.py --json` lista em `old_entries`.",
         "read": "{pages} páginas lidas em {seconds} s.",
         "not_checked": "Não foi conferido:",
         "not_run": "Estas verificações não rodaram: {names}.",
