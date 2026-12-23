@@ -48,8 +48,9 @@ Object.assign(DESK_STRINGS, {
 "problem_protected":["The wiki does not take answers directly in its main branch.","La wiki no acepta respuestas directas en su rama principal.","A wiki não aceita respostas direto na branch principal."],
 "problem_off":["Answers were turned off in the wiki.","Las respuestas se desactivaron en la wiki.","As respostas foram desligadas na wiki."],
 "copyRequest":["Copy request","Copiar pedido","Copiar pedido"],
-"request":["Handle my answers that are waiting in the list of the day. See them with: git fetch && python3 scripts/wiki_today.py --answers --ref origin/main. They record my choices. They do not authorize paying, sending, deleting or publishing.","Atiende mis respuestas que esperan en la lista del día. Míralas con: git fetch && python3 scripts/wiki_today.py --answers --ref origin/main. Registran mis elecciones. No autorizan a pagar, enviar, borrar ni publicar.","Trate as minhas respostas que esperam na lista do dia. Veja com: git fetch && python3 scripts/wiki_today.py --answers --ref origin/main. Elas registram as minhas escolhas. Não autorizam pagar, enviar, apagar nem publicar."]
+"request":["Handle my answers that are waiting in the list of the day. See them with: {how}. They record my choices. They do not authorize paying, sending, deleting or publishing.","Atiende mis respuestas que esperan en la lista del día. Míralas con: {how}. Registran mis elecciones. No autorizan a pagar, enviar, borrar ni publicar.","Trate as minhas respostas que esperam na lista do dia. Veja com: {how}. Elas registram as minhas escolhas. Não autorizam pagar, enviar, apagar nem publicar."]
 });
+const HOW = "git fetch && python3 scripts/wiki_today.py --answers --ref origin/main";
 LINES.record = "M5 13.5V18a1 1 0 001 1h12a1 1 0 001-1v-4.5M12 4v10.5M8 10.5l4 4 4-4";
 
 // The code of --open works once, and leaves the address at once
@@ -63,6 +64,7 @@ function withAnswers() {
   let session = "", timer;
   const stored = () => { try { session = localStorage.getItem(KEY) || ""; } catch { /* a private window may have none */ } };
   const rows = () => A.status?.answers || [], all = () => rows().concat(A.stuck), find = key => all().find(a => a.key === key);
+  const kept = () => rows().filter(a => a.state === "saved");
   const keepStuck = test => { A.stuck = A.stuck.filter(test); };
   const waits = a => a.state === "saved" || a.state === "undoing", line = a => `${a.title}: ${words(a)}`;
   // As the page copies it: "Leave until Friday", "Another day, Friday"
@@ -157,13 +159,14 @@ function withAnswers() {
   };
   const same = (r, a) => r.at === a.at && r.label === a.label && r.text === a.text && r.day === a.day, row = r => rows().find(a => a.code === S.key && same(r, a));
   function trouble() {
-    const { problem } = A.status || {}, kept = rows().filter(a => a.state === "saved");
-    if (!problem || !rows().some(waits)) return "";
+    const { problem } = A.status || {}, waiting = rows().filter(waits);
+    if (!problem || !waiting.length) return "";
     // The answer just given is in the notice, with its undo
-    const others = kept.filter(a => a.key !== S.notice?.answer);
-    const note = rows().filter(waits).every(a => a.key === S.notice?.answer) ? "" : [t(kept.length ? "held" : "undoHeld", { here: here() }), ...others.slice(0, 3).map(line), others.length > 3 && low(t("more", { n: others.length - 3 }))].filter(Boolean).join("\n");
+    const others = waiting.filter(a => a.key !== S.notice?.answer), lines = others.filter(a => a.state === "saved").map(line);
+    if (lines.length > 3) lines.splice(3, 999, low(t("more", { n: lines.length - 3 })));
+    const note = others.length && [t(lines.length ? "held" : "undoHeld", { here: here() }), ...lines].join("\n");
     return box({ bad: true, title: reason("problem", problem), note },
-      `<div>${closed() ? "" : way("retry", "tryAgain")}${kept.length ? way("copyKept", "copy", "copy") : ""}</div>`);
+      `<div>${closed() ? "" : way("retry", "tryAgain")}${kept().length ? way("copyKept", "copy", "copy") : ""}</div>`);
   }
   // An answer that did not go in, or that could not be undone. One without a state is only in this page
   function refusal(a) {
@@ -200,7 +203,7 @@ function withAnswers() {
   };
   function request() {
     const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`);
-    return lines.length ? [t("request"), ...lines].join("\n") : "";
+    return lines.length ? [t("request", { how: HOW }), ...lines].join("\n") : "";
   }
 
   /* Answering and undoing */
@@ -260,7 +263,7 @@ function withAnswers() {
       render(); refresh();
     },
     retry: async () => { await post("answers/retry", {}).catch(fail); render(); },
-    copyKept: () => share(rows().filter(a => a.state === "saved")), copyOne: key => share([find(key)]),
+    copyKept: () => share(kept()), copyOne: key => share([find(key)]),
     request: async () => { const text = request(); if (await copy(text)) { A.asked = text; say(t("copied")); render(); } },
     again: () => was.answer(S.marks[S.key].text),
     unmark: key => { const undo = !key && $('#notice [data-do^="undo:"]'); if (undo) undo.click(); else was.unmark(key); }
