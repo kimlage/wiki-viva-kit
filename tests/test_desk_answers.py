@@ -21,12 +21,13 @@ from typing import Any
 
 import pytest
 
+from test_today_history import use_older_git
 from wiki_core.revision_folder import RevisionError, RevisionFolder
 from wiki_core.today_answers import LEAVE_UNTIL, read_answer
 from wiki_core.today_history import lost_answers, only_answers
 from wiki_core.web import desk, desk_answers, desk_clone
 from wiki_core.web.desk_answers import Answers, Entry, Refused, change_page, looks_secret
-from wiki_core.web.desk_clone import GitProblem, _reason
+from wiki_core.web.desk_clone import Clone, GitProblem, _reason
 
 pytest.importorskip("fcntl", reason="answers need macOS or Linux")
 
@@ -306,6 +307,17 @@ def test_another_answer_takes_the_place_of_the_one_that_was_not_sent(place: Plac
         ask(answers)
         answers.send()
         assert [read_answer(line.strip()[2:]).label for line in added(PAGE, place.page())] == ["Keep", "Cancel"]
+
+
+def test_an_older_git_makes_the_copy_and_sends_it(place: Place, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    use_older_git(tmp_path, monkeypatch)
+    clone = Clone(place.root, tmp_path / "wiki.git", "origin/main")
+    parent = clone.download()
+    page = place.page().encode()
+    commit = clone.commit(parent, {LIST: page.replace(b"\n# ", b"\n\n# ", 1)}, "change")
+    assert clone.push(commit) and clone.download() == commit == place.head()
+    assert clone.ready and clone.has(parent) and clone.went_on(parent) and not clone.mend()
+    assert only_answers(clone.path, f"{parent}..{commit}") == (0, 0, [LIST])
 
 
 def test_the_language_of_the_wiki(place: Place) -> None:

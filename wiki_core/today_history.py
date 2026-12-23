@@ -20,7 +20,7 @@ from pathlib import Path
 import yaml
 
 from wiki_core.config import config_from_mapping, load_config
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.today_answers import is_answer_line
 from wiki_core.today_items import RequestList, read_request_list, without_answers
@@ -35,7 +35,7 @@ _ITEM_RE = re.compile(r" ?(?:[-*+]|\d{1,9}[.)]) ")
 
 def _git(root: Path, *args: str, ask: str = "") -> str:
     try:
-        done = subprocess.run([local_git_executable(), "--no-lazy-fetch", "-C", str(root), *args], input=ask.encode(),
+        done = subprocess.run([*local_git_command(root), *args], input=ask.encode(),
                               capture_output=True, env=local_git_environment(), timeout=60, check=False)
     except (OSError, subprocess.TimeoutExpired, GitSafetyError) as error:
         raise ValueError("Git did not answer") from error
