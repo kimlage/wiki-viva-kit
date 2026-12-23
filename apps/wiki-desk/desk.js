@@ -1,4 +1,4 @@
-/* The desk never writes: an answer goes to the clipboard, and its mark stays in this browser. */
+/* An answer is copied, and its mark stays in this browser. answers.js may replace some functions. */
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
@@ -129,14 +129,13 @@ function queue() {
   $("#queue").setAttribute("aria-label", t("waiting"));
 }
 
-const box = (n, buttons = "", id = "") => `<div class="notice ${n.bad ? "bad" : ""}" ${id}>${icon(n.bad ? "alert" : "copy")}<p>${two(n.title, n.note)}</p>${buttons}</div>`;
+const box = (n, buttons = "", id = "") => `<div class="notice ${n.bad ? "bad" : ""}" ${id}>${icon(n.bad ? "alert" : n.icon || "copy")}<p>${two(n.title, n.note)}</p>${buttons}</div>`;
 function notice() {
   const n = S.notice, all = Object.keys(S.marks).length;
   return box(n, (n.key && all > 1 ? act("together", icon("copy") + h("copyAll", { n: all }), "quiet") : "")
     + (n.key ? act(`unmark:${n.key}`, icon("back") + h("unmark"), "quiet", 'title="Z" aria-keyshortcuts="Z"') : ""), 'id="notice"');
 }
 function bar() {
-  if (S.notice) return notice();
   const at = S.front.indexOf(S.key), step = (by, k, ic, key) => act(`step:${by}`, icon(ic), "ico", `aria-label="${h(k)}" title="${h(k)} (${key})"`);
   return `<div class="bar ${S.listed ? "listed" : ""}">${S.listed ? act("all:keep", icon("back") + h("back"), "back") : ""}`
     + (at >= 0 && S.front.length > 1 ? `${step(-1, "previous", "left", "←")}<span class="muted">${h("of", { n: at + 1, total: S.front.length })}</span>${step(1, "next", "right", "→")}` : "") + "</div>";
@@ -144,23 +143,26 @@ function bar() {
 
 /* Answers: the ones of the item, then four that serve any item, then free words */
 const GENERAL = { did: "check", forMe: "people", later: "calendar", drop: "cross" }, ASKS = { date: "calendar", time: "clock", text: "pen" };
+// What an answer does: its icon, and the start of the names of its words
+function verb() { return "copy"; }
+const sender = (i, cls = "") => `<button class="${cls}">${icon(verb(i))}${h(verb(i))}</button>`;
 const tile = (n, what, name, note, ic, on, cls) => act(what, two(name, note, cls) + icon(on ? "check" : ic), `answer ${on ? "marked" : ""}`, n < 10 ? `data-n="${n}"` : "");
 function answers(i) {
   if (S.panel) return question(i);
-  const list = arr(i.answers), n = list.length, text = S.marks[i.code]?.text || "", on = name => text === name || text.startsWith(`${name}, `) || text.startsWith(`${name}: `);
-  const own = list.map((a, k) => tile(k + 1, `answer:${k}`, plain(a.label), plain(a.effect), ASKS[a.asks] || "copy", on(plain(a.label)))).join("");
+  const list = arr(i.answers), n = list.length, text = S.marks[i.code]?.text || "", on = name => text.startsWith(name) && /^(?:[,:] |$)/.test(text.slice(name.length));
+  const own = list.map((a, k) => tile(k + 1, `answer:${k}`, plain(a.label), plain(a.effect), ASKS[a.asks] || verb(i), on(plain(a.label)))).join("");
   const any = Object.keys(GENERAL).filter(k => !list.some(a => plain(a.label) === t(`a_${k}`))).map((k, x) => {
     const name = t(`a_${k}`), note = t(`a_${k}_note`), at = n + x + 1, what = `general:${k}`;
     return n ? act(what, icon(GENERAL[k]) + two(name, note), "", at < 10 ? `data-n="${at}"` : "") : tile(at, what, name, note, GENERAL[k], on(name));
   }).join("");
-  return `<p class="label asks" id="asks">${h("answers")} <span>· ${h("hint")}</span></p>`
+  return `<p class="label asks" id="asks">${h("answers")} <span>· ${h(`${verb(i)}_hint`)}</span></p>`
     + `<div class="answers ${n ? "" : "quick"} ${n === 3 || n > 4 ? "" : "two"}" role="group" aria-labelledby="asks">${own || any}</div>${n ? `<div class="general">${any}</div>` : ""}`
-    + `<form class="free" data-form="free"><input id="free" aria-label="${h("free")}" placeholder="${h("free")}" autocomplete="off"><button>${icon("copy")}${h("copy")}</button></form>`;
+    + `<form class="free" data-form="free"><input id="free" aria-label="${h("free")}" placeholder="${h("free")}" autocomplete="off">${sender(i)}</form>`;
 }
 // What an answer asks before it is copied: a day, a time or a text
 function question(i) {
   const { name, asks, general } = S.panel, head = h({ date: "whichDay", time: "whichTime", text: general ? "whyDrop" : "whichText" }[asks]);
-  const send = `<button class="cta">${icon("copy")}${h("copy")}</button>`, monday = 3 + (12 - day(today).getUTCDay()) % 7;
+  const send = sender(i, "cta"), monday = 3 + (12 - day(today).getUTCDay()) % 7;
   const days = [1, 2, monday, monday + 7].map((n, k) => {
     const d = shift(today, n), late = i.due.date >= today && d > i.due.date;
     return tile(k + 1, `day:${d}`, cap(n < 2 ? near(d) : long(d)), late && t("pastDue"), late ? "alert" : "calendar", false, "hot");
@@ -190,9 +192,9 @@ function checks(list) {
 // An answer of the owner that the wiki has, or what an agent did with it
 function record(r) {
   const at = wall(r.at), own = r.kind === "answered", when = dots(at && near(at) + (at[15] ? `, ${hour(at)}` : ""), r.pending && low(t("pending")));
-  const said = own ? esc([r.label && `${r.label}.`, r.day && long(r.day), hour(r.time), r.text && `«${r.text}»`].filter(Boolean).join(" ")) : `${inline(r.text)} ${linkList(r.links)}`;
-  return banner(own ? "pen" : "check", `<b>${h(`record_${r.kind}`)}:</b> ${said} <span class="muted">${esc(when)}</span>`);
+  return banner(own ? "pen" : "check", `<b>${h(`record_${r.kind}`)}:</b> ${own ? esc(said(r)) : `${inline(r.text)} ${linkList(r.links)}`} <span class="muted">${esc(when)}</span>`);
 }
+const said = r => [r.label && `${r.label}.`, r.day && long(r.day), hour(r.time), r.text && `«${r.text}»`].filter(Boolean).join(" ");
 function card(i) {
   const m = S.marks[i.code], d = i.due, ready = i.complete === true, gone = arr(i.missing), has = k => gone.includes(k) ? "" : i[k];
   const checked = arr(i.checked), who = i.others && plain(i.waiting_on), next = !ready && i.action?.next_action, head = lead(i), length = head.length;
@@ -211,7 +213,7 @@ function card(i) {
     + (ready || !i.text || has("why") && plain(i.text) === plain(i.why) ? "" : `${label("fullText", "h3", has("why") ? "" : aged)}<div class="md">${markdown(i.text)}</div>`)
     + (next ? `${label("nextStep")}<p class="next">${inline(next)}</p>` : "");
   const line = (k, text) => text ? `<p>${label(k, "b")}${inline(cap(text))}</p>` : "", told = line("iWould", has("recommendation"))
-    + line("where", /^(?:answer|reply|respond\w+) (?:here|aqui)\W*$/.test(fold(i.resolve?.text)) ? t("inChat") : i.resolve?.text);
+    + line("where", /^(?:answer|reply|respond\w+) (?:here|aqui)\W*$/.test(fold(i.resolve?.text)) ? t(`${verb(i)}_here`) : i.resolve?.text);
   const links = main(i.resolve, "resolve", "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
   const origin = `<code>${esc(i.code)}</code>${i.since ? `<span>${h("since", { date: brief(i.since) })}${i.days_open > 0 ? `, ${many("days", i.days_open)}` : ""}</span>` : ""}`
     + (address(i.page?.url) ? anchor(i.page.url, h("page")) : "")
@@ -317,10 +319,10 @@ function side() {
 
 /* Painting from the state; the keyboard focus stays on the same control */
 function center() {
-  const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? bar() + card(i) : (S.notice ? notice() : "") + receipt()]))();
+  const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? card(i) : receipt()]))();
   const offline = S.offline ? box({ bad: true, title: t("errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
   const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
-  paint("#center", offline + (part && S.notice ? notice() : "") + shell);
+  paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
   // What is written in a question goes on in the same field, with its cursor, even half a date
   if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
@@ -393,11 +395,22 @@ async function copy(text) {
 // While a card leaves, nothing else is taken from it
 let leaving = null;
 const held = () => leaving?.isConnected;
-async function answer(text) {
-  const { key, listed } = S, due = deadline(S.by.get(key)), line = `${key}: ${text}`, big = $(".big"), from = rect(big); let fly;
+async function answer(name, kind, value) {
+  const { key } = S, due = deadline(S.by.get(key)), words = kind === "text" ? value.replace(/\s+/g, " ") : value && (kind === "date" ? exact : hour)(value);
+  const text = [name, words].filter(Boolean).join(kind === "text" ? ": " : S.panel?.general ? " " : ", "), line = `${key}: ${text}`;
+  leave(async () => {
+    if (!await copy(line)) return;
+    S.marks = { ...S.marks, [key]: { text, due, at: new Date().toISOString() } }; keep(); say(`${t("copied")}. ${line}`);
+    return { key, title: line, note: t("copiedNote") };
+  });
+}
+// The item leaves once its answer is taken, and the next one comes
+async function leave(take) {
+  const { key, listed, front } = S, big = $(".big"), from = rect(big); let fly;
   if (held()) return;
-  leaving = big; if (!await copy(line)) { leaving = null; return; }
-  S.marks = { ...S.marks, [key]: { text, due, at: new Date().toISOString() } }; keep(); delete S.drafts[key]; say(`${t("copied")}. ${line}`);
+  leaving = big; const notice = await take();
+  if (!notice) { leaving = null; return; }
+  delete S.drafts[key];
   const moved = (el, frames, duration, easing) => el.animate(frames, { duration, easing, fill: "forwards" }).finished.catch(() => {});
   if (!calm.matches && big.isConnected) {
     fly = big.cloneNode(); fly.className = "fly"; document.body.append(fly);
@@ -407,8 +420,8 @@ async function answer(text) {
   if (leaving === big) leaving = null;
   if (S.view !== "today" || S.key !== key) { fly?.remove(); return render(); }
   Object.assign(S, {
-    panel: null, listed: false, notice: { key, title: line, note: t("copiedNote") }, view: listed ? "all" : "today",
-    key: S.front.slice(S.front.indexOf(key) + 1).concat(S.front).find(k => !S.marks[k]) || null
+    panel: null, listed: false, notice, view: listed ? "all" : "today",
+    key: front.slice(front.indexOf(key) + 1).concat(S.front).find(k => ahead(k) && !S.marks[k]) || null
   });
   const next = !listed && nodeOf(S.key); render(); trace(); settle();
   if (!fly) return;
@@ -421,7 +434,8 @@ async function answer(text) {
   fly.remove();
 }
 const byTime = () => Object.entries(S.marks).sort((a, b) => a[1].at < b[1].at ? -1 : 1);
-function openPanel(name, asks, general) {
+function choose(name, asks, general) {
+  if (!asks) return answer(name);
   S.panel = { name, asks, general }; render();
   focusOn($("#asked[type=time],textarea#asked") || $(".panel h3"));
   $(".panel").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
@@ -462,9 +476,9 @@ const DO = {
   all: b => { if (b !== "keep") Object.assign(S, { band: b, area: "", q: "" }); go("all"); },
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },
   unfold: k => { S.open[k] = !S.open[k]; render(); }, close: () => { set("panel", null); focusOn($("#card .answers button")); },
-  answer: k => { const a = arr(S.by.get(S.key).answers)[k], name = plain(a.label); if (ASKS[a.asks]) openPanel(name, a.asks); else answer(name); },
-  general: k => { const name = t(`a_${k}`), asks = { later: "date", drop: "text" }[k]; if (asks) openPanel(name, asks, true); else answer(name); },
-  day: d => { const { name, general } = S.panel; answer(`${name}${general ? "" : ","} ${exact(d)}`); }, again: () => answer(S.marks[S.key].text),
+  answer: k => { const a = arr(S.by.get(S.key).answers)[k]; choose(plain(a.label), ASKS[a.asks] && a.asks); },
+  general: k => choose(t(`a_${k}`), { later: "date", drop: "text" }[k], true),
+  day: d => answer(S.panel.name, "date", d), again: () => answer(S.marks[S.key].text),
   unmark: k => {
     k = k || byTime().at(-1)?.[0]; if (!S.marks[k]) return;
     delete S.marks[k]; keep(); go("today", k, !ahead(k)); say(t("unmarked"));
@@ -486,13 +500,10 @@ on("click", e => {
   if (b && !held() && !(e.detail > 1 && /^(?:answer|general|day)$/.test(name))) DO[name](arg);
 });
 on("submit", e => {
-  e.preventDefault(); const kind = e.target.dataset.form, field = $("input,textarea", e.target), value = field.value.replace(/\s+/g, " ").trim();
+  e.preventDefault(); const kind = e.target.dataset.form, field = $("input,textarea", e.target), value = field.value.trim();
   if (!kind) return $("#rows .row")?.focus();
-  if (kind === "free") return value ? answer(value) : field.focus();
-  const { name, general } = S.panel;
-  if (kind === "date" && value) DO.day(value);
-  else if (kind === "time" && value) answer(`${name}, ${hour(value)}`);
-  else if (value || general) answer(value ? `${name}: ${value}` : name);
+  if (kind === "free") return value ? answer("", "text", value) : field.focus();
+  if (value || S.panel.general) answer(S.panel.name, kind, value);
 });
 on("input", ({ target: { id, value } }) => {
   if (id === "free") S.drafts[S.key] = value;
@@ -518,7 +529,7 @@ on("keydown", e => {
 });
 let width = innerWidth;
 const again = () => S.data && render();
-light.addEventListener("change", again);
+light.onchange = again;
 on("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
 on("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
 on("popstate", () => { if (S.data) { route(); render(); settle(); } });
@@ -530,4 +541,4 @@ function due(ms) {
   render();
   if (!S.embedded && (turned || Date.now() - S.readAt > ms)) refresh();
 }
-document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); boot();
+document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); globalThis.withAnswers?.(); boot();
