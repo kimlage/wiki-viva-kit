@@ -34,6 +34,7 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
+from wiki_core.append_only import APPEND_ONLY_PAGE_TYPES
 from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
 )
@@ -375,9 +376,9 @@ ENTITY_CANONICAL_NAME_PAGE_TYPES = ENTITY_PAGE_TYPES - {
 # Generated source events and append-only logs may intentionally preserve raw or
 # historical wording. Requiring retroactive link edits there creates audit noise
 # and can weaken provenance; canonical pages remain covered by mention links.
-MENTION_LINK_EXEMPT_PAGE_TYPES = {"ingestion_event", "system_log"}
-DIRECTORY_LINK_EXEMPT_PAGE_TYPES = {"ingestion_event", "system_log"}
-DRIVE_ARTIFACT_LINK_EXEMPT_PAGE_TYPES = {"ingestion_event", "system_log"}
+MENTION_LINK_EXEMPT_PAGE_TYPES = APPEND_ONLY_PAGE_TYPES
+DIRECTORY_LINK_EXEMPT_PAGE_TYPES = APPEND_ONLY_PAGE_TYPES
+DRIVE_ARTIFACT_LINK_EXEMPT_PAGE_TYPES = APPEND_ONLY_PAGE_TYPES
 MENTION_MIN_ALIAS_LEN = 4
 MENTION_COMMON_WORDS = {
     "index", "source", "memory", "memoria", "memorias", "note", "page", "pages",

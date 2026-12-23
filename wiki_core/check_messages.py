@@ -951,7 +951,7 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     """
     language = language if language in SUPPORTED_LANGUAGES else "en"
     at_base = message.startswith("base: ")
-    path, line, rule, groups = _match(message.removeprefix("base: "))
+    path, line, rule, groups = read_message(message.removeprefix("base: "))
     if path.startswith("context "):
         path = f"{memory_root}/{path.removeprefix('context ')}"
     elif path == "config":
@@ -997,7 +997,7 @@ def stopped(checks: Iterable[str], reason: str, *, language: str) -> str:
     return WHAT[language]["stopped"].format(checks=names, reason=reason)
 
 
-def _match(message: str) -> tuple[str, int | None, Rule | None, dict[str, str]]:
+def read_message(message: str) -> tuple[str, int | None, Rule | None, dict[str, str]]:
     """Find the rule of a message, which starts by the place, or has none."""
     place, separator, _text = message.partition(": ")
     placed = bool(separator and _PLACE.fullmatch(place))
