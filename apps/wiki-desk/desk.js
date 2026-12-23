@@ -20,7 +20,7 @@ function apply(data) {
       others, late, aside, mine: on("front") || late || !aside, pending: on("to_handle"), back: aside === "snoozed" ? i.snoozed_until : i.comes_back
     });
   }
-  const first = here(data.front), more = here(S.more);
+  const first = here(data.front), more = here(S.more).filter(k => by.get(k).mine);
   Object.assign(S, {
     data, by, items: [...by.values()], fresh: data.today === today, batch: first.length || 7, front: more.length ? more : first, tones: new Map(),
     broken: arr(data.warnings).filter(w => w.severity === "error").length

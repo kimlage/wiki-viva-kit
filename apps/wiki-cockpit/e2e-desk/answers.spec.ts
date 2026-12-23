@@ -64,6 +64,8 @@ const stop = (page: Page, code: string) => page.locator(`.stop[data-do="go:${cod
 const undo = (page: Page, where = "#notice") => page.locator(`${where} [data-do^="undo:"]`);
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 const write = async (page: Page, text: string) => { await page.locator("#free").fill(text); await page.locator("#free").press("Enter"); };
+// The service has what an agent changed
+const arrived = (page: Page, wiki: Wiki, text: string) => expect.poll(async () => (await page.request.get(`${wiki.url}today.json`)).text()).toContain(text);
 const times = (text: string, part: string) => text.split(part).length - 1;
 
 test("an answer is saved at once, and undone before it goes", async ({ page, wiki }) => {
@@ -279,6 +281,27 @@ test("a session that ended keeps the text until the shortcut is used again", asy
   await expect(note(page)).toHaveText(WAITING);
   await expect(news(page)).toHaveCount(0);
   expect(times(await wiki.tell("page"), "«the front ones»")).toBe(1);
+});
+
+test("an item of the second lot leaves the queue when it is answered", async ({ page, wiki }) => {
+  await wiki.tell("replace", "- **Winter tyres.**", "- **Yellow chair.** Fix it? `yellow-chair`\n- **Zinc roof.** Paint it? `zinc-roof`\n- **Winter tyres.**");
+  await arrived(page, wiki, "yellow-chair");
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  for (const each of await page.locator(".stop").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.do!))) {
+    await expect(page.locator(`.stop[data-do="${each}"]`)).toHaveAttribute("aria-current", "step");
+    await page.locator('[data-do="general:forMe"]').click();
+  }
+  await page.locator('[data-do="more"]').click();
+  await stop(page, "yellow-chair").click();
+  await write(page, "in spring");
+  await expect(note(page)).toHaveText(SAVED);
+  await expect(stop(page, "yellow-chair")).toHaveCount(0);
+  await expect(stop(page, "zinc-roof")).toHaveAttribute("aria-current", "step");
+  // It comes back to its lot when it is undone
+  await undo(page).click();
+  await expect(stop(page, "yellow-chair")).toHaveAttribute("aria-current", "step");
+  await expect(stop(page, "zinc-roof")).toHaveCount(1);
 });
 
 test("a service that cannot record says why", async ({ page, wiki }) => {
