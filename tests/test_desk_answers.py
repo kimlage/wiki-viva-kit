@@ -992,6 +992,24 @@ def test_what_a_stopped_computer_left_half_written_does_not_hold_the_answer(plac
     assert len(added(PAGE, place.page())) == 1
 
 
+def test_a_copy_that_a_stopped_computer_left_half_made_is_removed(place: Place, tmp_path: Path) -> None:
+    state, others = place.base / "state", tmp_path / "others"
+    with place.desk() as answers:
+        ask(answers)
+        answers._download()
+    shutil.copytree(state / "wiki.git", state / "wiki-new.git")
+    with place.desk() as answers:
+        assert not (state / "wiki-new.git").exists() and answers.clone.ready
+        answers.send()
+    assert len(added(PAGE, place.page())) == 1
+    # What is not a folder of the desk stays as it is.
+    others.mkdir()
+    (others / "notes.md").write_text("mine", encoding="utf-8")
+    (state / "wiki-new.git").symlink_to(others)
+    with place.desk():
+        assert (state / "wiki-new.git").is_symlink() and (others / "notes.md").read_text(encoding="utf-8") == "mine"
+
+
 def test_a_problem_with_a_copy_that_can_be_read_does_not_download_it_again(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     with place.desk() as answers:
         ask(answers)

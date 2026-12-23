@@ -25,6 +25,7 @@ from wiki_core.git_safety import GitSafetyError
 KEY_TRAILER, UNDONE_TRAILER = "Answer-Key", "Answer-Undone"
 SECONDS = 120
 FIRST_SECONDS = 1800  # the first time it downloads the whole history
+NEW_COPY = "wiki-new.git"  # the name of a copy that is being made again
 _MOVED_RE = re.compile(r"\[rejected\]|cannot lock ref|failed to update ref|incorrect old value")
 _BROKEN_RE = re.compile(r"internal|unpack|timed out", re.IGNORECASE)
 _CREDENTIAL_RE = re.compile(
@@ -97,8 +98,8 @@ class Clone:
         """Take away what a desk that was stopped left behind. Only one desk at a time writes here."""
         for left in (f"{self.ref}.lock", "packed-refs.lock"):
             (self.path / left).unlink(missing_ok=True)
-        for folder in self.path.parent.glob("index-*"):
-            shutil.rmtree(folder, ignore_errors=True)
+        for folder in (*self.path.parent.glob("index-*"), self.path.with_name(NEW_COPY)):
+            shutil.rmtree(folder, ignore_errors=True)  # it leaves a symbolic link as it is
 
     # -- the remote ------------------------------------------------------------
 
@@ -133,7 +134,7 @@ class Clone:
         copy has nothing that is not in the remote, and it stays until the new one is here.
         """
         fresh = copy.copy(self)
-        fresh.path = self.path.with_name("wiki-new.git")
+        fresh.path = self.path.with_name(NEW_COPY)
         try:
             if _run((f"--git-dir={self.path}", "fsck", "--no-dangling", "--no-progress"), local_git_environment())[0] == 0:
                 return False
