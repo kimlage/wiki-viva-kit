@@ -1563,3 +1563,23 @@ def test_the_thread_sends_by_itself_and_goes_on_after_a_problem(place: Place, mo
         assert "Very old lamp" in titles()
     assert "ZeroDivisionError" in capfd.readouterr().err  # a defect of the program is not hidden
     assert not answers._thread.is_alive()
+
+
+def test_a_reading_at_the_end_of_a_try_that_failed_gets_another_try(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    away = place.remote.rename(place.base / "away.git")
+    monkeypatch.setattr(desk_answers, "READ_WAIT_SECONDS", 0)
+    with place.desk() as answers:
+        mend = answers.clone.mend
+
+        def slow() -> bool:
+            """The network is back, and the page is opened, while the desk still looks at its copy."""
+            monkeypatch.setattr(answers.clone, "mend", mend)
+            away.rename(place.remote)
+            answers._downloaded = 0
+            answers.read()
+            return mend()
+
+        monkeypatch.setattr(answers.clone, "mend", slow)
+        answers.start()
+        until(lambda: answers.status()["list"] is None)
+        assert answers.status()["problem"] is None

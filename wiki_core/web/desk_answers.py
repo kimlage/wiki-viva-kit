@@ -629,7 +629,7 @@ class Answers:
             index = self._index()
             commit, state = self._pages.short_commit()[0], None
             if self._pages is self._person:
-                state = "downloading" if self._asked and not self.problem and not self.clone.ready else "old"
+                state = "old" if self._looks or self.problem or self.clone.ready else "downloading"
         with self._bell:
             rows = [
                 {name: getattr(entry, name) for name in (
@@ -797,11 +797,11 @@ class Answers:
 
     def attempt(self, step: Callable[[], Any], sending: bool = True) -> None:
         """Send or download, and note what went wrong and when to try again."""
+        self._asked = False  # whoever asks from here on is about the next try, because this one may have failed already
         problem, mended = _try(step), []
         if problem and problem.code in ("failed", "offline"):
             problem = _try(lambda: mended.append(self.clone.mend())) or (_try(step) if mended[0] else problem)
         with self._bell:
-            self._asked = False
             if problem:
                 self._failures = 1 if problem.code == "late" else self._failures + 1  # the remote answers, so it is asked soon
                 pause = min(LONGEST_PAUSE_SECONDS, 15 * 2 ** self._failures)
