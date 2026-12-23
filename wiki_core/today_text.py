@@ -11,7 +11,8 @@ import datetime as dt
 import re
 from typing import Any
 
-from wiki_core.today_dates import Moment, ages, day_label, moment_label
+from wiki_core.today_answers import ANSWER_WORDS, written_moment
+from wiki_core.today_dates import Moment, ages, day_label, hour_label, moment_label
 from wiki_core.today_items import markdown_href, plain_text
 
 # An item this close to its date should already have its card.
@@ -44,6 +45,20 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "snoozed_one": "1 snoozed",
         "snoozed_many": "{count} snoozed",
         "snoozed_due": "Snoozed, but already due: {codes}.",
+        "answered_one": "1 answered",
+        "answered_many": "{count} answered",
+        "to_handle": "Answered, and waiting for an agent: {codes}.",
+        "answered_note": "answered, not handled yet",
+        "comes_back": "comes back {day}",
+        "comes_back_late": "comes back {day}, after its date",
+        "comes_back_handled": "comes back when an agent handles it",
+        "no_authority": "This does not authorize paying, sending, deleting or publishing.",
+        "answers_none": "No answer is waiting for an agent.",
+        "answers_one": "1 answered item is waiting for an agent.",
+        "answers_many": "{count} answered items are waiting for an agent.",
+        "card_says": "The card says now:",
+        "how_to_handle": "When one is handled, propose this line below its answer, which stays as it is:",
+        "handled_example": "what was done. ({moment}, [proof](…))",
         "date_to_check": "Date to check: {codes}.",
         "unread_one": "1 line could not be read and may be missing here.",
         "unread_many": "{count} lines could not be read and may be missing here.",
@@ -76,9 +91,11 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "page": "Page",
         "links": "Links:",
         "no_item": "No open item has the code {code}.",
+        "only_answers": "Between {range} there is nothing but answers: {added} in and {removed} out.",
+        "not_only_answers": "Between {range} there is more than answers, in: {pages}.",
         "heads": {
             "due": "Overdue and today", "tomorrow": "Tomorrow", "week": "Next seven days", "later": "Later",
-            "undated": "Without a date", "others": "Waiting on someone else", "snoozed": "Snoozed",
+            "undated": "Without a date", "others": "Waiting on someone else", "snoozed": "Snoozed", "answered": "Answered",
             "work": "Work in progress",
         },
         "due": {
@@ -110,6 +127,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "unclosed_code": "a code block opens here and never closes, so nothing after it was read",
             "unparsed_closed": "this closed row has no readable day: {text}",
             "unparsed_card": "this line of the card could not be read: {text}",
+            "unparsed_answer": "this line should be an answer or how it was handled, and could not be read: {text}",
             "missing_code": "this item has no code, so its title is used for now: {text}",
             "duplicate_code": "another item already uses the code {text}",
             "weekday_mismatch": "the weekday and the day do not match: {text}",
@@ -123,6 +141,9 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "past_due_action": "the action is still active after its date: {text}",
             "closed_action": "the item is still open in the list, and its action is already closed: {text}",
             "snoozed_due": "the item is snoozed, and its date has arrived: {text}",
+            "unhandled_answer": "the owner answered more than two days ago, and no agent has handled it: {text}",
+            "lost_answer": "an answer that was in this open item is gone, and nobody undid it: {text}",
+            "unread_history": "the history of this list could not be read, so nobody looked for an answer that is gone",
             "secret_hidden": "part of this item looks like an access secret and was hidden: {text}",
             "incomplete_soon": "{text} ({due}). Still to prepare: {parts}",
         },
@@ -153,6 +174,20 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "snoozed_one": "1 pospuesto",
         "snoozed_many": "{count} pospuestos",
         "snoozed_due": "Pospuesto, pero ya vence: {codes}.",
+        "answered_one": "1 respondido",
+        "answered_many": "{count} respondidos",
+        "to_handle": "Respondidos que esperan a un agente: {codes}.",
+        "answered_note": "respondido, falta atenderlo",
+        "comes_back": "vuelve {day}",
+        "comes_back_late": "vuelve {day}, después de su fecha",
+        "comes_back_handled": "vuelve cuando un agente lo atienda",
+        "no_authority": "No autoriza a pagar, enviar, borrar ni publicar.",
+        "answers_none": "Ninguna respuesta espera a un agente.",
+        "answers_one": "1 asunto respondido espera a un agente.",
+        "answers_many": "{count} asuntos respondidos esperan a un agente.",
+        "card_says": "La tarjeta dice ahora:",
+        "how_to_handle": "Al atender uno, propón esta línea debajo de su respuesta, que queda como está:",
+        "handled_example": "lo que se hizo. ({moment}, [prueba](…))",
         "date_to_check": "Fecha por revisar: {codes}.",
         "unread_one": "1 línea no se pudo leer y puede faltar aquí.",
         "unread_many": "{count} líneas no se pudieron leer y pueden faltar aquí.",
@@ -186,9 +221,11 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "page": "Página",
         "links": "Enlaces:",
         "no_item": "Ningún asunto abierto tiene el código {code}.",
+        "only_answers": "Entre {range} no hay más que respuestas: {added} entraron y {removed} salieron.",
+        "not_only_answers": "Entre {range} hay algo más que respuestas, en: {pages}.",
         "heads": {
             "due": "Vencidos y hoy", "tomorrow": "Mañana", "week": "Próximos siete días", "later": "Más adelante",
-            "undated": "Sin plazo", "others": "Con otras personas", "snoozed": "Pospuestos",
+            "undated": "Sin plazo", "others": "Con otras personas", "snoozed": "Pospuestos", "answered": "Respondidos",
             "work": "Trabajo en marcha",
         },
         "due": {
@@ -220,6 +257,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "unclosed_code": "aquí se abre un bloque de código que no se cierra, y no se leyó nada de lo que sigue",
             "unparsed_closed": "esta fila cerrada no tiene un día legible: {text}",
             "unparsed_card": "esta línea de la tarjeta no se pudo leer: {text}",
+            "unparsed_answer": "esta línea debería ser una respuesta o cómo se atendió, y no se pudo leer: {text}",
             "missing_code": "este asunto no tiene código; por ahora se usa el título: {text}",
             "duplicate_code": "otro asunto ya usa el código {text}",
             "weekday_mismatch": "el día de la semana y la fecha no coinciden: {text}",
@@ -233,6 +271,9 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "past_due_action": "la acción sigue activa después de su fecha: {text}",
             "closed_action": "el asunto sigue abierto en la lista y su acción ya está cerrada: {text}",
             "snoozed_due": "el asunto está pospuesto y su fecha llegó: {text}",
+            "unhandled_answer": "la respuesta tiene más de dos días y ningún agente la atendió: {text}",
+            "lost_answer": "una respuesta que estaba en este asunto abierto ya no está, y nadie la deshizo: {text}",
+            "unread_history": "no se pudo leer el historial de esta lista, así que nadie buscó una respuesta que falte",
             "secret_hidden": "parte de este asunto parece un secreto de acceso y se ocultó: {text}",
             "incomplete_soon": "{text} ({due}). Falta preparar: {parts}",
         },
@@ -263,6 +304,20 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "snoozed_one": "1 adiado",
         "snoozed_many": "{count} adiados",
         "snoozed_due": "Adiado, mas já vence: {codes}.",
+        "answered_one": "1 respondido",
+        "answered_many": "{count} respondidos",
+        "to_handle": "Respondidos que esperam um agente: {codes}.",
+        "answered_note": "respondido, falta tratar",
+        "comes_back": "volta {day}",
+        "comes_back_late": "volta {day}, depois do prazo",
+        "comes_back_handled": "volta quando um agente tratar",
+        "no_authority": "Não autoriza pagar, enviar, apagar nem publicar.",
+        "answers_none": "Nenhuma resposta espera um agente.",
+        "answers_one": "1 item respondido espera um agente.",
+        "answers_many": "{count} itens respondidos esperam um agente.",
+        "card_says": "O cartão diz agora:",
+        "how_to_handle": "Ao tratar um deles, proponha esta linha abaixo da resposta, que fica como está:",
+        "handled_example": "o que foi feito. ({moment}, [prova](…))",
         "date_to_check": "Data a conferir: {codes}.",
         "unread_one": "1 linha não pôde ser lida e pode faltar aqui.",
         "unread_many": "{count} linhas não puderam ser lidas e podem faltar aqui.",
@@ -296,9 +351,11 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "page": "Página",
         "links": "Links:",
         "no_item": "Nenhum item aberto tem o código {code}.",
+        "only_answers": "Entre {range} só há respostas: {added} entraram e {removed} saíram.",
+        "not_only_answers": "Entre {range} há mais do que respostas, em: {pages}.",
         "heads": {
             "due": "Venceu e hoje", "tomorrow": "Amanhã", "week": "Próximos sete dias", "later": "Mais adiante",
-            "undated": "Sem prazo", "others": "Com outras pessoas", "snoozed": "Adiados",
+            "undated": "Sem prazo", "others": "Com outras pessoas", "snoozed": "Adiados", "answered": "Respondidos",
             "work": "Trabalho em andamento",
         },
         "due": {
@@ -330,6 +387,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "unclosed_code": "aqui se abre um bloco de código que não se fecha, e nada depois dele foi lido",
             "unparsed_closed": "esta linha encerrada não tem um dia legível: {text}",
             "unparsed_card": "esta linha do cartão não pôde ser lida: {text}",
+            "unparsed_answer": "esta linha devia ser uma resposta ou como ela foi tratada, e não pôde ser lida: {text}",
             "missing_code": "este item não tem código; por enquanto vale o título: {text}",
             "duplicate_code": "outro item já usa o código {text}",
             "weekday_mismatch": "o dia da semana e a data não batem: {text}",
@@ -343,6 +401,9 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
             "past_due_action": "a ação continua ativa depois da data dela: {text}",
             "closed_action": "o item continua aberto na lista e a ação dele já foi encerrada: {text}",
             "snoozed_due": "o item está adiado e a data dele chegou: {text}",
+            "unhandled_answer": "a resposta tem mais de dois dias e nenhum agente tratou: {text}",
+            "lost_answer": "uma resposta que estava neste item aberto sumiu, e ninguém desfez: {text}",
+            "unread_history": "o histórico desta lista não pôde ser lido, então ninguém procurou uma resposta que tenha sumido",
             "secret_hidden": "parte deste item parece um segredo de acesso e foi escondida: {text}",
             "incomplete_soon": "{text} ({due}). Falta preparar: {parts}",
         },
@@ -470,28 +531,26 @@ class _Writer:
         said = [self.left_out()] if short else []
         aside = [
             _counted(strings, key, counts[name])
-            for key, name in (("others", "waiting_on_others"), ("snoozed", "snoozed"))
+            for key, name in (("others", "waiting_on_others"), ("snoozed", "snoozed"), ("answered", "answered"))
             if counts[name]
         ]
         if short and aside:
             said.append(strings["aside"].format(parts=", ".join(aside)))
         snoozed_due = [
             item["code"] for item in payload["items"]
-            if item["code"] in payload["snoozed"] and (item["due"]["date"] or "9999") <= payload["today"]
+            if (item["code"] in payload["snoozed"] or item["after_due"]) and (item["due"]["date"] or "9999") <= payload["today"]
         ]
         if snoozed_due:
             said.append(strings["snoozed_due"].format(codes=_codes(snoozed_due)))
+        if payload["to_handle"]:
+            said.append(strings["to_handle"].format(codes=_codes(payload["to_handle"])))
         work_due = [row for row in payload["work"] if (row["due"] or "9999") < f"{payload['today']}T24"]
         if short and work_due:
             said.append(strings["work_due"].format(titles=" · ".join(_link(row["title"], row["url"]) for row in work_due)))
         to_check = [item["code"] for item in payload["items"] if item["due"]["unreadable"]]
         if to_check:
             said.append(strings["date_to_check"].format(codes=_codes(to_check)))
-        unread = sum(row["code"] in ("unparsed_item", "missing_list") for row in payload["warnings"])
-        if unread:
-            said.append(_counted(strings, "unread", unread))
-        if any(row["code"] in ("unclosed_code", "unreadable_list") for row in payload["warnings"]):
-            said.append(strings["unread_rest"])
+        said.append(self.unread()[0])
         newest, oldest = payload["content"]["newest"], payload["content"]["oldest_list"]
         old = oldest and oldest != payload["today"]
         if newest and not (old and newest == oldest):
@@ -507,14 +566,49 @@ class _Writer:
             said.append(strings["answer"])
         return " ".join(part for part in said if part)
 
+    def unread(self) -> tuple[str, list[str]]:
+        """What could not be read and may hide a request or an answer, and the places where it is."""
+        lines, rest = (
+            [f"{row['path']}:{row['line']}" for row in self.payload["warnings"] if row["code"] in codes]
+            for codes in (("unparsed_item", "unparsed_answer", "missing_list"), ("unclosed_code", "unreadable_list"))
+        )
+        said = [_counted(self.strings, "unread", len(lines))] if lines else []
+        return " ".join([*said, *([self.strings["unread_rest"]] if rest else [])]), lines + rest
+
     def notes(self, item: dict[str, Any]) -> list[str]:
-        """Who has to act and until when it was put aside."""
+        """Who has to act, until when it was put aside and whether an answer was handled."""
         notes = []
         if item["code"] in self.payload["with_others"] and item["waiting_on"]:
             notes.append(_md(self.strings["waiting_on"].format(who=item["waiting_on"])))
         if item["code"] in self.payload["snoozed"]:
             notes.append(self.strings["snoozed_until"].format(day=self.day(item["snoozed_until"])))
+        if item["code"] in self.payload["to_handle"]:
+            notes.append(self.strings["answered_note"])
+        if item["comes_back"]:
+            back = self.strings["comes_back_late" if item["after_due"] else "comes_back"]
+            notes.append(back.format(day=self.day(item["comes_back"])))
+        elif item["code"] in self.payload["answered"]:
+            notes.append(self.strings["comes_back_handled"])
         return notes
+
+    def proved(self, text: str, row: dict[str, Any]) -> str:
+        """A text with the moment and the links that go with it."""
+        proof = [self.moment(row["at"])] if row["at"] else []
+        proof.extend(_link(link["label"], link["url"]) for link in row["links"])
+        return text + (f" ({', '.join(proof)})" if proof else "")
+
+    def record(self, row: dict[str, Any]) -> str:
+        """An answer of the owner, or how an agent handled it."""
+        answered, handled, _place = ANSWER_WORDS[self.language]
+        if row["kind"] == "handled":
+            return self.proved(f"**{handled}:** {_md(row['text'])}", row)
+        said = [
+            f"{_md(row['label'])}." if row["label"] else "",
+            self.day(row["day"], relative=False) if row["day"] else "",
+            hour_label(dt.time.fromisoformat(row["time"]), self.language) if row["time"] else "",
+            f"«{_md(row['text'].replace(chr(10), ' ↵ '))}»" if row["text"] else "",
+        ]
+        return self.proved(f"**{answered}:** {' '.join(part for part in said if part)}", row)
 
 
 # --- outputs ------------------------------------------------------------------
@@ -530,6 +624,8 @@ def render_list(payload: dict[str, Any]) -> str:
         lines = [f"{marker}**{_md(lead)}** · " + " · ".join([writer.due(item), *writer.notes(item)])]
         if question:
             lines.append(_md(question))
+        if item["history"]:
+            lines.append(writer.record(item["history"][-1]))
         if item["why"]:
             lines.append(writer.dated(_md(item["why"]), item["written_at"]))
         said = []
@@ -557,7 +653,7 @@ def render_all(payload: dict[str, Any]) -> str:
             ("undated", ("undated",)),
         )
     ]
-    for name, key in (("others", "with_others"), ("snoozed", "snoozed")):
+    for name, key in (("others", "with_others"), ("snoozed", "snoozed"), ("answered", "answered")):
         groups.append((name, [item for item in payload["items"] if item["code"] in payload[key] and item["code"] not in shown]))
     parts = [writer.headline()]
     for name, items in groups:
@@ -593,15 +689,13 @@ def render_item(payload: dict[str, Any], code: str) -> str | None:
         )
     lead, question = writer.lead(item)
     parts = [f"**{_md(lead)}**  \n{' · '.join(notes)}", *([_md(question)] if question else [])]
+    if item["history"]:
+        parts.append("\n".join(f"- {writer.record(row)}" for row in item["history"]))
     prepared = "why" not in item["missing"]
     if prepared:
         parts.append(f"**{strings['why_now']}** {writer.dated(_md(item['why']), item['written_at'])}")
     if item["checked"]:
-        rows = []
-        for row in item["checked"]:
-            proof = [writer.moment(row["at"])] if row["at"] else []
-            proof.extend(_link(link["label"], link["url"]) for link in row["links"])
-            rows.append(f"- {_md(row['text'])}" + (f" ({', '.join(proof)})" if proof else ""))
+        rows = [f"- {writer.proved(_md(row['text']), row)}" for row in item["checked"]]
         parts.append(f"**{strings['checked']}**\n\n" + "\n".join(rows))
     if item["recommendation"]:
         parts.append(f"**{strings['i_would']}** {_md(item['recommendation'])}")
@@ -623,6 +717,34 @@ def render_item(payload: dict[str, Any], code: str) -> str | None:
     handles, page = writer.handles(item), item["page"]["url"]
     shown = f"({markdown_href(page)})" in handles
     parts.append(handles if shown else f"{handles} · {_link(strings['page'], page)}")
+    return "\n\n".join(parts) + "\n"
+
+
+def render_answers(payload: dict[str, Any]) -> str:
+    """The answers that wait for an agent, each with what the card says now about that choice."""
+    writer = _Writer(payload)
+    strings = writer.strings
+    count = len(payload["to_handle"])
+    said = _counted(strings, "answers", count) if count else strings["answers_none"]
+    unread, places = writer.unread()
+    parts = [" ".join(part for part in (f"**{strings['no_authority']}**", said, unread, _codes(places)) if part)]
+    for number, item in enumerate((item for item in payload["items"] if item["code"] in payload["to_handle"]), 1):
+        pending = [row for row in item["history"] if row["pending"]]
+        effects = {answer["label"]: answer["effect"] for answer in item["answers"]}
+        lines = [f"{number}. **{_md(item['title'])}** · {writer.due(item)}"]
+        lines += [_md(item["question"])] if item["question"] != item["title"] else []
+        for row in pending:
+            lines.append(writer.record(row))
+            lines += [f"**{strings['card_says']}** {_md(effects[row['label']])}"] if effects.get(row["label"]) else []
+        page = _link(strings["page"], item["page"]["url"])
+        handles = writer.handles(item)
+        lines.append(handles if page in handles else f"{handles} · {page}")
+        parts.append(f"  \n{' ' * len(f'{number}. ')}".join(lines))
+    if count:
+        _answered, handled, _place = ANSWER_WORDS[writer.language]
+        now = dt.datetime.fromisoformat(payload["now"])
+        example = strings["handled_example"].format(moment=written_moment(now, writer.language))
+        parts.append(f"{strings['how_to_handle']}\n\n`- **{handled}:** {example}`")
     return "\n\n".join(parts) + "\n"
 
 

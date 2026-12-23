@@ -342,6 +342,8 @@ def _validated_today(raw_value: Any) -> dict[str, Any]:
     if link_base and not re.fullmatch(r"https?://[^\s/@<>\"]+(?:/[^\s<>\"]*)?", link_base):
         raise ValueError("config: invalid today.link_base (use an http(s) address without credentials)")
     today["link_base"] = link_base
+    if raw_value.get("answers") is not None:
+        today["answers"] = _as_bool(raw_value["answers"], field_name="today.answers")
     return today
 
 
@@ -398,6 +400,7 @@ class WikiConfig:
             "owner_refs": (),
             # Base of page links in the chat; empty deduces it from the Git origin.
             "link_base": "",
+            "answers": False,  # the desk records answers in the approved branch (wiki_desk.py)
         }
     )
     # Methodology-coverage gate targets (wiki_check_methodology_coverage.py).

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
 from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.ids import slugify
+from wiki_core.today_answers import ANSWER_WORDS, Answered, read_answer
 from wiki_core.today_dates import (
     Deadline, Moment, UnreadableDate, normalized, only_when, opening_day, read_deadline, sign_of_a_date,
 )
@@ -64,6 +66,8 @@ _CARD_LABELS = {
     "answers": "answers", "respuestas": "answers", "respostas": "answers",
 }
 CARD_HEADINGS = {"card", "tarjeta", "cartao"}
+_ANSWERED = {answered.lower() for answered, _handled, _place in ANSWER_WORDS.values()}
+_HANDLED = {handled.lower() for _answered, handled, _place in ANSWER_WORDS.values()}
 _CARD_FIELD_RE = re.compile(r"^\*\*(?P<label>[^*]+?)(?:\s*:\s*\*\*|\*\*\s*:)\s*(?P<rest>.*)$", re.DOTALL)
 _ASKS = {
     "date": "date", "day": "date", "fecha": "date", "dia": "date", "data": "date",
@@ -135,6 +139,16 @@ class Card:
         )
 
 
+@dataclass(frozen=True)
+class Record:
+    """One line of the history of an item: an answer of the owner, or how an agent handled it."""
+
+    line: int
+    raw: str  # as written, without its bullet
+    answered: Answered | None = None
+    handled: Checked | None = None
+
+
 @dataclass
 class ListItem:
     line: int
@@ -150,6 +164,13 @@ class ListItem:
     verify: Link | None = None
     links: list[Link] = field(default_factory=list)
     card: Card = field(default_factory=Card)
+    history: list[Record] = field(default_factory=list)
+    next_answer: tuple[int, int] = (0, 0)  # the line that a new answer takes, and its indentation
+
+
+def without_answers(items: Iterable[ListItem]) -> list[ListItem]:
+    """The same items as if nobody had answered them, wherever they are in the page."""
+    return [replace(item, line=0, next_answer=(0, 0), history=[]) for item in items]
 
 
 @dataclass(frozen=True)
@@ -293,6 +314,7 @@ class _Node:
     text: str
     bullet: bool = True
     children: list["_Node"] = field(default_factory=list)
+    indent: int = 0
 
 
 def _bullet_tree(lines: list[tuple[int, str]]) -> list[_Node]:
@@ -313,7 +335,7 @@ def _bullet_tree(lines: list[tuple[int, str]]) -> list[_Node]:
         if stack and not bullet:
             stack[-1][1].text += " " + text.strip()
             continue
-        node = _Node(number, bullet["text"].strip() if bullet else text.strip(), bullet=bool(bullet))
+        node = _Node(number, bullet["text"].strip() if bullet else text.strip(), bullet=bool(bullet), indent=indent)
         (stack[-1][1].children if stack else roots).append(node)
         stack.append((indent, node))
     return roots
@@ -366,6 +388,12 @@ def _answer(node: _Node, reader: "_Reader") -> Answer:
     return Answer(plain_text(named["label"]).rstrip(".: "), plain_text(named["effect"]).lstrip(".: "), asks)
 
 
+def _field(node: _Node) -> tuple[str, str]:
+    """The bold label of a bullet, ready to compare, and the text after it."""
+    match = _CARD_FIELD_RE.match(node.text)
+    return (" ".join(normalized(match["label"]).split()), match["rest"].strip()) if match else ("", "")
+
+
 def _read_card(nodes: list[_Node], reader: "_Reader", *, strict: bool) -> tuple[Card, list[_Node]]:
     """Split bullets into the card and whatever is not part of it.
 
@@ -375,14 +403,13 @@ def _read_card(nodes: list[_Node], reader: "_Reader", *, strict: bool) -> tuple[
     card = Card()
     other: list[_Node] = []
     for node in nodes:
-        match = _CARD_FIELD_RE.match(node.text)
-        name = _CARD_LABELS.get(" ".join(normalized(match["label"]).split())) if match else None
-        if match is None or name is None:
+        label, rest = _field(node)
+        name = _CARD_LABELS.get(label)
+        if name is None:
             other.append(node)
             if strict and node.bullet:
                 reader.problem("unparsed_card", node.line, node.text)
             continue
-        rest = match["rest"].strip()
         if name == "answers":
             card.answers.extend(_answer(child, reader) for child in node.children)
             if rest:
@@ -551,7 +578,7 @@ class _Reader:
 
     # -- one line --------------------------------------------------------------
 
-    def item(self, line: int, text: str, below: list[tuple[int, str]]) -> ListItem | None:
+    def item(self, line: int, text: str, below: list[tuple[int, str]], end: int) -> ListItem | None:
         nodes = _bullet_tree(below)
         paragraphs = [text]
         while nodes and not nodes[0].bullet:
@@ -569,6 +596,8 @@ class _Reader:
         rest = re.sub(r"^[\s.:–—-]+", "", match["rest"])
         texts = [self._tail(item, paragraph.strip(), masked) for paragraph in rest.split("\n\n")]
         self._lead(item, match["lead"].strip(), masked)
+        item.next_answer = _next_answer(nodes, end)
+        item.history, nodes = self._history(nodes)
         item.card, other = _read_card(nodes, self, strict=False)
         for node in _walk(other):
             loose = self.looks_like_item(node.text, "below" if node.bullet else "text")
@@ -585,6 +614,23 @@ class _Reader:
             item.code = _code_from(item.title, line)
             self.problem("missing_code", line, item.title)
         return item
+
+    def _history(self, nodes: list[_Node]) -> tuple[list[Record], list[_Node]]:
+        """What was answered and handled, in the order it came, and the bullets that are something else."""
+        history: list[Record] = []
+        other: list[_Node] = []
+        for node in nodes:
+            label, rest = _field(node)
+            if label in _ANSWERED and (answered := read_answer(node.text)):
+                history.append(Record(node.line, node.text, answered=answered))
+            elif label in _HANDLED and rest:
+                rest = " ".join([rest, *(child.text for child in node.children)])
+                history.append(Record(node.line, node.text, handled=_checked(rest, self)))
+            else:
+                if label in _ANSWERED | _HANDLED:
+                    self.problem("unparsed_answer", node.line, node.text)
+                other.append(node)
+        return history, other
 
     def _lead(self, item: ListItem, lead: str, masked: Masked) -> None:
         """``Date · Title.`` or only the title."""
@@ -713,6 +759,18 @@ class _Reader:
         self.result.closed.append(ClosedItem(line, code or _code_from(title, line), title, closed_at.date, evidence))
 
 
+def _next_answer(nodes: list[_Node], end: int) -> tuple[int, int]:
+    """Where one more answer goes: below the last line of the history, or else between the text and the card.
+
+    It has the indentation of the bullet that it goes before, or of the last one, so none ends up below another.
+    """
+    labels = [_field(node)[0] for node in nodes]
+    after = max((index for index, label in enumerate(labels, 1) if label in _ANSWERED | _HANDLED), default=0)
+    at = after or next((index for index, label in enumerate(labels) if label in _CARD_LABELS), len(nodes))
+    line, beside = (nodes[at].line, nodes[at]) if at < len(nodes) else (end, nodes[-1] if nodes else None)
+    return line, max(2, beside.indent) if beside else 2
+
+
 def _code_from(title: str, line: int) -> str:
     """A code for what has none. It is shown everywhere, so it never carries an access secret of the title."""
     return f"line-{line}" if scan_secrets(title) else "-".join(slugify(title).split("-")[:8])
@@ -742,6 +800,7 @@ def read_request_list(
     section: str | None = None
     group: str | None = None
     current: tuple[int, str, list[tuple[int, str]]] | None = None
+    end = 0  # the line after the last one of the open item
     in_list = False  # a bullet is open, so an indented bullet is below it
     after_blank = True
     columns: dict[str, int] | None = None  # None outside a table
@@ -751,7 +810,7 @@ def read_request_list(
     def close() -> None:
         nonlocal current
         if current is not None:
-            item = reader.item(*current)
+            item = reader.item(*current, end)
             if item is not None:
                 item.section, item.group = section, group
                 result.items.append(item)
@@ -761,6 +820,7 @@ def read_request_list(
         if code or not line.strip():
             if current is not None:
                 current[2].append((number, ""))
+                end = number + 1 if code else end
             after_blank, columns, previous = True, None, ""
             continue
         if columns is not None and "|" in line:
@@ -787,8 +847,9 @@ def read_request_list(
             close()
             in_list = True
             if reader.looks_like_item(bullet["text"], "bullet"):
-                current = (number, bullet["text"].strip(), [])
+                current, end = (number, bullet["text"].strip(), []), number + 1
         elif current is not None and (indent >= 2 or (not after_blank and text[0] not in "|>")):
+            end = number + 1
             bold = None if bullet else _BOLD_RE.match(text)
             if bold and reader.opens_with_when(bold["lead"], "text", bold=True):
                 reader.problem("unparsed_item", number, text)

@@ -13,6 +13,7 @@ import pytest
 
 from scripts import wiki_today
 from wiki_core.today import RepositoryFacts, build_today, repository_facts
+from wiki_core.today_answers import ANSWER_WORDS
 from wiki_core.today_dates import read_deadline
 from wiki_core.today_items import read_request_list
 from wiki_core.today_text import render_all, render_check, render_item, render_list
@@ -431,7 +432,8 @@ def test_an_action_with_a_complete_card(wiki: Wiki) -> None:
             {"label": "Cancel", "effect": "I export the files.", "asks": None},
             {"label": "Decide later", "effect": "Comes back on the day you pick.", "asks": "date"},
         ],
-        "complete": True, "missing": [],
+        "complete": True, "missing": [], "history": [], "comes_back": None, "after_due": False,
+        "mark": payload["items"][0]["mark"],
         "due": {"date": "2026-03-20", "time": None, "opens": None, "dates": [], "approximate": False, "raw": "2026-03-20",
                 "label": "Friday, March 20", "bucket": "week", "unreadable": False},
         "written_at": "2026-03-17", "since": "2026-03-01", "days_open": 17, "state": "waiting_human", "priority": "normal", "kind": "action",
@@ -460,7 +462,8 @@ def test_the_contract_has_every_documented_key(wiki: Wiki) -> None:
     payload = wiki.today()
     assert list(payload) == [
         "schema_version", "repo_id", "owner_label", "language", "now", "today", "today_label", "content", "counts", "front",
-        "left_out_due", "items", "with_others", "snoozed", "undated", "work", "sources", "resolved", "warnings",
+        "left_out_due", "items", "with_others", "snoozed", "answered", "to_handle", "undated", "work", "sources", "resolved",
+        "warnings",
     ]
     assert (payload["schema_version"], payload["repo_id"], payload["owner_label"]) == ("wiki_today.v1", "example", "Dana Vega")
     assert payload["content"] == {
@@ -1196,3 +1199,13 @@ def test_the_dates_of_the_guide_can_be_read(column: int, language: str) -> None:
             assert found is not None and bool(found.moments) == ("Not known" not in row[1]), written
             assert found.approximate == ("Approximate" in row[1] or written in ("This week", "Esta semana")), written
             assert bool(found.opens) == ("Opens" in row[1]) and (len(found.moments) == 2) == ("Two dates" in row[1])
+
+
+def test_the_answers_of_the_guide_can_be_read() -> None:
+    block = re.search(r"^```markdown\n(.*?)^```", GUIDE.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
+    found = read_request_list(block[1], language="en", page_date=NOW.date())
+    assert found.problems == [] and found.items[0].card.question
+    cancel, handled, later = found.items[0].history
+    assert cancel.answered.text and handled.handled.links and later.answered.leaves_until
+    for words in ANSWER_WORDS.values():
+        assert all(f"`{word}`" in GUIDE.read_text(encoding="utf-8") for word in words)

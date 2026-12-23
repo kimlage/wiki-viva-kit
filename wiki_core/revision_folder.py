@@ -74,6 +74,11 @@ class RevisionFolder:
             self.commit = commit
         return self.path
 
+    def short_commit(self) -> tuple[str, str]:
+        """The short name and the date of the commit in the folder."""
+        name, _, date = self._git("log", "--no-walk", "--format=%h %cI", self.commit).decode().strip().partition(" ")
+        return name, date
+
     def _pages(self, commit: str) -> dict[str, str]:
         pages: dict[str, str] = {}
         for entry in filter(None, self._git("ls-tree", "-r", "-z", commit).split(b"\0")):

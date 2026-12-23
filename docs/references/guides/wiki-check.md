@@ -111,8 +111,9 @@ older version of a file is not read.
   `wiki_audit.py` lists them.
 - Who uses what changed, and the record of those reviews, unless `impact` is in
   the list. It asked for a review of what did not change.
-- If the lists of what waits for the owner can be read. `python3 scripts/wiki_today.py
-  --check` says it, and which line is wrong. The [Today guide](today.md) has the format.
+- If the lists of what waits for the owner can be read, and if an answer of the owner
+  is gone. `python3 scripts/wiki_today.py --check` says it, and which line is wrong.
+  The [Today guide](today.md) has the format.
 - What works on one item at a time or on the kit itself: `wiki_pack.py validate`,
   `wiki_okf_check.py`, `wiki_build_demo.py --check`, `wiki_integral_map.py --check`,
   `wiki_web_snapshot.py --check-contract` and the results of a deep read that are

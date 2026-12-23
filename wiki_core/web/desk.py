@@ -1,10 +1,12 @@
-"""Serve the desk: a local, read-only page with what waits for the owner.
+"""Serve the desk: a local page with what waits for the owner.
 
 The page is in ``apps/wiki-desk`` and shows one ``wiki_today.v1`` payload. The
 service reads the wiki again for every request, from a folder or from a Git
-revision, and writes nothing. It listens on this computer only and answers only
-GET, for a fixed list of addresses. ``--export`` puts the page and the payload
-in one file that opens without the service. See docs/references/guides/desk.md.
+revision. It listens on this computer only and answers GET for a fixed list of
+addresses. ``--export`` puts the page and the payload in one file that opens
+without the service. It writes nothing, unless ``today.answers`` is on in the
+wiki: then the page may also send answers, which :mod:`wiki_core.web.desk_answers`
+puts in the approved branch. See docs/references/guides/desk.md.
 """
 
 from __future__ import annotations
@@ -13,15 +15,17 @@ import argparse
 import base64
 import errno
 import hashlib
+import http.client
 import json
-import os
 import re
 import signal
 import socketserver
 import sys
 import tempfile
 import threading
+import time
 import traceback
+import webbrowser
 from collections.abc import Callable
 from contextlib import nullcontext
 from http import HTTPStatus
@@ -29,8 +33,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from wiki_core.config import load_config
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_revision_today, build_today
+from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
+from wiki_core.web.desk_clone import GitProblem
+from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
 
 APP = Path(__file__).resolve().parents[2] / "apps" / "wiki-desk"
 DEFAULT_PORT = 8766
@@ -43,6 +51,12 @@ PAGES = {
     **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "desk.js")},
 }
 PAYLOAD = "/today.json"
+# Only when the wiki has answers on. The key of the session goes in a header, because a cookie is sent to every port.
+ANSWERS = "/answers.json"
+ANSWERS_SCRIPT = "answers.js"
+SESSION_HEADER = "X-Desk-Session"
+OPEN_SECONDS = 20  # how long the page with the code stays on the disk, when no browser takes it
+BODY_LIMIT = 8192
 # A page of another site can point its own name at this computer, but it cannot change the Host it sends.
 HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost)(?::\d{1,5})?", re.IGNORECASE)
 POLICY = "default-src 'none'; img-src data:; base-uri 'none'; form-action 'none'"
@@ -118,18 +132,6 @@ def export_page(payload: dict[str, Any], app: Path = APP) -> str:
     ))
 
 
-def write_private(path: Path, text: str) -> None:
-    """Replace the file in one step, readable by this user only: it holds pages of the wiki."""
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with open(descriptor, "w", encoding="utf-8") as file:
-            file.write(text)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
 # --- the service --------------------------------------------------------------
 
 
@@ -139,14 +141,16 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30
 
     def parse_request(self) -> bool:
-        """Refuse another host and every method but GET before looking at the address."""
+        """Refuse another host and every method that the service does not have before looking at the address."""
         if not super().parse_request():
             return False
         hosts = self.headers.get_all("Host") or []
         if len(hosts) != 1 or not HOST_RE.fullmatch(hosts[0].strip()):
             self.refuse(HTTPStatus.FORBIDDEN, "this service answers only on this computer")
-        elif self.command != "GET":
+        elif self.command != "GET" and self.server.answers is None:
             self.refuse(HTTPStatus.METHOD_NOT_ALLOWED, "this service only reads", Allow="GET")
+        elif self.command not in ("GET", "POST"):
+            self.refuse(HTTPStatus.METHOD_NOT_ALLOWED, "this service has no such method", Allow="GET, POST")
         else:
             return True
         return False
@@ -154,27 +158,89 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         address = self.path.partition("?")[0]
         if address == PAYLOAD:
-            self.payload()
-        elif address in PAGES:
-            name, kind = PAGES[address]
-            self.reply(HTTPStatus.OK, (self.server.app / name).read_bytes(), kind)
+            self.payload(self.server.read)
+        elif address == ANSWERS and self.server.answers is not None:
+            self.payload(self.answers)
+        elif address in self.server.pages:
+            name, kind = self.server.pages[address]
+            self.reply(HTTPStatus.OK, self.server.page(name), kind)
         else:
             self.refuse(HTTPStatus.NOT_FOUND, "there is nothing at this address")
 
-    def payload(self) -> None:
+    def payload(self, read: Reader) -> None:
         # The browser says when another site asks. Without the header, it is not a browser or it is an old one.
         if self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none"):
             return self.refuse(HTTPStatus.FORBIDDEN, "the list is only for the desk")
         try:
-            body = json.dumps(self.server.read(), ensure_ascii=False).encode()
+            body = json.dumps(read(), ensure_ascii=False).encode()
+        except Refused as why:
+            return self.refuse(HTTPStatus(why.status), str(why), code=why.code)
         except Exception as error:  # the page says what happened, and the service goes on
             if not isinstance(error, (OSError, ValueError)):
                 traceback.print_exc()
             return self.refuse(HTTPStatus.SERVICE_UNAVAILABLE, str(error) or type(error).__name__)
         self.reply(HTTPStatus.OK, body, "application/json")
 
-    def refuse(self, status: HTTPStatus, message: str, **headers: str) -> None:
-        self.reply(status, json.dumps({"error": {"message": message}}).encode(), "application/json", headers)
+    # -- answers, when the wiki has them on --------------------------------------
+
+    def answers(self) -> dict[str, Any]:
+        """What the page has to know: whether it may answer, and where each answer is."""
+        answers = self.server.answers
+        facts = {"schema_version": ANSWERS_SCHEMA, "repo_id": self.server.repo_id}
+        if isinstance(answers, GitProblem):
+            return {**facts, "read_only": {"code": answers.code, "message": str(answers)}, "session": False,
+                    "commit": None, "waiting": 0, "problem": None, "answers": []}
+        return {**facts, "read_only": None, "session": answers.sessions.valid(self.headers.get(SESSION_HEADER, "")), **answers.status()}
+
+    def do_POST(self) -> None:
+        self.payload(self.post)
+
+    def post(self) -> dict[str, Any]:
+        request, address, answers = self.body(), self.path.partition("?")[0], self.server.answers
+        if isinstance(answers, GitProblem):
+            raise Refused(409, "read_only", str(answers))
+        if address == "/session":
+            key = answers.sessions.enter(str(request.get("code") or ""))
+            if key is None:
+                raise Refused(403, "wrong_code", "this code is wrong, old or already used: open the desk again")
+            return {"session": key}
+        if not answers.sessions.valid(self.headers.get(SESSION_HEADER, "")):
+            raise Refused(401, "no_session", "open the desk with wiki_desk.py --open to answer")
+        if address == "/answers":
+            answers.add(request)
+        elif address == "/answers/undo":
+            answers.undo(request)
+        elif address == "/answers/retry":
+            answers.retry()
+        else:
+            raise Refused(404, "bad_request", "there is nothing at this address")
+        return self.answers()
+
+    def body(self) -> dict[str, Any]:
+        """The JSON of the page itself. Another page, another port and a form are refused."""
+        length = self.headers.get("Content-Length") or ""
+        if not length.isdigit():
+            raise Refused(411, "bad_request", "the request does not say its size")
+        body = self.rfile.read(min(int(length), 8 * BODY_LIMIT))  # read before any refusal, or the browser does not see it
+        host = self.headers["Host"].strip().lower()
+        if host not in {f"{name}:{self.server.server_port}" for name in ("127.0.0.1", "localhost")} \
+                or self.headers.get_all("Origin") != [f"http://{host}"]:
+            raise Refused(403, "other_site", "answers are only for the desk")
+        if len(body) > BODY_LIMIT:
+            raise Refused(413, "too_long", f"a request has up to {BODY_LIMIT} bytes")
+        if self.headers.get_content_type() != "application/json":
+            raise Refused(415, "bad_request", "the request has to be JSON")
+        try:
+            request = json.loads(body)
+        except ValueError:
+            request = None
+        if not isinstance(request, dict):
+            raise Refused(400, "bad_request", "the request is not a JSON object")
+        return request
+
+    def refuse(self, status: HTTPStatus, message: str, code: str = "", **headers: str) -> None:
+        error = {"message": message, **({"code": code} if code else {})}
+        self.reply(status, json.dumps({"error": error}).encode(), "application/json", headers)
 
     def reply(self, status: HTTPStatus, body: bytes, kind: str, headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
@@ -192,8 +258,13 @@ class Handler(BaseHTTPRequestHandler):
 class DeskServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, read: Reader, port: int = DEFAULT_PORT, app: Path = APP) -> None:
-        self.read, self.app = read, app
+    def __init__(self, read: Reader, port: int = DEFAULT_PORT, app: Path = APP,
+                 answers: Answers | GitProblem | None = None, repo_id: str = "") -> None:
+        """``answers`` is ``None`` when the wiki has them off, and the reason when they are on and cannot work."""
+        self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
+        self.pages = dict(PAGES)
+        if answers is not None and (app / ANSWERS_SCRIPT).is_file():
+            self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
         try:
             super().__init__(("127.0.0.1", port), Handler)
         except OSError as error:
@@ -205,9 +276,60 @@ class DeskServer(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)  # HTTPServer would also look its own name up in the network
         self.server_name, self.server_port = self.server_address[:2]
 
+    def page(self, name: str) -> bytes:
+        """A file of the page. The index asks for the script of the answers only when there is something for it to do."""
+        text = (self.app / name).read_bytes()
+        if name == "index.html" and f"/{ANSWERS_SCRIPT}" in self.pages:
+            last = b'<script src="desk.js" defer></script>'
+            text = text.replace(last, f'<script src="{ANSWERS_SCRIPT}" defer></script>\n'.encode() + last)
+        return text
+
     def handle_error(self, request: Any, client_address: Any) -> None:
         if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):  # a closed tab is not an error
             super().handle_error(request, client_address)
+
+
+def answers_of(root: Path, revision: RevisionFolder | None) -> Answers | GitProblem | None:
+    """What records the answers, the reason why nothing can, or ``None`` when the wiki has them off."""
+    if not load_config(revision.refresh() if revision else root).today["answers"]:
+        return None
+    try:
+        return Answers(root, revision)
+    except GitProblem as why:
+        return why
+
+
+def open_desk(repo_id: str, port: int) -> str:
+    """Open the running desk in the browser, with a code that lets it answer. Returns what to tell the person.
+
+    The code goes inside a private page that leads to the desk, because the
+    address given to the browser is in the list of processes, for anyone to read.
+    """
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        connection.request("GET", ANSWERS)
+        reply = connection.getresponse()
+        found = json.loads(reply.read()) if reply.status != 404 else {"read_only": {"message": "answers are off in this wiki"}}
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        raise DeskError(f"no desk answers on port {port}: start it with wiki_desk.py --ref origin/main") from error
+    finally:
+        connection.close()
+    address = f"http://127.0.0.1:{port}/"
+    if found.get("repo_id", repo_id) != repo_id:
+        raise DeskError(f"port {port} has the desk of another wiki, {found['repo_id']}: choose another one with --port")
+    if found.get("read_only"):
+        webbrowser.open(address)
+        return f"Opened {address}, read only: {found['read_only']['message']}."
+    sessions = Sessions(private_folder(state_folder(repo_id)))
+    with tempfile.TemporaryDirectory(prefix="wiki-desk-") as folder:
+        page = Path(folder) / "desk.html"
+        write_private(page, '<!doctype html><meta charset="utf-8"><title>Desk</title>\n'
+                            f'<meta http-equiv="refresh" content="0;url={address}#{sessions.new_code()}">\n')
+        webbrowser.open(page.as_uri())
+        last = time.monotonic() + OPEN_SECONDS
+        while sessions.waits() and time.monotonic() < last:
+            time.sleep(0.2)
+    return f"Opened {address}. This browser can answer for 90 days, or until wiki_desk.py --forget."
 
 
 def _port(text: str) -> int:
@@ -219,13 +341,17 @@ def _port(text: str) -> int:
 def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="wiki_desk.py",
-        description="Open the list of the day as a local, read-only page. It listens on 127.0.0.1 and writes nothing.",
+        description="Open the list of the day as a local page. It listens on 127.0.0.1, and it writes nothing unless "
+                    "today.answers is on in the wiki: then the owner can also answer on it.",
     )
     parser.add_argument("--root", type=Path, default=root or Path.cwd(), help="content folder with a wiki.config.yaml")
     parser.add_argument("--ref", metavar="REF", help="Git revision to read instead of the files, such as origin/main")
     parser.add_argument("--data", type=Path, metavar="FILE", help="show a ready wiki_today.v1 file instead of a wiki")
     parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help=f"port of the page (default: {DEFAULT_PORT})")
-    parser.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
+    does = parser.add_mutually_exclusive_group()
+    does.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
+    does.add_argument("--open", action="store_true", help="open the running desk in the browser, able to answer")
+    does.add_argument("--forget", action="store_true", help="end every session: no browser can answer until the next --open")
     args = parser.parse_args(argv)
     if args.data and args.ref is not None:
         parser.error("--data is a ready file, and --ref reads a wiki: use one of them")
@@ -237,19 +363,39 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     root = args.root.resolve()
     # The private folder of --ref lasts as long as the command, also when the system tells it to stop.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    answers = None
     try:
+        if args.open or args.forget:
+            repo_id = load_config(root).repo_id
+            if args.open:
+                print(open_desk(repo_id, args.port))
+            else:
+                Sessions(state_folder(repo_id)).forget()
+                print("Every session ended. To answer again, open the desk with --open.")
+            return 0
         with nullcontext() if args.ref is None else RevisionFolder(root, args.ref) as revision:
             read = file_reader(args.data) if args.data else wiki_reader(root, revision)
             if args.export:
                 write_private(args.export.absolute(), export_page(read()))
                 print(f"Wrote {args.export}. It holds the content of the wiki, readable by you only.")
             else:
-                with DeskServer(read, args.port) as server:
-                    print(f"Desk, read only: http://127.0.0.1:{server.server_port}/", flush=True)
+                answers = None if args.data else answers_of(root, revision)
+                read = answers.read if isinstance(answers, Answers) else read
+                repo_id = load_config(root).repo_id if answers else ""
+                with DeskServer(read, args.port, answers=answers, repo_id=repo_id) as server:
+                    address = f"http://127.0.0.1:{server.server_port}/"
+                    if isinstance(answers, Answers):
+                        answers.start()
+                        print(f"Desk: {address} To answer on it, open it with --open.", flush=True)
+                    else:
+                        print(f"Desk, read only: {address}" + (f" No answers here: {answers}." if answers else ""), flush=True)
                     server.serve_forever()
     except KeyboardInterrupt:
         print()
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
+    finally:
+        if isinstance(answers, Answers):
+            answers.close()
     return 0

@@ -14,9 +14,9 @@ import os
 import posixpath
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
+from dataclasses import astuple, dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,9 +30,10 @@ from wiki_core.freshness import parse_updated_date
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, parse_frontmatter_flat, unquote
 from wiki_core.paths import WikiPaths
 from wiki_core.revision_folder import RevisionFolder
+from wiki_core.today_answers import Answered, back_on, item_mark
 from wiki_core.today_dates import Moment, UnreadableDate, in_zone, long_day_label, moment_label, normalized, read_field
 from wiki_core.today_items import (
-    CARD_HEADINGS, Card, Link, ListItem, Masked, first_sentences, own_label, plain_text, read_card_section,
+    CARD_HEADINGS, Card, Link, ListItem, Masked, Record, first_sentences, own_label, plain_text, read_card_section,
     read_request_list, rewrite_links,
 )
 from wiki_core.today_text import today_strings
@@ -41,11 +42,13 @@ from wiki_core.traversal import wiki_markdown_files
 TODAY_SCHEMA_VERSION = "wiki_today.v1"
 CARD_PARTS = ("question", "why", "recommendation", "answers")
 RESOLVED_DAYS = 7
+# After this long, an answer that no agent has handled is reported.
+HANDLE_WITHIN_DAYS = 2
 # Problems that may hide or mix up a request. Every other warning is advice.
 ERROR_CODES = frozenset({
-    "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unclosed_code", "doubtful_year",
-    "missing_code", "duplicate_code", "missing_list", "unreadable_list", "unreadable_page", "unreadable_action",
-    "secret_hidden",
+    "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unparsed_answer", "unclosed_code",
+    "doubtful_year", "missing_code", "duplicate_code", "missing_list", "unreadable_list", "unreadable_page",
+    "unreadable_action", "secret_hidden",
 })
 _BAND = {"overdue": 0, "today": 0, "tomorrow": 1, "week": 2, "later": 3, "undated": 4}
 _PRIORITY = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
@@ -177,9 +180,10 @@ class _Addresses:
 class _Pages:
     """The Markdown pages of the memory root: listed once, and read only when needed."""
 
-    def __init__(self, root: Path, paths: WikiPaths) -> None:
+    def __init__(self, root: Path, paths: WikiPaths, texts: Mapping[str, str]) -> None:
         self.root = root
         self.paths = paths
+        self.texts = texts
         start = len(str(root)) + 1
         self.known = {
             str(path)[start:].replace(os.sep, "/"): path
@@ -210,7 +214,8 @@ class _Pages:
     def _parts(self, rel: str) -> tuple[str, int, str]:
         """Frontmatter as text, line where the body starts, and body."""
         if rel not in self._read:
-            text = (self.root / rel).read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
+            text = self.texts.get(rel) or (self.root / rel).read_text(encoding="utf-8", errors="replace")
+            text = text.removeprefix("\ufeff")
             match = FRONTMATTER_RE.match(text)
             if match is None and (loose := _LOOSE_HEADER_RE.match(text)) and loose.group(1).strip():
                 match = loose
@@ -314,6 +319,8 @@ class _Entry:
     # The moment that orders the entry: its date, or the day a range opens.
     when: Moment | None = None
     opening: bool = False
+    # After an answer, the day the item is in front again. Without one, an agent brings it back.
+    back: dt.date | None = None
 
     @property
     def is_due(self) -> bool:
@@ -325,10 +332,27 @@ class _Entry:
             return self.item.since
         return parse_updated_date(self.action.values.get("created_at")) if self.action else None
 
+    @property
+    def history(self) -> list[Record]:
+        return self.item.history if self.item else []
+
+    @property
+    def answer(self) -> Answered | None:
+        """The last thing the owner said about it."""
+        return next((record.answered for record in reversed(self.history) if record.answered), None)
+
+    @property
+    def pending(self) -> list[Record]:
+        """The answers that wait for an agent. To leave the item until a day asks nothing of anyone."""
+        if self.answer is None or self.answer.leaves_until:
+            return []
+        since = max((index for index, record in enumerate(self.history, 1) if record.handled), default=0)
+        return [record for record in self.history[since:] if record.answered and not record.answered.leaves_until]
+
 
 class _Today:
     def __init__(self, root: Path, config: WikiConfig, *, now: dt.datetime | None, max_items: int | None,
-                 links: str, facts: Future[RepositoryFacts]) -> None:
+                 links: str, facts: Future[RepositoryFacts], texts: Mapping[str, str], own_answers: Collection[str]) -> None:
         if links not in ("web", "local", "raw"):
             raise ValueError("links must be web, local or raw")
         self.root = root
@@ -336,7 +360,7 @@ class _Today:
         self.settings = config.today
         self.language = config.language
         self.strings = today_strings(config.language)
-        self.zone = _zone(self.settings["timezone"])
+        self.zone = owner_zone(self.settings["timezone"])
         now = now or dt.datetime.now(dt.timezone.utc)
         self.now = in_zone(now.replace(tzinfo=self.zone) if now.tzinfo is None else now, self.zone)
         self.today = self.now.date()
@@ -345,7 +369,8 @@ class _Today:
         if not paths.memory_root.is_dir():
             # To answer a mistyped folder with an empty day would hide every request.
             raise ValueError(f"there is no wiki in {root}: {paths.rel(paths.memory_root)} is not a folder")
-        self.pages = _Pages(root, paths)
+        self.pages = _Pages(root, paths, texts)
+        self.own_answers = own_answers
         self.link_mode = links
         self._facts = facts
         self.warnings: list[dict[str, Any]] = []
@@ -544,6 +569,9 @@ class _Today:
             "bucket": self._bucket(entry.when),
             "unreadable": unreadable,
         }
+        if entry.answer:
+            days = [item.date for item in dates or (moment,) if item]
+            entry.back = back_on(entry.answer, bool(entry.history[-1].handled), days)
 
     def _bucket(self, moment: Moment | None) -> str:
         if moment is None:
@@ -568,6 +596,10 @@ class _Today:
         if entry.opening and opens:
             return words["opens"].format(opens=written(Moment(opens), "on"), day=written(moment, "until"))
         return words["until"].format(day=written(moment, "until")) if opens else written(moment)
+
+    def away(self, entry: _Entry) -> bool:
+        """Whether an answer keeps the item out of the way today."""
+        return entry.answer is not None and (entry.back is None or entry.back > self.today)
 
     def order(self, entry: _Entry) -> tuple:
         return (
@@ -671,6 +703,23 @@ class _Today:
         found.checked = [replace(row, links=located(row.links)) for row in found.checked]
         return card.merged(found)
 
+    def _history(self, entry: _Entry) -> list[dict[str, Any]]:
+        rows = []
+        for record in entry.history:
+            said, done = record.answered, record.handled
+            moment = Moment(said.at.date(), said.at.time()) if said else done.at if done else None
+            rows.append({
+                "kind": "answered" if said else "handled",
+                "label": said.label if said else "",
+                "day": said.day.isoformat() if said and said.day else None,
+                "time": f"{said.time:%H:%M}" if said and said.time else None,
+                "text": said.text if said else done.text if done else "",
+                "at": moment.iso() if moment else None,
+                "links": self._links(done.links, entry.path) if done else [],
+                "pending": record in entry.pending,
+            })
+        return rows
+
     def item(self, entry: _Entry) -> dict[str, Any]:
         item, action, page = entry.item, entry.action, entry.path
         source = item.text if item else _opening(action) if action else ""
@@ -696,6 +745,8 @@ class _Today:
         section, group = (item.section, item.group) if item else (None, None)
         # Bullets become sentences, so the first ones can be taken from any text.
         plain = plain_text(re.sub(r"(?:\A|\n)\s*(?:[-*+]|\d+[.)])\s+", " ", source))
+        back = entry.back.isoformat() if entry.back and self.away(entry) else None
+        chosen = entry.answer.day if entry.answer else None
         return {
             "code": entry.code,
             "title": entry.title,
@@ -710,6 +761,10 @@ class _Today:
             "answers": [{"label": row.label, "effect": row.effect, "asks": row.asks} for row in card.answers],
             "complete": not missing,
             "missing": missing,
+            "history": self._history(entry),
+            "comes_back": back,
+            "after_due": bool(back and chosen and entry.due["date"] and entry.due["date"] < back),
+            "mark": self._mark(entry, card, plain),
             "due": entry.due,
             "written_at": self.pages.updated_at(page),
             "since": entry.since.isoformat() if entry.since else None,
@@ -733,6 +788,16 @@ class _Today:
                 "next_action": self._markdown(action.text("next_action"), action.path),
             } if action else None,
         }
+
+    def _mark(self, entry: _Entry, card: Card, text: str) -> str:
+        """The mark of what the owner is asked. Where to resolve it and what was checked may change meanwhile."""
+        dates: list[Any] = [entry.action.due.iso() if entry.action and entry.action.due else None]
+        if entry.item:
+            deadline = entry.item.deadline
+            dates += [entry.item.resolve_text, str(deadline.opens), *(moment.iso() for moment in deadline.moments)]
+            dates += [deadline.note, deadline.approximate] if deadline.moments else [deadline.raw]
+        asked = [entry.title, text, card.question, card.why, card.recommendation, *map(astuple, card.answers), *dates]
+        return item_mark(asked, [record.raw for record in entry.history if record.raw not in self.own_answers])
 
     def work(self, shown: set[str]) -> list[dict[str, Any]]:
         rows = [action for action in self.actions if action.path not in shown]
@@ -831,15 +896,19 @@ class _Today:
             self.place(entry)
         entries.sort(key=self.order)
 
-        snoozed = [entry for entry in entries if self.snoozed(entry.action)]
-        others = [entry for entry in entries if self.waits_on_other(entry.action) and entry not in snoozed]
+        answered = [entry for entry in entries if self.away(entry)]
+        snoozed = [entry for entry in entries if self.snoozed(entry.action) and entry not in answered]
+        others = [entry for entry in entries if self.waits_on_other(entry.action) and entry not in (*answered, *snoozed)]
         # Once the day to chase someone arrives, it is the owner's turn again.
-        aside = [*(entry for entry in others if not entry.is_due), *snoozed]
+        aside = [*(entry for entry in others if not entry.is_due), *snoozed, *answered]
         waiting = [entry for entry in entries if entry not in aside]
         front, left_out = waiting[: self.max_items], waiting[self.max_items:]
-        for entry in snoozed:
+        for entry in (*snoozed, *(entry for entry in answered if entry.answer and entry.answer.day)):
             if entry.is_due:
                 self.warn("snoozed_due", entry.path, entry.line, text=entry.title)
+        for entry in entries:
+            if entry.pending and (self.today - entry.pending[0].answered.at.date()).days > HANDLE_WITHIN_DAYS:
+                self.warn("unhandled_answer", entry.path, entry.pending[0].line, text=entry.title)
 
         items = [self.item(entry) for entry in (*waiting, *aside)]
         shown = {entry.action.path for entry in entries if entry.action}
@@ -871,6 +940,8 @@ class _Today:
                 "incomplete": sum(not item["complete"] for item in items[: len(waiting)]),
                 "snoozed": len(snoozed),
                 "waiting_on_others": len(others),
+                "answered": len(answered),
+                "to_handle": sum(bool(entry.pending) for entry in entries),
                 "work": len(work),
             },
             "front": [entry.code for entry in front],
@@ -878,6 +949,8 @@ class _Today:
             "items": items,
             "with_others": [entry.code for entry in others],
             "snoozed": [entry.code for entry in snoozed],
+            "answered": [entry.code for entry in answered],
+            "to_handle": [entry.code for entry in entries if entry.pending],
             "undated": [entry.code for entry in waiting if entry.due["bucket"] == "undated"],
             "work": work,
             "sources": self.sources() if with_sources else [],
@@ -910,7 +983,7 @@ class _Today:
 # --- small helpers ------------------------------------------------------------
 
 
-def _zone(name: str) -> dt.tzinfo | None:
+def owner_zone(name: str) -> dt.tzinfo | None:
     if not name:
         return None
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -972,17 +1045,22 @@ def build_today(
     links: str = "web",
     repository: RepositoryFacts | Callable[[], RepositoryFacts] | None = None,
     with_sources: bool = True,
+    texts: Mapping[str, str] | None = None,
+    own_answers: Collection[str] = (),
 ) -> dict[str, Any]:
     """The ``wiki_today.v1`` payload of one content folder. Reads files and writes nothing.
 
     ``now`` without a zone is in the owner's zone. ``links`` is ``web`` (GitHub or
-    ``link_base``, else the local disk), ``local`` or ``raw``.
+    ``link_base``, else the local disk), ``local`` or ``raw``. The desk passes the
+    ``texts`` of the pages with answers that are not in the folder yet, and the lines
+    of its ``own_answers``, which do not change the mark of an item.
     """
     root = Path(root).resolve()
     # Git answers while the configuration and the pages are being read.
     with ThreadPoolExecutor(max_workers=1) as pool:
         facts = pool.submit(repository if callable(repository) else lambda: repository or repository_facts(root))
-        reader = _Today(root, config or load_config(root), now=now, max_items=max_items, links=links, facts=facts)
+        reader = _Today(root, config or load_config(root), now=now, max_items=max_items, links=links, facts=facts,
+                        texts=texts or {}, own_answers=own_answers)
         return reader.build(with_sources=with_sources)
 
 

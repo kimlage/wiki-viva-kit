@@ -7,7 +7,7 @@ retired release-certification machinery.
 
 - [Today](references/guides/today.md): what waits for the owner, from actions and one-line requests.
 - [Context operation](references/guides/context-operation.md): selection, packet, result, independent integration and optional wake.
-- [Desk](references/guides/desk.md): the list of the day as a local, read-only page.
+- [Desk](references/guides/desk.md): the list of the day as a local page, read-only by default.
 - [Protected coordination](references/guides/context-coordination-protected.md): explicit host binding, current approved policy and local operator API.
 - [Check of the whole wiki](references/guides/wiki-check.md): one command, what it covers and what it leaves out.
 - [Bounded ingestion](references/guides/bounded-ingestion.md): approved source admission, local folder entry, independent Git selections and byte budgets.

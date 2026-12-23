@@ -46,7 +46,9 @@ the [guide](../docs/references/guides/wiki-check.md).
 active actions and request lists. [today_dates.py](today_dates.py) reads and
 writes its dates, [today_items.py](today_items.py) reads the one-line requests
 and their cards, and [today_text.py](today_text.py) writes the Markdown from the
-payload alone. See [Today](../docs/references/guides/today.md).
+payload alone. [today_answers.py](today_answers.py) alone writes and reads the line
+of an answer, and [today_history.py](today_history.py) asks Git whether a range only
+has answers and whether one was lost. See [Today](../docs/references/guides/today.md).
 
 [temporal.py](temporal.py) owns the canonical semantic-time parser, explicit
 precision and conflict rules. [web/temporal.py](web/temporal.py) adapts current
@@ -67,8 +69,11 @@ code or weaken core gates. See the
 [revision_folder.py](revision_folder.py) keeps the pages of one Git revision in a
 private folder, for readers that need a folder, and leaves the branch, the index
 and the files of the repository as they are. [web/desk.py](web/desk.py) is the
-local, read-only service of the desk and its export to one file. See
-[Desk](../docs/references/guides/desk.md).
+local service of the desk and its export to one file. When a wiki has answers on,
+[web/desk_answers.py](web/desk_answers.py) keeps what the owner answers until it is
+in the approved branch, [web/desk_clone.py](web/desk_clone.py) is the only part that
+uses the network and makes commits, and [web/desk_state.py](web/desk_state.py) holds
+the private folder and the sessions. See [Desk](../docs/references/guides/desk.md).
 
 Agent-facing commands live in [scripts](../scripts/README.md). The
 [context operation runbook](../docs/references/guides/context-operation.md)

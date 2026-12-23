@@ -229,48 +229,74 @@ def _strings() -> dict[str, list[str]]:
     return json.loads(text.split("=", 1)[1].rstrip().removesuffix(";"))
 
 
+def _answer_strings() -> dict[str, list[str]]:
+    text = (desk.APP / desk.ANSWERS_SCRIPT).read_text(encoding="utf-8")
+    return json.loads("{" + text.split("Object.assign(DESK_STRINGS, {", 1)[1].split("\n});", 1)[0] + "}")
+
+
 def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     names = ("index.html", "desk.css", *SCRIPTS)
     assert sum((desk.APP / name).stat().st_size for name in names) < 100_000
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)
-    for name in names:
+    # The answers have a limit of their own, and the page does not know the file: the service adds it.
+    assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 21_000 and desk.ANSWERS_SCRIPT not in index
+    for name in (*names, desk.ANSWERS_SCRIPT):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name
         assert not re.search(r"\beval\(|new Function|\.write\(", text), name
 
 
-def test_every_text_exists_in_the_three_languages_and_is_used() -> None:
-    strings = _strings()
+@pytest.mark.parametrize("answers", [False, True])
+def test_every_text_exists_in_the_three_languages_and_is_used(answers: bool) -> None:
+    strings = _answer_strings() if answers else _strings()
     code = "".join((desk.APP / name).read_text(encoding="utf-8") for name in ("text.js", "desk.js"))
+    # What the card does with an answer names two of its texts: "copy", or "record" when the wiki takes answers.
+    verbs = re.findall(r"`\$\{verb\(i\)\}(_\w+)`", code)
+    code += "".join(f" {'record' if answers else 'copy'}{end}" for end in verbs)
+    code += (desk.APP / desk.ANSWERS_SCRIPT).read_text(encoding="utf-8").split("\n});", 1)[1] if answers else ""
     for key, texts in strings.items():
         assert len(texts) == len(LANGUAGES) and all(text.strip() == text and text for text in texts), key
         assert len({tuple(sorted(re.findall(r"\{\w+\}", text))) for text in texts}) == 1, key
     assert f'LANGUAGES = {json.dumps(list(LANGUAGES))}' in code
     # Keys are written whole, or built from a prefix (`state_${...}`) or a count (`days` with _one and _other).
-    prefixes = set(re.findall(r"`(\w+_)\$\{", code))
+    prefixes = set(re.findall(r"`(\w+_)\$\{", code)) | {f"{kind}_" for kind in re.findall(r'reason\("(\w+)"', code)}
     for key in strings:
         base = re.sub(r"_(?:one|other|note)$", "", key)
         assert re.search(rf"\b{base}\b", code) or any(key.startswith(prefix) for prefix in prefixes), f"{key} is not used"
 
 
-def test_no_text_says_that_something_was_answered_or_recorded() -> None:
+def test_every_reason_of_the_service_has_words() -> None:
+    folder = ROOT / "wiki_core/web"
+    source = "".join((folder / name).read_text(encoding="utf-8") for name in ("desk_answers.py", "desk_clone.py"))
+    codes = set(re.findall(r'GitProblem\(\s*"(\w+)"', source))
+    said = {key.partition("_")[2] for key in _answer_strings() if key.startswith(("problem_", "off_"))}
+    assert codes == said and len(codes) > 10
+
+
+def test_only_the_lines_of_the_wiki_are_called_answered() -> None:
     claims = re.compile(r"\b(?:answered|recorded|saved|sent|done|respond[ie]d\w+|contestad\w+|gravad\w+|grabad\w+|guardad\w+|salv[ao]\w*"
                         r"|enviad\w+|registrad\w+|feit[ao]s?|hech[ao]s?)\b", re.IGNORECASE)
-    assert {key: text for key, texts in _strings().items() for text in texts if claims.search(text)} == {}
+    # These name what the wiki has. A copied answer is only copied.
+    assert {key for key, texts in _strings().items() for text in texts if claims.search(text)} == {"answered", "record_answered"}
 
 
 def test_the_example_shows_every_case() -> None:
     example = desk.file_reader(EXAMPLE)()
     items = {item["code"]: item for item in example["items"]}
-    waiting = [code for code in items if code not in {*example["with_others"], *example["snoozed"]}
-               or items[code]["due"]["bucket"] in ("overdue", "today") and code not in example["snoozed"]]
+    away = {*example["snoozed"], *example["answered"]}
+    waiting = [code for code in items if code not in {*example["with_others"], *away}
+               or items[code]["due"]["bucket"] in ("overdue", "today") and code not in away]
     counts = example["counts"]
-    assert len(items) == len(example["items"]) == 25
+    assert len(items) == len(example["items"]) == 27
     assert counts["open"] == len(waiting) and counts["front"] == len(example["front"]) == 7
     assert counts["incomplete"] == sum(not items[code]["complete"] for code in waiting)
     assert counts["snoozed"] == len(example["snoozed"]) and counts["waiting_on_others"] == len(example["with_others"])
+    assert counts["answered"] == len(example["answered"]) and counts["to_handle"] == len(example["to_handle"])
+    # An answer that waits, one that put the item off past its date, and an item that is back with what was done.
+    assert example["to_handle"] == ["museum-visit"] and [items[code]["after_due"] for code in example["answered"]] == [False, True]
+    assert [row["kind"] for row in items["photo-rights"]["history"]] == ["answered", "handled"] and "photo-rights" in example["front"]
     assert counts["work"] == len(example["work"]) and set(example["undated"]) <= set(items)
     assert {item["due"]["bucket"] for item in items.values()} == {"overdue", "today", "tomorrow", "week", "later", "undated"}
     assert {answer["asks"] for item in items.values() for answer in item["answers"]} == {None, "date", "time", "text"}
@@ -305,6 +331,8 @@ updated_at: 2026-03-18
 ## Waiting
 
 - **Wednesday, 2026-03-18, 17:40 · Paid plan.** It renews by itself, see [prices](https://example.org/prices). [Resolve](https://example.org/plan) · [Verify](sources/mail.md) · `paid-plan`, since 2026-03-10
+  - **Answered:** «ask for the price first» (2026-03-17, 18:05, on the desk)
+  - **Handled:** The price goes up. (2026-03-17, 19:40, [prices](https://example.org/prices))
   - **Question:** Keep the paid plan or go back to the free one?
   - **Why now:** It renews at that time for $40.
   - **Already checked:** 3 of 12 months used. (2026-03-18, 09:10, [usage](https://example.org/usage))

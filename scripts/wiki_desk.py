@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Open the list of the day as a local, read-only page, or write it to one HTML file."""
+"""Open the list of the day as a local page, or write it to one HTML file.
+
+It writes nothing in the wiki, unless ``today.answers`` is on and the owner answers.
+"""
 
 from __future__ import annotations
 

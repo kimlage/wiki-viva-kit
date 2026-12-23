@@ -16,17 +16,24 @@ Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
 and `--data FILE` shows a saved `wiki_today.py --json`. The page is in the
 `language` of the wiki.
 
-## It only reads
+## It only reads, unless answers are on
 
 Tapping an answer copies `code: answer`, to paste in the conversation with the
 agent. That is all it does: nothing is sent, recorded or closed, and the page
 says so. The items you copied stay marked in that browser only, with the time,
 and the mark can be removed. What counts is the next reading of the wiki: the
 deadline stays in sight beside the mark, and an item that comes back with another
-one, or that was put aside, loses it and is open again.
+one, that was put aside, or whose answer is already in the wiki, loses it and is
+open again.
+
+When the wiki already has an [answer](today.md#what-was-answered), the item shows
+it, with what an agent did about it and the day the item comes back.
 
 An item without a complete card shows its whole text and what is still to
 prepare. The page never writes a recommendation that is not in the wiki.
+
+With `today.answers: true` in the approved branch the page also
+[records answers](#recording-answers).
 
 ## What is on the page
 
@@ -36,12 +43,13 @@ prepare. The page never writes a recommendation that is not in the wiki.
   often about how it went; after that hour the question leads.
 - **The queue**, with everything overdue or due today, and one square for each of
   the others. An item due now that did not fit in the short list is announced.
-  So are a snoozed item whose deadline has come, and a part of the wiki that
-  could not be read, because it may hide an item. The page says above the queue
-  how many are due. The phone adds the next hour of today, and so does a wider
-  window when its item is not in the queue.
+  So are an item that was put off and whose deadline has come, and a part of the
+  wiki that could not be read, because it may hide an item. The page says above
+  the queue how many are due. The phone adds the next hour of today, and so does a
+  wider window when its item is not in the queue.
 - **All of them**, with a search and filters by date and by area.
-- **With others, snoozed and resolved**, and two sections: **Work**, with the day
+- **With others, snoozed, answered and resolved**, with how many of the answered
+  ones wait for an agent, and two sections: **Work**, with the day
   each one was updated, and **Sources**, with the day each one was last read.
 - **The date of the content**, always. It stands out when it is not today's, and
   also when approved changes on this disk are missing from what is shown. When
@@ -51,10 +59,10 @@ prepare. The page never writes a recommendation that is not in the wiki.
 | Key | What it does |
 |---|---|
 | `←` `→` or `J` `K` | Previous and next item |
-| `1` to `9` | Copy that answer |
+| `1` to `9` | Choose that answer |
 | `O` | Open the main link, or copy an address that a browser cannot open |
 | `/` | Search |
-| `Z` | Remove the last mark |
+| `Z` | Undo the answer just given, or remove the last mark |
 | `Esc` | Go back |
 
 ## Which pages it reads
@@ -64,17 +72,184 @@ branch, the index and the files of whoever is working there stay as they are.
 The pages go to a private temporary folder, removed when the command stops, and
 only what changed is read again. What the system cleans from that folder comes
 back at the next reading. Nothing is fetched: `origin/main` is as new as
-the last `git fetch` of this computer.
+the last `git fetch` of this computer. With answers on, the service downloads the
+branch into its own copy and reads that.
 
 The service reads the wiki again for every request. The page asks again when you
 come back to it, every ten minutes and when the day turns. A question that is
 open stays open, with what you have written in it. If its item left the list
 meanwhile, the new reading waits until you answer or close the question.
 
+## Recording answers
+
+With `today.answers: true` in the approved branch, the service can put an answer
+in the wiki in less than a minute, as [one line](today.md#what-was-answered) in the
+name of the person that Git has. **It records a choice. It does not authorize
+paying, sending, deleting or publishing.** It is off by default.
+
+```bash
+python3 scripts/wiki_desk.py --ref origin/main    # the service
+python3 scripts/wiki_desk.py --open               # opens the page, able to answer
+python3 scripts/wiki_desk.py --forget             # no browser can answer until the next --open
+```
+
+An answer is first kept in `~/.local/state/wiki-desk/<repo_id>/`, which only this
+user can read. It goes 20 seconds after the last answer, or 60 after the first,
+and what was waiting when the computer slept or the service stopped goes when they
+are back. The service has a whole copy of the approved branch there, and reads the
+page from it. That copy, `wiki.git`, has nothing of its own. When it is gone, or any
+part of it cannot be read, the service downloads it again by itself, and the answers
+that wait go after that. Meanwhile the page shows what the last `git fetch` of this
+computer brought. The service writes each answer on top of the latest commit, checks
+that nothing but answers changes, and pushes one commit without force. An answer counts
+as recorded only after the branch is downloaded again with it. The folder, the
+branch and the index of whoever works in the wiki are never touched.
+
+- If the item changed or closed meanwhile, that answer does not go in, and the others do.
+- If the branch moved, the service starts again on top of it, up to five times.
+- Without the network it waits longer each time. When the password of Git or the
+  protection of the branch refuses it, it stops and says why.
+- A push may go in after its connection was lost. Its answer is looked for in the
+  branch before it is sent again or forgotten. To undo one of those waits until the
+  branch has it or goes on without it, for ten minutes at most, and the page says so.
+- What looks like a password, a code or a key is refused before it reaches the disk.
+  An ordinary sentence with one of these words and a number may be refused too.
+- An answer can be taken back until an agent handles it, with one more commit. When it
+  is too late, the page says so. That commit takes the line out of the page, but the
+  text stays in the history of the repository, so never write there what nobody may see.
+
+### What the owner sees
+
+| When | What the page says |
+|---|---|
+| The answer is given | The item leaves the front. «Saved on this Mac. It goes to the wiki in a moment.», with **Undo** |
+| It is in the approved branch | «In the wiki at 07:12. Waiting for an agent.», with **Undo** until an agent handles it |
+| It could not be sent | The reason, with the text kept, **Try again** and **Copy** |
+| The service does not answer | «Your answer was not saved.» Each one stays in the open page until you send it again or discard it, and the browser asks before that page closes |
+| The item changed | «The item changed. Your answer did not go in.» One tap confirms it for the item as it is now. **Try again** never does that by itself |
+| It is too late to undo | «It could not be undone.», and why: an agent handled it, its item left the list, or two items may have it. The answer stays in the wiki |
+| It looks like a password or a code | It says so. The text stays in the field, and nowhere else |
+
+The top of the page counts the answers that are not in the wiki yet. **Answered**
+says how many wait for an agent, and **Copy request** copies them to paste in a
+conversation. «Do it for me» and an item that is only the page of an action are
+copied too, because an agent takes them from the conversation.
+
+Only a browser opened with `--open` can answer, for 90 days. Any other window says
+that it only reads, and copies. Keep a shortcut for it. On macOS, this makes one that
+opens with two clicks:
+
+```bash
+printf '#!/bin/sh\nexec /path/to/python3 /path/to/wiki/scripts/wiki_desk.py --open\n' > ~/Desktop/Desk.command
+chmod +x ~/Desktop/Desk.command
+```
+
+### What it needs
+
+The service needs macOS or Linux, a remote called `origin`, the `user.name` and
+`user.email` of Git, a way into the remote that asks nothing, and `--ref` with the
+approved branch. Without one of them the page only reads, and says why.
+
+**Only the owner answers here.** Any program of the same user can pretend to be the
+browser, because it can read the same files. An agent never answers on the desk,
+opens it with `--open` or calls these addresses, even when asked to test it. It adds
+a `Handled` line in a proposal.
+
+**Use it on a computer that only one person uses.** `--open` trusts whatever answers at
+the port of the desk. When the service is stopped, a program of another user of the same
+computer could be there, take the code of `--open` and show a page of its own.
+
+To have the service at every login on macOS, save this as
+`~/Library/LaunchAgents/org.example.wiki-desk.plist`, with your paths, and run
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.example.wiki-desk.plist`.
+On Linux, use a systemd user service with the same command. Start it again after a
+change to `today.answers` or to the kit.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.example.wiki-desk</string>
+  <key>ProgramArguments</key><array>
+    <string>/path/to/python3</string>
+    <string>/path/to/wiki/scripts/wiki_desk.py</string>
+    <string>--ref</string><string>origin/main</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict></plist>
+```
+
+### What the page asks for
+
+`--open` leads the browser to `/#CODE`. The code works once, for 60 seconds, and
+becomes the key of a session of 90 days. The page keeps the key in `localStorage`
+and sends it in the header `X-Desk-Session`. There is no cookie, because a browser
+sends cookies to every port. Every POST is JSON up to 8 KB, with the `Origin` of the
+page itself.
+
+| Request | What it does |
+|---|---|
+| `POST /session` `{"code": "…"}` | Returns `{"session": "…"}` |
+| `GET /answers.json` | What is on its way, and whether this browser may answer |
+| `POST /answers` | Keeps one answer |
+| `POST /answers/undo` `{"key": "…"}` | Takes one back |
+| `POST /answers/retry` `{}` | Sends now, also after a problem that stopped it |
+
+```json
+{"key": "0b6f6b52-6f0e-4b43-9d0a-5a3f8a1c2d4e", "code": "paid-plan", "mark": "5f0c…-9a41…",
+ "label": "Cancel", "day": null, "time": null, "text": "export the files first"}
+```
+
+`key` is a new UUID, so that the same request sent twice is one answer. `mark` is the
+one of the item in `/today.json`. An answer has a `label`, a `text` of up to 2,000
+characters, or both. `day` is `2026-03-20` and `time` is `17:40`. To put an item off,
+the label is `Leave until`, `Dejar para` or `Deixar para`, with the `day`.
+
+The other three return what `GET /answers.json` does:
+
+```json
+{"schema_version": "wiki_desk_answers.v1", "repo_id": "example", "read_only": null, "session": true,
+ "commit": "1a2b3c4", "waiting": 1, "problem": null,
+ "answers": [{"key": "0b6f6b52-6f0e-4b43-9d0a-5a3f8a1c2d4e", "code": "paid-plan", "title": "Paid plan",
+   "label": "Cancel", "day": null, "time": null, "text": "export the files first", "at": "2026-03-18T07:12",
+   "state": "saved", "problem": null, "in_wiki_at": null, "undo": true}]}
+```
+
+- `answers` has what is not in the wiki yet and what can still be undone, or could
+  not be, in the order it was given. The last one of a `code` is the one that counts.
+  `code` is the one that the item has now, also when an agent changed it.
+- `state` is `saved` on this computer, `in_wiki`, `undoing`, or `refused` with a
+  `problem`: `changed`, `gone` or `unplaced`. To confirm a refused answer, send it
+  again with a new `key` and the present `mark`. To drop it, undo it.
+- One that could not be undone is `in_wiki` with a `problem`: `handled`, `gone` or
+  `unplaced`. To undo it once more puts the problem away, and changes nothing in the wiki.
+- `waiting` counts what is still on its way. While it is not zero, ask again every
+  few seconds. When `commit` is not the one in `content` of `/today.json`, the list
+  has something new.
+- `problem` is why the last try failed: `offline`, `busy`, `late`, `failed`,
+  `credential`, `protected` or `off`, with a `message` in English. `late` is an answer that
+  was undone and may still arrive. `stopped` says that it waits for the person to try
+  again. It is `null` again when another try begins.
+- `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`,
+  `no_git`, `no_remote`, `no_identity`, `other_desk`, `state` or `system`.
+
+`/today.json` already has the answers that are on their way, so an answered item
+leaves the front at once. It waits up to two seconds for the approved branch, which
+is downloaded once a minute at most.
+
+A refusal is `{"error": {"code": "…", "message": "…"}}`. For an answer: `secret`,
+`changed`, `gone`, `action_only`, `past_day`, `too_long`, `repeated_key` or
+`bad_request`. For undoing: `handled`, `gone` or `unknown`. For whoever asks: `no_session`,
+`wrong_code`, `other_site` or `read_only`.
+
+With answers off none of these addresses exist, and `/` does not load `answers.js`.
+
 ## Who can open it
 
 The service listens on `127.0.0.1` only, and there is no option to change that.
-It answers GET for the page, its five files and `/today.json`, and nothing else.
+With answers off it answers GET for the page, its five files and `/today.json`, and
+nothing else.
 It refuses another name in the `Host` header and a request that comes from
 another site, so a page on the internet cannot read the list through your
 browser. It keeps no record of what was opened. Other programs of the same

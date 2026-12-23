@@ -24,6 +24,8 @@
     "incomplete": 9,
     "snoozed": 2,
     "waiting_on_others": 4,
+    "answered": 2,
+    "to_handle": 1,
     "work": 5
   },
   "front": [
@@ -85,6 +87,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "9ae4ea70fb481b4e-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-16",
         "time": null,
@@ -192,6 +198,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "ef3a79354686e244-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-18",
         "time": "17:40",
@@ -288,6 +298,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "106d3cc2b9bfe9b2-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-18",
         "time": null,
@@ -365,6 +379,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "e0a146d4187b8bfa-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-18",
         "time": null,
@@ -445,6 +463,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "9aeddc17f9d25223-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-19",
         "time": "09:20",
@@ -503,6 +525,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "dbcce34963be580d-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-19",
         "time": null,
@@ -571,6 +597,36 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [
+        {
+          "kind": "answered",
+          "label": "",
+          "day": null,
+          "time": null,
+          "text": "ask the photographer first",
+          "at": "2026-03-16T18:05",
+          "links": [],
+          "pending": false
+        },
+        {
+          "kind": "handled",
+          "label": "",
+          "day": null,
+          "time": null,
+          "text": "She agrees, and proposed the line in the question.",
+          "at": "2026-03-17T15:20",
+          "links": [
+            {
+              "label": "reply",
+              "url": "https://example.org/mail/photographer"
+            }
+          ],
+          "pending": false
+        }
+      ],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "3e098fb7484fb9ed-597c5e57def060e8",
       "due": {
         "date": "2026-03-23",
         "time": null,
@@ -632,6 +688,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "95e0fcdd076cda58-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-23",
         "time": "09:00",
@@ -722,6 +782,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "247e6faf4ada2a5e-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-24",
         "time": null,
@@ -798,6 +862,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "1a7db0263432c142-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-25",
         "time": "19:00",
@@ -849,6 +917,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "b54c4bc3eaf32182-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-25",
         "time": null,
@@ -907,6 +979,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "4c5325426d16689b-4f53cda18c2baa0c",
       "due": {
         "date": "2026-04-02",
         "time": null,
@@ -962,6 +1038,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "cca7e1bdcb5c0f2f-4f53cda18c2baa0c",
       "due": {
         "date": "2026-04-10",
         "time": null,
@@ -1032,6 +1112,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "acc0953078b7f291-4f53cda18c2baa0c",
       "due": {
         "date": "2026-04-15",
         "time": null,
@@ -1099,6 +1183,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "a658f2be8b72bc76-4f53cda18c2baa0c",
       "due": {
         "date": "2026-05-04",
         "time": null,
@@ -1176,6 +1264,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "2b4a051de32115c5-4f53cda18c2baa0c",
       "due": {
         "date": null,
         "time": null,
@@ -1286,6 +1378,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "0816cdc2671a00d1-4f53cda18c2baa0c",
       "due": {
         "date": null,
         "time": null,
@@ -1344,6 +1440,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "d64b559cb41cbe83-4f53cda18c2baa0c",
       "due": {
         "date": null,
         "time": null,
@@ -1404,6 +1504,10 @@
       ],
       "complete": true,
       "missing": [],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "5e409ce2f045e5b7-4f53cda18c2baa0c",
       "due": {
         "date": null,
         "time": null,
@@ -1453,6 +1557,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "c4453c54df4672e1-4f53cda18c2baa0c",
       "due": {
         "date": null,
         "time": null,
@@ -1506,6 +1614,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "91d14f65dd6227df-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-26",
         "time": null,
@@ -1555,6 +1667,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "6e1823d3865d6813-4f53cda18c2baa0c",
       "due": {
         "date": null,
         "time": null,
@@ -1612,6 +1728,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "6930c5f675c488ee-4f53cda18c2baa0c",
       "due": {
         "date": "2026-03-20",
         "time": null,
@@ -1661,6 +1781,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "37f3617e2edf0da5-4f53cda18c2baa0c",
       "due": {
         "date": null,
         "time": null,
@@ -1719,6 +1843,10 @@
         "recommendation",
         "answers"
       ],
+      "history": [],
+      "comes_back": null,
+      "after_due": false,
+      "mark": "f24bbcc49bf68bdf-4f53cda18c2baa0c",
       "due": {
         "date": "2026-04-09",
         "time": null,
@@ -1751,6 +1879,146 @@
         "url": "https://example.org/wiki/blob/main/memories/work/requests.md"
       },
       "action": null
+    },
+    {
+      "code": "museum-visit",
+      "title": "Book the museum visit",
+      "question": "Morning visit or afternoon visit?",
+      "why": "The museum keeps the group price until March 27.",
+      "text": "The museum keeps the group price until March 27.",
+      "checked": [],
+      "recommendation": "The morning: the rooms are empty.",
+      "answers": [
+        {
+          "label": "Morning",
+          "effect": "I book it and send you the tickets",
+          "asks": null
+        },
+        {
+          "label": "Afternoon",
+          "effect": "I book it and tell the group",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "history": [
+        {
+          "kind": "answered",
+          "label": "Morning",
+          "day": null,
+          "time": null,
+          "text": "only if the guide is free",
+          "at": "2026-03-17T21:40",
+          "links": [],
+          "pending": true
+        }
+      ],
+      "comes_back": "2026-03-27",
+      "after_due": false,
+      "mark": "b98774da8dbab860-24d4c80c2f6fe56b",
+      "due": {
+        "date": "2026-03-27",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Friday, March 27",
+        "label": "Friday, March 27",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-12",
+      "days_open": 6,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "studio",
+      "context_label": "Studio",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/studio/requests.md",
+        "line": 44,
+        "url": "https://example.org/wiki/blob/main/memories/studio/requests.md"
+      },
+      "action": null
+    },
+    {
+      "code": "winter-coats",
+      "title": "Take the winter coats to the cleaner",
+      "question": "Take them now, or wait for warmer days?",
+      "why": "The spring discount ends on March 30.",
+      "text": "The spring discount ends on March 30.",
+      "checked": [],
+      "recommendation": "Now, while the discount lasts.",
+      "answers": [
+        {
+          "label": "Now",
+          "effect": "I tell you when the shop is open",
+          "asks": null
+        },
+        {
+          "label": "They stay",
+          "effect": "I close it",
+          "asks": null
+        }
+      ],
+      "complete": true,
+      "missing": [],
+      "history": [
+        {
+          "kind": "answered",
+          "label": "Leave until",
+          "day": "2026-04-06",
+          "time": null,
+          "text": "",
+          "at": "2026-03-17T21:42",
+          "links": [],
+          "pending": false
+        }
+      ],
+      "comes_back": "2026-04-06",
+      "after_due": true,
+      "mark": "b076476eb806ee53-0677e9981e46307a",
+      "due": {
+        "date": "2026-03-30",
+        "time": null,
+        "opens": null,
+        "dates": [],
+        "approximate": false,
+        "raw": "Monday, March 30",
+        "label": "Monday, March 30",
+        "unreadable": false,
+        "bucket": "later"
+      },
+      "written_at": "2026-03-18",
+      "since": "2026-03-12",
+      "days_open": 6,
+      "state": "waiting_human",
+      "priority": "normal",
+      "kind": "list",
+      "waiting_on": null,
+      "snoozed_until": null,
+      "context": "studio",
+      "context_label": "Studio",
+      "section": "With a date",
+      "group": null,
+      "resolve": null,
+      "verify": null,
+      "links": [],
+      "page": {
+        "path": "memories/studio/requests.md",
+        "line": 46,
+        "url": "https://example.org/wiki/blob/main/memories/studio/requests.md"
+      },
+      "action": null
     }
   ],
   "with_others": [
@@ -1762,6 +2030,13 @@
   "snoozed": [
     "podcast-cut",
     "old-laptop"
+  ],
+  "answered": [
+    "museum-visit",
+    "winter-coats"
+  ],
+  "to_handle": [
+    "museum-visit"
   ],
   "undated": [
     "archive-shelves",

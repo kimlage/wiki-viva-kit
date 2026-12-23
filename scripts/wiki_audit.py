@@ -46,7 +46,7 @@ from wiki_core.action_adoption import (
 from wiki_core.action_queue import pointer_errors
 from wiki_core.action_state import resolve_action_state
 from wiki_core.action_transition import action_transition_diagnostics
-from wiki_core.detectors import contains_secret_structure, detector_scan_cache, scan_file
+from wiki_core.detectors import contains_secret_structure, detector_scan_cache, scan_file, scan_text
 from wiki_core.experience_packs import PackError
 from wiki_core.freshness import is_stale, is_stale_exempt
 from wiki_core.frontmatter import (
@@ -72,6 +72,7 @@ from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
     source_lifecycle_transition_diagnostics,
 )
+from wiki_core.today_answers import replace_answers
 
 
 class AuditPathBoundaryError(ValueError):
@@ -1351,6 +1352,11 @@ def body_lines_without_frontmatter(text: str) -> list[tuple[int, str]]:
     return body
 
 
+def _without_answers(text: str) -> str:
+    """A page with each answer of the owner blank: nobody may edit those words to add a link."""
+    return replace_answers(text, lambda _answer: "")
+
+
 def is_external_link(href: str) -> bool:
     parsed = urlparse(href)
     return bool(parsed.scheme) or href.startswith("#")
@@ -2035,7 +2041,7 @@ def audit_old_paths(errors: list[str], config: WikiConfig) -> None:
         path = ROOT / rel
         if is_in_nested_git(path, wiki_root=ROOT):
             continue
-        text = _audit_read_text(path, errors="replace")
+        text = _without_answers(_audit_read_text(path, errors="replace"))
         if any(marker in text for marker in markers) and rel not in allowed:
             errors.append(f"{rel}: old docs path reference outside migration history")
 
@@ -2057,9 +2063,17 @@ def audit_secrets(errors: list[str], config: WikiConfig) -> None:
     if not config.audit.get("forbid_access_secrets", True):
         return
     for rel in _judged(_scannable_text_files()):
-        for finding in scan_file(_guard_audit_path(ROOT / rel)):
-            if finding.category == "secret":
-                errors.append(f"{rel}:{finding.line}: possible {finding.kind} secret ({finding.excerpt})")
+        findings = scan_file(_guard_audit_path(ROOT / rel))
+        if rel.endswith(".md"):
+            # The escaped words of an answer would hide a token with "_" in it.
+            text = _audit_read_text(ROOT / rel, errors="replace")
+            shown = replace_answers(text, lambda answer: f"{answer.label} {answer.text}".replace("\n", " "))
+            findings += scan_text(shown) if shown != text else []
+        messages = [
+            f"{rel}:{finding.line}: possible {finding.kind} secret ({finding.excerpt})"
+            for finding in findings if finding.category == "secret"
+        ]
+        errors.extend(dict.fromkeys(messages))
 
 
 def _context_bound_audit_inventory() -> list[str]:
@@ -2288,7 +2302,7 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
     for rel in files:
         instruction = is_context_instruction(rel, memory_prefix(config), known_paths)
         path = ROOT / rel
-        text = _audit_read_text(path, errors="replace")
+        text = _without_answers(_audit_read_text(path, errors="replace"))
         for lineno, line in body_lines_without_frontmatter(text):
             for match in MARKDOWN_LINK_RE.finditer(line):
                 href = match.group(1)
@@ -2470,7 +2484,7 @@ def audit_entity_mention_links(
     for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
-        text = _audit_read_text(ROOT / rel, errors="replace")
+        text = _without_answers(_audit_read_text(ROOT / rel, errors="replace"))
         found: dict[str, str] = {}
         for _lineno, line in body_lines_without_frontmatter(text):
             stripped = INLINE_CODE_RE.sub("", MARKDOWN_LINK_RE.sub("", line))
@@ -2580,7 +2594,7 @@ def audit_operational_concept_links(errors: list[str], config: WikiConfig) -> No
             continue
 
         offenders: dict[str, set[str]] = {}
-        text = _audit_read_text(page_path, errors="replace")
+        text = _without_answers(_audit_read_text(page_path, errors="replace"))
         for _lineno, line in body_lines_without_frontmatter(text):
             if line.lstrip().startswith("#"):
                 continue
