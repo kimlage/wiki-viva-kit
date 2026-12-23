@@ -202,7 +202,7 @@ function withAnswers() {
     const told = texts(S.notice?.answer ? "#news b,#notice p>*" : "#news b"), fresh = told.filter(text => !A.told.includes(text));
     A.told = told; if (fresh.length) say(fresh.join(" "));
   };
-  answers = i => `${was.answers(i)}<div id="why"></div>`;
+  answers = i => `${was.answers(i)}${S.panel && verb(i) !== "copy" ? `<p class="muted">${h("record_hint")}</p>` : ""}<div id="why"></div>`;
   side = () => {
     was.side();
     const text = request(), done = text === A.asked;
@@ -289,6 +289,8 @@ function withAnswers() {
     if (await copy(title)) { set("notice", { title, note: t("copiedNote") }); say(t("copiedNote")); }
   }
   on("input", () => { if (A.why) { A.why = null; paint("#why", ""); } });
+  // These texts are only here
+  on("beforeunload", e => { if (A.stuck.length) e.preventDefault(); });
   on("storage", e => { if (e.key === KEY) { stored(); A.turn++; refresh(); } });
   document.addEventListener("visibilitychange", () => S.data && !document.hidden && poll());
 }

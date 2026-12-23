@@ -576,6 +576,51 @@ test("to confirm before the page reads the item again does not make two of the s
   expect(await wiki.tell("page")).not.toContain("school");
 });
 
+test("an open question also says that it only records", async ({ page, wiki }) => {
+  const says = page.locator("#card").getByText("It records your choice. It does not pay or send anything.");
+  await wiki.open();
+  for (const [what, size] of [["answer:2", ".days"], ["answer:3", "textarea"], ["general:drop", "textarea"]]) {
+    await page.locator(`[data-do="${what}"]`).click();
+    await expect(page.locator(`.panel ${size}`)).toBeVisible();
+    await expect(says).toBeVisible();
+    await page.keyboard.press("Escape");
+    if (size === "textarea") await page.keyboard.press("Escape");
+    await expect(page.locator(".panel")).toHaveCount(0);
+  }
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(state(page)).toHaveText(READ_ONLY);
+  await page.locator('[data-do="general:drop"]').click();
+  await expect(page.locator(".panel")).toBeVisible();
+  await expect(says).toHaveCount(0);
+});
+
+test("the browser asks before the page leaves with an answer that nobody saved", async ({ page, wiki }) => {
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => { asked.push(dialog.type()); return dialog.dismiss(); });
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await first(page).click();
+  await expect(note(page)).toHaveText(SAVED);
+  // The service has this one
+  await page.reload();
+  await expect(page.locator("#card")).toBeVisible();
+  await wiki.tell("down");
+  await wiki.show("old-lamp", "Old lamp");
+  await write(page, "give it to the school");
+  await expect(news(page)).toContainText("Your answer was not saved.");
+  expect(asked).toEqual([]);
+  await page.evaluate(() => location.reload());
+  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  await expect(news(page)).toContainText("Old lamp: «give it to the school»");
+  await wiki.tell("start");
+  await news(page).locator('[data-do^="resend:"]').click();
+  await expect(note(page)).toHaveText(SAVED);
+  await page.reload();
+  await expect(page.locator("#card")).toBeVisible();
+  expect(asked).toEqual(["beforeunload"]);
+});
+
 test("doing it for me, and an item that is only an action, are copied for the conversation", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
