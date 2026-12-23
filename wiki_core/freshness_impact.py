@@ -18,11 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from wiki_core.traversal import wiki_markdown_files
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.config import WikiConfig
 from wiki_core.context_policy import policy_stage_cache
 from wiki_core.freshness import freshness_state, is_stale_exempt
-from wiki_core.frontmatter import list_values, parse_frontmatter
+from wiki_core.frontmatter import frontmatter_parsing_cache, list_values, parse_frontmatter
 from wiki_core.graph.page_graph import FRONTMATTER_REF_FIELDS, MARKDOWN_LINK_RE
 from wiki_core.markdown_link_roles import parse_role_markdown, project_link_role
 from wiki_core.semantic_inventory import (
@@ -31,7 +31,7 @@ from wiki_core.semantic_inventory import (
 
 from wiki_core.information_relations import (
     STRUCTURAL, ASSOCIATION, REFERENCE, NAVIGATION_HEADINGS,
-    _path_from_link, _body_occurrences, authored_graph, dependency_edges,
+    _path_from_link, _body_occurrences, authored_graph, body_link_cache, dependency_edges,
 )
 
 
@@ -199,7 +199,7 @@ def _query_policy_change_marker(root: Path, revisions: tuple[str, str], changed:
         return {'context.yaml'}
     normative = set()
     for revision in revisions:
-        listing = subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(root), 'ls-tree', '-r', '--name-only', '-z', revision], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
+        listing = subprocess.run([*local_git_command(root), 'ls-tree', '-r', '--name-only', '-z', revision], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
         if listing.returncode:
             return {'context.yaml'}
         for raw in listing.stdout.split(b'\0'):
@@ -207,7 +207,7 @@ def _query_policy_change_marker(root: Path, revisions: tuple[str, str], changed:
                 continue
             try:
                 path = raw.decode('utf-8')
-                source = subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(root), 'show', revision + ':' + path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
+                source = subprocess.run([*local_git_command(root), 'show', revision + ':' + path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
                 if source.returncode:
                     return {'context.yaml'}
                 doc = yaml.load(source.stdout, Loader=UniqueLoader)
@@ -233,6 +233,8 @@ def _merge_pending_fields(included, pending_fields):
 
 
 @policy_stage_cache()
+@frontmatter_parsing_cache()
+@body_link_cache()
 def repository_report(root: Path, config: WikiConfig, base_ref: str, *,
                       today: dt.date | None = None,
                       documentary_only: dict[str, str] | None = None,

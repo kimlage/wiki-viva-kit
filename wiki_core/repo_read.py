@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from wiki_core.detectors import contains_secret_structure
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.repository_reader import RepositoryReader, RepositoryReadError, canonical_path
 
 
@@ -22,7 +22,7 @@ class RepoReadError(ValueError):
 
 
 def _git(root: Path, *args: str) -> str:
-    result = subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(root), *args], capture_output=True, env=local_git_environment())
+    result = subprocess.run([*local_git_command(root), *args], capture_output=True, env=local_git_environment())
     if result.returncode:
         raise RepoReadError('git_repository_or_remote_unavailable')
     try:
@@ -47,7 +47,7 @@ class _LocalRepositoryReader(RepositoryReader):
 
     def _git(self, *args: str) -> bytes:
         if self._before_access is not None: self._before_access()
-        result = subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(self.root), *args], capture_output=True,
+        result = subprocess.run([*local_git_command(self.root), *args], capture_output=True,
                                 env=local_git_environment())
         if result.returncode:
             raise RepositoryReadError('repository revision or object unavailable')

@@ -10,7 +10,7 @@ from pathlib import Path
 from wiki_core.context_policy import PolicyError, safe_path, is_context_instruction, policy_stage_cache
 from wiki_core.context_packet import build_packet, validate_result, guarded_context_read
 from wiki_core.repository_reader import RepositoryReader
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.detectors import scan_text
 from wiki_core.information_relations import information_requirements, semantic_equal
 from wiki_core.context_selection import packet_queries, revalidate_packet_queries, requirement_query, select_query, same_selection, reproduce_query, normalize_query
@@ -18,7 +18,7 @@ from wiki_core.context_selection import packet_queries, revalidate_packet_querie
 class IntegrationError(ValueError): pass
 
 def _git(root,*args):
-    p=subprocess.run([local_git_executable(), '--no-lazy-fetch','-C',str(root),*args],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=local_git_environment())
+    p=subprocess.run([*local_git_command(root),*args],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=local_git_environment())
     if p.returncode: raise IntegrationError('Git precondition failed')
     return p.stdout
 

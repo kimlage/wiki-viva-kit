@@ -16,7 +16,7 @@ from .context_policy import (PolicyError, UniqueLoader, safe_path, within, histo
 from .detectors import contains_secret_structure
 from .frontmatter import FRONTMATTER_RE
 from .repository_reader import canonical_path
-from .git_env import local_git_environment, local_git_executable
+from .git_env import local_git_command, local_git_environment
 
 
 def digest(value):
@@ -190,7 +190,7 @@ def reproduce_query(policy, context_id, reader, entry, *, policy_revision, expec
         raise PolicyError('query policy revision unavailable')
     # Content must already have existed when its claimed policy was approved.
     if (not getattr(policy, '_binding', None) or subprocess.run(
-            [local_git_executable(), '--no-lazy-fetch', '-C', str(policy._binding[0]), 'merge-base', '--is-ancestor', reader.revision, policy_revision],
+            [*local_git_command(policy._binding[0]), 'merge-base', '--is-ancestor', reader.revision, policy_revision],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=local_git_environment()).returncode):
         raise PolicyError('query content is not an ancestor of its policy')
     if folder_mode:
@@ -299,7 +299,7 @@ def select_query(policy, context_id, reader, entry, *, read_budget=None, _candid
     if len(allowed) > q['max_enumerated']: raise PolicyError('query enumeration limit exceeded')
     is_proposal = False
     if folder_mode and reader.revision != policy.policy_revision:
-        is_proposal = subprocess.run([local_git_executable(), '--no-lazy-fetch', '-C', str(reader.root),
+        is_proposal = subprocess.run([*local_git_command(reader.root),
             'merge-base', '--is-ancestor', policy.policy_revision, reader.revision],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=local_git_environment()).returncode == 0
     if folder_mode and reader.revision != policy.policy_revision and not is_proposal:

@@ -33,7 +33,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from wiki_core.git_env import local_git_environment, local_git_executable
+from wiki_core.git_env import PartialCloneError, local_git_command, local_git_environment
 
 _SHA = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"
 _RANGE_PAIR = re.compile(r"^\s*(\d+|-):\s+(\S+)\s+([=!<>])\s+(\d+|-):\s+(\S+)")
@@ -46,10 +46,12 @@ class EquivalenceError(ValueError):
 def _run(root, args: list[str], *, stdin: bytes | None = None,
          extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run([local_git_executable(), "--no-lazy-fetch", "-c", "log.showSignature=false",
-                               "-c", "color.ui=false", *args], cwd=root,
+        return subprocess.run([*local_git_command(root), "-c", "log.showSignature=false",
+                               "-c", "color.ui=false", *args],
                               env={**local_git_environment(), **(extra_env or {})}, input=stdin,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except PartialCloneError as exc:
+        raise EquivalenceError(str(exc)) from exc
     except (OSError, ValueError) as exc:
         raise EquivalenceError("Git is unavailable") from exc
 

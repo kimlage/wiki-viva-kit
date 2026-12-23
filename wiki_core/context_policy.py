@@ -13,7 +13,7 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 import yaml
-from wiki_core.git_env import local_git_environment, local_git_executable, local_git_tree
+from wiki_core.git_env import local_git_command, local_git_environment, local_git_tree
 from wiki_core.git_safety import GitSafetyError
 
 class PolicyError(ValueError): pass
@@ -85,7 +85,7 @@ def _git(root, *args):
             return local_git_tree(Path(root), *args)
         except GitSafetyError as exc:
             raise PolicyError('Git tree enumeration unavailable or exceeded limit') from exc
-    p = subprocess.run([local_git_executable(), '--no-lazy-fetch','-C',str(root),*args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
+    p = subprocess.run([*local_git_command(root),*args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=local_git_environment())
     if p.returncode: raise PolicyError('Git revision or path unavailable')
     return p.stdout
 

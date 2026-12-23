@@ -12,7 +12,9 @@ for prepare, record and consolidate. A missing or changed grant cannot open an
 existing request. CLI flags and the configured Git origin do not grant access.
 
 The route uses local Git only, disables lazy fetching, reads an exact literal
-path from the pinned commit and never adds unselected paths to the request. It
+path from the pinned commit and never adds unselected paths to the request. A Git
+older than 2.45 cannot disable lazy fetching: it may read a complete clone, which
+has nothing to fetch, and is refused on a partial one. The route
 rechecks policy/ref, both actors and physical root identity before each Git
 metadata, tree or blob command. The selected bytes and provenance participate
 in the context fingerprint and both context and request budgets. Artifacts
