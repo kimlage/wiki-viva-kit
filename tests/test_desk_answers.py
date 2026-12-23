@@ -1454,6 +1454,7 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     "CVC 450 por pessoa, dezembro de 2026", "CVC 450 para 10 de dezembro de 2026", "CVC 450, 10 dez 2026", "CVC 450, saída 10.12.2026",
     "CVC 1890, Decolar 1230", "a CVC 450, a Decolar 1230", "Viagem em março de 2027, CVC 450 por pessoa", "CVC 3200 trip in December 2026",
     "la CVC 450 por persona en diciembre de 2026", "Paguei no cartão.\nCVC 1890, hotel 450", "Paguei a CVC no cartão.\nO hotel saiu 450",
+    "CVC 450, hotel 300\nO boleto vence dia 12", "CVC 1890, hotel 450\nO boleto vence 10/12",
     "opções: CVC (1890), Decolar (1750)", "CVC (450 por dia)", "a CVC (731) fica no centro", "paguei 450 CVC", "orçamento_CVC_2026.pdf",
     # The code of an order, of a product, of a client, of a booking, of a flight or of a place
     "O cód. do pedido é 4521", "O código do pedido é 452198", "Cód. 4521 já foi pago", "Cód. 4521 e cód. 4522 já foram pagos", "cód. barras 7891000",

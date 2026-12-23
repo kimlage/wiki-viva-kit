@@ -169,18 +169,21 @@ _BESIDE = rf"(?:[:\s]\s*{_IS})?[^\w\n$€£]{{0,4}}"
 _THE_CVC_IS_RE = re.compile(rf"{_THE_CVC}{_BESIDE}{_CARD_NUMBER}", re.IGNORECASE)
 _A_CVC_IS_RE = re.compile(rf"{_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}", re.IGNORECASE)  # a trip costs more than that
 _SHORT_CVC_RE = re.compile(rf"{_THE_CVC}{_BESIDE}(?!\d{{4}}){_CARD_NUMBER}(?!\s+(?:por|per)\s)", re.IGNORECASE)  # nor 450 per day
+# A month and a year, as 12/28, 12-28, 12.28, 12 28 or 1228. The last one is a price after a word, as in "the other 1228".
+_MONTH_YEAR = (
+    r"(?:(?<![\d/])(?:0?[1-9]|1[0-2])\s*(?:/\s*(?:20)?(?:1[3-9]|[2-9]\d)|-\s*(?:20)?(?:2[4-9]|3\d))(?![\d/])"
+    r"|(?<![\w/.,:$€£-])(?<![$€£]\s)(?:(?:0?[1-9]|1[0-2])(?:\.|[^\S\n]{1,2})|(?<![^\W\d][^\S\n])(?:0[1-9]|1[0-2]))"
+    r"(?:20)?(?:2[4-9]|3\d)(?![\w/]|[.,:-]\d))"
+)
 _EXPIRES_RE = re.compile(
     r"(?<!\w)(?:validade|v[áa]lid[oa]s?|valid|val|venc\w*|expir\w*|exp|caduc\w*|vto|good\s+(?:until|thru|through))(?!\w)"
-    # or a month and a year, as 12/28, 12-28, 12.28, 12 28 or 1228. The last one is a price after a word, as in "the other 1228".
-    r"|(?<![\d/])(?:0?[1-9]|1[0-2])\s*(?:/\s*(?:20)?(?:1[3-9]|[2-9]\d)|-\s*(?:20)?(?:2[4-9]|3\d))(?![\d/])"
-    r"|(?<![\w/.,:$€£-])(?<![$€£]\s)(?:(?:0?[1-9]|1[0-2])(?:\.|[^\S\n]{1,2})|(?<![^\W\d][^\S\n])(?:0[1-9]|1[0-2]))(?:20)?(?:2[4-9]|3\d)"
-    r"(?![\w/]|[.,:-]\d)",
-    re.IGNORECASE,
+    rf"|{_MONTH_YEAR}", re.IGNORECASE,
 )
 _MONTHS = {part for names in MONTHS.values() for name in names for part in (name, name.replace("ç", "c"), name[:3])} | {"setiembre", "sept"}
-# The month of a trip comes after "in", after "for" or after its day
+# The name of a month comes after "in", after "for" or after a day when it is the one of a trip
 _MONTH_AND_YEAR_RE = re.compile(
-    rf"(?<!\w)(?<!\b(?:em|en|in|de)\s)(?<!\b(?:for|pra)\s)(?<!\bpara\s)(?<!\b\d[\s/-])(?<!\b\d\d[\s/-])(?:{'|'.join(sorted(_MONTHS))})"
+    rf"{_MONTH_YEAR}"
+    rf"|(?<!\w)(?<!\b(?:em|en|in|de)\s)(?<!\b(?:for|pra)\s)(?<!\bpara\s)(?<!\b\d[\s/-])(?<!\b\d\d[\s/-])(?:{'|'.join(sorted(_MONTHS))})"
     r"(?:\.?,?\s+(?:(?:de|del|of)\s+)?20\d\d|\s?/\s?(?:20)?(?:2[4-9]|3\d)|\s+del?\s+(?:2[4-9]|3\d))(?!\w)", re.IGNORECASE,
 )
 # A question about the code itself, and not about what the agency took
@@ -218,9 +221,9 @@ def _meant(text: str) -> str:
 def _has_card_code(text: str) -> bool:
     """Whether a CVC has its number beside it, and its line is about a card or says when it expires.
 
-    With three digits, which is less than a trip costs, any other line may say it, and the month may have its name.
+    With three digits, which is less than a trip costs, any other line may have the card, or a month and a year.
     """
-    if _SHORT_CVC_RE.search(text) and any(pattern.search(text) for pattern in (_CARD_WORD_RE, _EXPIRES_RE, _MONTH_AND_YEAR_RE)):
+    if _SHORT_CVC_RE.search(text) and (_CARD_WORD_RE.search(text) or _MONTH_AND_YEAR_RE.search(text)):
         return True
     for line in text.split("\n"):
         the_cvc = _THE_CVC_IS_RE.search(line)
