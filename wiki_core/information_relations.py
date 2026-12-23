@@ -21,6 +21,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from markdown_it.token import Token
+
 from wiki_core.config import WikiConfig
 from wiki_core.detectors import contains_secret_structure
 from wiki_core.git_env import local_git_command, local_git_environment
@@ -124,42 +126,71 @@ def _body_links(body: str) -> _BodyLinks:
     return cache.bodies[key]
 
 
+def _navigation_items(tokens: Sequence[Token]) -> Iterator[tuple[Token, Token]]:
+    """Each item with a single paragraph in the lists of a navigation section, and the text of that paragraph.
+
+    A nested heading cannot change the enclosing section.
+    """
+    section = ""
+    top_list = None
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open" and token.level == 0:
+            section = _section_title(tokens[index + 1])
+        if token.level == 0 and token.type in {"bullet_list_open", "ordered_list_open"}:
+            top_list = token.type
+        if token.level == 0 and token.type in {"bullet_list_close", "ordered_list_close"}:
+            top_list = None
+        if (token.type == "list_item_open" and token.level == 1
+                and top_list == "bullet_list_open" and section in NAVIGATION_HEADINGS
+                and [part.type for part in tokens[index + 1:index + 5]]
+                == ["paragraph_open", "inline", "paragraph_close", "list_item_close"]):
+            yield token, tokens[index + 2]
+
+
+def _section_title(heading: Token) -> str:
+    return heading.content.strip().casefold()
+
+
 def _parse_body_links(body: str) -> _BodyLinks:
     """Exclude only complete, positively parsed navigation list items.
 
     Keep the existing conservative link inventory (including uncertain syntax)
     and use CommonMark block/inline structure solely to prove navigation. A
-    nested heading cannot change the enclosing section, and a factual occurrence
-    elsewhere in the same page is never suppressed by matching endpoints.
+    factual occurrence elsewhere in the same page is never suppressed by
+    matching endpoints.
+
+    The parser is most of the cost of an impact report, so it reads only what
+    the answer needs: nothing in a body without a link, and otherwise the
+    blocks, plus the text of those that may hold a navigation item with a link,
+    a reference to a definition or the role of a link.
     """
-    tokens, authored_roles = parse_role_markdown(body)
+    matches = list(MARKDOWN_LINK_RE.finditer(body))
+    if not matches and "]:" not in body:  # Neither a link nor a definition that a reference could use.
+        return (), ()
+    line_ends = [match.start() for match in re.finditer("\n", body)]
+    lines = [bisect_left(line_ends, match.start()) for match in matches]
+
+    def with_links(tokens: list[Token], definitions: dict) -> Iterator[Token]:
+        for item, text in _navigation_items(tokens):
+            first = bisect_left(lines, item.map[0])
+            if first < len(lines) and lines[first] < item.map[1]:
+                yield text
+        if definitions:
+            yield from (token for token in tokens if token.type == "inline" and "[" in token.content)
+
+    tokens, authored_roles = parse_role_markdown(body, choose=with_links)
     section_starts: list[int] = []
     section_titles: list[str] = []
-    navigation_lines: dict[int, list[str | None]] = defaultdict(list)
-    section = ""
-    top_list = None
     for index, token in enumerate(tokens):
         if token.type == "heading_open" and token.level == 0:
-            section = tokens[index + 1].content.strip().casefold()
             section_starts.append(token.map[0])
-            section_titles.append(section)
-        if token.level == 0 and token.type in {"bullet_list_open", "ordered_list_open"}:
-            top_list = token.type
-        if token.level == 0 and token.type in {"bullet_list_close", "ordered_list_close"}:
-            top_list = None
-        if not (token.type == "list_item_open" and token.level == 1
-                and top_list == "bullet_list_open" and section in NAVIGATION_HEADINGS):
-            continue
-        end = index + 1
-        while not (tokens[end].type == "list_item_close" and tokens[end].level == 1):
-            end += 1
-        item = tokens[index + 1:end]
-        if [part.type for part in item] != ["paragraph_open", "inline", "paragraph_close"]:
-            continue
+            section_titles.append(_section_title(tokens[index + 1]))
+    navigation_lines: dict[int, list[str | None]] = defaultdict(list)
+    for item, text in _navigation_items(tokens):
         depth = 0
         links = 0
         link_only = True
-        children = item[1].children or []
+        children = text.children or []
         # Existing MOC conventions also declare structural navigation in the
         # body. This is an exact relation label, not arbitrary text before ':';
         # Evidence/Source/Responsibility labels do not receive this treatment.
@@ -179,17 +210,15 @@ def _parse_body_links(body: str) -> _BodyLinks:
             elif child.type != "text" or re.sub(r"[\s,;.·|/()—–-]", "", child.content):
                 link_only = False
         if link_only and links and depth == 0:
-            for line in range(*token.map):
+            for line in range(*item.map):
                 navigation_lines[line].append(children[0].content.strip() if explicit_moc else None)
 
     def section_at(line: int) -> str:
         index = bisect_right(section_starts, line)
         return section_titles[index - 1] if index else ""
 
-    line_ends = [match.start() for match in re.finditer("\n", body)]
     inline = []
-    for match in MARKDOWN_LINK_RE.finditer(body):
-        line = bisect_left(line_ends, match.start())
+    for match, line in zip(matches, lines):
         labels = navigation_lines.get(line, ())
         inline.append(_InlineLink(
             match.group(1), line, match.start(), section_at(line), bool(labels),
