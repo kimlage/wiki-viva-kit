@@ -164,6 +164,7 @@ class ListItem:
     links: list[Link] = field(default_factory=list)
     card: Card = field(default_factory=Card)
     history: list[Record] = field(default_factory=list)
+    next_answer: tuple[int, int] = (0, 0)  # the line that a new answer takes, and its indentation
 
 
 @dataclass(frozen=True)
@@ -307,6 +308,7 @@ class _Node:
     text: str
     bullet: bool = True
     children: list["_Node"] = field(default_factory=list)
+    indent: int = 0
 
 
 def _bullet_tree(lines: list[tuple[int, str]]) -> list[_Node]:
@@ -327,7 +329,7 @@ def _bullet_tree(lines: list[tuple[int, str]]) -> list[_Node]:
         if stack and not bullet:
             stack[-1][1].text += " " + text.strip()
             continue
-        node = _Node(number, bullet["text"].strip() if bullet else text.strip(), bullet=bool(bullet))
+        node = _Node(number, bullet["text"].strip() if bullet else text.strip(), bullet=bool(bullet), indent=indent)
         (stack[-1][1].children if stack else roots).append(node)
         stack.append((indent, node))
     return roots
@@ -570,7 +572,7 @@ class _Reader:
 
     # -- one line --------------------------------------------------------------
 
-    def item(self, line: int, text: str, below: list[tuple[int, str]]) -> ListItem | None:
+    def item(self, line: int, text: str, below: list[tuple[int, str]], end: int) -> ListItem | None:
         nodes = _bullet_tree(below)
         paragraphs = [text]
         while nodes and not nodes[0].bullet:
@@ -588,6 +590,7 @@ class _Reader:
         rest = re.sub(r"^[\s.:–—-]+", "", match["rest"])
         texts = [self._tail(item, paragraph.strip(), masked) for paragraph in rest.split("\n\n")]
         self._lead(item, match["lead"].strip(), masked)
+        item.next_answer = _next_answer(nodes, end)
         item.history, nodes = self._history(nodes)
         item.card, other = _read_card(nodes, self, strict=False)
         for node in _walk(other):
@@ -750,6 +753,18 @@ class _Reader:
         self.result.closed.append(ClosedItem(line, code or _code_from(title, line), title, closed_at.date, evidence))
 
 
+def _next_answer(nodes: list[_Node], end: int) -> tuple[int, int]:
+    """Where one more answer goes: below the last line of the history, or else between the text and the card.
+
+    It has the indentation of the bullet that it goes before, or of the last one, so none ends up below another.
+    """
+    labels = [_field(node)[0] for node in nodes]
+    after = max((index for index, label in enumerate(labels, 1) if label in _ANSWERED | _HANDLED), default=0)
+    at = after or next((index for index, label in enumerate(labels) if label in _CARD_LABELS), len(nodes))
+    line, beside = (nodes[at].line, nodes[at]) if at < len(nodes) else (end, nodes[-1] if nodes else None)
+    return line, max(2, beside.indent) if beside else 2
+
+
 def _code_from(title: str, line: int) -> str:
     """A code for what has none. It is shown everywhere, so it never carries an access secret of the title."""
     return f"line-{line}" if scan_secrets(title) else "-".join(slugify(title).split("-")[:8])
@@ -779,6 +794,7 @@ def read_request_list(
     section: str | None = None
     group: str | None = None
     current: tuple[int, str, list[tuple[int, str]]] | None = None
+    end = 0  # the line after the last one of the open item
     in_list = False  # a bullet is open, so an indented bullet is below it
     after_blank = True
     columns: dict[str, int] | None = None  # None outside a table
@@ -788,7 +804,7 @@ def read_request_list(
     def close() -> None:
         nonlocal current
         if current is not None:
-            item = reader.item(*current)
+            item = reader.item(*current, end)
             if item is not None:
                 item.section, item.group = section, group
                 result.items.append(item)
@@ -798,6 +814,7 @@ def read_request_list(
         if code or not line.strip():
             if current is not None:
                 current[2].append((number, ""))
+                end = number + 1 if code else end
             after_blank, columns, previous = True, None, ""
             continue
         if columns is not None and "|" in line:
@@ -824,8 +841,9 @@ def read_request_list(
             close()
             in_list = True
             if reader.looks_like_item(bullet["text"], "bullet"):
-                current = (number, bullet["text"].strip(), [])
+                current, end = (number, bullet["text"].strip(), []), number + 1
         elif current is not None and (indent >= 2 or (not after_blank and text[0] not in "|>")):
+            end = number + 1
             bold = None if bullet else _BOLD_RE.match(text)
             if bold and reader.opens_with_when(bold["lead"], "text", bold=True):
                 reader.problem("unparsed_item", number, text)

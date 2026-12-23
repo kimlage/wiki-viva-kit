@@ -14,7 +14,7 @@ import os
 import posixpath
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import astuple, dataclass, field, replace
 from functools import cached_property
@@ -180,9 +180,10 @@ class _Addresses:
 class _Pages:
     """The Markdown pages of the memory root: listed once, and read only when needed."""
 
-    def __init__(self, root: Path, paths: WikiPaths) -> None:
+    def __init__(self, root: Path, paths: WikiPaths, texts: Mapping[str, str]) -> None:
         self.root = root
         self.paths = paths
+        self.texts = texts
         start = len(str(root)) + 1
         self.known = {
             str(path)[start:].replace(os.sep, "/"): path
@@ -213,7 +214,8 @@ class _Pages:
     def _parts(self, rel: str) -> tuple[str, int, str]:
         """Frontmatter as text, line where the body starts, and body."""
         if rel not in self._read:
-            text = (self.root / rel).read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
+            text = self.texts.get(rel) or (self.root / rel).read_text(encoding="utf-8", errors="replace")
+            text = text.removeprefix("\ufeff")
             match = FRONTMATTER_RE.match(text)
             if match is None and (loose := _LOOSE_HEADER_RE.match(text)) and loose.group(1).strip():
                 match = loose
@@ -350,7 +352,7 @@ class _Entry:
 
 class _Today:
     def __init__(self, root: Path, config: WikiConfig, *, now: dt.datetime | None, max_items: int | None,
-                 links: str, facts: Future[RepositoryFacts]) -> None:
+                 links: str, facts: Future[RepositoryFacts], texts: Mapping[str, str], own_answers: Collection[str]) -> None:
         if links not in ("web", "local", "raw"):
             raise ValueError("links must be web, local or raw")
         self.root = root
@@ -358,7 +360,7 @@ class _Today:
         self.settings = config.today
         self.language = config.language
         self.strings = today_strings(config.language)
-        self.zone = _zone(self.settings["timezone"])
+        self.zone = owner_zone(self.settings["timezone"])
         now = now or dt.datetime.now(dt.timezone.utc)
         self.now = in_zone(now.replace(tzinfo=self.zone) if now.tzinfo is None else now, self.zone)
         self.today = self.now.date()
@@ -367,7 +369,8 @@ class _Today:
         if not paths.memory_root.is_dir():
             # To answer a mistyped folder with an empty day would hide every request.
             raise ValueError(f"there is no wiki in {root}: {paths.rel(paths.memory_root)} is not a folder")
-        self.pages = _Pages(root, paths)
+        self.pages = _Pages(root, paths, texts)
+        self.own_answers = own_answers
         self.link_mode = links
         self._facts = facts
         self.warnings: list[dict[str, Any]] = []
@@ -794,7 +797,7 @@ class _Today:
             dates += [entry.item.resolve_text, str(deadline.opens), *(moment.iso() for moment in deadline.moments)]
             dates += [] if deadline.moments else [deadline.raw]
         asked = [entry.title, text, card.question, card.why, card.recommendation, *map(astuple, card.answers), *dates]
-        return item_mark(asked, [record.raw for record in entry.history])
+        return item_mark(asked, [record.raw for record in entry.history if record.raw not in self.own_answers])
 
     def work(self, shown: set[str]) -> list[dict[str, Any]]:
         rows = [action for action in self.actions if action.path not in shown]
@@ -980,7 +983,7 @@ class _Today:
 # --- small helpers ------------------------------------------------------------
 
 
-def _zone(name: str) -> dt.tzinfo | None:
+def owner_zone(name: str) -> dt.tzinfo | None:
     if not name:
         return None
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -1042,17 +1045,22 @@ def build_today(
     links: str = "web",
     repository: RepositoryFacts | Callable[[], RepositoryFacts] | None = None,
     with_sources: bool = True,
+    texts: Mapping[str, str] | None = None,
+    own_answers: Collection[str] = (),
 ) -> dict[str, Any]:
     """The ``wiki_today.v1`` payload of one content folder. Reads files and writes nothing.
 
     ``now`` without a zone is in the owner's zone. ``links`` is ``web`` (GitHub or
-    ``link_base``, else the local disk), ``local`` or ``raw``.
+    ``link_base``, else the local disk), ``local`` or ``raw``. The desk passes the
+    ``texts`` of the pages with answers that are not in the folder yet, and the lines
+    of its ``own_answers``, which do not change the mark of an item.
     """
     root = Path(root).resolve()
     # Git answers while the configuration and the pages are being read.
     with ThreadPoolExecutor(max_workers=1) as pool:
         facts = pool.submit(repository if callable(repository) else lambda: repository or repository_facts(root))
-        reader = _Today(root, config or load_config(root), now=now, max_items=max_items, links=links, facts=facts)
+        reader = _Today(root, config or load_config(root), now=now, max_items=max_items, links=links, facts=facts,
+                        texts=texts or {}, own_answers=own_answers)
         return reader.build(with_sources=with_sources)
 
 

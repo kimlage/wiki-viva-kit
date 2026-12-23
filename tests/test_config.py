@@ -161,14 +161,14 @@ def test_nested_maps_intact(tmp_path):
 @pytest.mark.parametrize("body", ["", "today:\n", "today: {}\n"])
 def test_today_defaults(tmp_path, body):
     cfg = load_config(_write(tmp_path, f"repo_id: r\nlanguage: en\n{body}"))
-    assert cfg.today == {"max_items": 7, "timezone": "", "lists": (), "owner_refs": (), "link_base": ""}
+    assert cfg.today == {"max_items": 7, "timezone": "", "lists": (), "owner_refs": (), "link_base": "", "answers": False}
 
 
 def test_today_reads_every_key(tmp_path):
     body = (
         "today:\n  max_items: 5\n  timezone: Europe/Madrid  # inline comment\n"
         "  lists:\n    - memories/home/requests.md\n    - memories/studio/requests.md\n"
-        "  owner_refs: [person-dana]\n  link_base: https://wiki.example.org/pages/\n"
+        "  owner_refs: [person-dana]\n  link_base: https://wiki.example.org/pages/\n  answers: true\n"
     )
     assert load_config(_write(tmp_path, f"repo_id: r\nlanguage: en\n{body}")).today == {
         "max_items": 5,
@@ -176,6 +176,7 @@ def test_today_reads_every_key(tmp_path):
         "lists": ("memories/home/requests.md", "memories/studio/requests.md"),
         "owner_refs": ("person-dana",),
         "link_base": "https://wiki.example.org/pages",
+        "answers": True,
     }
 
 
@@ -196,6 +197,7 @@ def test_today_reads_every_key(tmp_path):
         ("{owner_refs: ['']}", "today.owner_refs"),
         ("{link_base: wiki.example.org}", "today.link_base"),
         ("{link_base: 'https://name:" + "word@wiki.example.org'}", "today.link_base"),
+        ("{answers: maybe}", "today.answers"),
     ],
 )
 def test_today_refuses_what_would_hide_a_request(tmp_path, value, message):
