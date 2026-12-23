@@ -310,7 +310,8 @@ def test_what_waits_for_an_agent(wiki: Wiki) -> None:
     assert text.startswith("**This does not authorize paying, sending, deleting or publishing.** 2 answered items are waiting")
     assert "1. **Plan** · Friday, March 20" in text and "Keep the plan?" in text
     assert "**Answered:** Cancel. «export the \\[photos\\]» (yesterday, 07:12)" in text
-    assert "**What was agreed:** I export the files and cancel." in text
+    # The card may be another one by now, so what it says is not called what the owner accepted.
+    assert "**The card says now:** I export the files and cancel." in text and "agreed" not in text
     assert "`plan`" in text and "2. **Violin**" in text and "Lamp" not in text and "Hose" not in text
     assert text.endswith("`- **Handled:** what was done. (2026-03-18, 07:00, [proof](…))`\n")
     wiki.requests(line("Violin", "violin"))
@@ -351,6 +352,30 @@ def test_the_answers_in_every_language(tmp_path: Path, language: str) -> None:
 
 
 def test_the_command_lists_the_answers(wiki: Wiki, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_an_answer_that_could_not_be_read_is_not_left_out_in_silence(tmp_path: Path, language: str) -> None:
+    wiki = Wiki(tmp_path, language)
+    since = "since 2026-03-10" if language == "en" else "desde 10/03/2026"
+    broken = said("yes", language=language).replace("7", "007", 1)
+    wiki.requests(f"- **Violin.** `violin`, {since}", broken)
+    payload = wiki.today()
+    assert problems(payload) == [("unparsed_answer", "requests.md")]
+    said_so = {
+        "en": "1 line could not be read and may be missing here.", "es": "1 línea no se pudo leer y puede faltar aquí.",
+        "pt": "1 linha não pôde ser lida e pode faltar aqui.",
+    }[language]
+    assert f"{said_so} `memories/home/requests.md:8`" in render_answers(payload)
+    assert said_so in render_list(payload) and "requests.md:8" not in render_list(payload)
+
+
+def test_a_list_that_is_not_there_is_said_with_the_answers(wiki: Wiki) -> None:
+    text = render_answers(wiki.today())
+    assert "No answer is waiting for an agent. 1 line could not be read" in text and "`memories/home/requests.md:1`" in text
+    wiki.requests(line("Violin", "violin"), said("sell it"), "```", line("Hose", "hose"), said("yes"))
+    text = render_answers(wiki.today())
+    assert "1 answered item is waiting" in text and "Part of a list could not be read" in text and "requests.md:9`" in text
+
+
     answers_wiki(wiki)
     code, out, _err = run(wiki, capsys, "--answers")
     assert code == 0 and out.startswith("**This does not authorize") and "`violin`" in out

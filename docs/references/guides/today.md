@@ -265,9 +265,12 @@ python3 scripts/wiki_today.py --answers --ref origin/main
 python3 scripts/wiki_today.py --only-answers A..B
 ```
 
-`--answers` lists each answer with what was agreed about it, and the line to
-propose when it is handled. The last word counts: an item that was left until a
-day waits for nobody, and is not there.
+`--answers` lists each answer with what the card says now about that choice, and
+the line to propose when it is handled. The card may be another one since the owner
+answered: when they do not fit together, the history of the page has the one that
+the owner saw. The last word counts: an item that was left until a day waits for
+nobody, and is not there. A line that could not be read is announced with its place,
+because it may be an answer.
 
 `--only-answers` says whether the approved branch moved only because of answers:
 from `A` to `B`, which comes after it, only whole lines of the owner came into the

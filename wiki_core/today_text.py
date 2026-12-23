@@ -56,7 +56,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "answers_none": "No answer is waiting for an agent.",
         "answers_one": "1 answered item is waiting for an agent.",
         "answers_many": "{count} answered items are waiting for an agent.",
-        "agreed": "What was agreed:",
+        "card_says": "The card says now:",
         "how_to_handle": "When one is handled, propose this line below its answer, which stays as it is:",
         "handled_example": "what was done. ({moment}, [proof](…))",
         "date_to_check": "Date to check: {codes}.",
@@ -185,7 +185,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "answers_none": "Ninguna respuesta espera a un agente.",
         "answers_one": "1 asunto respondido espera a un agente.",
         "answers_many": "{count} asuntos respondidos esperan a un agente.",
-        "agreed": "Lo acordado:",
+        "card_says": "La tarjeta dice ahora:",
         "how_to_handle": "Al atender uno, propón esta línea debajo de su respuesta, que queda como está:",
         "handled_example": "lo que se hizo. ({moment}, [prueba](…))",
         "date_to_check": "Fecha por revisar: {codes}.",
@@ -315,7 +315,7 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
         "answers_none": "Nenhuma resposta espera um agente.",
         "answers_one": "1 item respondido espera um agente.",
         "answers_many": "{count} itens respondidos esperam um agente.",
-        "agreed": "O combinado:",
+        "card_says": "O cartão diz agora:",
         "how_to_handle": "Ao tratar um deles, proponha esta linha abaixo da resposta, que fica como está:",
         "handled_example": "o que foi feito. ({moment}, [prova](…))",
         "date_to_check": "Data a conferir: {codes}.",
@@ -550,11 +550,7 @@ class _Writer:
         to_check = [item["code"] for item in payload["items"] if item["due"]["unreadable"]]
         if to_check:
             said.append(strings["date_to_check"].format(codes=_codes(to_check)))
-        unread = sum(row["code"] in ("unparsed_item", "missing_list") for row in payload["warnings"])
-        if unread:
-            said.append(_counted(strings, "unread", unread))
-        if any(row["code"] in ("unclosed_code", "unreadable_list") for row in payload["warnings"]):
-            said.append(strings["unread_rest"])
+        said.append(self.unread()[0])
         newest, oldest = payload["content"]["newest"], payload["content"]["oldest_list"]
         old = oldest and oldest != payload["today"]
         if newest and not (old and newest == oldest):
@@ -569,6 +565,15 @@ class _Writer:
         if counts["open"]:
             said.append(strings["answer"])
         return " ".join(part for part in said if part)
+
+    def unread(self) -> tuple[str, list[str]]:
+        """What could not be read and may hide a request or an answer, and the places where it is."""
+        lines, rest = (
+            [f"{row['path']}:{row['line']}" for row in self.payload["warnings"] if row["code"] in codes]
+            for codes in (("unparsed_item", "unparsed_answer", "missing_list"), ("unclosed_code", "unreadable_list"))
+        )
+        said = [_counted(self.strings, "unread", len(lines))] if lines else []
+        return " ".join([*said, *([self.strings["unread_rest"]] if rest else [])]), lines + rest
 
     def notes(self, item: dict[str, Any]) -> list[str]:
         """Who has to act, until when it was put aside and whether an answer was handled."""
@@ -716,12 +721,13 @@ def render_item(payload: dict[str, Any], code: str) -> str | None:
 
 
 def render_answers(payload: dict[str, Any]) -> str:
-    """The answers that wait for an agent, each with what was agreed about it."""
+    """The answers that wait for an agent, each with what the card says now about that choice."""
     writer = _Writer(payload)
     strings = writer.strings
     count = len(payload["to_handle"])
     said = _counted(strings, "answers", count) if count else strings["answers_none"]
-    parts = [f"**{strings['no_authority']}** {said}"]
+    unread, places = writer.unread()
+    parts = [" ".join(part for part in (f"**{strings['no_authority']}**", said, unread, _codes(places)) if part)]
     for number, item in enumerate((item for item in payload["items"] if item["code"] in payload["to_handle"]), 1):
         pending = [row for row in item["history"] if row["pending"]]
         effects = {answer["label"]: answer["effect"] for answer in item["answers"]}
@@ -729,7 +735,7 @@ def render_answers(payload: dict[str, Any]) -> str:
         lines += [_md(item["question"])] if item["question"] != item["title"] else []
         for row in pending:
             lines.append(writer.record(row))
-            lines += [f"**{strings['agreed']}** {_md(effects[row['label']])}"] if effects.get(row["label"]) else []
+            lines += [f"**{strings['card_says']}** {_md(effects[row['label']])}"] if effects.get(row["label"]) else []
         page = _link(strings["page"], item["page"]["url"])
         handles = writer.handles(item)
         lines.append(handles if page in handles else f"{handles} · {page}")
