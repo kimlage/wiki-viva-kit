@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import SUPPORTED_LANGUAGES
 from wiki_core.detectors import contains_secret_structure
+from wiki_core.today_answers import replace_answers
 
 
 @dataclass(frozen=True)
@@ -1020,10 +1021,11 @@ def _line_of(text: str, field: str | None, target: str | None, *, in_body: bool 
                 break
     if target:
         wanted = " ".join(target.split()).casefold()
-        for number in range(start, len(lines)):
-            content = _LINK_OR_CODE.sub("", lines[number]) if in_body else lines[number]
+        # Nobody edits the words of the owner, so a line with an answer is not the one to repair.
+        for number, seen in enumerate(replace_answers(text, lambda _answer: "").splitlines()[start:], start + 1):
+            content = _LINK_OR_CODE.sub("", seen) if in_body else seen
             if wanted in " ".join(content.split()).casefold():
-                return number + 1
+                return number
     return declared
 
 

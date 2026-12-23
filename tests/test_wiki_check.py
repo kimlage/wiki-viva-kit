@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import datetime as dt
 import io
 import json
 import os
@@ -40,6 +41,7 @@ from wiki_core.action_queue import DERIVED_POINTER
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, RULES, WHAT, explain
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, config_from_mapping
+from wiki_core.today_answers import ANSWER_WORDS, Answered, write_answer
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = "2026-01-10"
@@ -676,6 +678,20 @@ def test_a_problem_is_one_line_with_the_place_the_reason_and_the_way_out(wiki, l
     assert lines[3].startswith(f"{GARDEN}paths.md:")
     assert end in lines
     assert str(report["pages_read"]) in next(line for line in lines[lines.index(end):] if " s." in line)
+
+
+@pytest.mark.parametrize("language", list(ANSWER_WORDS))
+def test_the_line_to_repair_is_never_an_answer_of_the_owner(wiki, language):
+    """The owner names a person, and the agent names the same one below, without the link."""
+    wiki.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [mentions]")
+    answer = write_answer(Answered(dt.datetime(2026, 3, 18, 7, 12), text="Ask Ana Synthetic."), language)
+    handled = f"  - **{ANSWER_WORDS[language][1]}:** Ana Synthetic said yes."
+    wiki.add("memories/garden/beds.md", f"\n- Dig the south bed.\n  - {answer}\n")
+    assert wiki.check()["errors"] == []
+    wiki.add("memories/garden/beds.md", handled + "\n")
+    [problem] = wiki.check()["errors"]
+    assert (problem["path"], problem["code"]) == (GARDEN + "beds.md", "mention")
+    assert wiki.read("memories/garden/beds.md").splitlines()[problem["line"] - 1] == handled
 
 
 def _without_main_branch(wiki: Wiki) -> None:
