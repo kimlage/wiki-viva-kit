@@ -36,6 +36,7 @@ today:
   lists: []         # pages with one request per line
   owner_refs: []    # page_id of the owner; empty means any human owner
   link_base: ""     # address of the pages; empty takes it from a GitHub origin
+  answers: false    # true lets the desk record answers in the approved branch
 ```
 
 An unknown key is an error. The output is in the `language` of the wiki.
@@ -226,8 +227,9 @@ The line of the owner is never edited. An agent adds its own line below, in a
 proposal, with the proof, and then closes the item or writes its question again.
 When the owner says that it is done and nothing proves it, the question becomes
 what is still to check, and the same answer again closes the item. Neither line
-changes `updated_at`, because `Today` is counted from it. The kit reads these
-lines, and no command writes them yet. The page of an action has no such lines:
+changes `updated_at`, because `Today` is counted from it. Only the
+[desk](desk.md#recording-answers) writes the line of the owner, when `today.answers`
+is on, and nobody writes it for the owner. The page of an action has no such lines:
 what is only there is answered in the conversation.
 
 An answered item leaves the front and returns:
@@ -313,7 +315,7 @@ obvious from the names:
 - `mark` tells whether the item on a screen is still the one in the wiki. Its
   first half changes with the title, the text, the dates and the card, except for
   what was checked and the links. The second half changes with the lines of
-  `history`.
+  `history`, except for those that the desk itself wrote.
 - `text`, `next_action` and `evidence` are Markdown with full links. Every other
   text is plain.
 - `due.date` is the deadline and `due.opens` the opening day. `due.label` is

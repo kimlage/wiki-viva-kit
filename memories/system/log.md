@@ -26,6 +26,11 @@ The [command reference](wiki/command-reference.md) and the
 [gates and auditing](wiki/gates-and-audit.md) page list the command that checks the
 whole wiki in one run. This change does not renew source dates.
 
+## [2026-12-22] Index the answers that the desk can record
+
+The [command reference](wiki/command-reference.md) says that the desk writes the
+answers of the owner when the wiki has them on. This change does not renew source dates.
+
 ## [2026-12-22] Index the answers of the list of the day
 
 The [command reference](wiki/command-reference.md) says that the read-only list of

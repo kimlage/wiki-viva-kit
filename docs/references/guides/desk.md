@@ -16,7 +16,7 @@ Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
 and `--data FILE` shows a saved `wiki_today.py --json`. The page is in the
 `language` of the wiki.
 
-## It only reads
+## It only reads, unless answers are on
 
 Tapping an answer copies `code: answer`, to paste in the conversation with the
 agent. That is all it does: nothing is sent, recorded or closed, and the page
@@ -31,6 +31,9 @@ it, with what an agent did about it and the day the item comes back.
 
 An item without a complete card shows its whole text and what is still to
 prepare. The page never writes a recommendation that is not in the wiki.
+
+With `today.answers: true` in the approved branch the service also
+[records answers](#recording-answers). The page does not use that yet.
 
 ## What is on the page
 
@@ -69,17 +72,139 @@ branch, the index and the files of whoever is working there stay as they are.
 The pages go to a private temporary folder, removed when the command stops, and
 only what changed is read again. What the system cleans from that folder comes
 back at the next reading. Nothing is fetched: `origin/main` is as new as
-the last `git fetch` of this computer.
+the last `git fetch` of this computer. With answers on, the service downloads the
+branch into its own copy and reads that.
 
 The service reads the wiki again for every request. The page asks again when you
 come back to it, every ten minutes and when the day turns. A question that is
 open stays open, with what you have written in it. If its item left the list
 meanwhile, the new reading waits until you answer or close the question.
 
+## Recording answers
+
+With `today.answers: true` in the approved branch, the service can put an answer
+in the wiki in less than a minute, as [one line](today.md#what-was-answered) in the
+name of the person that Git has. **It records a choice. It does not authorize
+paying, sending, deleting or publishing.** It is off by default.
+
+```bash
+python3 scripts/wiki_desk.py --ref origin/main    # the service
+python3 scripts/wiki_desk.py --open               # opens the page, able to answer
+python3 scripts/wiki_desk.py --forget             # no browser can answer until the next --open
+```
+
+An answer is first kept in `~/.local/state/wiki-desk/<repo_id>/`, which only this
+user can read. It goes 20 seconds after the last answer, or 60 after the first,
+and what was waiting when the computer slept or the service stopped goes when they
+are back. The service has a whole copy of the approved branch there, and reads the
+page from it. It writes each answer on top of the latest commit, checks that
+nothing but answers changes, and pushes one commit without force. An answer counts
+as recorded only after the branch is downloaded again with it. The folder, the
+branch and the index of whoever works in the wiki are never touched.
+
+- If the item changed or closed meanwhile, that answer does not go in, and the others do.
+- If the branch moved, the service starts again on top of it, up to five times.
+- Without the network it waits longer each time. When the password of Git or the
+  protection of the branch refuses it, it stops and says why.
+- What looks like a password, a code or a key is refused before it reaches the disk.
+- An answer can be taken back until an agent handles it, with one more commit.
+
+The service needs macOS or Linux, a remote called `origin`, the `user.name` and
+`user.email` of Git, a way into the remote that asks nothing, and `--ref` with the
+approved branch. Without one of them the page only reads, and says why.
+
+**Only the owner answers here.** Any program of the same user can pretend to be the
+browser, because it can read the same files. An agent never answers on the desk,
+opens it with `--open` or calls these addresses, even when asked to test it. It adds
+a `Handled` line in a proposal.
+
+To have the service at every login on macOS, save this as
+`~/Library/LaunchAgents/org.example.wiki-desk.plist`, with your paths, and run
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.example.wiki-desk.plist`.
+On Linux, use a systemd user service with the same command. Start it again after a
+change to `today.answers` or to the kit.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.example.wiki-desk</string>
+  <key>ProgramArguments</key><array>
+    <string>/path/to/python3</string>
+    <string>/path/to/wiki/scripts/wiki_desk.py</string>
+    <string>--ref</string><string>origin/main</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict></plist>
+```
+
+### What the page asks for
+
+`--open` leads the browser to `/#CODE`. The code works once, for 60 seconds, and
+becomes the key of a session of 90 days. The page keeps the key in `localStorage`
+and sends it in the header `X-Desk-Session`. There is no cookie, because a browser
+sends cookies to every port. Every POST is JSON up to 8 KB, with the `Origin` of the
+page itself.
+
+| Request | What it does |
+|---|---|
+| `POST /session` `{"code": "…"}` | Returns `{"session": "…"}` |
+| `GET /answers.json` | What is on its way, and whether this browser may answer |
+| `POST /answers` | Keeps one answer |
+| `POST /answers/undo` `{"key": "…"}` | Takes one back |
+| `POST /answers/retry` `{}` | Sends now, also after a problem that stopped it |
+
+```json
+{"key": "0b6f6b52-6f0e-4b43-9d0a-5a3f8a1c2d4e", "code": "paid-plan", "mark": "5f0c…-9a41…",
+ "label": "Cancel", "day": null, "time": null, "text": "export the files first"}
+```
+
+`key` is a new UUID, so that the same request sent twice is one answer. `mark` is the
+one of the item in `/today.json`. An answer has a `label`, a `text` of up to 2,000
+characters, or both. `day` is `2026-03-20` and `time` is `17:40`. To put an item off,
+the label is `Leave until`, `Dejar para` or `Deixar para`, with the `day`.
+
+The other three return what `GET /answers.json` does:
+
+```json
+{"schema_version": "wiki_desk_answers.v1", "repo_id": "example", "read_only": null, "session": true,
+ "commit": "1a2b3c4", "waiting": 1, "problem": null,
+ "answers": [{"key": "0b6f6b52-6f0e-4b43-9d0a-5a3f8a1c2d4e", "code": "paid-plan", "title": "Paid plan",
+   "label": "Cancel", "day": null, "time": null, "text": "export the files first", "at": "2026-03-18T07:12",
+   "state": "saved", "problem": null, "in_wiki_at": null, "undo": true}]}
+```
+
+- `answers` has what is not in the wiki yet and what can still be undone, in the
+  order it was given. The last one of a `code` is the one that counts.
+- `state` is `saved` on this computer, `in_wiki`, `undoing`, or `refused` with a
+  `problem`: `changed`, `gone` or `unplaced`. To confirm a refused answer, send it
+  again with a new `key` and the present `mark`. To drop it, undo it.
+- `waiting` counts what is still on its way. While it is not zero, ask again every
+  few seconds. When `commit` is not the one in `content` of `/today.json`, the list
+  has something new.
+- `problem` is why the last try failed: `offline`, `busy`, `failed`, `credential`,
+  `protected` or `off`, with a `message` in English. `stopped` says that it waits for
+  the person to try again.
+- `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`,
+  `no_git`, `no_remote`, `no_identity`, `other_desk`, `state` or `system`.
+
+`/today.json` already has the answers that are on their way, so an answered item
+leaves the front at once. It waits up to two seconds for the approved branch, which
+is downloaded once a minute at most.
+
+A refusal is `{"error": {"code": "…", "message": "…"}}`. For an answer: `secret`,
+`changed`, `gone`, `action_only`, `past_day`, `too_long`, `repeated_key` or
+`bad_request`. For undoing: `handled` or `unknown`. For whoever asks: `no_session`,
+`wrong_code`, `other_site` or `read_only`.
+
+With answers off none of these addresses exist, and `/` does not load `answers.js`.
+
 ## Who can open it
 
 The service listens on `127.0.0.1` only, and there is no option to change that.
-It answers GET for the page, its five files and `/today.json`, and nothing else.
+With answers off it answers GET for the page, its five files and `/today.json`, and
+nothing else.
 It refuses another name in the `Host` header and a request that comes from
 another site, so a page on the internet cannot read the list through your
 browser. It keeps no record of what was opened. Other programs of the same

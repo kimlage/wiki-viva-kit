@@ -69,8 +69,11 @@ code or weaken core gates. See the
 [revision_folder.py](revision_folder.py) keeps the pages of one Git revision in a
 private folder, for readers that need a folder, and leaves the branch, the index
 and the files of the repository as they are. [web/desk.py](web/desk.py) is the
-local, read-only service of the desk and its export to one file. See
-[Desk](../docs/references/guides/desk.md).
+local service of the desk and its export to one file. When a wiki has answers on,
+[web/desk_answers.py](web/desk_answers.py) keeps what the owner answers until it is
+in the approved branch, [web/desk_clone.py](web/desk_clone.py) is the only part that
+uses the network and makes commits, and [web/desk_state.py](web/desk_state.py) holds
+the private folder and the sessions. See [Desk](../docs/references/guides/desk.md).
 
 Agent-facing commands live in [scripts](../scripts/README.md). The
 [context operation runbook](../docs/references/guides/context-operation.md)

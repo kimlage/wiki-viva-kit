@@ -13,8 +13,16 @@
   `--answers` lists what waits for an agent, `--check` reports an answer that was
   lost or not handled in two days, and `--only-answers A..B` tells whether a range
   has nothing but answers. The desk shows them, and the audit asks for no links in
-  the words of the owner. Nothing writes these lines yet; see
+  the words of the owner. See
   [What was answered](docs/references/guides/today.md#what-was-answered).
+- Let the service of the desk put an answer of the owner in the approved branch in
+  less than a minute, and take it back, for an owner who decides on the page and
+  should not have to paste each answer in a conversation. It is off until
+  `today.answers` is on. The answer is kept on the computer first, goes as one line
+  in a commit made in a copy that only the service uses, and counts as recorded only
+  when the branch is downloaded with it. Only a browser opened with
+  `wiki_desk.py --open` may answer. The page does not use it yet; see
+  [Recording answers](docs/references/guides/desk.md#recording-answers).
 - Let `due_at` of an action carry an hour with its offset in the page contract,
   the cockpit snapshot and the page reader, and add the optional fields
   `snoozed_until`, `waiting_on` and `resolve_ref`.
