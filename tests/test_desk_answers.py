@@ -24,7 +24,7 @@ import pytest
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today_answers import LEAVE_UNTIL, read_answer
 from wiki_core.today_history import lost_answers, only_answers
-from wiki_core.web import desk, desk_answers
+from wiki_core.web import desk, desk_answers, desk_clone
 from wiki_core.web.desk_answers import Answers, Entry, Refused, change_page, looks_secret
 from wiki_core.web.desk_clone import GitProblem, _reason
 
@@ -1047,6 +1047,39 @@ def test_a_problem_with_a_copy_that_can_be_read_does_not_download_it_again(place
         for step in (lambda: 1 / 0, lambda: place.remote.rename(place.base / "away.git"), answers.send):
             answers.attempt(step)
         assert answers.status()["problem"]["code"] == "offline" and answers.clone.path.stat().st_ino == copy
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("author", [
+    "A <a@example.org> 1700000000 +051800", "A <a@example.org 1700000000 +0000", "A <a@example.org> 01700000000 +0000", "<a@example.org> 1700000000 +0000",
+])
+def test_an_old_commit_that_git_does_not_like_is_not_a_broken_copy(
+    place: Place, monkeypatch: pytest.MonkeyPatch, author: str, known: bool
+) -> None:
+    """A history from many years and programs may have one, and to download it again brings it again."""
+    head = place.head()
+    old = f"tree {git(place.remote, 'rev-parse', 'main^{tree}')}\nparent {head}\nauthor {author}\ncommitter A <a@example.org> 1700000000 +0000\n\nold\n"
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin", "--literally"], cwd=place.remote, input=old.encode(),
+                          capture_output=True, check=True).stdout.decode().strip()
+    git(place.remote, "update-ref", "refs/heads/main", made)
+    place.push({"notes.md": "more\n"})
+    if not known:  # another version of Git may say it in another way
+        monkeypatch.setattr(desk_clone, "_FORM_RE", re.compile("(?!)"))
+    with place.desk() as answers:
+        ask(answers)
+        answers._download()
+        first, copies = answers.clone.path.stat().st_ino, []
+        with monkeypatch.context() as network:
+            network.setattr(answers.clone, "push", lambda commit: (_ for _ in ()).throw(GitProblem("offline", "nobody knows")))
+            for _ in range(4):
+                answers.attempt(answers.send)
+                copies.append(answers.clone.path.stat().st_ino)
+        assert answers.status()["problem"]["code"] == "offline" and rows(answers) == {"paid-plan": ("saved", None)}
+        assert len(set(copies)) == 1 and (copies[0] == first) is known
+        # What is broken after that is still made again.
+        spoil(place, f"origin/main:{LIST}")
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and len(added(PAGE, place.page())) == 1
 
 
 def test_answers_turned_off_in_the_approved_branch_stay_on_the_disk(place: Place) -> None:

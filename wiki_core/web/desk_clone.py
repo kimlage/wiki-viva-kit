@@ -9,6 +9,7 @@ the commits of anyone.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import os
 import re
@@ -28,6 +29,8 @@ FIRST_SECONDS = 1800  # the first time it downloads the whole history
 NEW_COPY = "wiki-new.git"  # the name of a copy that is being made again
 _MOVED_RE = re.compile(r"\[rejected\]|cannot lock ref|failed to update ref|incorrect old value")
 _BROKEN_RE = re.compile(r"internal|unpack|timed out", re.IGNORECASE)
+# An old object that came whole, in a form that Git no longer writes, such as a commit with a strange date.
+_FORM_RE = re.compile(r"error in \w+ [0-9a-f]+: |warning|notice")
 _CREDENTIAL_RE = re.compile(
     r"authentication failed|could not read (?:username|password)|permission .*denied|permission denied|access denied"
     r"|host key verification failed|returned error: 40[13]|repository .*not found|invalid credentials", re.IGNORECASE,
@@ -96,6 +99,7 @@ class Clone:
             raise GitProblem("no_identity", "Git does not know your name and email: set user.name and user.email")
         self.ref = f"refs/remotes/origin/{self.branch}"
         self._ssh = os.environ.get("GIT_SSH_COMMAND") or ask("config", "core.sshCommand") or "ssh"
+        self._as_it_comes: frozenset[str] = frozenset()  # what Git finds wrong in a copy that was just made
 
     def tidy(self) -> None:
         """Take away what a desk that was stopped left behind. Only one desk at a time writes here."""
@@ -135,20 +139,30 @@ class Clone:
 
         Git looks at the whole copy, and so this is asked only after a problem. The
         copy has nothing that is not in the remote, and it stays until the new one is here.
+        What is wrong also in a new copy comes from the remote, and another copy would not solve it.
         """
         fresh = copy.copy(self)
         fresh.path = self.path.with_name(NEW_COPY)
         try:
-            if _run((f"--git-dir={self.path}", "fsck", "--no-dangling", "--no-progress"), local_git_environment())[0] == 0:
+            if self._wrong() in (frozenset(), self._as_it_comes):
                 return False
             shutil.rmtree(fresh.path, ignore_errors=True)
             fresh.download()
             shutil.rmtree(self.path, ignore_errors=True)
             fresh.path.rename(self.path)
+            with contextlib.suppress(GitProblem):  # to look at a large one may take too long
+                self._as_it_comes = self._wrong()
         except (GitProblem, OSError):
             shutil.rmtree(fresh.path, ignore_errors=True)
             return False
         return True
+
+    def _wrong(self) -> frozenset[str]:
+        """What Git finds in the copy that cannot be read, or is not here."""
+        code, out, err = _run((f"--git-dir={self.path}", "fsck", "--no-dangling", "--no-progress"), local_git_environment())
+        said = (out.decode("utf-8", "replace") + err).splitlines()
+        whole = code == 0 or code == 1 and said and all(map(_FORM_RE.match, said))
+        return frozenset() if whole else frozenset((str(code), *said))
 
     def push(self, commit: str) -> bool:
         """Offer the commit to the approved branch. ``False`` means that the branch moved meanwhile.
