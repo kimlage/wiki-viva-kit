@@ -493,21 +493,20 @@ def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
     if not base:
         return None
     prepared = _base_page_bodies.get()
+    if (base, rel) in prepared:
+        raw = prepared[base, rel]
+        return None if raw is None else raw.decode("utf-8")
     # Without -z, Git would quote a name with an accent and the page would look new.
-    if (base, rel) not in prepared and rel not in run_git(
-            ["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
+    if rel not in run_git(["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
         return None
     try:
-        raw = prepared[base, rel] if (base, rel) in prepared else subprocess.check_output(
+        return subprocess.check_output(
             ["git", "show", f"{base}:{rel}"],
             cwd=ROOT,
             stderr=subprocess.DEVNULL,
-        )
-        return None if raw is None else raw.decode("utf-8")
+        ).decode("utf-8")
     except subprocess.CalledProcessError:
         return None
-    except UnicodeError as exc:
-        raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from exc
 
 
 def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:
@@ -2962,8 +2961,13 @@ def audit_repeated_text(errors: list[str], config: WikiConfig) -> None:
         return
     # What the main branch took out after that is not a copy that the proposal made.
     start = run_git(["merge-base", base, "HEAD"]) or base
+    previous = {}
     with _audit_base_batch(changed, start):
-        previous = {rel: _text_at_audit_base(rel, start) for rel in changed}
+        for rel in changed:
+            try:
+                previous[rel] = _text_at_audit_base(rel, start)
+            except UnicodeError as exc:
+                raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from exc
     for rel, line, holders in copied_paragraphs(
         wiki_paths(config), [rel for rel in markdown_files() if rel.startswith(prefix)],
         lambda rel: _audit_read_text(ROOT / rel, errors="replace"),
