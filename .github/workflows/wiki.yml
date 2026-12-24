@@ -52,6 +52,11 @@ jobs:
           test "$(npm --version)" = "10.9.8"
       - name: Tests
         run: python3 .github/scripts/run_python_tests.py --workers 4
+      - name: Installed command, from the archive that GitHub serves for this commit
+        timeout-minutes: 5
+        run: |
+          python3 -m pip install uv==0.11.31
+          bash .github/scripts/check_installed_command.sh "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz"
       - name: Exact-base page graph and impact evidence
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
