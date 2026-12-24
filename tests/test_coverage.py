@@ -361,6 +361,17 @@ def test_required_template_comes_only_from_the_templates_of_the_kit(tmp_path: Pa
         f"template:{name}": "missing file" for name in ("gate.md", "../../guides/today.md", "own.md")}
 
 
+def test_wiki_with_the_code_inside_it_has_no_other_kit(tmp_path: Path, monkeypatch) -> None:
+    # The sync brings one of these templates to the folder of the kit, and this wiki keeps its own in another one.
+    _scaffold_valid_repo(tmp_path, layout=PT_LAYOUT)
+    monkeypatch.setattr(cov, "KIT_ROOT", tmp_path)
+    [own] = tmp_path.glob("docs/referencias/templates/wiki/gate.md")
+    _write(tmp_path / "docs/references/templates/wiki/gate.md", own.read_text())
+    assert cov.run_checks(tmp_path)["errors"] == []
+    own.unlink()
+    assert [e["name"] for e in cov.run_checks(tmp_path)["errors"]] == ["template:gate.md"]
+
+
 def test_missing_template_fails_loud(tmp_path: Path, monkeypatch) -> None:
     # A wiki that keeps no copy of a template uses the one of the kit.
     _scaffold_valid_repo(tmp_path)
