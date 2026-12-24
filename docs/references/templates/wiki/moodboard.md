@@ -23,9 +23,7 @@ updated_at: YYYY-MM-DD
 stale_after_days: 30
 status_epistemologico: proposta
 moc_parent: memories/index.md
-related_pages:
-  - docs/references/templates/wiki/project.md
-  - docs/references/templates/wiki/insight.md
+related_pages: []
 perception_policy:
   layer: perceptiva
   is_canonical_truth: false
