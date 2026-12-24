@@ -394,8 +394,8 @@ async function copy(text) {
   return ok;
 }
 // While a card leaves, nothing else is taken from it
-let leaving = null;
-const held = () => leaving?.isConnected;
+const going = new Set();
+const held = () => S.view === "today" && going.has(S.key);
 async function answer(name, kind, value) {
   const { key } = S, due = deadline(S.by.get(key)), words = kind === "text" ? value.replace(/\s+/g, " ") : value && (kind === "date" ? exact : hour)(value);
   const text = [name, words].filter(Boolean).join(kind === "text" ? ": " : S.panel?.general ? " " : ", "), line = `${key}: ${text}`;
@@ -409,8 +409,8 @@ async function answer(name, kind, value) {
 async function leave(take) {
   const { key, listed, front } = S, big = $(".big"), from = rect(big); let fly;
   if (held()) return;
-  leaving = big; const notice = await take();
-  if (!notice) { leaving = null; return; }
+  going.add(key); const notice = await take();
+  if (!notice) return going.delete(key);
   delete S.drafts[key];
   const moved = (el, frames, duration, easing) => el.animate(frames, { duration, easing, fill: "forwards" }).finished.catch(() => {});
   if (!calm.matches && big.isConnected) {
@@ -418,7 +418,7 @@ async function leave(take) {
     Object.assign(fly.style, { left: `${from.left + scrollX}px`, top: `${from.top + scrollY}px`, width: `${from.width}px`, height: `${from.height}px` });
     await moved($("#card"), [{}, { transform: "scale(.97)", opacity: 0 }], 150, "ease-in");
   }
-  if (leaving === big) leaving = null;
+  going.delete(key);
   if (S.view !== "today" || S.key !== key) { fly?.remove(); return render(); }
   Object.assign(S, {
     panel: null, listed: false, notice, view: listed ? "all" : "today",
