@@ -216,11 +216,8 @@ def _scaffold_valid_repo(root: Path, layout: dict = EN_LAYOUT) -> None:
             template.format(page_id=f"tpl-{name.removesuffix('.md')}", page_type="dashboard", body=LONG_BODY),
         )
 
-    # Support files (only need to exist).
-    for rel in cov.REQUIRED_SUPPORT_FILES.values():
-        _write(root / rel, "support content\n")
     # Real config: declares the scaffold's language and (for localized repos)
-    # the pinned layout. Overwrites the support-file placeholder.
+    # the pinned layout.
     _write(root / "wiki.config.yaml", layout["config"])
 
     # Perceptive layer: real USE requires >=1 real journal and >=1 real map (not template),
@@ -353,10 +350,24 @@ def test_empty_template_fails(tmp_path: Path) -> None:
     assert "empty" in failing["template:gate.md"].lower() or "placeholder" in failing["template:gate.md"].lower()
 
 
-def test_missing_template_fails_loud(tmp_path: Path) -> None:
-    # A configured template that does not exist is reported (never a silent no-op).
+def test_required_template_comes_only_from_the_templates_of_the_kit(tmp_path: Path) -> None:
+    _scaffold_valid_repo(tmp_path)
+    config = tmp_path / "wiki.config.yaml"
+    config.write_text(config.read_text() + "coverage:\n  required_templates: [gate.md, ../../guides/today.md, own.md]\n")
+    (tmp_path / "docs/references/templates/wiki/gate.md").unlink()
+    (tmp_path / "docs/references/templates/wiki/gate.md").symlink_to(tmp_path / "nowhere")
+    assert (cov.KIT_ROOT / "docs/references/guides/today.md").is_file()
+    assert {e["name"]: e["detail"] for e in cov.run_checks(tmp_path)["errors"]} == {
+        f"template:{name}": "missing file" for name in ("gate.md", "../../guides/today.md", "own.md")}
+
+
+def test_missing_template_fails_loud(tmp_path: Path, monkeypatch) -> None:
+    # A wiki that keeps no copy of a template uses the one of the kit.
     _scaffold_valid_repo(tmp_path)
     (tmp_path / "docs/references/templates/wiki/gate.md").unlink()
+    assert "template:gate.md" not in {e["name"] for e in cov.run_checks(tmp_path)["errors"]}
+    # One that neither of them has is reported (never a silent no-op).
+    monkeypatch.setattr(cov, "KIT_ROOT", tmp_path / "kit")
     result = cov.run_checks(tmp_path)
     failing = {e["name"]: (e.get("detail") or "") for e in result["errors"]}
     assert "template:gate.md" in failing

@@ -116,6 +116,42 @@ def test_missing_required_input_refuses_before_target_bodies(make_repo, monkeypa
         planned(root, binding, args)
 
 
+TEMPLATES = 'docs/references/templates/wiki'
+
+
+def without_templates(root, args):
+    git(root, 'rm', '-rq', TEMPLATES)
+    git(root, 'commit', '-qm', 'synthetic wiki without templates')
+    args['head'] = git(root, 'rev-parse', 'HEAD')
+
+
+def test_templates_that_only_the_kit_has_are_not_inputs_of_the_wiki(make_repo, monkeypatch):
+    root, binding, args = make_repo()
+    without_templates(root, args)
+    _, selection, _, _ = cov.methodology_selection(root, binding, **args)
+    assert not [item['path'] for item in selection['inputs'] if item['path'].startswith('docs/')]
+    monkeypatch.setattr(cov, 'ROOT', root)
+    result = run(root, binding, args, planned(root, binding, args))
+    assert result['state'] == 'completed' and result['result']['complete'] is True
+    checked = {row['name'] for row in result['result']['checks']}
+    assert {f'template:{name}' for name in cov.load_config(root).coverage['required_templates']} <= checked
+
+
+@pytest.mark.parametrize('case', ['nobody has it', 'the kit is the wiki', 'committed and deleted', 'staged deletion'])
+def test_a_required_template_without_a_place_to_read_it_refuses_before_target_bodies(make_repo, monkeypatch, case):
+    root, binding, args = make_repo()
+    if 'delet' in case:
+        (root / TEMPLATES / 'gate.md').unlink()
+        if case == 'staged deletion':
+            git(root, 'add', '-u')
+    else:
+        without_templates(root, args)
+        monkeypatch.setattr(cov, 'KIT_ROOT', root if case == 'the kit is the wiki' else root / 'nowhere')
+    no_target_reads(monkeypatch)
+    with pytest.raises(PolicyError, match='required input'):
+        planned(root, binding, args)
+
+
 def test_stale_selection_refuses_before_target_bodies(make_repo, monkeypatch):
     root, binding, args = make_repo()
     hashes = planned(root, binding, args)
