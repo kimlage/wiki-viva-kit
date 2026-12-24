@@ -313,7 +313,7 @@ LINKED = "docs/shapes/bed.md"
     ("[`AGENTS.md`](../../AGENTS.md) and [both/and](plan.md)", "`./AGENTS.md` and both/and"),
     ("Run `python3 scripts/water.py` ([script](../../scripts/water.py)).", "Run `python3 ./scripts/water.py` (script)."),
     ("Run `python3 scripts/water.py`, not [this](plan.md).", "Run `python3 scripts/water.py`, not this."),
-    ("[data/hour of scripts/water.py](plan.md)", "data/hour of ./scripts/water.py"),
+    ("[the shapes in docs/shapes](plan.md)", "the shapes in ./docs/shapes"),
     ("Run `cat docs/shapes/guide.md` ([guide](guide.md), [it](../../docs/shapes/guide.md)).",
      "Run `cat docs/shapes/guide.md` ([guide](../../docs/shapes/guide.md), [it](../../docs/shapes/guide.md))."),
     # The page that is being created is in the wiki too, and so is its folder.

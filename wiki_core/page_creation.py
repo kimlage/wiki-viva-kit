@@ -169,9 +169,7 @@ def _links_of_the_page(root: Path, config: WikiConfig, sources: tuple[str | None
         found = next(filter(None, (target(posixpath.dirname(source), path) for source in sources if source)), None)
         if found is None:
             changed.append((match.group(), ""))
-            # Words such as "data/hour" look like a path too, and no file will have that name.
-            return "\0" + local_path.sub(lambda name: "./" + name[0] if "." in name[0] or name[0] in path else name[0],
-                                         match["label"])
+            return "\0" + local_path.sub(r"./\g<0>", match["label"])
         link = f"[{match['label']}]({match['open']}{posixpath.relpath(found, folder or '.')}{match['rest']})"
         changed.append((match.group(), link))
         return "\0" + link

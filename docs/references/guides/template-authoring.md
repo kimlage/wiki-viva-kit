@@ -46,7 +46,7 @@ No other file comes from the kit: a page or a guide that is missing is still mis
   written from its own folder. When the wiki does not have the file, the page keeps only
   the words of the link, and a path in them starts with `./`, because the check asks for a
   link in the place of any other path as soon as the file exists. A path in a command
-  starts with `./` too when the page has no link with that path beside it. An image, a
+  starts with `./` too when the link beside it no longer has that path. An image, a
   block of code, a path that starts with `/` and an anchor with a space in it stay as the
   template has them: a page has a broken link to an image that is beside its template.
 
