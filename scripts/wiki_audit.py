@@ -34,7 +34,9 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
-from wiki_core.append_only import APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records
+from wiki_core.append_only import (
+    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, lines_of,
+)
 from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
 )
@@ -1357,7 +1359,7 @@ def list_values(values: dict[str, object], key: str) -> list[str]:
 
 
 def body_lines_without_frontmatter(text: str) -> list[tuple[int, str]]:
-    lines = text.splitlines()
+    lines = lines_of(text)
     start = 0
     if lines and lines[0] == "---":
         try:

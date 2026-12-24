@@ -11,9 +11,12 @@ had to rewrite the old entry, which the kit forbids, or to keep the dead file.
 
 from __future__ import annotations
 
+import re
+from bisect import bisect_right
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from difflib import SequenceMatcher
+from itertools import accumulate
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -21,7 +24,7 @@ from wiki_core.check_messages import read_message
 from wiki_core.events import CANONICAL_INGESTION_EVENT_PAGE_TYPE, is_ingestion_event_page
 from wiki_core.frontmatter import list_values, parse_frontmatter
 from wiki_core.information_relations import _path_from_link
-from wiki_core.page_reads import read_page_text
+from wiki_core.page_reads import read_page_text, with_plain_line_ends
 from wiki_core.paths import WikiPaths
 
 APPEND_ONLY_PAGE_TYPES = frozenset({CANONICAL_INGESTION_EVENT_PAGE_TYPE, "system_log"})
@@ -49,6 +52,36 @@ def is_append_only(path: Path, values: Mapping[str, Any], paths: WikiPaths) -> b
     """
     return (path == paths.log_page or str(values.get("page_type") or "") in APPEND_ONLY_PAGE_TYPES
             or (path.is_relative_to(paths.ingest_events_dir) and is_ingestion_event_page(path, dict(values))))
+
+
+def lines_of(text: str, *, with_ends: bool = False) -> list[str]:
+    """The lines of a page, in every comparison and in every number of a line that is told.
+
+    The audit and the graph of the links split the text here, so an entry is old
+    for both or for none. The line ends of another system do not change them.
+    """
+    return text.splitlines(keepends=with_ends)
+
+
+def _line_of_a_link(text: str) -> Callable[[Mapping[str, Any]], int]:
+    """What gives the number, in ``lines_of``, of the line of a link that the graph found in this page.
+
+    The graph counts only the ends that Markdown knows, from the start of the
+    body, and ``lines_of`` also ends a line at a few rare characters. Of a link
+    whose address is in another line, it only knows where its text begins.
+    """
+    body = parse_frontmatter(text)[1]
+    header = len(text) - len(body)
+    starts = list(accumulate(map(len, lines_of(text, with_ends=True)), initial=0))
+    of_the_body = [0, *(end.end() for end in re.finditer("\n", body))]
+
+    def line(edge: Mapping[str, Any]) -> int:
+        offset = edge["body_offset"]
+        if isinstance(offset, str):
+            offset = of_the_body[edge["body_line"] - 1]
+        return bisect_right(starts, header + offset)
+
+    return line
 
 
 def new_lines(before: Sequence[str], now: Sequence[str]) -> frozenset[int]:
@@ -97,7 +130,7 @@ def already_there(found: Iterable[Citation], before: str | None, now: str, paths
     values = parse_frontmatter(before)[0] if before is not None else {}
     if before is None or not found or not is_append_only(paths.root / next(iter(found)).path, values, paths):
         return set()
-    new = new_lines(before.splitlines(), now.splitlines())
+    new = new_lines(lines_of(before), lines_of(now))
 
     def declared(field: str) -> set[str]:
         # A message names ``source_refs`` also for what the page wrote in ``source_ref``.
@@ -126,18 +159,17 @@ def leave_old_citations(current: dict[str, Any], base: dict[str, Any], paths: Wi
 
     of_the_base, of_today = links(base), links(current)
     before, now = defined_elsewhere(of_the_base), defined_elsewhere(of_today)
-    in_the_page: dict[str, tuple[int, frozenset[int]]] = {}
+    in_the_page: dict[str, tuple[Callable[[Mapping[str, Any]], int], frozenset[int]]] = {}
     old: list[Citation] = []
     for edge in of_today:
         path = edge["path"]
         if edge["type"] not in CITATIONS or not is_append_only(paths.root / path, current["nodes"][path], paths):
             continue
         if path not in in_the_page:
-            text = current["documents"][path]
-            in_the_page[path] = (text.count("\n") - parse_frontmatter(text)[1].count("\n"),
-                                 new_lines(base["documents"][path].split("\n"), text.split("\n")))
-        header, new = in_the_page[path]
-        line, key = header + edge["body_line"], (path, edge["target"])
+            text = with_plain_line_ends(current["documents"][path])  # As the graph read it.
+            in_the_page[path] = _line_of_a_link(text), new_lines(lines_of(base["documents"][path]), lines_of(text))
+        line_of, new = in_the_page[path]
+        line, key = line_of(edge), (path, edge["target"])
         if now[key] > before[key] if isinstance(edge["body_offset"], str) else line in new:
             continue
         old.append(Citation(path, line, "", edge["target"]))

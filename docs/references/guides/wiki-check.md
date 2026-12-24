@@ -157,8 +157,8 @@ No problem found.
 ```
 
 - An old entry is a line that the page already had, word for word, in the commit where
-  the change left the main branch. It may have another number now. In the header of an
-  event, it is a value that the field already had.
+  the change left the main branch. It may have another number now, or the line end of
+  another system. In the header of an event, it is a value that the field already had.
 - What the change writes is judged as in any other page: a new entry, an old line with
   one word changed, an old line repeated, a new value in the header.
 - The pages that only grow are the log of the wiki and the pages of the type

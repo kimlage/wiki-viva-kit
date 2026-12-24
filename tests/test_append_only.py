@@ -387,3 +387,47 @@ def test_the_log_is_the_page_that_the_configuration_says(tmp_path):
     assert is_append_only(paths.log_page, {}, paths)
     assert not is_append_only(paths.log_page.with_name("other.md"), {}, paths)
     assert not is_append_only(paths.ingest_events_dir / "README.md", {"page_type": "index"}, paths)
+
+
+@pytest.mark.parametrize("which", ["the approved text", "the text of today"])
+def test_the_line_ends_of_another_system_do_not_make_an_entry_new(cited, which):
+    """With ``core.autocrlf`` the files have two characters at the end of a line and Git keeps one."""
+    def other_ends() -> None:
+        for name in (LOG, FROST):
+            (cited.path / name).write_bytes(cited.read(name).replace("\n", "\r\n").encode())
+
+    if which == "the approved text":
+        same = {name: cited.read(name) for name in (LOG, FROST)}
+        other_ends()
+        _approve(cited)
+        for name, text in same.items():
+            cited.write(name, text)
+    else:
+        git(cited.path, "config", "core.autocrlf", "true")
+        other_ends()
+    (cited.path / SCRIPT).unlink()
+    report = cited.check()
+    assert [row for row in _places(report) if row[0] in ("link_broken", "impact")] == [], cited.text
+    old = [(row["path"], row["line"]) for row in report["old_entries"]]
+    assert old == [(FROST, _line(cited, FROST, "old_helper")), (LOG, _line(cited, LOG, OLD_LINE))]
+    cited.commit()
+    seen = repository_report(cited.path, load_config(cited.path), "origin/main")
+    assert seen["blockers"] == [] and [(row["path"], row["line"]) for row in seen["old_entries"]] == old
+
+
+@pytest.mark.parametrize("end", ["\x0c", "\x85", "\u2028"], ids=["form feed", "next line", "line separator"])
+def test_every_check_gives_the_same_number_to_a_line(cited, end):
+    """The audit also ends a line at these characters, and the graph of the links does not."""
+    cited.swap(LOG, OLD_LINE, f"- 2026-01-10: two{end}lines.\n- 2026-01-09: before{end}{OLD_LINE}")
+    cited.add(LOG, f"- 2026-01-07: see{end}[the helper][helper].\n\n[helper]: ../../{SCRIPT}\n")
+    _approve(cited)
+    (cited.path / SCRIPT).unlink()
+    report = cited.check()
+    assert report["errors"] == [], cited.text
+    lines = cited.read(LOG).splitlines()
+    of_the_log = [row["line"] for row in report["old_entries"] if row["path"] == LOG]
+    # The graph only knows the line where the text of a link with its address elsewhere begins.
+    assert of_the_log == [lines.index(OLD_LINE) + 1, lines.index("- 2026-01-07: see") + 1]
+    cited.add(LOG, f"- 2026-01-11: see [the helper](../../{SCRIPT}).\n")
+    broken = {problem["line"] for problem in cited.check()["errors"] if problem["code"] == "link_broken"}
+    assert broken == {len(cited.read(LOG).splitlines())}
