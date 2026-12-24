@@ -85,6 +85,40 @@ revision checks, STOP/terminal rules, idempotency and review. A local change is
 not an integrated or served result. See [coordination](../docs/references/guides/context-coordinators.md)
 for handoff and recovery; inspecting a result does not require redispatch.
 
+## Which wiki a command works on
+
+A command never chooses between two wikis. It works on the first of these:
+
+1. The folder of `--root`, in the commands that have this option. The command itself says
+   what is wrong with it.
+2. The folder in `WIKI_INSTALLED_CONTENT_ROOT`. Whoever starts an installed copy of this
+   code puts it in the environment. It needs a `wiki.config.yaml`, also when `--root` is
+   written: without one, no command that follows this list starts.
+3. The wiki that the file of the command is in, as in `python3 scripts/wiki_check.py`.
+4. When that file is not in a wiki, the wiki of the current folder: the nearest folder
+   with a `wiki.config.yaml`, there or above it, inside the same Git repository.
+
+In the third case, a current folder that is in another wiki stops the command, and the
+message names both folders. Run the command of the wiki you want from its folder, or use
+`--root` if the command has it. Two folders are one wiki when `repo_id` is the same in
+their `wiki.config.yaml`, as in two worktrees; then the folder of the command is the one
+that is read, and [wiki_check.py](wiki_check.py) says it in its first line. So give each
+wiki its own `repo_id`: without one, a wiki is only the same as itself.
+
+The commands that take a repository in the call or from the current folder, such as
+[wiki_context.py](wiki_context.py), [wiki_repo_read.py](wiki_repo_read.py) and
+[wiki_sync_from_kit.py](wiki_sync_from_kit.py), say so in `--help` and do not follow this
+list. The one that builds the demo of the kit always works on the kit.
+
+| Exit code | What it says |
+| --- | --- |
+| 0 | The command did what was asked, and a check found nothing wrong. |
+| 1 | A check found a problem, or the command could not finish its work. |
+| 2 | The call is wrong, such as an option that does not exist, or the command refused the work, such as a source with a secret in it. Its message says which. |
+| 125 | The command does not know which wiki it is for. It did not start, and nothing was checked. |
+
+A hook or a script that calls a command must not take 125 for an answer about the wiki.
+
 ## Primary lifecycle
 
 For direct local lookup, use [wiki_find.py](wiki_find.py):

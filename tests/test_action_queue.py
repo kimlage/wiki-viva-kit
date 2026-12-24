@@ -192,7 +192,9 @@ def test_pointer_module_command_runs_from_consumer_checkout(tmp_path):
     setup_repo(tmp_path)
     scripts = tmp_path / 'scripts'
     scripts.mkdir()
-    shutil.copy2(kit_root / 'scripts/wiki_action_queue.py', scripts / 'wiki_action_queue.py')
+    (tmp_path / 'wiki.config.yaml').write_text('repo_id: synthetic\n', encoding='utf-8')
+    for name in ('_common.py', 'wiki_action_queue.py'):
+        shutil.copy2(kit_root / 'scripts' / name, scripts / name)
     shutil.copytree(kit_root / 'wiki_core', tmp_path / 'wiki_core',
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     assert not (scripts / '__init__.py').exists()

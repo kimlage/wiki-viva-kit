@@ -19,9 +19,7 @@ from typing import Any
 try:
     from _common import ROOT
 except ImportError:  # pragma: no cover - used when imported from tests
-    ROOT = Path(__file__).resolve().parents[1]
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
+    from scripts._common import ROOT
 
 from wiki_core.config import load_config
 from wiki_core.template_blocks import (

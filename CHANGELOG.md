@@ -71,6 +71,23 @@
 - Stop the checks of the log and of repeated text when Git cannot compare the change
   with the main branch, instead of taking it for a change that touches nothing. A page
   that leaves the memory has to be told in the log.
+- Stop a command that is called from inside another wiki, with the exit code 125 and
+  both folders in the message. It used to answer about the wiki that its file is in: from
+  the folder of a small wiki, `wiki_check.py` of the kit read the pages of the kit and said
+  that there was no problem. Two folders with the same `repo_id`, such as two worktrees,
+  are one wiki, and `--root` still says the wiki in the call. A copy of the code that is not
+  in a wiki works on the wiki of the current folder. See
+  [Which wiki a command works on](scripts/README.md#which-wiki-a-command-works-on).
+- Read the wiki that `WIKI_INSTALLED_CONTENT_ROOT` names in fifteen more commands:
+  `wiki_action_adopt.py`, `wiki_action_queue.py`, `wiki_archive.py`, `wiki_consolidate.py`,
+  `wiki_drive_publish.py`, `wiki_gate.py`, `wiki_insight_job.py`, `wiki_pack.py`,
+  `wiki_pack_adopt.py`, `wiki_performance.py`, `wiki_score.py`, `wiki_vercel_preview.py`,
+  `wiki_web_deploy_bundle.py`, `wiki_web_server.py` and `wiki_web_snapshot.py`. Until now they
+  read the folder of the code. When the folder in this variable has no `wiki.config.yaml`,
+  every command that follows the rule stops.
+- Say in the first line of `wiki_check.py` which folder, branch and version of the kit
+  the answer is about, and in `--json` the new fields `root`, `branch`, `kit` and
+  `kit_version`. `schema_version` is the same, because nothing else changed there.
 - Read a revision with `--ref` also with a Git from before 2.45.
 
 ### Upgrading
@@ -86,6 +103,15 @@ and the new action fields to your `wiki.page-types.yaml` and action template,
 which the sync does not change; see [Today](docs/references/guides/today.md#adopting-it).
 Every wiki that syncs lists `wiki_today.py` and `wiki_desk.py` in its page of
 commands, because the audit fails on a command that is not there.
+
+A command called by its path from inside another wiki now stops with 125: call the one
+of the wiki you want from its folder, or use `--root` where the command has it. Give each
+wiki its own `repo_id`, and a `wiki.config.yaml` to a folder that had none: without this
+file the commands stop too, unless the current folder is in a wiki. A tool that reads the
+text of `wiki_check.py` from the first line finds the new line and an empty one before the
+answer; `--json` is the form for a tool. A test or a tool of yours that copies one command
+to a folder has to copy `scripts/_common.py` with it, and give the folder a
+`wiki.config.yaml`.
 
 In a copy that has the main branch and not the commit where the change left it,
 `log_changed` and `repeated_text` of `wiki_audit.py --check` now stop, where they used

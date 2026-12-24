@@ -12,12 +12,25 @@ of the YAML reader and of the operating system stay in English, and the whole an
 does when that file cannot be read:
 
 ```text
+Wiki: ~/wikis/garden, branch wiki/new-beds, kit 9.2.4.
+
 memories/garden/beds.md:24 · the link leads to a file that does not exist: `seeds.md` · correct the path, or take the link out
 ```
+
+The first line says which folder was read, on which branch and with which version of
+the kit, because two worktrees of one wiki give answers that look the same. Outside a
+branch it has the short name of the commit, and without Git a `-`. When the code of the
+kit is in another folder, a second line says where. `~` is the folder of the person, so
+that an answer copied to a pull request does not have a name in it. `--json` has the same
+in `root`, `branch`, `kit` and `kit_version`, with the two folders written in full.
 
 The end says how many pages were read, how long it took and what was not
 checked. The command fails when there is a problem, and also when a check stopped
 before the end: then there may be more problems than the ones listed.
+
+Called from inside another wiki, the command answers about neither of the two: it stops
+with the exit code 125. The page of the commands says
+[which wiki a command works on](../../../scripts/README.md#which-wiki-a-command-works-on).
 
 `actions`, `sources`, `repetition`, `mentions`, `log` and `impact` compare the change
 with the commit where it left the main branch, which has to be called `main`, here or
