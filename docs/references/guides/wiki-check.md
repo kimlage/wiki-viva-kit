@@ -38,7 +38,9 @@ in `origin`. A copy may not have that commit: `git clone --depth` leaves the his
 out, and `--single-branch` leaves the main branch out. Nobody can then say what
 changed, so these checks stop, every page is judged, the command fails and the answer
 has the `git fetch` that brings what is missing. In an automated check, ask for the
-whole history from the start, such as `fetch-depth: 0` in `actions/checkout`.
+whole history from the start, such as `fetch-depth: 0` in `actions/checkout`. `links`,
+`references` and `events` need that commit only when an
+[old entry](#old-entries-stay-as-they-were-written) cites what is gone.
 
 A wiki that was just created with `git init` has nothing before it. Until there is a
 commit in a branch called `main`, the same checks have nothing to compare, and that
@@ -52,7 +54,7 @@ older pages. They stop, and the command fails; the others work.
 | --- | --- |
 | `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or when nothing says what changed, every page is judged. |
 | `--public-export` | For what is about to be published: personal data is a problem in any page. An ordinary change of a private wiki does not need it. |
-| `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. |
+| `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. `old_entries` lists the [old entries](#old-entries-stay-as-they-were-written) that cite what is gone. |
 
 In a wiki with 500 pages or more, the checks that take longest run in one or two copies
 of the process while the others go on, if the computer has processors for that. The
@@ -141,6 +143,42 @@ of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` an
 All checks read the files as they are in the folder. What `git add` took from an
 older version of a file is not read.
 
+## Old entries stay as they were written
+
+The log of the wiki and the ingestion events only grow: each entry says what was true
+on its day. When a change deletes or moves a file, an old entry that cites it is not a
+problem, and nobody has to rewrite the entry or keep a dead file. The end of the answer
+counts these citations, and `--json` lists them in `old_entries`, with the page, the
+line, or the field of the header, and what is cited:
+
+```text
+No problem found.
+3 citation(s) in old entries of the log or of the ingestion events no longer match the files. They are not problems: an old entry stays as it was written. `python3 scripts/wiki_check.py --json` lists them in `old_entries`.
+```
+
+- An old entry is a line that the page already had, word for word, in the commit where
+  the change left the main branch. It may have another number now. In the header of an
+  event, it is a value that the field already had.
+- What the change writes is judged as in any other page: a new entry, an old line with
+  one word changed, an old line repeated, a new value in the header.
+- The pages that only grow are the log of the wiki and the pages of the type
+  `system_log` or `ingestion_event`. The list of the events in their folder is not one
+  of them, and neither is a page that this change turned into one. An entry that
+  moves to another page, as when an event is archived, is new in that page.
+- It is about what other files do to the entry: a link or a field of the header that
+  names a file that is gone, and a path in plain text, which asks for a link once the
+  file exists. In `impact`, a link of an old entry does not ask for a review of what it
+  cites, as if it had the label `review_record`. Everything else, such as a password or
+  a header that cannot be read, is a problem in any entry.
+
+When nobody can say which entries are old, because the copy does not have the commit to
+compare with, the check that found the citation stops and the command fails. It does
+not ask to rewrite an entry, and it does not take a new mistake for an old one either.
+In a wiki that was just created, every entry is new, and the end of the answer names
+the check. `wiki_audit.py` counts the old entries in a warning, and
+`--list-stale-gaps` lists them. In a copy without the common commit its check stops
+too; without any main branch it takes every entry for a new one and says so.
+
 ## What it does not check
 
 - If what is written is true. No page is compared with its source, and no address
@@ -177,7 +215,7 @@ the mistake in a synthetic wiki, and both have to refuse it.
 | `wiki_source_registry.py --check` | `source_registry` |
 | `wiki_check_methodology_coverage.py --check` | `methodology` |
 
-Two differences are on purpose:
+Three differences are on purpose:
 
 - `wiki_page_graph.py` also calls orphans the instruction files of a folder
   (`AGENTS.md`, `CLAUDE.md`). They are not pages, and here they are not a problem.
@@ -189,3 +227,6 @@ Two differences are on purpose:
   page in `previous_ref` and only others in `previous_refs`; and a relation that a
   collection and its member both declare. Where `wiki.page-types.yaml` gives the folder of
   the page or the type of the field, `fields` may find the first three too.
+- `wiki_semantic_inventory.py` has nothing to compare the wiki with, so it also refuses the
+  header of an old event that names a page that is gone. Here it is an
+  [old entry](#old-entries-stay-as-they-were-written).

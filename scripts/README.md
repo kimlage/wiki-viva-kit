@@ -299,6 +299,12 @@ other checks still run and the audit fails, with or without `--check`. The one
 exception is a partial clone whose approved version could not be read: the next
 checks would download it, so they do not run and are named.
 
+What an old entry of the log or of an ingestion event cites and is gone is no error,
+because nobody rewrites that entry. One warning counts these citations and
+`--list-stale-gaps` lists them; what the proposal writes there is judged as in any
+other page. The [guide of the check](../docs/references/guides/wiki-check.md#old-entries-stay-as-they-were-written)
+says what counts as old and what happens in a copy without the approved version.
+
 A proposal may not leave one paragraph in three or more pages. Only a copy that
 the proposal adds counts, compared with the commit where it left the main branch.
 What the registered template of a page type gives to each page is not a copy.

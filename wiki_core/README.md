@@ -43,6 +43,9 @@ page, the line, what is wrong and how to fix it, in each language, with the reas
 runs some of them at the same time. A rule stays in the module that already had it. See
 the [guide](../docs/references/guides/wiki-check.md).
 
+[append_only.py](append_only.py) says which pages only grow, for every check that asks,
+and which of their lines the change did not write.
+
 [today.py](today.py) builds the read-only list of what waits for the owner from
 active actions and request lists. [today_dates.py](today_dates.py) reads and
 writes its dates, [today_items.py](today_items.py) reads the one-line requests

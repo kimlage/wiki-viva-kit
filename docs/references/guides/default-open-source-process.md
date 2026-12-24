@@ -352,6 +352,11 @@ memory-layer change. Documentation under configured `paths.references_root` can
 be maintained as reference material, but once memory pages change the log gate
 applies.
 
+An old entry is never rewritten because a file that it cites was deleted or moved.
+The [check of the wiki](wiki-check.md#old-entries-stay-as-they-were-written) counts
+these citations apart, in the log and in the ingestion events, and only judges what
+the change writes there.
+
 ## IDs and references
 
 The kit avoids ambiguous prose-only references by using stable IDs and
