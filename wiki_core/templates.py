@@ -12,6 +12,7 @@ import yaml
 
 from wiki_core.config import WikiConfig, freshness_for
 from wiki_core.ids import slugify
+from wiki_core.kit_files import home_of, with_memory_root
 from wiki_core.page_types import PageTypeRegistry
 
 TEMPLATE_VERSION = "1"
@@ -90,7 +91,7 @@ def resolve_template(
         from wiki_core.template_sections import _path
         base_file = _path(root, template_path)
     else:
-        base_file = root / template_path
+        base_file = home_of(root, template_path) / template_path
     if not base_file.exists():
         raise FileNotFoundError(template_path)
     shape = registry.page_types[page_type]
@@ -129,12 +130,14 @@ def resolve_template(
             text = _template_body(read_template_file(root, template_path))
         else:
             text = _template_body(base_file.read_text(encoding="utf-8"))
+        if home_of(root, template_path) != root:
+            text = with_memory_root(text, str(config.paths["memory_root"]).strip("/"))
     if overlay_path:
         if bounded_files:
             from wiki_core.template_sections import _path
             overlay_file = _path(root, overlay_path)
         else:
-            overlay_file = root / overlay_path
+            overlay_file = home_of(root, overlay_path) / overlay_path
         if not overlay_file.exists():
             raise FileNotFoundError(overlay_path)
         if bounded_files:

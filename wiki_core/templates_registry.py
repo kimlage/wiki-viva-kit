@@ -24,6 +24,7 @@ import yaml
 
 from wiki_core.config import WikiConfig
 from wiki_core.facets import FACETS
+from wiki_core.kit_files import TEMPLATE_VIEWS, home_of
 
 TEMPLATES_SCHEMA_VERSION = "wiki_templates.v1"
 
@@ -151,13 +152,13 @@ def _merge_named_section(
 def load_template_registry(
     root: Path,
     config: WikiConfig | None = None,
-    path: str = "wiki.templates.yaml",
+    path: str = TEMPLATE_VIEWS,
     local_path: str = "wiki.templates.local.yaml",
 ) -> TemplateRegistry:
     """Load the kit registry, then merge a per-wiki local override on top
     (same override philosophy as the presentation/context config)."""
     data: dict[str, Any] = {}
-    registry_path = root / path
+    registry_path = home_of(root, path) / path
     if registry_path.exists():
         data = yaml.safe_load(registry_path.read_text(encoding="utf-8")) or {}
     local_file = root / local_path

@@ -24,6 +24,7 @@ from wiki_core.experience_packs import (
     validate_manifest,
 )
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter
+from wiki_core.kit_files import PAGE_TYPES, home_of, with_memory_root
 
 PAGE_TYPES_SCHEMA_VERSION = "wiki_page_types.v1"
 PACK_PAGE_TYPES_SCHEMA_VERSION = "wiki_experience_pack_page_types.v1"
@@ -80,9 +81,10 @@ class PageTypeRegistry:
 
 
 def load_page_type_registry(
-    root: Path, path: str = "wiki.page-types.yaml"
+    root: Path, path: str = PAGE_TYPES
 ) -> PageTypeRegistry | None:
-    registry_path = root / path
+    home = home_of(root, path)
+    registry_path = home / path
     if not registry_path.exists():
         return None
     data = yaml.safe_load(registry_path.read_text(encoding="utf-8")) or {}
@@ -91,6 +93,10 @@ def load_page_type_registry(
         page_types = {}
     core_types = {str(k): v for k, v in page_types.items() if isinstance(v, dict)}
     memory_root = str(load_config(root).paths["memory_root"]).strip("/")
+    if home != root:
+        for shape in core_types.values():
+            if folders := shape.get("allowed_dirs"):
+                shape["allowed_dirs"] = [with_memory_root(folder, memory_root) for folder in folders]
     pack_types = _load_active_pack_page_types(root, memory_root=memory_root)
     collisions = sorted(set(core_types) & set(pack_types))
     if collisions:
@@ -462,7 +468,7 @@ def template_coverage_error(
         return None
     if not template:
         return f"page_type `{page_type}` has no template"
-    template_path = root / str(template)
+    template_path = home_of(root, str(template)) / str(template)
     if not template_path.exists():
         return f"page_type `{page_type}` template does not exist: {template}"
     pack = shape.get("experience_pack")

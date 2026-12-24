@@ -200,6 +200,31 @@ def test_unrelated_denied_body_is_untouched_and_real_check_completes(make_repo, 
     assert_limited(result)
 
 
+@pytest.mark.parametrize('anchor', [True, False, None])
+def test_the_views_of_the_kit_are_read_without_being_selected(make_repo, monkeypatch, tmp_path, anchor):
+    """Only some types may carry perspectives, and a wiki without a list of them uses the one of the kit."""
+    root, binding, args = make_repo()
+    (root / 'memories/example/bundle.md').write_text(
+        '---\npage_id: bundle\npage_type: project\ncontext: example\n'
+        'perspective_bundle_optional: [perspective-artifacts-evidence]\n---\n\n# Bundle\n')
+    (root / 'memories/example/evidence.md').write_text(
+        '---\npage_id: perspective-artifacts-evidence\npage_type: perspective\ncontext: example\n---\n\n# Evidence\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-qm', 'synthetic bundle')
+    args['head'] = git(root, 'rev-parse', 'HEAD')
+    kit = tmp_path / 'kit'
+    kit.mkdir()
+    monkeypatch.setattr('wiki_core.input_stage.KIT_ROOT', kit)
+    if anchor is not None:  # Without the file, as in a copy of the code, the types that may are the usual ones.
+        (kit / 'wiki.templates.yaml').write_text('types:\n  root_entity: {can_anchor_blocks: true}\n'
+                                                 f'  project: {{can_anchor_blocks: {str(anchor).lower()}}}\n')
+    inventory, selection = plan(root, binding, args)
+    assert 'wiki.templates.yaml' not in {item['path'] for item in selection['inputs']}
+    result = execute(root, binding, args, inventory, selection)
+    assert result['state'] == ('partial' if anchor is False else 'completed')
+    assert_limited(result)
+
+
 def test_conditional_ref_requires_selection_then_real_check_completes(make_repo, monkeypatch):
     root, binding, args = make_repo(conditional_ref=True)
     target = root / 'auxiliary/external.yaml'

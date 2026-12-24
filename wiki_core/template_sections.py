@@ -11,6 +11,7 @@ import yaml
 
 from wiki_core.content_sections import parse_sections, SectionError
 from wiki_core.frontmatter import parse_frontmatter
+from wiki_core.kit_files import home_of
 
 SCHEMA_VERSION = 'wiki_template_sections.v1'
 ROLES = frozenset({'facts', 'decision', 'constraints', 'evidence', 'uncertainty', 'next_step'})
@@ -46,6 +47,7 @@ def _path(root: Path, ref: str) -> Path:
             or PurePosixPath(ref).is_absolute()
             or any(part in {'', '.', '..', '.git'} for part in ref.split('/'))):
         raise TemplateSectionError('contract path must be repository relative without traversal')
+    root = home_of(root, ref)
     current = root.resolve()
     for part in ref.split('/'):
         current = current / part

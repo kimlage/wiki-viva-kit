@@ -19,6 +19,7 @@ from typing import Any
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.config import WikiConfig
 from wiki_core.frontmatter import list_values, parse_frontmatter
+from wiki_core.kit_files import KIT_ROOT, TEMPLATE_VIEWS
 from wiki_core.paths import WikiPaths
 from wiki_core.quadrants import (
     DEFAULT_QUADRANT_MAP,
@@ -425,12 +426,18 @@ def compile_input_stage(
             # Registry bytes must be in the admitted selection, never bypass the reader.
             from wiki_core.templates_registry import TemplateRegistry, _merge_named_section
             data = {}
-            for name in ("wiki.templates.yaml", "wiki.templates.local.yaml"):
+            for name in (TEMPLATE_VIEWS, "wiki.templates.local.yaml"):
                 path = root / name
                 if reads.exists(path):
-                    part = yaml.safe_load(reads.read_text(path)) or {}
-                    for section in ("bases", "types"):
-                        data[section] = _merge_named_section(data.get(section), part.get(section))
+                    text = reads.read_text(path)
+                elif name == TEMPLATE_VIEWS and (KIT_ROOT / name).is_file():
+                    # The kit ships it, so it is not a page of the selection.
+                    text = (KIT_ROOT / name).read_text(encoding="utf-8")
+                else:
+                    continue
+                part = yaml.safe_load(text) or {}
+                for section in ("bases", "types"):
+                    data[section] = _merge_named_section(data.get(section), part.get(section))
             registry = TemplateRegistry(None, "", data.get("types", {}), data.get("bases", {}))
         else:
             from wiki_core.templates_registry import load_template_registry
