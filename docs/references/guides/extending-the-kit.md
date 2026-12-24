@@ -182,6 +182,12 @@ A new type needs a validation contract, Markdown body template and template
 registry entry. Declare whether it is creatable, can anchor blocks, its local
 projection defaults, required subpages/skills and fallback representation.
 
+A wiki without `wiki.page-types.yaml` uses the types of the kit. One that writes its own
+uses only the types that this file lists, so a type for one wiki goes there together with
+all the others that it uses. A type without a template, or with one that neither the
+wiki nor the kit has, is always an error of the audit. See
+[where a type and its template are read from](template-authoring.md#where-a-type-and-its-template-are-read-from).
+
 If a type cannot be created honestly through `wiki_new.py`, mark it
 `creatable: false`. Generated/system types and ingestion events are never
 offered as human-seeded content.
@@ -222,7 +228,8 @@ coupling as an extension API. Do not advertise downstream installation until
 | Change | Public kit | Local adapter |
 | --- | --- | --- |
 | New reusable vocabulary/contract/gate | Required first. | Consume pinned public release. |
-| Labels, enabled stacks, local templates | Public defaults. | Extend locally. |
+| Labels, enabled stacks | Public defaults. | Extend locally. |
+| Page templates and `wiki.page-types.yaml` | Used by every wiki that does not have its own. | Keep only the file that has to be different; it is used whole. |
 | Private page fields/source config | Synthetic schema example only. | Keep private. |
 | Core bug found with private data | Reproduce synthetically. | Do not patch shared core locally. |
 | Operator capabilities | Secure public contract. | Narrow allowlist/localhost configuration. |
