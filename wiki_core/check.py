@@ -15,6 +15,7 @@ names each key that leaves something off.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
 import time
 import traceback
@@ -417,6 +418,7 @@ class Report:
     not_checked: list[str] = field(default_factory=list)
     pages: int = 0
     seconds: float = 0.0
+    command: Path | None = None  # The installed program, or nothing after `python3 scripts/wiki_check.py`.
 
     @property
     def complete(self) -> bool:
@@ -439,8 +441,11 @@ def selected_checks(names: Iterable[object]) -> tuple[tuple[Check, ...], list[st
 def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: bool = False) -> Report:
     """Check the wiki at ``audit.ROOT`` as its ``wiki.config.yaml`` asks."""
     started = time.monotonic()
-    # Two folders of one wiki answer the same way, so the answer says which one it read.
+    # Two folders of one wiki answer the same way, so the answer says which one it read. It also says which program
+    # answered, when that is the installed one, because other programs are called `wiki` too.
     report = Report(audit.ROOT, _branch(audit), audit.CODE_ROOT, changed_only=changed_only)
+    if command := os.environ.get("WIKI_COMMAND"):
+        report.command = Path(command)
     # A text is read, interpreted and scanned once; nothing is remembered after the run.
     with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),
           detector_scan_cache(), nested_git_boundary_cache()):
@@ -721,7 +726,12 @@ def _name_what_is_left_out(report: Report, chosen: Sequence[Check], config: Wiki
 def render_text(report: Report) -> str:
     """One line for each problem, together by file, and what was read and left out at the end."""
     notes = NOTES[report.language]
-    lines = [notes["where"].format(root=_from_home(report.root), branch=report.branch, version=__version__)]
+    read = {"root": _from_home(report.root), "branch": report.branch, "version": __version__}
+    if report.command is None:
+        lines = [notes["where"].format(**read)]
+    else:  # An installed program may be a link. Its own folder is the one that says which program it is.
+        command = _from_home(report.command.parent.resolve() / report.command.name)
+        lines = [notes["answered_by"].format(**read, command=command)]
     if report.kit != report.root:
         lines.append(notes["kit"].format(kit=_from_home(report.kit)))
     lines.append("")
@@ -781,6 +791,7 @@ def report_to_dict(report: Report) -> dict[str, Any]:
         "branch": report.branch,
         "kit": str(report.kit),
         "kit_version": __version__,
+        "command": str(report.command) if report.command else None,
         "language": report.language,
         "ok": report.ok,
         "complete": report.complete,
