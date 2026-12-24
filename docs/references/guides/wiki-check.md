@@ -166,13 +166,14 @@ No problem found.
 - The pages that only grow are the log of the wiki and the pages of the type
   `system_log` or `ingestion_event` in the memory. The list of the events in their folder
   is not one of them, and neither is a template or a page that this change turned into
-  one. An entry that moves to another page, as when an event is archived, is new in that
-  page.
+  one by its type. An entry that moves to another page, as when an event is archived, is
+  new in that page.
 - It is about what other files do to the entry: a link or a field of the header that
   names a file that is gone, and a path in plain text, which asks for a link once the
   file exists. In `impact`, a link of an old entry does not ask for a review of what it
   cites, as if it had the label `review_record`. Everything else, such as a password or
-  a header that cannot be read, is a problem in any entry.
+  a header that cannot be read, is a problem in any entry. So are, in the header of an
+  event, a case in `relation_cases` and a member of a `collection` that are gone.
 
 When nobody can say which entries are old, because the copy does not have the commit to
 compare with, the check that found the citation stops and the command fails. It does

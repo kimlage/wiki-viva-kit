@@ -16,6 +16,7 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
+from wiki_core.append_only import already_there, citations_of_records  # noqa: E402
 from wiki_core.config import WikiConfig, load_config  # noqa: E402
 from wiki_core.git_env import git_tree_blobs, read_git_blobs  # noqa: E402
 from wiki_core.git_safety import GitSafetyError  # noqa: E402
@@ -28,6 +29,7 @@ from wiki_core.graph import (  # noqa: E402
     orphan_pages,
     unreachable_pages,
 )
+from wiki_core.page_reads import read_page_text  # noqa: E402
 from wiki_core.paths import WikiPaths  # noqa: E402
 
 
@@ -256,6 +258,19 @@ def build_page_graph_at_commit(base_sha: str) -> PageGraph:
     return project_memory_at_commit(base_sha, build_page_graph)
 
 
+def without_old_citations(errors: Sequence[str], base_sha: str, config: WikiConfig) -> list[str]:
+    """The errors, without what an old entry of a page that only grows already cited at the base."""
+    paths = WikiPaths(ROOT, config)
+    found = citations_of_records(errors, paths)
+    pages = _git_paths(["ls-tree", "-r", "--name-only", "-z", base_sha]) if found else set()
+    old = set()
+    for rel in sorted({citation.path for citation in found.values()} & pages):
+        before = b"".join(_bodies_at_commit(base_sha, rel, [rel])).decode("utf-8", errors="replace")
+        old |= already_there((citation for citation in found.values() if citation.path == rel), before,
+                             read_page_text(ROOT / rel, errors="replace"), paths)
+    return [error for error in errors if found.get(error) not in old]
+
+
 def graph_path(config: WikiConfig) -> Path:
     return WikiPaths(ROOT, config).derived_root / "page-graph" / "page-graph.json"
 
@@ -379,7 +394,15 @@ def main(argv=None) -> int:
                 references={path: tuple(sorted({edge['prerequisite'] for edge in row['causes']}))
                             for path,row in affected.items()})
             errors.extend('information integrity: '+row['path'] for row in information_report['blockers'])
-            errors.extend(information_report['relation_errors'])
+            told = information_report['relation_errors']
+            try:
+                judged = without_old_citations(told, base_sha, config)
+            except (GitCommandError, OSError) as exc:
+                parser.error(f"could not collect exact-base impact evidence: {exc}")
+            errors.extend(judged)
+            if len(judged) < len(told):
+                warnings.append(f"{len(told) - len(judged)} citation(s) in old entries of append-only pages no longer "
+                                "match the files; the entries stay as they were written")
         else:
             result = compute_impact(
                 graph,

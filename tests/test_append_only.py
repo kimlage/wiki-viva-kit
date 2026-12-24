@@ -1,13 +1,14 @@
 """A file that an old entry of the log or of an ingestion event cites can go away, and nobody rewrites the entry."""
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
 import pytest
 
 import scripts.wiki_audit as audit
-from scripts import wiki_operation_compile
+from scripts import wiki_operation_compile, wiki_page_graph
 from tests.test_wiki_check import (  # noqa: F401 - ``clean`` and ``large`` are fixtures.
     COMMANDS, COMPARED, GARDEN, QUADRANTS, TOLD, Wiki, _answer, _copy_without_history,
     _one_after_the_other, _stopped, clean, git, large, page,
@@ -202,6 +203,47 @@ def test_a_page_that_only_old_entries_name_can_be_deleted(cited):
         (FROST, "consolidated_into", FENCE), (FROST, "related_pages", FENCE), (FROST, "source_refs", "fence"),
         (FROST, _line(cited, FROST, "[the fence][fence]"), FENCE), (LOG, _line(cited, LOG, "built"), FENCE)]
     assert cited.old(audit, "--check") == 0
+
+
+def test_the_command_of_the_graph_says_the_same_of_the_header_of_an_old_event(cited, capsys):
+    cited.setting("information_impact", "use_scoped")
+    _approve(cited)
+    _take_the_fence_out(cited)
+    capsys.readouterr()
+
+    def told() -> tuple[int, dict]:
+        code = cited.old(wiki_page_graph, "--check", "--impact", "--base", "origin/main")
+        return code, json.loads(capsys.readouterr().out)["diagnostics"]
+
+    code, said = told()
+    assert (code, said["errors"]) == (0, [])
+    assert [line for line in said["warnings"] if line.startswith("3 citation(s) in old entries")]
+    # What the change itself writes there is judged.
+    cited.swap(FROST, f"related_pages:\n  - {FENCE}\n", f"related_pages:\n  - {FENCE}\n  - {GARDEN}shed.md\n")
+    cited.write(EVENTS + "thaw.md", cited.read(FROST).replace("event-frost", "event-thaw"))
+    cited.commit()
+    code, said = told()
+    assert code == 1
+    assert [line for line in said["errors"] if line.startswith(FROST)] == [
+        line for line in said["errors"] if line.startswith(FROST) and "shed.md" in line] != []
+    assert [line for line in said["errors"] if line.startswith(EVENTS + "thaw.md") and FENCE in line]
+
+
+def test_the_audit_tells_the_old_entries_apart_also_when_a_check_stops(cited, capsys, monkeypatch):
+    (cited.path / SCRIPT).unlink()
+    cited.add(GARDEN + "beds.md", "\nSee [the shed](shed.md).\n")
+    links = dict(audit.CHECKS)["clickable_local_links"]
+
+    def stops(ctx):
+        links(ctx)
+        raise OSError("the disk went away")
+
+    monkeypatch.setattr(audit, "CHECKS", (("clickable_local_links", stops),))
+    assert cited.old(audit, "--check") == 1
+    told = capsys.readouterr().out
+    assert [line for line in told.splitlines() if line.startswith("ERROR: ") and "stopped" not in line] == [
+        line for line in told.splitlines() if line.startswith(f"ERROR: {GARDEN}beds.md:")] != []
+    assert "check clickable_local_links stopped" in told and "2 citation(s) in old entries" in told
 
 
 @pytest.mark.parametrize("mode", ["use_scoped", "legacy"])

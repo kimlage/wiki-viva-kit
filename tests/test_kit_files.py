@@ -313,6 +313,9 @@ LINKED = "docs/shapes/bed.md"
     ("[`AGENTS.md`](../../AGENTS.md) and [both/and](plan.md)", "`./AGENTS.md` and both/and"),
     ("Run `python3 scripts/water.py` ([script](../../scripts/water.py)).", "Run `python3 ./scripts/water.py` (script)."),
     ("Run `python3 scripts/water.py`, not [this](plan.md).", "Run `python3 scripts/water.py`, not this."),
+    ("[data/hour of scripts/water.py](plan.md)", "data/hour of ./scripts/water.py"),
+    ("Run `cat docs/shapes/guide.md` ([guide](guide.md), [it](../../docs/shapes/guide.md)).",
+     "Run `cat docs/shapes/guide.md` ([guide](../../docs/shapes/guide.md), [it](../../docs/shapes/guide.md))."),
     # The page that is being created is in the wiki too, and so is its folder.
     ("[this page](../../memories/beds/north.md#may) and [this one](../../memories/beds/)",) * 2,
     # The audit does not read a block of code, and it does read a comment and a code in a line.
@@ -352,6 +355,18 @@ page_id: {{page_id}}
     assert link_errors(wiki, monkeypatch) == []
     for name in ("memories/people/index.md", "scripts/water.py", "AGENTS.md", "data/raw/beds.csv"):
         write(wiki, name, "# Synthetic\n")
+    assert link_errors(wiki, monkeypatch) == []
+
+
+def test_a_command_is_accepted_when_the_link_beside_it_becomes_shorter(wiki, monkeypatch):
+    """From the folder of the page, the link does not have the path that the command names."""
+    deeper = "docs/shapes/garden/bed.md"
+    own_types(wiki, bed={"template": deeper, "allowed_dirs": ["memories/beds"]})
+    write(wiki, deeper, "---\npage_id: {{page_id}}\n---\n\n# {{title}}\n\n"
+          "Run `cat memories/people/index.md` ([people](../../../memories/people/index.md)).\n")
+    write(wiki, "memories/people/index.md", "# Synthetic\n")
+    page = (wiki / create(wiki, "bed", "North")).read_text(encoding="utf-8")
+    assert "Run `cat ./memories/people/index.md` ([people](../people/index.md))." in page
     assert link_errors(wiki, monkeypatch) == []
 
 

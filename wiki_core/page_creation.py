@@ -153,7 +153,7 @@ def _links_of_the_page(root: Path, config: WikiConfig, sources: tuple[str | None
     """
     folder = posixpath.dirname(output)
     local_path = local_path_regex(config)
-    lost: list[str] = []
+    changed: list[tuple[str, str]] = []  # Each link of the template that is another one in the page, or only words.
 
     def target(start: str, path: str) -> str | None:
         found = posixpath.normpath(posixpath.join(start, path))
@@ -168,17 +168,26 @@ def _links_of_the_page(root: Path, config: WikiConfig, sources: tuple[str | None
             return match.group()
         found = next(filter(None, (target(posixpath.dirname(source), path) for source in sources if source)), None)
         if found is None:
-            lost.append(match.group())
-            return "\0" + local_path.sub(r"./\g<0>", match["label"])
-        return f"[{match['label']}]({match['open']}{posixpath.relpath(found, folder or '.')}{match['rest']})"
+            changed.append((match.group(), ""))
+            # Words such as "data/hour" look like a path too, and no file will have that name.
+            return "\0" + local_path.sub(lambda name: "./" + name[0] if "." in name[0] or name[0] in path else name[0],
+                                         match["label"])
+        link = f"[{match['label']}]({match['open']}{posixpath.relpath(found, folder or '.')}{match['rest']})"
+        changed.append((match.group(), link))
+        return "\0" + link
 
     def command(code: re.Match[str]) -> str:
-        return local_path.sub(lambda path: "./" + path[0] if any(path[0] in link for link in lost) else path[0], code[0])
+        def shown(path: re.Match[str]) -> str:
+            lost = any(path[0] in before and path[0] not in after for before, after in changed)
+            return "./" + path[0] if lost else path[0]
+
+        return local_path.sub(shown, code[0])
 
     header = FRONTMATTER_RE.match(text)
     start = header.end() if header else 0
     body = _LINK_RE.sub(rewrite, text[start:])
-    # The audit accepts a path in a command when the same line has the link to it, and here the line lost that link.
+    # The audit accepts a path in a command when the same line has a link with that path. Here the line lost the link,
+    # or the link from the folder of the page is too short to have the path.
     body = re.sub(r"[^\n]*\0[^\n]*", lambda line: re.sub(r"`[^`\n]+`", command, line[0]).replace("\0", ""), body)
     return text[:start] + body
 
