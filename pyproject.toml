@@ -1,0 +1,37 @@
+# This installs one file, wiki_launcher.py, and the libraries that the versions of the kit use. The kit itself
+# comes from Git, in the version that each wiki names in its wiki.lock.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wiki-viva"
+description = "The command `wiki`: runs, in each wiki, the version of the Wiki Viva Kit that this wiki names."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dynamic = ["version"]
+dependencies = [
+  "PyYAML>=6.0",
+  "markdown-it-py>=2.2,<5",
+  "jsonschema>=4.21",
+  "openpyxl>=3.1",
+  "python-docx>=1.1",
+  "pypdf>=6",
+]
+
+[project.optional-dependencies]
+drive = ["google-api-python-client", "google-auth-oauthlib", "keyring"]
+
+[project.urls]
+Repository = "https://github.com/kimlage/wiki-viva-kit"
+
+[project.scripts]
+wiki = "wiki_launcher:main"
+wiki-viva = "wiki_launcher:main"
+
+[tool.setuptools]
+py-modules = ["wiki_launcher"]
+
+[tool.setuptools.dynamic]
+version = { attr = "wiki_core.__version__" }
