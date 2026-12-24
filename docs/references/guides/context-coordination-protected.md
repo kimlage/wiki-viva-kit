@@ -226,7 +226,9 @@ metadata; they do not authenticate approval, actor, bootstrap or host. An
 in-process host can instead call `guarded_methodology` with its admission
 callback. A refusal or partial result is never a successful gate.
 
-The selection includes configured required pages and templates, Markdown under
+The selection includes configured required pages and templates (a template that
+the worktree, the index and HEAD do not have is read from the kit that runs, like
+its code, and is neither selected nor in the readset below), Markdown under
 the memory root, eligible events and manifests, requests and, conservatively,
 all eligible result-cache candidates when requests exist, including ignored
 files. It may therefore refuse a denied cache even if a later request would not
@@ -270,7 +272,9 @@ with each `--context-normative PATH` and `--context-plan`. The plan's paths and
 metadata require an independently authorized output channel. The selected set
 includes Markdown under the configured memory root, the configured root page,
 the stage output, a present stage cache (including ignored cache) and any
-explicit `--context-extra-path PATH` inputs. Extra paths are an explicit
+explicit `--context-extra-path PATH` inputs. When the wiki has no
+`wiki.templates.yaml`, the one of the kit is read like its code, outside that
+set. Extra paths are an explicit
 selection, not a grant; R1's current-policy and deny checks still apply. The
 current R1 selector requires each selected body to have the acting owner, so
 cross-owner inputs remain unavailable even if another contract permits them.
