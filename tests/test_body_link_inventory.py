@@ -247,7 +247,7 @@ def test_a_report_parses_only_the_texts_that_differ_from_its_base(wiki, parses, 
     monkeypatch.setattr(frontmatter, '_safe_load', lambda text: headers.append(text) or original(text))
     target = root / 'memories/two.md'
     target.write_text(target.read_text().replace('See [One]', 'Read [One]'))
-    report = repository_report(root, WikiConfig(paths={'memory_root': 'memories'}), base)
+    report = repository_report(root, WikiConfig(), base)
     assert report['seeds'] == ['memories/two.md']
     # Three pages and two versions of one body, whose header did not change.
     assert len(parses) == 4

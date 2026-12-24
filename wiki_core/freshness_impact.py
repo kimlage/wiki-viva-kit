@@ -17,6 +17,8 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+from wiki_core.append_only import leave_old_citations
+from wiki_core.paths import WikiPaths
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.config import WikiConfig
@@ -259,6 +261,7 @@ def repository_report(root: Path, config: WikiConfig, base_ref: str, *,
     current = authored_graph(root, config)
     base = project_memory_at_commit(base_sha,
         lambda temp, cfg: authored_graph(temp,cfg,normative_root=root,normative_revision=base_sha), root=root)
+    old_citations = leave_old_citations(current, base, WikiPaths(root, config))
     changed = set(changes.paths)
     # Referenced tracked artifacts are ordinary source dependencies, without a
     # separately authored hash registry. Retain old links when an artifact or
@@ -587,5 +590,7 @@ def repository_report(root: Path, config: WikiConfig, base_ref: str, *,
             or head != run_git(["rev-parse", "--verify", "HEAD"], root=root).strip()):
         raise ValueError("freshness inputs changed during evaluation; rerun on stable inputs")
     result.update(base_sha=base_sha, head_sha=head, input_sha256=before,
-                  changed_paths=sorted(changes.paths), untracked_paths=sorted(changes.untracked_paths))
+                  changed_paths=sorted(changes.paths), untracked_paths=sorted(changes.untracked_paths),
+                  old_entries=[citation._asdict() for citation in old_citations
+                               if citation.cites in base_tracked and not (root / citation.cites).exists()])
     return result

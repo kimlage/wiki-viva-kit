@@ -14,6 +14,12 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-23] Say that an old entry of the log is not rewritten
+
+The [gates and auditing](wiki/gates-and-audit.md) page says that an old entry of the
+log or of an ingestion event may cite a file that is gone, and that only what a
+proposal writes there is judged. This change does not renew source dates.
+
 ## [2026-12-23] Read the types and the templates of the kit
 
 The [gates and auditing](wiki/gates-and-audit.md) page says that the check of the

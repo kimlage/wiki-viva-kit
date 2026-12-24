@@ -27,6 +27,7 @@ from types import ModuleType
 from typing import Any
 
 from wiki_core import __version__, check_apart
+from wiki_core.append_only import Citation
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped, unexplained
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, load_config
@@ -397,6 +398,8 @@ class _Done:
 
     messages: list[str] = field(default_factory=list)
     stops: list[tuple[str, str]] = field(default_factory=list)
+    old_entries: list[Citation] = field(default_factory=list)  # What they cite and is gone, which is no error.
+    without_base: bool = False  # Whether it took every entry of an append-only page for a new one.
     seconds: float = 0.0
     refused_download: bool = False
 
@@ -410,6 +413,7 @@ class Report:
     changed_only: bool = False
     found: list[Found] = field(default_factory=list)
     outcomes: list[Outcome] = field(default_factory=list)
+    old_entries: list[Citation] = field(default_factory=list)
     not_checked: list[str] = field(default_factory=list)
     pages: int = 0
     seconds: float = 0.0
@@ -502,10 +506,13 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[st
             outcome.stop(*stop)
         started = time.monotonic()
         outcome.errors = tell(check.name, found.messages)
+        report.old_entries.extend(found.old_entries)
         outcome.seconds = found.seconds + time.monotonic() - started
+    report.old_entries = sorted(set(report.old_entries))  # Two checks may see the same one.
     if report.changed_only and vars(run).get("judged") is not None:
         report.not_checked.append(NOTES[report.language]["unchanged"])
-    compared = [check.name for check in chosen if JUDGE_THE_CHANGE.intersection(check.parts)]
+    compared = [check.name for check in chosen if JUDGE_THE_CHANGE.intersection(check.parts)
+                or check.name in done and done[check.name].without_base]
     if compared and run.first_version:
         report.not_checked.append(NOTES[report.language]["no_base"].format(names=", ".join(compared)))
     return read_apart
@@ -566,7 +573,7 @@ def _perform(run: Run, check: Check, report: Report) -> _Done:
     """Run the parts of one check. One that breaks does not hide what the others found."""
     of_the_audit = dict(run.audit.CHECKS)
     done, errors = _Done(), run.context.errors
-    started, before = time.monotonic(), len(errors)
+    started, before, old = time.monotonic(), len(errors), len(run.context.old_entries)
     for part in check.parts:
         try:
             if part in JUDGE_THE_CHANGE:
@@ -582,8 +589,35 @@ def _perform(run: Run, check: Check, report: Report) -> _Done:
                 done.refused_download = True
                 break
     done.messages = errors[before:]
+    done.old_entries = run.context.old_entries[old:]
+    try:
+        _tell_old_entries_apart(run, done)
+    except _NoHistory as exc:
+        done.stops.append(_no_history(run, exc, report.language))
+    except Exception as exc:  # noqa: BLE001 - what the other parts found is still told
+        done.stops.append(_why_it_stopped(run.audit, exc, report.language))
+        done.refused_download = done.refused_download or run.audit._refused_download(exc)
     done.seconds = time.monotonic() - started
     return done
+
+
+def _tell_old_entries_apart(run: Run, done: _Done) -> None:
+    """Take out of the problems what an old entry of the log or of the events cites and is gone.
+
+    Nobody rewrites an old entry. When this copy cannot say which ones are old,
+    the check stops instead of asking for that. In a wiki that has nothing before
+    it, all of them are new.
+    """
+    messages, old, unknown, unread = run.audit.old_entries_apart(done.messages, run.config)
+    if unknown and run.first_version:
+        done.without_base = True
+        return
+    done.messages = messages
+    done.old_entries += old
+    if unread:
+        raise unread
+    if unknown:
+        run.need_history()
 
 
 def _files_that_git_does_not_tell(audit: ModuleType) -> str | None:
@@ -717,6 +751,8 @@ def render_text(report: Report) -> str:
         lines.append(notes["clean"])
     if not report.complete:
         lines.append(notes["incomplete"])
+    if report.old_entries:
+        lines.append(notes["old_entries"].format(count=len(report.old_entries)))
     lines.append(notes["read"].format(pages=report.pages, seconds=f"{report.seconds:.1f}"))
     lines.append(notes["not_checked"])
     lines.extend(f"- {note}" for note in report.not_checked)
@@ -757,6 +793,7 @@ def report_to_dict(report: Report) -> dict[str, Any]:
         "checks": [{"name": outcome.name, "state": outcome.state, "errors": outcome.errors,
                     "seconds": round(outcome.seconds, 2), "reason": "; ".join(reason for reason, _how in outcome.stops)}
                    for outcome in report.outcomes],
+        "old_entries": [{**citation._asdict(), "line": citation.line or None} for citation in report.old_entries],
         "not_checked": report.not_checked,
     }
 

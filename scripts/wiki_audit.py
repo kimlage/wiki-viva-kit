@@ -34,6 +34,9 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
+from wiki_core.append_only import (
+    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, lines_of,
+)
 from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
 )
@@ -56,7 +59,7 @@ from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatt
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
 from wiki_core.graph.page_graph import is_context_instruction
-from wiki_core.git_env import is_partial_clone
+from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
 from wiki_core.kit_files import PAGE_TYPES
@@ -375,9 +378,9 @@ ENTITY_CANONICAL_NAME_PAGE_TYPES = ENTITY_PAGE_TYPES - {
 # Generated source events and append-only logs may intentionally preserve raw or
 # historical wording. Requiring retroactive link edits there creates audit noise
 # and can weaken provenance; canonical pages remain covered by mention links.
-MENTION_LINK_EXEMPT_PAGE_TYPES = {"ingestion_event", "system_log"}
-DIRECTORY_LINK_EXEMPT_PAGE_TYPES = {"ingestion_event", "system_log"}
-DRIVE_ARTIFACT_LINK_EXEMPT_PAGE_TYPES = {"ingestion_event", "system_log"}
+MENTION_LINK_EXEMPT_PAGE_TYPES = APPEND_ONLY_PAGE_TYPES
+DIRECTORY_LINK_EXEMPT_PAGE_TYPES = APPEND_ONLY_PAGE_TYPES
+DRIVE_ARTIFACT_LINK_EXEMPT_PAGE_TYPES = APPEND_ONLY_PAGE_TYPES
 MENTION_MIN_ALIAS_LEN = 4
 MENTION_COMMON_WORDS = {
     "index", "source", "memory", "memoria", "memorias", "note", "page", "pages",
@@ -495,14 +498,14 @@ def _audit_base_batch(paths: Iterable[str], base: str | None = None) -> Iterator
 
 
 @functools.lru_cache(maxsize=None)
-def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
+def _text_at_audit_base(rel: str, base: str | None = None, *, errors: str = "strict") -> str | None:
     base = base or _audit_base_ref()
     if not base:
         return None
     prepared = _base_page_bodies.get()
     if (base, rel) in prepared:
         raw = prepared[base, rel]
-        return None if raw is None else raw.decode("utf-8")
+        return None if raw is None else raw.decode("utf-8", errors)
     # Without -z, Git would quote a name with an accent and the page would look new.
     if rel not in run_git(["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
         return None
@@ -511,9 +514,59 @@ def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
             ["git", "show", f"{base}:./{rel}"],  # The path of the lines above starts at the wiki, and not at the top.
             cwd=ROOT,
             stderr=subprocess.DEVNULL,
-        ).decode("utf-8")
+        ).decode("utf-8", errors)
     except subprocess.CalledProcessError:
         return None
+
+
+def _record_at(commit: str, rel: str) -> str | None:
+    """What an append-only page was at a commit, or ``None`` when that commit does not have it.
+
+    The other checks take a page that Git does not hand over for one that was not
+    there. Here that would ask to rewrite every old entry, so it stops and names
+    the page. A lost letter is read as in the page of today.
+    """
+    text = _text_at_audit_base(rel, commit, errors="replace")
+    if text is not None:
+        return text
+    there = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", commit, "--", rel], cwd=ROOT,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if there.returncode == 0 and rel not in os.fsdecode(there.stdout).split("\0"):
+        return None
+    left_out = PartialCloneError("this partial clone does not have it; use a complete clone")
+    raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from (
+        left_out if _refused_download(left_out) else None)
+
+
+def old_entries_apart(
+    errors: list[str], config: WikiConfig
+) -> tuple[list[str], list[Citation], list[str], Exception | None]:
+    """The errors to tell, what the old entries of the append-only pages cite, and the errors that nobody can place.
+
+    Nobody can say if an entry is old in a copy without the commit where the
+    change left the main branch, or without the text that the page had there. The
+    last answer is why that text could not be read.
+    """
+    paths = wiki_paths(config)
+    found = citations_of_records(errors, paths)
+    if not found:
+        return errors, [], [], None
+    others = [message for message in errors if message not in found]
+    base = _audit_base_ref()
+    start = run_git(["merge-base", "HEAD", base]) if base else ""
+    if not start:
+        return others, [], list(found), None
+    old: set[Citation] = set()
+    pages = sorted({citation.path for citation in found.values()})
+    with _audit_base_batch(pages, start):
+        for rel in pages:
+            try:
+                before = _record_at(start, rel)
+            except AuditPathBoundaryError as exc:
+                return others, [], list(found), exc
+            old |= already_there((citation for citation in found.values() if citation.path == rel), before,
+                                 _audit_read_text(ROOT / rel, errors="replace"), paths)
+    return [message for message in errors if found.get(message) not in old], sorted(old), [], None
 
 
 def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:
@@ -1331,7 +1384,7 @@ def list_values(values: dict[str, object], key: str) -> list[str]:
 
 
 def body_lines_without_frontmatter(text: str) -> list[tuple[int, str]]:
-    lines = text.splitlines()
+    lines = lines_of(text)
     start = 0
     if lines and lines[0] == "---":
         try:
@@ -1575,6 +1628,7 @@ def audit_freshness_budget(
     documentary_only: dict[str, str] | None = None,
     freshness_reviews: dict[str, dict[str, str]] | None = None,
     query_context: str | None = None, query_policy_revision: str | None = None, query_head: str | None = None,
+    old_entries: list[Citation] | None = None,
 ) -> None:
     """Freshness budget with a gate that BITES (P1 of the critical review).
 
@@ -1619,6 +1673,8 @@ def audit_freshness_budget(
         for row in report["blockers"]:
             errors.append(f"{row['path']}: {row['state']} in freshness impact ({row['reason']}; seed={row['seed']})")
         errors.extend(report["relation_errors"])
+        if old_entries is not None:
+            old_entries.extend(Citation(**row) for row in report["old_entries"])
         for row in report.get("pending_reviews", []):
             if row.get("reason") == "legacy_query_retired":
                 warnings.append(f"{row['path']}: obsolete historical query retired; no revalidation performed")
@@ -2874,6 +2930,7 @@ def audit_consolidation(errors: list[str], warnings: list[str], config: WikiConf
             target_path = ROOT / target
             if not target_path.exists():
                 errors.append(f"{rel}: consolidated_into path does not exist: `{target}`")
+                non_source_targets += 1  # Nobody can say that a page that is gone was the page of a source.
                 continue
             target_values, _ = parse_frontmatter(target_path)
             if target == paths.rel(paths.pending_actions_file):
@@ -3516,7 +3573,7 @@ class AuditContext:
     positional/keyword arguments the old hand-written main() used.
     """
 
-    __slots__ = ("errors", "warnings", "config", "public_export", "freshness_base", "freshness_report", "documentary_only", "freshness_reviews", "information_audited", "query_context", "query_policy_revision", "query_head", "_page_graph")
+    __slots__ = ("errors", "warnings", "config", "public_export", "freshness_base", "freshness_report", "documentary_only", "freshness_reviews", "information_audited", "query_context", "query_policy_revision", "query_head", "_page_graph", "old_entries")
 
     def __init__(self, config: WikiConfig, public_export: bool = False) -> None:
         self._page_graph: PageGraph | None = None
@@ -3524,6 +3581,7 @@ class AuditContext:
         self.query_context = self.query_policy_revision = self.query_head = None
         self.errors: list[str] = []
         self.warnings: list[str] = []
+        self.old_entries: list[Citation] = []  # What cites a file that is gone and nobody may rewrite.
         self.config = config
         self.public_export = public_export
         self.freshness_base: str | None = None
@@ -3547,7 +3605,8 @@ def _run_freshness_check(ctx):
     audit_freshness_budget(ctx.errors, ctx.warnings, ctx.config,
         base_ref=ctx.freshness_base, report_path=ctx.freshness_report,
         documentary_only=ctx.documentary_only, freshness_reviews=ctx.freshness_reviews,
-        query_context=ctx.query_context, query_policy_revision=ctx.query_policy_revision, query_head=ctx.query_head)
+        query_context=ctx.query_context, query_policy_revision=ctx.query_policy_revision, query_head=ctx.query_head,
+        old_entries=ctx.old_entries)
 
 
 def _run_impact_check(ctx):
@@ -3613,6 +3672,32 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
 # Ordered names only -- introspectable without building a context (used by
 # --only validation and the registry coverage test).
 CHECK_NAMES: tuple[str, ...] = tuple(name for name, _ in CHECKS)
+
+
+def _tell_old_entries_apart(ctx: AuditContext, told: int) -> None:
+    """Leave as errors, of the ones after the first ``told``, those that an old entry does not have."""
+    errors, old, unknown, unread = old_entries_apart(ctx.errors[told:], ctx.config)
+    if unknown and _audit_base_ref():
+        ctx.errors[told:] = errors
+        raise unread or AuditPathBoundaryError(
+            "git merge-base could not read the audit base; it takes a copy with the whole history to say if "
+            f"{len(unknown)} citation(s) of append-only pages are old")
+    if unknown:  # As the other checks of the audit, it does not stop in a copy without any main branch.
+        ctx.warnings.append(f"{len(unknown)} citation(s) of append-only pages were judged as new: this copy has no "
+                            "main branch to compare with")
+        return
+    ctx.errors[told:] = errors
+    ctx.old_entries.extend(old)
+
+
+def _old_entry_warnings(old: list[Citation]) -> list[str]:
+    """What old entries cite and is gone is no error, and it is never left unsaid."""
+    old = sorted(set(old))
+    if LIST_STALE_GAPS or not old:
+        return [f"{citation.path}{f':{citation.line}' if citation.line else f': {citation.field}'}: `{citation.cites}` "
+                "no longer matches the files; the old entry stays as it was written" for citation in old]
+    return [f"{len(old)} citation(s) in old entries of append-only pages no longer match the files; "
+            "the entries stay as they were written. Use --list-stale-gaps to list."]
 
 
 def main() -> int:
@@ -3828,8 +3913,10 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
         return 1
     stopped: list[str] = []
     for position, (name, run) in enumerate(selected):
+        told = len(ctx.errors)
         try:
             run(ctx)
+            _tell_old_entries_apart(ctx, told)
         except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
             if not isinstance(exc, AuditPathBoundaryError):
                 traceback.print_exc()
@@ -3842,7 +3929,7 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
                 stopped.extend(following)
                 break
     errors = ctx.errors
-    warnings = ctx.warnings
+    warnings = [*ctx.warnings, *_old_entry_warnings(ctx.old_entries)]
 
     for warning in warnings:
         print(f"WARN: {warning}")

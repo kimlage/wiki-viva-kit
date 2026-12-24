@@ -408,6 +408,8 @@ REASONS: tuple[tuple[str, str, str], ...] = (
     (r"the text is not valid UTF-8", "el texto no está en UTF-8", "o texto não está em UTF-8"),
     (r"this page could not be read at the audit base", "no se pudo leer esta página en la rama principal",
      "não deu para ler esta página na branch principal"),
+    (r"this partial clone does not have it; use a complete clone",
+     "esta copia parcial no la tiene; use una copia completa", "esta cópia parcial não a tem; use uma cópia completa"),
     (r"a symlink or another repository is in the way", "hay un atajo u otro repositorio en el camino",
      "há um atalho ou outro repositório no caminho"),
     (r"not a path inside this wiki", "no es una ruta de esta wiki", "não é um caminho desta wiki"),

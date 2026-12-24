@@ -109,6 +109,13 @@
   exist in the wiki.
 - Correct the template `skill`, which `wiki_new.py` refused, and take out of five templates
   the related pages that were other templates.
+- Let a file go away when only old entries of the log or of the ingestion events cite
+  it. The checks asked to rewrite the entry, which the process forbids, or to keep the
+  dead file. Links, paths in text and fields of the header of an event that no longer
+  match the files are now counted in one line of `wiki_check.py`, listed by `--json` in
+  `old_entries` and by `wiki_audit.py --list-stale-gaps`. What a change writes in these
+  pages is still judged, and so is the header of the log. See
+  [Old entries](docs/references/guides/wiki-check.md#old-entries-stay-as-they-were-written).
 
 ### Upgrading
 
@@ -155,6 +162,13 @@ takes. A paragraph with a link is the same as the paragraph with only the words 
 link, so a copy that differed only in this is now counted. In a new page, a link of a
 template of the wiki may come out with another path, or only as words. To have the
 corrections of the templates, copy them again.
+
+When an entry of the log or of an ingestion event cites a file that is gone, `links`,
+`references` and `events` of `wiki_check.py` also need the commit where the change left
+the main branch, to say if the entry is old. Without it they stop. The checks of
+`wiki_audit.py` stop too when only that commit is missing, and without any main branch
+they fail as before. In a partial clone where Git cannot bring the text that the page had
+there, both commands stop at that check and do not run the next ones: use a complete clone.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

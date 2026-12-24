@@ -87,8 +87,12 @@ def read_page_text(path: Path, *, errors: str = "strict") -> str:
             content = content.decode("utf-8", errors=errors)
     except UnicodeDecodeError as exc:
         raise NotUtf8Error(path, exc) from None
-    # What the text mode of Python does with the line ends of other systems.
-    return content.replace("\r\n", "\n").replace("\r", "\n") if "\r" in content else content
+    return with_plain_line_ends(content)
+
+
+def with_plain_line_ends(text: str) -> str:
+    """What the text mode of Python does with the line ends of other systems."""
+    return text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text
 
 
 def pages_read() -> frozenset[str]:
