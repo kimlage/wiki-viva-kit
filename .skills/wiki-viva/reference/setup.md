@@ -58,7 +58,7 @@ list and defaults. The essentials:
 
 | Key | Meaning |
 | --- | --- |
-| `repo_id`, `owner_label` | Identity used in generated pages/ids |
+| `repo_id`, `owner_label` | Identity used in generated pages/ids. Give each wiki its own `repo_id`: a command called from the folder of [another wiki](../../../scripts/README.md#which-wiki-a-command-works-on) stops |
 | `language` | `en` or `pt` — drives **generated output** (cockpit, proposals) via string tables; code stays English |
 | `contexts` | Comma list; each needs a `<memory_root>/<ctx>/index.md` hub |
 | `default_context` | Context used when a command omits `--context` |

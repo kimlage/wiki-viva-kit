@@ -75,7 +75,9 @@ content checkout and frontend bundle:
 Use a fixed, reviewed release and a Python environment whose dependencies work
 under `-I`; `PYTHONPATH` is intentionally ignored in dispatched subprocesses.
 The root must be an existing, canonical, nonsymlink directory distinct from the
-code root. An optional frontend directory must also be canonical and distinct
+code root. It needs a `wiki.config.yaml`: without it a dispatched command stops with
+the exit code 125, as [every command does](../../../scripts/README.md#which-wiki-a-command-works-on)
+when it does not know its wiki. An optional frontend directory must also be canonical and distinct
 from both roots. The binding is fixed for the process lifetime; replacing the content
 root or changing tracked code or resources under the checked release paths causes
 subsequent dispatch to fail.
