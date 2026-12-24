@@ -71,6 +71,18 @@ const comeBack = (page: Page, seen: () => Promise<void>) => expect(async () => {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
   await seen();
 }).toPass();
+const again = (page: Page) => page.locator('#top [data-do="refresh"]');
+// The page may read the list by itself before this tap, or be reading it
+const tryAgain = (page: Page) => expect(async () => {
+  await again(page).evaluateAll(([button]) => (button as HTMLElement | undefined)?.click());
+  await expect(again(page)).toHaveCount(0, { timeout: 1000 });
+}).toPass();
+// The reading that the test stopped has to fail first: free any sooner, it would work
+const readAgain = async (page: Page) => {
+  await expect(again(page)).toHaveCount(1);
+  await page.unroute("**/today.json");
+  await tryAgain(page);
+};
 const times = (text: string, part: string) => text.split(part).length - 1;
 
 test("an answer is saved at once, and undone before it goes", async ({ page, wiki }) => {
@@ -632,9 +644,7 @@ test("an item that still has an answer does not come back when the last one is u
   await expect(note(page)).toHaveText("Undone.");
   await expect(stop(page, "old-lamp")).toHaveCount(0);
   await expect(page.locator('.tray[data-tab="answered"]')).toContainText("Waiting for an agent: 1");
-  await page.unroute("**/today.json");
-  await page.locator('#top [data-do="refresh"]').click();
-  await expect(page.locator('#top [data-do="refresh"]')).toHaveCount(0);
+  await readAgain(page);
   await expect(note(page)).toHaveText("Undone.");
   await expect(page.locator("#card .say").filter({ hasText: "Answered:" })).toHaveText([/^Answered: «sell it»/]);
 });
@@ -661,9 +671,9 @@ test("a service that stopped sends nothing in a moment", async ({ page, wiki }) 
   await expect(note(page)).toHaveText(SAVED);
   await wiki.tell("down");
   await expect(note(page)).toHaveText(`Saved on ${HERE}. It is not in the wiki yet.`);
-  await expect(page.locator('#top [data-do="refresh"]')).toHaveCount(1);
+  await expect(again(page)).toHaveCount(1);
   await wiki.tell("start");
-  await page.locator('#top [data-do="refresh"]').click();
+  await tryAgain(page);
   await expect(note(page)).toHaveText(SAVED);
 });
 
@@ -687,8 +697,7 @@ test("to confirm before the page reads the item again does not make two of the s
   // Other words for the same item are another answer
   await write(page, "give it to the library");
   await expect(news(page).locator("p span")).toHaveText(["Old lamp: «give it to the school»", "Old lamp: «give it to the library»"]);
-  await page.unroute("**/today.json");
-  await page.locator('#top [data-do="refresh"]').click();
+  await readAgain(page);
   await expect(page.locator("#card")).toContainText("A museum asks for it.");
   await news(page).last().locator('[data-do^="confirm:"]').click();
   await expect(note(page)).toHaveText(WAITING);
