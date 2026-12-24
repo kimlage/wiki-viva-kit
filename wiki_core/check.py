@@ -594,8 +594,9 @@ def _perform(run: Run, check: Check, report: Report) -> _Done:
         _tell_old_entries_apart(run, done)
     except _NoHistory as exc:
         done.stops.append(_no_history(run, exc, report.language))
-    except Exception as exc:  # noqa: BLE001 - an entry that cannot be compared is told as any other
+    except Exception as exc:  # noqa: BLE001 - what the other parts found is still told
         done.stops.append(_why_it_stopped(run.audit, exc, report.language))
+        done.refused_download = done.refused_download or run.audit._refused_download(exc)
     done.seconds = time.monotonic() - started
     return done
 
@@ -607,12 +608,14 @@ def _tell_old_entries_apart(run: Run, done: _Done) -> None:
     the check stops instead of asking for that. In a wiki that has nothing before
     it, all of them are new.
     """
-    messages, old, unknown = run.audit.old_entries_apart(done.messages, run.config)
+    messages, old, unknown, unread = run.audit.old_entries_apart(done.messages, run.config)
     if unknown and run.first_version:
         done.without_base = True
         return
     done.messages = messages
     done.old_entries += old
+    if unread:
+        raise unread
     if unknown:
         run.need_history()
 

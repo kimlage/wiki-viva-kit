@@ -389,6 +389,105 @@ def test_the_log_is_the_page_that_the_configuration_says(tmp_path):
     assert not is_append_only(paths.ingest_events_dir / "README.md", {"page_type": "index"}, paths)
 
 
+# What this copy cannot read, and what is written in another way ---------------
+
+def _partial_copy(wiki: Wiki, path: Path, monkeypatch) -> Wiki:
+    """A clone that left the older texts in the place it came from, which does not answer any more."""
+    git(wiki.path, "config", "uploadpack.allowFilter", "true")
+    git(path.parent, "clone", "-q", "--no-local", "--filter=blob:none", "-b", "wiki/change",
+        wiki.path.as_uri(), str(path))
+    git(path, "remote", "set-url", "origin", (path.parent / "gone").as_uri())
+    return _use(monkeypatch, path)
+
+
+WITHOUT_IT = {
+    "en": "this page could not be read at the audit base: this partial clone does not have it; use a complete clone",
+    "es": "no se pudo leer esta página en la rama principal: esta copia parcial no la tiene; use una copia completa",
+    "pt": "não deu para ler esta página na branch principal: esta cópia parcial não a tem; use uma cópia completa",
+}
+
+
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_an_approved_page_that_cannot_be_read_is_not_a_page_that_was_not_there(
+        cited, tmp_path, monkeypatch, capsys, language):
+    """It took the log for a new page, and asked to correct every old entry."""
+    if language != "en":
+        cited.swap("wiki.config.yaml", "repo_id:", f"language: {language}\nrepo_id:")
+        _approve(cited)
+    (cited.path / SCRIPT).unlink()
+    cited.add(LOG, TOLD)
+    cited.commit()
+    copy = _partial_copy(cited, tmp_path / "copy", monkeypatch)
+    assert "\n?" in git(copy.path, "rev-list", "--objects", "--all", "--missing=print")
+    report = copy.check()
+    assert (report["errors"], report["old_entries"], report["ok"], report["complete"]) == ([], [], False, False)
+    assert _stopped(report) == {"links": f"{LOG}: {WITHOUT_IT[language]}"}, copy.text
+    after = [one.name for one in check.CHECKS if one.name in {row["name"] for row in report["checks"]}]
+    after = after[after.index("links") + 1:]
+    assert {row["name"] for row in report["checks"] if row["state"] == "not_run"} == set(after)
+    assert NOTES[language]["not_run"].format(names=", ".join(after)) in copy.text
+    assert copy.old(audit, "--check", "--only", "clickable_local_links,repeated_text") == 1
+    told = capsys.readouterr().out
+    assert f"check clickable_local_links stopped: {LOG}: {WITHOUT_IT['en']}" in told
+    assert f"ERROR: {LOG}" not in told and "checks not completed: clickable_local_links, repeated_text" in told
+
+
+def test_a_partial_copy_that_can_bring_the_approved_page_answers_as_a_whole_one(cited, tmp_path, monkeypatch):
+    """The other checks of the change read the main branch in this way too."""
+    (cited.path / SCRIPT).unlink()
+    cited.add(LOG, TOLD)
+    cited.swap("wiki.config.yaml", "run: [wiki, kit, impact]", "run: [links]")
+    cited.commit()
+    copy = _partial_copy(cited, tmp_path / "copy", monkeypatch)
+    git(copy.path, "remote", "set-url", "origin", cited.path.as_uri())
+    report = copy.check()
+    assert (report["ok"], len(report["old_entries"])) == (True, 2), copy.text
+
+
+def test_an_approved_page_that_was_not_there_is_new_in_a_partial_copy_too(cited, tmp_path, monkeypatch):
+    (cited.path / SCRIPT).unlink()
+    cited.write(EVENTS + "thaw.md", cited.read(FROST).replace("event-frost", "event-thaw"))
+    cited.swap("wiki.config.yaml", "run: [wiki, kit, impact]", "run: [links]")
+    cited.commit()
+    copy = _partial_copy(cited, tmp_path / "copy", monkeypatch)
+    report = copy.check()
+    assert _places(report) == [("link_broken", EVENTS + "thaw.md")], copy.text
+    assert (len(report["old_entries"]), report["complete"]) == (2, True)
+
+
+def test_an_approved_page_that_a_whole_clone_cannot_read_stops_only_the_check_that_needs_it(
+        cited, tmp_path, monkeypatch):
+    (cited.path / SCRIPT).unlink()
+    cited.add(LOG, TOLD)
+    cited.swap("wiki.config.yaml", "run: [wiki, kit, impact]", "run: [links, references]")
+    cited.commit()
+    copy = _partial_copy(cited, tmp_path / "copy", monkeypatch)
+    for name in ("promisor", "partialclonefilter"):
+        git(copy.path, "config", "--unset", f"remote.origin.{name}")
+    report = copy.check()
+    assert (report["errors"], report["ok"]) == ([], False), copy.text
+    assert _stopped(report) == {"links": f"{LOG}: this page could not be read at the audit base"}
+    assert {row["name"]: row["state"] for row in report["checks"]}["references"] == "done"
+
+
+@pytest.mark.parametrize("now", ["the same", "corrected"])
+def test_a_lost_letter_in_an_approved_entry_does_not_stop_the_others(cited, capsys, now):
+    entry = "- 2026-01-06: the soil has a\u00e7a\u00ed.\n"
+    cited.add(LOG, entry)
+    good = (cited.path / LOG).read_bytes()
+    (cited.path / LOG).write_bytes(good.replace(entry.encode(), entry.encode("latin-1")))
+    cited.swap("wiki.config.yaml", "run: [wiki, kit, impact]", "run: [links]")
+    cited.commit("Approved before")
+    git(cited.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    if now == "corrected":
+        (cited.path / LOG).write_bytes(good)
+    (cited.path / SCRIPT).unlink()
+    report = cited.check()
+    assert (report["errors"], report["complete"], len(report["old_entries"])) == ([], True, 2), cited.text
+    assert cited.old(audit, "--check", "--only", "clickable_local_links") == 0
+    assert "WARN: 2 citation(s) in old entries" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("which", ["the approved text", "the text of today"])
 def test_the_line_ends_of_another_system_do_not_make_an_entry_new(cited, which):
     """With ``core.autocrlf`` the files have two characters at the end of a line and Git keeps one."""

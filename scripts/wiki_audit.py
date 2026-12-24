@@ -59,7 +59,7 @@ from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatt
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
 from wiki_core.graph.page_graph import is_context_instruction
-from wiki_core.git_env import is_partial_clone
+from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
 from wiki_core.kit_files import PAGE_TYPES
@@ -498,14 +498,14 @@ def _audit_base_batch(paths: Iterable[str], base: str | None = None) -> Iterator
 
 
 @functools.lru_cache(maxsize=None)
-def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
+def _text_at_audit_base(rel: str, base: str | None = None, *, errors: str = "strict") -> str | None:
     base = base or _audit_base_ref()
     if not base:
         return None
     prepared = _base_page_bodies.get()
     if (base, rel) in prepared:
         raw = prepared[base, rel]
-        return None if raw is None else raw.decode("utf-8")
+        return None if raw is None else raw.decode("utf-8", errors)
     # Without -z, Git would quote a name with an accent and the page would look new.
     if rel not in run_git(["ls-tree", "-r", "-z", "--name-only", base, "--", rel]).split("\0"):
         return None
@@ -514,34 +514,59 @@ def _text_at_audit_base(rel: str, base: str | None = None) -> str | None:
             ["git", "show", f"{base}:./{rel}"],  # The path of the lines above starts at the wiki, and not at the top.
             cwd=ROOT,
             stderr=subprocess.DEVNULL,
-        ).decode("utf-8")
+        ).decode("utf-8", errors)
     except subprocess.CalledProcessError:
         return None
 
 
-def old_entries_apart(errors: list[str], config: WikiConfig) -> tuple[list[str], list[Citation], list[str]]:
+def _record_at(commit: str, rel: str) -> str | None:
+    """What an append-only page was at a commit, or ``None`` when that commit does not have it.
+
+    The other checks take a page that Git does not hand over for one that was not
+    there. Here that would ask to rewrite every old entry, so it stops and names
+    the page. A lost letter is read as in the page of today.
+    """
+    text = _text_at_audit_base(rel, commit, errors="replace")
+    if text is not None:
+        return text
+    there = subprocess.run(["git", "ls-tree", "-r", "-z", "--name-only", commit, "--", rel], cwd=ROOT,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if there.returncode == 0 and rel not in os.fsdecode(there.stdout).split("\0"):
+        return None
+    left_out = PartialCloneError("this partial clone does not have it; use a complete clone")
+    raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from (
+        left_out if _refused_download(left_out) else None)
+
+
+def old_entries_apart(
+    errors: list[str], config: WikiConfig
+) -> tuple[list[str], list[Citation], list[str], Exception | None]:
     """The errors to tell, what the old entries of the append-only pages cite, and the errors that nobody can place.
 
     Nobody can say if an entry is old in a copy without the commit where the
-    change left the main branch.
+    change left the main branch, or without the text that the page had there. The
+    last answer is why that text could not be read.
     """
-    found = citations_of_records(errors, wiki_paths(config))
+    paths = wiki_paths(config)
+    found = citations_of_records(errors, paths)
     if not found:
-        return errors, [], []
+        return errors, [], [], None
+    others = [message for message in errors if message not in found]
     base = _audit_base_ref()
     start = run_git(["merge-base", "HEAD", base]) if base else ""
     if not start:
-        return [message for message in errors if message not in found], [], list(found)
+        return others, [], list(found), None
     old: set[Citation] = set()
-    with _audit_base_batch({citation.path for citation in found.values()}, start):
-        for rel in sorted({citation.path for citation in found.values()}):
+    pages = sorted({citation.path for citation in found.values()})
+    with _audit_base_batch(pages, start):
+        for rel in pages:
             try:
-                before = _text_at_audit_base(rel, start)
-            except UnicodeError as exc:
-                raise AuditPathBoundaryError(f'{rel}: this page could not be read at the audit base') from exc
+                before = _record_at(start, rel)
+            except AuditPathBoundaryError as exc:
+                return others, [], list(found), exc
             old |= already_there((citation for citation in found.values() if citation.path == rel), before,
-                                 _audit_read_text(ROOT / rel, errors="replace"), wiki_paths(config))
-    return [message for message in errors if found.get(message) not in old], sorted(old), []
+                                 _audit_read_text(ROOT / rel, errors="replace"), paths)
+    return [message for message in errors if found.get(message) not in old], sorted(old), [], None
 
 
 def _history_git_tree(*args: str, input_bytes: bytes | None = None) -> bytes:
@@ -3651,11 +3676,12 @@ CHECK_NAMES: tuple[str, ...] = tuple(name for name, _ in CHECKS)
 
 def _tell_old_entries_apart(ctx: AuditContext, told: int) -> None:
     """Leave as errors, of the ones after the first ``told``, those that an old entry does not have."""
-    errors, old, unknown = old_entries_apart(ctx.errors[told:], ctx.config)
+    errors, old, unknown, unread = old_entries_apart(ctx.errors[told:], ctx.config)
     if unknown and _audit_base_ref():
         ctx.errors[told:] = errors
-        raise AuditPathBoundaryError("git merge-base could not read the audit base; it takes a copy with the whole "
-                                     f"history to say if {len(unknown)} citation(s) of append-only pages are old")
+        raise unread or AuditPathBoundaryError(
+            "git merge-base could not read the audit base; it takes a copy with the whole history to say if "
+            f"{len(unknown)} citation(s) of append-only pages are old")
     if unknown:  # As the other checks of the audit, it does not stop in a copy without any main branch.
         ctx.warnings.append(f"{len(unknown)} citation(s) of append-only pages were judged as new: this copy has no "
                             "main branch to compare with")

@@ -167,7 +167,8 @@ When an entry of the log or of an ingestion event cites a file that is gone, `li
 `references` and `events` of `wiki_check.py` also need the commit where the change left
 the main branch, to say if the entry is old. Without it they stop. The checks of
 `wiki_audit.py` stop too when only that commit is missing, and without any main branch
-they fail as before.
+they fail as before. In a partial clone where Git cannot bring the text that the page had
+there, both commands stop at that check and do not run the next ones: use a complete clone.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

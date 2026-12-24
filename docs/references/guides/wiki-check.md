@@ -178,9 +178,16 @@ When nobody can say which entries are old, because the copy does not have the co
 compare with, the check that found the citation stops and the command fails. It does
 not ask to rewrite an entry, and it does not take a new mistake for an old one either.
 In a wiki that was just created, every entry is new, and the end of the answer names
-the check. `wiki_audit.py` counts the old entries in a warning, and
-`--list-stale-gaps` lists them. In a copy without the common commit its check stops
-too; without any main branch it takes every entry for a new one and says so.
+the check.
+
+A partial clone, such as one made with `--filter=blob:none`, may have that commit and not
+the text that the page had there. When Git cannot bring that text, the check stops too,
+and says which page it could not read. The next checks would need the same, so they do not
+run, and the end of the answer names them. Use a complete clone.
+
+`wiki_audit.py` counts the old entries in a warning, and `--list-stale-gaps` lists them.
+In a copy without the common commit, and in such a partial clone, it stops in the same
+way; without any main branch it takes every entry for a new one and says so.
 
 ## What it does not check
 
