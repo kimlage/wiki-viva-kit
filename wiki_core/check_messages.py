@@ -849,6 +849,8 @@ KINDS: dict[str, dict[str, str]] = {
 # The end of the report: what was read and what nobody should take as checked.
 NOTES: dict[str, dict[str, str]] = {
     "en": {
+        "where": "Wiki: {root}, branch {branch}, kit {version}.",
+        "kit": "Kit: {kit}.",
         "clean": "No problem found.",
         "problems": "{problems} problem(s) in {files} file(s).",
         "incomplete": "The check did not reach the end, so there may be more problems.",
@@ -870,6 +872,8 @@ NOTES: dict[str, dict[str, str]] = {
         "unchanged": "the header, the secrets and the personal data of the pages that did not change",
     },
     "es": {
+        "where": "Wiki: {root}, rama {branch}, kit {version}.",
+        "kit": "Kit: {kit}.",
         "clean": "Ningún problema encontrado.",
         "problems": "{problems} problema(s) en {files} archivo(s).",
         "incomplete": "La verificación no llegó al final, así que puede haber más problemas.",
@@ -891,6 +895,8 @@ NOTES: dict[str, dict[str, str]] = {
         "unchanged": "el encabezado, los secretos y los datos personales de las páginas que no cambiaron",
     },
     "pt": {
+        "where": "Wiki: {root}, branch {branch}, kit {version}.",
+        "kit": "Kit: {kit}.",
         "clean": "Nenhum problema encontrado.",
         "problems": "{problems} problema(s) em {files} arquivo(s).",
         "incomplete": "A verificação não chegou ao fim, então pode haver mais problemas.",

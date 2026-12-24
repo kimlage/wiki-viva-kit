@@ -41,7 +41,7 @@ from scripts import (
     wiki_semantic_inventory,
     wiki_source_registry,
 )
-from wiki_core import check, check_apart
+from wiki_core import __version__, check, check_apart
 from wiki_core.action_queue import DERIVED_POINTER
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, RULES, WHAT, explain
 from wiki_core.check_reasons import reason_in
@@ -651,10 +651,10 @@ def test_the_reasons_are_in_the_language_of_the_wiki(wiki):
               "action_state: open\naction_state_history:\n  - page_id: other")
     codes = {problem["code"] for problem in wiki.check()["errors"]}
     assert codes >= {"requirement", "projection", "source_state", "action_history", "methodology"}
-    lines = wiki.text.splitlines()
+    lines = wiki.text.splitlines()[2:]  # After the line that names the folder.
     (wiki.path / "memories/garden/water.md").write_bytes(page("water").encode() + OTHER_ENCODING)
     assert "memories/garden/water.md: o texto não está em UTF-8" in _stopped(wiki.check()).values()
-    lines += wiki.text.splitlines()
+    lines += wiki.text.splitlines()[2:]
     assert [line for line in lines if ENGLISH.search(re.sub(r"`[^`]*`", "", line))] == []
 
 
@@ -704,7 +704,7 @@ def test_a_problem_is_one_line_with_the_place_the_reason_and_the_way_out(wiki, l
     wiki.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [links]")
     first, last = _broken_links(wiki)
     report = wiki.check()
-    lines = wiki.text.splitlines()
+    lines = wiki.text.split("\n\n", 1)[1].splitlines()  # After the line that names the folder.
     assert lines[0].startswith(f"{GARDEN}beds.md:{first} \u00b7 ")
     assert lines[1] == f"{GARDEN}beds.md:{last} \u00b7 {what} \u00b7 {how}"
     assert lines[2] == ""  # One block for each file.
@@ -738,9 +738,56 @@ def test_the_end_says_what_was_not_checked(wiki):
     assert "Not checked:\n- " in wiki.text
 
 
+@pytest.mark.parametrize(("language", "where"), [
+    ("en", "Wiki: ~/wiki, branch {branch}, kit {version}."), ("es", "Wiki: ~/wiki, rama {branch}, kit {version}."),
+    ("pt", "Wiki: ~/wiki, branch {branch}, kit {version}."),
+])
+def test_the_first_line_says_which_folder_was_read(wiki, monkeypatch, language, where):
+    wiki.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [links]")
+    monkeypatch.setenv("HOME", str(wiki.path.parent))
+
+    def first_line(branch: str) -> str:
+        answer = wiki.check()
+        assert {name: answer[name] for name in ("root", "branch", "kit", "kit_version")} == {
+            "root": str(wiki.path), "branch": branch, "kit": str(ROOT), "kit_version": __version__}
+        line, kit, empty = wiki.text.splitlines()[:3]  # The code of this test is not in the wiki.
+        assert (kit, empty) == (f"Kit: {ROOT.as_posix()}.", "")
+        return line
+
+    assert first_line("wiki/change") == where.format(branch="wiki/change", version=__version__)
+    git(wiki.path, "switch", "-q", "--detach")
+    commit = git(wiki.path, "rev-parse", "--short", "HEAD")
+    assert first_line(commit) == where.format(branch=commit, version=__version__)
+    git(wiki.path, "symbolic-ref", "HEAD", "refs/heads/first")  # As after `git init`, without a commit.
+    assert first_line("first") == where.format(branch="first", version=__version__)
+    shutil.rmtree(wiki.path / ".git")
+    assert first_line("-") == where.format(branch="-", version=__version__)
+
+
+def test_the_line_of_the_kit_is_only_for_code_that_is_in_another_folder(wiki, monkeypatch):
+    report = dataclasses.replace(check.run_check(audit), kit=wiki.path)
+    in_full = f"Wiki: {wiki.path.as_posix()}, branch wiki/change, kit {__version__}.\n\nNo problem found.\n"
+    monkeypatch.setenv("HOME", str(wiki.path / "memories"))
+    assert check.render_text(report).startswith(in_full)
+    monkeypatch.setenv("HOME", str(wiki.path))
+    assert check.render_text(report).startswith("Wiki: ~, branch wiki/change")
+
+    def nobody() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+    monkeypatch.setattr(check.Path, "home", nobody)
+    assert check.render_text(report).startswith(in_full)
+
+
+def test_the_branch_of_a_computer_without_git(monkeypatch):
+    def no_git(_args: list[str]) -> str:
+        raise FileNotFoundError(2, "No such file or directory: 'git'")
+    monkeypatch.setattr(audit, "run_git", no_git)
+    assert check._branch(audit) == "-"
+
+
 def test_the_command_answers_a_person_or_a_tool(wiki, capsys):
     assert wiki.old(wiki_check) == 0
-    assert capsys.readouterr().out.startswith("No problem found.\n")
+    assert "\n\nNo problem found.\n" in capsys.readouterr().out
     first, _last = _broken_links(wiki)
     assert wiki.old(wiki_check, "--json") == 1
     report = json.loads(capsys.readouterr().out)
@@ -1061,7 +1108,7 @@ def test_a_name_with_a_line_break_does_not_take_the_answer_away(wiki):
     assert {(problem["code"], problem["path"]) for problem in report["errors"]} == {
         ("secret", GARDEN + "beds.md"), ("field_missing", GARDEN + "two\nlines.md"),
         ("orphan", GARDEN + "two\nlines.md"), ("unreachable", GARDEN + "two\nlines.md")}
-    told = wiki.text[:wiki.text.index("\n4 problem(s)")].splitlines()
+    told = wiki.text[wiki.text.index("\n\n"):wiki.text.index("\n4 problem(s)")].splitlines()
     assert [line.split(" \u00b7 ")[0].partition(":")[0] for line in told if line] == [
         GARDEN + "beds.md", *[GARDEN + "two\\nlines.md"] * 3]
 

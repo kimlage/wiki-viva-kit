@@ -26,7 +26,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from wiki_core import check_apart
+from wiki_core import __version__, check_apart
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped, unexplained
 from wiki_core.check_reasons import reason_in
 from wiki_core.config import WikiConfig, load_config
@@ -403,6 +403,9 @@ class _Done:
 
 @dataclass
 class Report:
+    root: Path
+    branch: str
+    kit: Path
     language: str = "en"
     changed_only: bool = False
     found: list[Found] = field(default_factory=list)
@@ -432,7 +435,8 @@ def selected_checks(names: Iterable[object]) -> tuple[tuple[Check, ...], list[st
 def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: bool = False) -> Report:
     """Check the wiki at ``audit.ROOT`` as its ``wiki.config.yaml`` asks."""
     started = time.monotonic()
-    report = Report(changed_only=changed_only)
+    # Two folders of one wiki answer the same way, so the answer says which one it read.
+    report = Report(audit.ROOT, _branch(audit), audit.CODE_ROOT, changed_only=changed_only)
     # A text is read, interpreted and scanned once; nothing is remembered after the run.
     with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),
           detector_scan_cache(), nested_git_boundary_cache()):
@@ -440,6 +444,15 @@ def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: b
         report.pages = len(pages_read() | read_apart)
     report.seconds = time.monotonic() - started
     return report
+
+
+def _branch(audit: ModuleType) -> str:
+    """The branch in the folder, or the commit when it is on none."""
+    try:
+        return (audit.run_git(["symbolic-ref", "--quiet", "--short", "HEAD"])
+                or audit.run_git(["rev-parse", "--short", "HEAD"]) or "-")
+    except (OSError, UnicodeError):  # There is no Git here, or it answers a name that is not text.
+        return "-"
 
 
 def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[str]:
@@ -674,7 +687,10 @@ def _name_what_is_left_out(report: Report, chosen: Sequence[Check], config: Wiki
 def render_text(report: Report) -> str:
     """One line for each problem, together by file, and what was read and left out at the end."""
     notes = NOTES[report.language]
-    lines: list[str] = []
+    lines = [notes["where"].format(root=_from_home(report.root), branch=report.branch, version=__version__)]
+    if report.kit != report.root:
+        lines.append(notes["kit"].format(kit=_from_home(report.kit)))
+    lines.append("")
     previous = None
     for found in _by_file(report):
         problem = found.problem
@@ -683,7 +699,7 @@ def render_text(report: Report) -> str:
         previous = problem.path
         place = problem.path if problem.line is None else f"{problem.path}:{problem.line}"
         lines.append(f"{place} \u00b7 {problem.what} \u00b7 {problem.how}")
-    if lines:
+    if report.found:
         lines.append("")
     together: dict[tuple[str, str], list[str]] = {}
     for outcome in report.outcomes:
@@ -707,6 +723,14 @@ def render_text(report: Report) -> str:
     return "".join(f"{_shown(line)}\n" for line in lines)
 
 
+def _from_home(folder: Path) -> str:
+    """The folder without the name of the person, because this answer is copied to other places."""
+    try:
+        return Path("~", folder.relative_to(Path.home().resolve())).as_posix()
+    except (ValueError, OSError, RuntimeError):  # It is in another place, or this process has no home.
+        return folder.as_posix()
+
+
 def _shown(line: str) -> str:
     """A line with what a page or a file name wrote in it, without what would command the terminal."""
     return line if line.isprintable() else "".join(
@@ -717,6 +741,10 @@ def report_to_dict(report: Report) -> dict[str, Any]:
     """The same report for another tool. ``detail`` is the exact message of the command that found it."""
     return {
         "schema_version": SCHEMA_VERSION,
+        "root": str(report.root),
+        "branch": report.branch,
+        "kit": str(report.kit),
+        "kit_version": __version__,
         "language": report.language,
         "ok": report.ok,
         "complete": report.complete,
