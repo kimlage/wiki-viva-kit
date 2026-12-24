@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { expect as every, test as base, type Page } from "@playwright/test";
+import { expect as every, test as base, type Page, type Route } from "@playwright/test";
 import { faintText } from "./faint-text";
 
 // The answers of the desk, against a real service with an invented wiki and its remote. See answering.py.
@@ -790,8 +790,71 @@ test("a second tap does not change the answer when the list is read while the ca
   await expect(notice(page)).toContainText("Paid plan: Cancel.");
   await expect(page.locator("#card-title")).toHaveText("Kitchen colour");
   const kept = await wiki.tell("kept");
-  expect(kept).toContain("Cancel");
+  expect(kept).toContain("**Answered:** **Cancel.** (");
+  expect(times(kept, "**Answered:**")).toBe(1);
   expect(kept).not.toContain("I already did it");
+});
+
+// Each answer that the page sends waits on its way, until the test lets it go on or loses it
+const waiting = async (page: Page) => {
+  const sent: Route[] = [];
+  await page.route("**/answers", (route) => { sent.push(route); });
+  return { sent, codes: () => sent.map((route) => route.request().postDataJSON().code) };
+};
+
+for (const [what, text, how] of [["is refused", ["the pass", "word: orchid-4417"].join(""), "continue"], ["is lost on the way", "sell it", "abort"]] as const) {
+  test(`an answer that ${what} while the person is in the list says so, and its item can be answered`, async ({ page, wiki }) => {
+    await wiki.tell("quiet", 60);
+    await wiki.open();
+    await wiki.show("old-lamp", "Old lamp");
+    const { sent, codes } = await waiting(page), find = page.locator("#find");
+    await write(page, text);
+    await expect.poll(codes).toEqual(["old-lamp"]);
+    await page.goto(`${wiki.url}#/all`);
+    await find.focus();
+    await page.keyboard.type("la");
+    await sent[0][how]();
+    await page.unroute("**/answers");
+    if (how === "abort") {
+      await expect(news(page).locator("b")).toHaveText("Your answer was not saved.");
+      await expect(news(page).locator("p span")).toHaveText("Old lamp: «sell it»");
+    } else await expect(page.locator("#live")).toHaveText("It looks like a password or a code. I did not save it.");
+    // Whoever writes in the search goes on, and the message waits in the item
+    await page.keyboard.type("mp");
+    await expect(find).toHaveValue("lamp");
+    await page.locator('#rows [data-do="open:old-lamp"]').click();
+    await expect(page.locator("#card-title")).toHaveText("Old lamp");
+    await expect(page.locator(how === "abort" ? "#news .notice" : "#why .notice")).toBeVisible();
+    await expect(page.locator("#free")).toHaveValue(text);
+    await page.locator('[data-do="general:did"]').click();
+    await expect(notice(page)).toContainText("Old lamp: I already did it");
+    await expect(note(page)).toHaveText(SAVED);
+    await expect(page.locator("#news .notice, #why .notice")).toHaveCount(0);
+  });
+}
+
+test("an answer on its way is not given again when another one is given, or is lost", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  const { sent, codes } = await waiting(page), both = ["paid-plan", "old-lamp"];
+  await first(page).click();
+  await wiki.show("old-lamp", "Old lamp");
+  await write(page, "sell it");
+  await expect.poll(codes).toEqual(both);
+  // Neither a tap nor a key answers the first one again
+  await wiki.show("paid-plan", "Keep the paid plan or go back to the free one?");
+  await page.locator('[data-do="answer:1"]').click();
+  await page.keyboard.press("2");
+  await wiki.show("old-lamp", "Old lamp");
+  await sent[0].abort();
+  await expect(news(page).locator("p span")).toHaveText("Paid plan: Cancel.");
+  expect(codes()).toEqual(both);
+  // The first one is lost, and the other one is still on its way
+  await page.locator('[data-do="general:did"]').click();
+  await sent[1].continue();
+  await expect(notice(page)).toContainText("Old lamp: «sell it»");
+  await expect(note(page)).toHaveText(SAVED);
+  expect(codes()).toEqual(both);
 });
 
 test("doing it for me, and an item that is only an action, are copied for the conversation", async ({ page, wiki }) => {
