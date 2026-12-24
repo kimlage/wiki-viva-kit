@@ -159,12 +159,15 @@ No problem found.
 - An old entry is a line that the page already had, word for word, in the commit where
   the change left the main branch. It may have another number now, or the line end of
   another system. In the header of an event, it is a value that the field already had.
+- The header of the log is not an entry. It says today's parent and related pages, so a
+  page that it names and is gone is a problem, as in any other page.
 - What the change writes is judged as in any other page: a new entry, an old line with
   one word changed, an old line repeated, a new value in the header.
 - The pages that only grow are the log of the wiki and the pages of the type
-  `system_log` or `ingestion_event`. The list of the events in their folder is not one
-  of them, and neither is a page that this change turned into one. An entry that
-  moves to another page, as when an event is archived, is new in that page.
+  `system_log` or `ingestion_event` in the memory. The list of the events in their folder
+  is not one of them, and neither is a template or a page that this change turned into
+  one. An entry that moves to another page, as when an event is archived, is new in that
+  page.
 - It is about what other files do to the entry: a link or a field of the header that
   names a file that is gone, and a path in plain text, which asks for a link once the
   file exists. In `impact`, a link of an old entry does not ask for a review of what it

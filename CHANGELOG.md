@@ -111,10 +111,10 @@
   the related pages that were other templates.
 - Let a file go away when only old entries of the log or of the ingestion events cite
   it. The checks asked to rewrite the entry, which the process forbids, or to keep the
-  dead file. Links, fields of the header and paths in text that no longer match the
-  files are now counted in one line of `wiki_check.py`, listed by `--json` in
-  `old_entries` and by `wiki_audit.py --list-stale-gaps`, and what a change writes in
-  these pages is still judged. See
+  dead file. Links, paths in text and fields of the header of an event that no longer
+  match the files are now counted in one line of `wiki_check.py`, listed by `--json` in
+  `old_entries` and by `wiki_audit.py --list-stale-gaps`. What a change writes in these
+  pages is still judged, and so is the header of the log. See
   [Old entries](docs/references/guides/wiki-check.md#old-entries-stay-as-they-were-written).
 
 ### Upgrading

@@ -431,3 +431,36 @@ def test_every_check_gives_the_same_number_to_a_line(cited, end):
     cited.add(LOG, f"- 2026-01-11: see [the helper](../../{SCRIPT}).\n")
     broken = {problem["line"] for problem in cited.check()["errors"] if problem["code"] == "link_broken"}
     assert broken == {len(cited.read(LOG).splitlines())}
+
+
+@pytest.mark.parametrize("field", ["related_pages", "moc_parent", "source_refs"])
+def test_the_header_of_the_log_is_no_old_entry(cited, field):
+    """The page of the log keeps its parent and its related pages up to date, and only its entries stay."""
+    cited.swap(LOG, "\n---\n", f"\n{field}: {FENCE}\n---\n" if field == "moc_parent"
+               else f"\n{field}:\n  - {FENCE}\n---\n")
+    _approve(cited)
+    _take_the_fence_out(cited)
+    report = cited.check()
+    missing = [problem["path"] for problem in report["errors"] if problem["code"] == "reference_missing"]
+    assert missing == [LOG], cited.text
+    assert [row["line"] for row in report["old_entries"] if row["path"] == LOG] == [_line(cited, LOG, "built")]
+    assert cited.old(audit, "--check") == 1
+
+
+def test_the_header_of_the_log_is_judged_by_a_copy_that_cannot_say_what_is_old(cited, tmp_path, monkeypatch):
+    cited.swap(LOG, "\n---\n", f"\nrelated_pages:\n  - {FENCE}\n---\n")
+    _approve(cited)
+    _take_the_fence_out(cited)
+    copy = _copy_without_history(cited, tmp_path / "copy", monkeypatch)
+    assert _places(copy.check()) == [("reference_missing", LOG)]
+
+
+def test_the_template_of_an_event_is_no_event(cited):
+    """It has the type of the pages that are made from it, and it is kept up to date."""
+    name = "docs/references/templates/wiki/ingestion-event.md"
+    cited.write(name, page("template-event", "ingestion_event", f"See [the helper](../../../../{SCRIPT})."))
+    _approve(cited)
+    (cited.path / SCRIPT).unlink()
+    report = cited.check()
+    assert _places(report) == [("link_broken", name)], cited.text
+    assert name not in {row["path"] for row in report["old_entries"]}

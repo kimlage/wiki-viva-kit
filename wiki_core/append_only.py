@@ -45,13 +45,20 @@ class Citation(NamedTuple):
     cites: str
 
 
-def is_append_only(path: Path, values: Mapping[str, Any], paths: WikiPaths) -> bool:
-    """Whether a page is the log, another page of its type or an ingestion event.
+def is_append_only(path: Path, values: Mapping[str, Any], paths: WikiPaths, *, header: bool = False) -> bool:
+    """Whether a page of the memory is the log, another page of its type or an ingestion event.
 
-    The list of the events in their folder is navigation, and stays an ordinary page.
+    The list of the events in their folder is navigation, and stays an ordinary
+    page. With ``header``, whether the header is a part of the record too: the one
+    of an event is, and a log keeps its parent and its related pages up to date.
     """
-    return (path == paths.log_page or str(values.get("page_type") or "") in APPEND_ONLY_PAGE_TYPES
-            or (path.is_relative_to(paths.ingest_events_dir) and is_ingestion_event_page(path, dict(values))))
+    if not path.is_relative_to(paths.memory_root):
+        return False  # A template has the type of the pages that are made from it.
+    page_type = str(values.get("page_type") or "")
+    if page_type == CANONICAL_INGESTION_EVENT_PAGE_TYPE or (
+            path.is_relative_to(paths.ingest_events_dir) and is_ingestion_event_page(path, dict(values))):
+        return True
+    return not header and (path == paths.log_page or page_type in APPEND_ONLY_PAGE_TYPES)
 
 
 def lines_of(text: str, *, with_ends: bool = False) -> list[str]:
@@ -106,17 +113,16 @@ def new_lines(before: Sequence[str], now: Sequence[str]) -> frozenset[int]:
 
 def citations_of_records(messages: Iterable[str], paths: WikiPaths) -> dict[str, Citation]:
     """The messages that say that an append-only page does not match the files, and what each one is about."""
-    records: dict[str, bool] = {}
+    headers: dict[str, Mapping[str, Any] | None] = {}
     found: dict[str, Citation] = {}
     for message in messages:
         rel, line, rule, groups = read_message(message)
         if rule is None or rule.code not in OF_THE_FILES:
             continue
-        if rel not in records:
-            page = paths.root / rel
-            records[rel] = page.is_file() and is_append_only(
-                page, parse_frontmatter(read_page_text(page, errors="replace"))[0], paths)
-        if records[rel]:
+        page = paths.root / rel
+        if rel not in headers:
+            headers[rel] = parse_frontmatter(read_page_text(page, errors="replace"))[0] if page.is_file() else None
+        if headers[rel] is not None and is_append_only(page, headers[rel], paths, header=line is None):
             cites = groups["target"]
             if rule.code == "link_broken":
                 cites = _path_from_link(paths.root, rel, cites.strip("<>").rstrip("/")) or cites
@@ -126,10 +132,9 @@ def citations_of_records(messages: Iterable[str], paths: WikiPaths) -> dict[str,
 
 def already_there(found: Iterable[Citation], before: str | None, now: str, paths: WikiPaths) -> set[Citation]:
     """Which citations of one page are of what it already said ``before``, where the change began."""
-    found = set(found)
-    values = parse_frontmatter(before)[0] if before is not None else {}
-    if before is None or not found or not is_append_only(paths.root / next(iter(found)).path, values, paths):
+    if before is None:
         return set()
+    values = parse_frontmatter(before)[0]
     new = new_lines(lines_of(before), lines_of(now))
 
     def declared(field: str) -> set[str]:
@@ -138,7 +143,8 @@ def already_there(found: Iterable[Citation], before: str | None, now: str, paths
                 for value in list_values(values.get(name))}
 
     return {citation for citation in found
-            if (citation.line not in new if citation.line else citation.cites in declared(citation.field))}
+            if is_append_only(paths.root / citation.path, values, paths, header=not citation.line)
+            and (citation.line not in new if citation.line else citation.cites in declared(citation.field))}
 
 
 def leave_old_citations(current: dict[str, Any], base: dict[str, Any], paths: WikiPaths) -> list[Citation]:
