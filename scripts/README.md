@@ -89,10 +89,11 @@ for handoff and recovery; inspecting a result does not require redispatch.
 
 A command never chooses between two wikis. It works on the first of these:
 
-1. The folder in `WIKI_INSTALLED_CONTENT_ROOT`. Whoever starts an installed copy of this
-   code puts it in the environment, and it needs a `wiki.config.yaml`.
-2. The folder of `--root`, in the commands that have this option. The command itself says
+1. The folder of `--root`, in the commands that have this option. The command itself says
    what is wrong with it.
+2. The folder in `WIKI_INSTALLED_CONTENT_ROOT`. Whoever starts an installed copy of this
+   code puts it in the environment. It needs a `wiki.config.yaml`, also when `--root` is
+   written: without one, no command that follows this list starts.
 3. The wiki that the file of the command is in, as in `python3 scripts/wiki_check.py`.
 4. When that file is not in a wiki, the wiki of the current folder: the nearest folder
    with a `wiki.config.yaml`, there or above it, inside the same Git repository.
@@ -113,7 +114,7 @@ list. The one that builds the demo of the kit always works on the kit.
 | --- | --- |
 | 0 | The command did what was asked, and a check found nothing wrong. |
 | 1 | A check found a problem, or the command could not finish its work. |
-| 2 | The call is wrong, such as an option that does not exist. |
+| 2 | The call is wrong, such as an option that does not exist, or the command refused the work, such as a source with a secret in it. Its message says which. |
 | 125 | The command does not know which wiki it is for. It did not start, and nothing was checked. |
 
 A hook or a script that calls a command must not take 125 for an answer about the wiki.

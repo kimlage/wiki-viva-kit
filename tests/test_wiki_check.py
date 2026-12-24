@@ -771,6 +771,10 @@ def test_the_line_of_the_kit_is_only_for_code_that_is_in_another_folder(wiki, mo
     assert check.render_text(report).startswith(in_full)
     monkeypatch.setenv("HOME", str(wiki.path))
     assert check.render_text(report).startswith("Wiki: ~, branch wiki/change")
+    link = wiki.path.parent / "home"
+    link.symlink_to(wiki.path, target_is_directory=True)
+    monkeypatch.setenv("HOME", str(link))
+    assert check.render_text(report).startswith("Wiki: ~, branch wiki/change")
 
     def nobody() -> Path:
         raise RuntimeError("Could not determine home directory.")

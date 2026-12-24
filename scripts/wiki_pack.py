@@ -8,10 +8,8 @@ import json
 import sys
 from pathlib import Path
 
-try:
-    from scripts._common import ROOT
-except ModuleNotFoundError:
-    from _common import ROOT
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts._common import ROOT
 
 from wiki_core.experience_packs import (  # noqa: E402
     PackError,

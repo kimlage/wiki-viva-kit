@@ -90,6 +90,14 @@ def _stop(problem: str) -> NoReturn:
     raise SystemExit(NOT_STARTED)
 
 
+def _shown(folder: Path) -> str:
+    """The folder with `~` for the one of the person: this line may be copied to a pull request."""
+    try:
+        return Path("~", folder.relative_to(Path.home().resolve())).as_posix()
+    except (ValueError, OSError, RuntimeError):  # It is in another place, or this process has no home.
+        return str(folder)
+
+
 def _content_root() -> Path:
     """The wiki to work on. Between two different ones it never chooses."""
     said = os.environ.get("WIKI_INSTALLED_CONTENT_ROOT")  # Whoever starts an installed copy of this code says the wiki.
@@ -102,7 +110,8 @@ def _content_root() -> Path:
     own = CODE_ROOT if _is_wiki(CODE_ROOT) else None
     here = _current_wiki()
     if own and here and not own.samefile(here) and _repo_id(own) != _repo_id(here):
-        _stop(f"this command belongs to the wiki in {own}, and the current folder is in the wiki in {here}. "
+        _stop(f"this command belongs to the wiki in {_shown(own)}, "
+              f"and the current folder is in the wiki in {_shown(here)}. "
               "Run the command of the wiki you want from its folder, or name the wiki with --root if the command has it")
     return own or here or _stop(f"there is no {CONFIG_FILE} beside this command, nor in the current folder "
                                 "or above it in the same repository")

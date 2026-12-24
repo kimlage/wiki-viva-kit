@@ -109,12 +109,22 @@ def test_every_command_works_on_the_wiki_that_was_said(tmp_path):
     assert {name: root for name, root in found.items() if root not in (None, str(wiki))} == {}
 
 
-def test_a_command_called_from_another_wiki_stops_and_names_both(tmp_path):
+def test_a_command_called_from_another_wiki_stops_and_names_both(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "nobody"))
     wiki = _wiki(tmp_path / "garden")
     (wiki / "memories").mkdir()
     for folder in (wiki, wiki / "memories"):
         why = _why_it_stopped(_run(TODAY, folder=folder))
         assert f"the wiki in {ROOT}, " in why and f"the wiki in {wiki}. " in why and "--root" in why
+
+
+def test_the_message_does_not_have_the_folder_of_the_person(tmp_path, monkeypatch):
+    kit, wiki = _wiki(tmp_path / "home/kit"), _wiki(tmp_path / "home/garden")
+    (tmp_path / "link").symlink_to(tmp_path / "home", target_is_directory=True)
+    for home in "home", "link":
+        monkeypatch.setenv("HOME", str(tmp_path / home))
+        why = _why_it_stopped(_run(_where(kit) if home == "home" else kit / "scripts/wiki_where.py", folder=wiki))
+        assert "the wiki in ~/kit, " in why and "the wiki in ~/garden. " in why and str(tmp_path) not in why
 
 
 def test_the_folder_written_in_the_call_is_the_answer(tmp_path):
@@ -124,7 +134,8 @@ def test_the_folder_written_in_the_call_is_the_answer(tmp_path):
         done = _run(TODAY, *call, "--json", folder=other)
         assert done.returncode == 0, done.stderr
         assert json.loads(done.stdout)["repo_id"] == "synthetic-garden"
-    for call in (["--root", str(wiki)], [f"--root={wiki}"], ["--root", "../garden"], ["--root", str(other), f"--root={wiki}"]):
+    for call in (["--root", str(wiki)], [f"--root={wiki}"], ["--root", "../garden"], ["--root", str(other), f"--root={wiki}"],
+                 ["--root", str(other), "--root", str(wiki)]):
         assert _read(_run(command, *call, folder=other)) == wiki
     # Nothing after it is the same as nothing written, and the command complains of its own call.
     for call in (["--root"], ["--root="], ["--root", ""]):
@@ -153,10 +164,13 @@ def test_a_written_folder_that_is_a_loop_of_links_is_left_to_the_command(tmp_pat
         assert answer and "Traceback" not in answer and loop.name not in answer
 
 
-@pytest.mark.parametrize("same", ["repo_id: garden", "repo_id: 'garden'", 'repo_id:   "garden"  # the name', "repo_id: garden\t# the name"])
+@pytest.mark.parametrize("same", ["repo_id: garden", "repo_id: 'garden'", 'repo_id:   "garden"  # the name', "repo_id: garden\t# the name",
+                                  "\ufeffrepo_id: garden"])
 def test_two_folders_of_one_wiki_are_the_same_wiki(tmp_path, same):
     command = _where(_wiki(tmp_path / "kit", "language: en\nrepo_id: garden\n"))
-    worktree = _wiki(tmp_path / "worktree", f"# repo_id: other\n{same}\r\nlanguage: pt\n")
+    # The mark of the encoding, which some editors write, is only a mark in the first place of the file.
+    start = "" if same.startswith("\ufeff") else "# repo_id: other\n"
+    worktree = _wiki(tmp_path / "worktree", f"{start}{same}\r\nlanguage: pt\n")
     assert _read(_run(command, folder=worktree)) == tmp_path / "kit"
 
 
@@ -203,11 +217,30 @@ def test_a_said_folder_is_a_wiki_or_the_command_does_not_start(tmp_path):
     link = tmp_path / "link"
     link.symlink_to(wiki, target_is_directory=True)
     for said in (wiki, link, "../garden"):
-        # What was said is more than what is written, because the launcher speaks for the whole call.
+        # It is what ROOT is, also with a folder written in the call. In the commands that have the option, ROOT is
+        # only what they work on without it, as the test below says.
         assert _read(_run(command, "--root", str(pond), folder=pond, said=said)) == wiki
     for said in (tmp_path / "missing", empty, wiki / CONFIG_FILE, ""):
         for folder in (wiki, tmp_path):
             assert f"{SAID} is '{said}'" in _why_it_stopped(_run(command, "--root", str(wiki), folder=folder, said=said))
+
+
+def test_the_folder_written_in_the_call_is_more_than_the_said_one_in_a_command_that_takes_it(tmp_path):
+    wiki, pond = _wiki(tmp_path / "garden"), _wiki(tmp_path / "pond")
+    (wiki / "memories").mkdir()
+    (pond / "memories").mkdir()
+    for call, answer in ([], "synthetic-garden"), (["--root", str(pond)], "synthetic-pond"):
+        done = _run(TODAY, *call, "--json", folder=tmp_path, said=wiki)
+        assert done.returncode == 0, done.stderr
+        assert json.loads(done.stdout)["repo_id"] == answer
+
+
+@pytest.mark.parametrize("name", ["pack", "vercel_preview", "web_deploy_bundle", "web_server", "web_snapshot"])
+def test_a_command_opens_when_python_does_not_look_in_its_folder(tmp_path, name):
+    env = {key: value for key, value in os.environ.items() if key != SAID}
+    done = subprocess.run([sys.executable, "-I", str(ROOT / f"scripts/wiki_{name}.py"), "--help"], cwd=tmp_path,
+                          env=env, capture_output=True, text=True)
+    assert done.returncode == 0 and done.stdout.startswith("usage: "), done.stderr
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows keeps the folder that a process is in")
