@@ -757,6 +757,25 @@ test("whoever only hears the page hears what is new, and of which item each butt
   await expect(page.locator("#live")).toHaveText(`Old lamp: «next week» ${SAVED}`);
 });
 
+test("each answer is heard whole, also when the list is read while the card leaves", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  // The card leaves slowly, and the person comes back to the page meanwhile
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.id !== "card") return animate.call(this, frames, options);
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      return animate.call(this, frames, { ...(options as KeyframeAnimationOptions), duration: 1000 });
+    };
+  });
+  await first(page).click();
+  await expect(page.locator("#live")).toHaveText(`Paid plan: Cancel. ${SAVED}`);
+  await page.locator('[data-do="general:did"]').click();
+  await expect(notice(page)).toContainText("Kitchen colour: I already did it");
+  await expect(page.locator("#live")).toHaveText(`Kitchen colour: I already did it. ${SAVED}`);
+});
+
 test("doing it for me, and an item that is only an action, are copied for the conversation", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();

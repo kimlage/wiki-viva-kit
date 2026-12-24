@@ -183,6 +183,8 @@ function withAnswers() {
     // A problem has its own place. An answer that the service no longer has was undone here, or changed elsewhere
     const n = S.notice, a = find(n?.answer);
     if (n?.answer && (a ? a.problem : !n.undone)) S.notice = null;
+    // Another notice is all new
+    if (A.note !== (A.note = S.notice)) A.told = texts("#news b");
     was.center();
     // These change while the person writes, without the card
     if (!$("#news")) $("#top").insertAdjacentHTML("beforebegin", '<div id="news" tabindex="-1"></div>');
@@ -190,9 +192,9 @@ function withAnswers() {
     paint("#news", trouble() + all().filter(a => a.problem).map(refusal).join(""));
     paint("#why", A.why ? `<div class="foot">${box({ bad: true, title: A.why.text })}</div>` : "");
     for (const r of arr(S.by.get(S.key)?.history)) { const a = row(r); if (a) paint(`#a-${a.key}`, esc(where(a, r.pending))); }
-    // Whoever does not see the page hears what is new
-    const told = texts(S.notice?.answer ? "#news b,#notice p>*" : "#news b"), fresh = told.filter(text => !A.told.includes(text));
-    A.told = told; if (fresh.length) say(fresh.join(" "));
+    // Whoever only hears the page hears what is new
+    const told = texts(S.notice?.answer ? "#news b,#notice p>*" : "#news b"), fresh = told.filter(s => !A.told.includes(s)).join(" ");
+    A.told = told; if (fresh) say(fresh);
   };
   answers = i => `${was.answers(i)}${S.panel && verb(i) !== "copy" ? `<p class="muted">${h("record_hint")}</p>` : ""}<div id="why"></div>`;
   side = () => {
@@ -239,8 +241,6 @@ function withAnswers() {
   // What was just done shows at once
   function sooner(a, given) {
     A.size = Math.max(A.size, S.batch);
-    // The next notice is new, also with these words
-    A.told = texts("#news b");
     const d = S.data, i = d.items.find(x => x.code === a.code), open = S.mine.map(x => x.code).filter(c => c !== a.code);
     if (!i) return;
     for (const k of ["answered", "to_handle", "left_out_due", "snoozed"]) d[k] = arr(d[k]).filter(c => c !== a.code);
