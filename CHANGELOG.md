@@ -89,6 +89,26 @@
   the answer is about, and in `--json` the new fields `root`, `branch`, `kit` and
   `kit_version`. `schema_version` is the same, because nothing else changed there.
 - Read a revision with `--ref` also with a Git from before 2.45.
+- Read `wiki.page-types.yaml`, `wiki.templates.yaml` and what is in
+  `docs/references/templates/` from the kit that runs when the wiki does not have the
+  file, so that a wiki does not keep copies that nobody updates. A file of the wiki is
+  used whole, and no other path comes from the kit. The folder that the kit calls
+  `memories` takes the name that the wiki gives to it. See
+  [where a type and its template are read from](docs/references/guides/template-authoring.md#where-a-type-and-its-template-are-read-from).
+- Create a page without the broken links that it took from its template. `wiki_new.py`
+  writes each link from the folder of the page, and keeps only its words when the wiki does
+  not have the file. A path in those words starts with `./`, so that the check does not
+  refuse the page on the day that the file exists. An image and a block of code stay as the
+  template has them. The check of repeated text and the quality report now compare a link
+  by its words, and a path without `./`, so that these sentences are still recognized as
+  text of the template.
+- Refuse in the audit a type of page without a template, or with one that does not exist,
+  also with `audit.page_type_registry_check` off. The key still decides whether the
+  fields and the folder that each type requires are checked.
+- Stop asking, in `wiki_check_methodology_coverage.py`, that the files of the program
+  exist in the wiki.
+- Correct the template `skill`, which `wiki_new.py` refused, and take out of five templates
+  the related pages that were other templates.
 
 ### Upgrading
 
@@ -122,6 +142,19 @@ whole history in both, such as `fetch-depth: 0` in `actions/checkout`. The audit
 also name a page that a field cites by its path and that no longer exists: correct the
 path, or take it out of the field. `wiki_check.py` names an event that has only
 `source_id`: confirm its source and put the page of the source in `source_refs`.
+
+A wiki with a copy of the code still keeps `wiki.page-types.yaml`, `wiki.templates.yaml`
+and its templates: the kit that runs there is the copy, and the sync does not bring these
+files. It may see four differences. With `audit.page_type_registry_check` off, the audit
+now also reads the page types and the installed packs, and refuses a type without its
+template, a `schema_version` that it does not know, a file that cannot be read or that is
+a symbolic link, and a pack that does not match its lock: correct the file, or write
+`template: none` and the reason for a type that nobody creates by hand. Without
+`wiki.page-types.yaml`, the audit no longer judges which types each folder of the ontology
+takes. A paragraph with a link is the same as the paragraph with only the words of that
+link, so a copy that differed only in this is now counted. In a new page, a link of a
+template of the wiki may come out with another path, or only as words. To have the
+corrections of the templates, copy them again.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

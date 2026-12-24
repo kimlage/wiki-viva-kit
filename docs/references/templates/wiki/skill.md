@@ -16,7 +16,7 @@ visibility: private_self
 updated_at: {{updated_at}}
 stale_after_days: {{stale_after_days}}
 moc_parent: memories/system/skills/index.md
-skill_type: agent            # human | agent
+skill_type: agent
 execution: brief             # checklist | brief | local_operator
 playbook_ref: ""             # .skills/<name>/SKILL.md
 model_hint: any

@@ -12,14 +12,45 @@ three things at once (four since v2 — see [§5](#5-the-v2-layer-the-type-as-a-
    rules the type carries. See [modular-blocks.md](modular-blocks.md).
 
 You add a new type by **composing a fixed vocabulary in YAML** — no code. The
-kit ships ~29 types; a wiki adds its own in `wiki.templates.local.yaml`, which is
-merged on top of the kit registry (same override philosophy as the presentation
+kit ships more than 30 types; a wiki adds its own views in `wiki.templates.local.yaml`,
+which is merged on top of the kit registry (same override philosophy as the presentation
 config). New *primitives* (a panel kind that does not exist yet) need code; new
 *types* do not.
 
 This is the power of the system: a wiki models its own world — `deal`,
 `patient`, `sprint`, `recipe`, `song` — and the 3D cockpit renders and navigates
 it without a rebuild.
+
+## Where a type and its template are read from
+
+A wiki does not need a copy of the types and templates of the kit. Each of these files
+is read from the wiki and, when the wiki does not have it, from the kit that runs:
+
+- `wiki.page-types.yaml`;
+- `wiki.templates.yaml`;
+- what is in `docs/references/templates/`.
+
+No other file comes from the kit: a page or a guide that is missing is still missing.
+
+- **A file of the wiki is used whole.** Nothing of the file of the kit is added to it. To
+  change one template, write only that one, in the same path. A `wiki.page-types.yaml`
+  of the wiki has to list every type that the wiki uses, because the ones it leaves out
+  do not exist there.
+- **The kit writes `memories` for the folder of the memory.** In the folders of its types
+  and in its templates, that name becomes the `paths.memory_root` of the wiki.
+- **A type without a template is always an error** of the audit, also with
+  `audit.page_type_registry_check` off, and so is a type with a template that neither the
+  wiki nor the kit has. A generated page says `template: none` and why, in
+  `template_none_reason`.
+- **A link in a template is written from the folder of the template.** The new page gets it
+  written from its own folder. When the wiki does not have the file, the page keeps only
+  the words of the link, and a path in them starts with `./`, because the check asks for a
+  link in the place of any other path as soon as the file exists. An image and a block of
+  code stay as the template has them: a page has a broken link to an image that is beside
+  its template.
+
+A wiki with a [copy of the code](../../../.skills/wiki-viva/reference/setup.md) runs that
+copy, so it has no other kit to read from and needs these files beside it.
 
 ---
 

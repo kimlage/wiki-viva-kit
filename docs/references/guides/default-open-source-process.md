@@ -77,13 +77,13 @@ default layout is:
 | Configured system/method pages | The kit documents its local operating model. |
 | `WikiPaths.ingest_dir` | Proposals, normalized events and archived ingestion records. |
 | Configured `paths.references_root` | Perennial guides, templates, release notes, synthetic fixtures and snapshots. |
-| Consumer-owned wiki templates | Page contracts resolved from the configured template and page-type registries, used by `wiki_new.py` and by humans. |
+| Wiki templates | Page contracts used by `wiki_new.py` and by humans: the file of the wiki, whole, or [the one of the kit](template-authoring.md#where-a-type-and-its-template-are-read-from) when the wiki does not have it. |
 | `data/raw/` | Local raw-source cache, gitignored by default. |
 | `data/derived/wiki/` | Deterministic manifests, chunks, indexes, requests, cache and reports. |
 | Portable `.skills/wiki-*` packages | Agent playbooks. |
 | [.github/workflows/wiki.yml](https://github.com/kimlage/wiki-viva-kit/blob/main/.github/workflows/wiki.yml) | CI gate wiring. |
 | [wiki.config.yaml](../../../wiki.config.yaml) | Repo profile, paths, privacy and gate settings. |
-| [wiki.page-types.yaml](../../../wiki.page-types.yaml) | Typed page registry and required frontmatter. |
+| [wiki.page-types.yaml](../../../wiki.page-types.yaml) | Typed page registry and required frontmatter: the one of the wiki, whole, or the one of the kit. |
 | [wiki.targets.yaml](../../../wiki.targets.yaml) | Local context-to-target map used by ingestion proposals. |
 
 Only the configured memory and reference roots,
@@ -259,14 +259,14 @@ pages include:
 | `related_pages` | Explicit graph neighbors. |
 
 Typed pages should be created from templates with
-[wiki_new.py](../../../scripts/wiki_new.py), not from blank files.
+[wiki_new.py](../../../scripts/wiki_new.py), not from blank files. A link of
+the template to a file that the wiki does not have is only its words in the new page.
 
 ### Source
 
 A source page is a canonical node for something the wiki may read: a document,
-repo, URL, exported email, table, meeting, card or external artifact. Its
-consumer-owned `source` template is resolved from the configured template and
-page-type registries. Important fields are:
+repo, URL, exported email, table, meeting, card or external artifact. Its `source`
+template is resolved from the configured template and page-type registries. Important fields are:
 
 | Field | Meaning |
 | --- | --- |
@@ -293,7 +293,7 @@ page. It is the correct place for:
 - Required and optional perspectives for the deep read.
 - Privacy boundaries.
 
-The consumer-owned `source_config` template is resolved from the configured
+The `source_config` template is resolved from the configured
 template and page-type registries, and the source onboarding procedure is
 summarized in [.skills/wiki-viva/reference/sources.md](../../../.skills/wiki-viva/reference/sources.md).
 
@@ -330,9 +330,8 @@ target pages and gate state. It moves through the state machine with
 
 An ingestion event is the normalized record that a source was read. It captures
 the integral quadrants, candidate claims, decisions, actions, risks,
-uncertainties and the `consolidated_into` closure list. Its consumer-owned
-`ingestion_event` template is resolved from the configured template and
-page-type registries. The event is not closed until it has at least one
+uncertainties and the `consolidated_into` closure list. Its `ingestion_event`
+template is resolved from the configured template and page-type registries. The event is not closed until it has at least one
 non-source target and every non-source target page it changed references the
 source back. Source identity targets use the event/lifecycle closure and must
 not self-reference.

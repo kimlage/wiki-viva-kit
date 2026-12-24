@@ -38,6 +38,7 @@ from wiki_core.traversal import wiki_markdown_files
 from wiki_core.llm.context_pass import read_matching_result
 from wiki_core.config import WikiConfig, config_from_mapping, load_config
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
+from wiki_core.kit_files import TEMPLATES, home_of
 from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
@@ -84,18 +85,6 @@ def required_template_files(config: WikiConfig, paths: WikiPaths) -> dict[str, s
         f"template:{name}": f"{templates_rel}/{name}"
         for name in config.coverage["required_templates"]
     }
-
-# Scripts/config/core that only need to exist (pipeline support).
-REQUIRED_SUPPORT_FILES: dict[str, str] = {
-    "config": "wiki.config.yaml",
-    "core": "wiki_core/source_manifest.py",
-    "manifest_script": "scripts/wiki_extract_source_manifest.py",
-    "text_script": "scripts/wiki_extract_text.py",
-    "index_script": "scripts/wiki_build_index.py",
-    "llm_script": "scripts/wiki_llm_context_pass.py",
-    "cache_script": "scripts/wiki_cache_inspect.py",
-    "operation_script": "scripts/wiki_operation_compile.py",
-}
 
 # Minimum mentions the coverage matrix must contain (case-insensitive). These
 # were the sections that used to be missing from the matrix.
@@ -197,12 +186,25 @@ def check_page_file(name: str, rel: str, reads=None) -> dict[str, Any]:
     return {"name": name, "path": rel, "ok": True}
 
 
+def shipped_template(name: str, rel: str, root: Path) -> Path | None:
+    """The template that the kit has with the name of a required one, for a wiki that does not keep it in ``rel``.
+
+    A wiki with the code of the kit inside it has no other kit to read from.
+    """
+    shipped = f"{TEMPLATES}wiki/{name.removeprefix('template:')}"
+    home = home_of(root, shipped, rel)
+    return home / shipped if home.resolve() != Path(root).resolve() and (home / shipped).is_file() else None
+
+
 def check_template_file(name: str, rel: str, reads=None) -> dict[str, Any]:
     reads = _reads(reads)
     path = ROOT / rel
-    if not reads.exists(path):
+    if reads.exists(path):
+        text = reads.read_text(path, errors="replace")
+    elif shipped := shipped_template(name, rel, ROOT):
+        text = shipped.read_text(encoding="utf-8")
+    else:
         return {"name": name, "path": rel, "ok": False, "detail": "missing file"}
-    text = reads.read_text(path, errors="replace")
     if body_bytes(text) <= MIN_BODY_BYTES:
         return {"name": name, "path": rel, "ok": False, "detail": "empty body/placeholder"}
     # Templates vary in schema: page templates have page_id; the event template
@@ -461,8 +463,7 @@ def run_checks(root: Path | None = None, *, reads=None, config=None) -> dict[str
         checks.append(check_page_file(name, rel, reads))
     for name, rel in required_template_files(config, paths).items():
         checks.append(check_template_file(name, rel, reads))
-    for name, rel in REQUIRED_SUPPORT_FILES.items():
-        checks.append(check_support_file(name, rel, reads))
+    checks.append(check_support_file("config", "wiki.config.yaml", reads))
 
     checks.append(check_operation_dashboard(page_files["operation_page"], reads))
     checks.extend(check_ingestion_events(paths, reads))
@@ -517,11 +518,17 @@ def methodology_selection(root, binding, *, context_id, approved_revision, base,
     def rel(path):
         try: return safe_path(path.relative_to(root).as_posix(), allow_root=True)
         except (TypeError, ValueError) as exc: raise PolicyError('methodology path unavailable') from exc
-    required = {safe_path(item) for item in set(required_page_files(config).values()) |
-                set(required_template_files(config, paths).values())}
-    support = {safe_path(item) for item in REQUIRED_SUPPORT_FILES.values()}
     files, directories = snapshot['physical']['files'], snapshot['physical']['directories']
-    if not (required | support) <= files.keys():
+    # Check both the index and HEAD: a staged deletion is absent from the index
+    # as well as the worktree, but may still be a required input of the check.
+    absent = set(snapshot['missing_tracked']) | (set(snapshot['trees'][head]) - files.keys())
+    required = {safe_path(item) for item in required_page_files(config).values()}
+    for name, item in required_template_files(config, paths).items():
+        # A template that this wiki does not keep comes from the kit, so it is no input of the wiki.
+        item = safe_path(item)
+        if item in files or item in absent or not shipped_template(name, item, root):
+            required.add(item)
+    if not required <= files.keys():
         raise PolicyError('methodology required input unavailable')
     memory, events = rel(paths.memory_root), rel(paths.ingest_events_dir)
     manifests, requests, caches = rel(paths.source_manifests), rel(paths.extraction_events), rel(paths.llm_cache)
@@ -538,9 +545,6 @@ def methodology_selection(root, binding, *, context_id, approved_revision, base,
         return bool(config.llm.get('required_context_pass', True) and request_names
                 and parent in (caches, caches + '/local-folder')
                 and re.fullmatch(r'[0-9a-f]{64}\.json', Path(name).name))
-    # Check both the index and HEAD: a staged deletion is absent from the index
-    # as well as the worktree, but may still be a required input of the check.
-    absent = set(snapshot['missing_tracked']) | (set(snapshot['trees'][head]) - files.keys())
     if any(candidate(name) for name in absent):
         raise PolicyError('methodology tracked input unavailable')
     selected = set(required) | {name for name in files if candidate(name)}

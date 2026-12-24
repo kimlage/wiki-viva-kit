@@ -1,8 +1,9 @@
 # Opt-in modular page templates
 
 A page **type** defines the entity and required metadata through the existing
-consumer-owned `wiki.page-types.yaml` registry. A page **template** supplies
-an initial document. A content **section** is an addressable Markdown slice with
+`wiki.page-types.yaml` registry: the one of the wiki, used whole, or the one of the kit in
+a wiki [without it](template-authoring.md#where-a-type-and-its-template-are-read-from).
+A page **template** supplies an initial document. A content **section** is an addressable Markdown slice with
 an explicit stable ID; it is parsed by [content_sections.py](../../../wiki_core/content_sections.py).
 Existing template **blocks** can describe facets, UI, perspectives and capabilities;
 they are not automatically content slices. A wiki/context/process template can
@@ -147,10 +148,10 @@ Folder location defines instruction ancestry; editorial metadata and a hub's
 `moc_parent` do not define it. The kit's own development instructions are not
 automatically consumer policy. No pages are generated during synchronization.
 
-Each consumer owns its page-type registry. To adopt this type, review and add
-the following entry once to that existing registry; the template files are
-distributed by kit sync. This config describes a reusable template, not a list
-of context folders or an access grant:
+A wiki without a page-type registry already has this type, from the kit. To adopt it in
+a wiki that keeps its own registry, review and add the following entry once to that
+registry; the template files come from the kit, and a sync distributes them too. This
+config describes a reusable template, not a list of context folders or an access grant:
 
 ```yaml
 context_instructions:

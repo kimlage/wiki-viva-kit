@@ -5,13 +5,17 @@ There is only one creation writer: a contained, validated, no-clobber link.
 from __future__ import annotations
 
 import os
+import posixpath
+import re
 import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+from urllib.parse import unquote
 
-from wiki_core.config import load_config
-from wiki_core.frontmatter import parse_frontmatter, parse_frontmatter_flat_with_errors
+from wiki_core.config import WikiConfig, load_config
+from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, parse_frontmatter_flat_with_errors
 from wiki_core.page_types import load_page_type_registry, validate_shape
+from wiki_core.paths import local_path_regex
 from wiki_core.templates import default_output_path, instantiate_template, resolve_template
 
 
@@ -131,6 +135,54 @@ def _atomic_create(path: Path, text: str) -> None:
 
 
 
+# A block of code, from line to line as the audit skips it, or a link in the forms that the audit follows.
+# An image is not a link, but it may be what a link shows.
+_LINK_RE = re.compile(
+    r"^\s*(?:```|~~~)(?s:.*?)(?:^\s*(?:```|~~~)[^\n]*|\Z)"
+    r"|(?<!!)\[(?P<label>(?:!\[[^\[\]]*\]\([^()]*\)|[^\[\]])+)\]"
+    r"\((?P<open><?)(?P<path>(?:[^<>()#\n]|\([^()\n]*\))*?)"
+    r"(?P<rest>(?:#(?:[^<>()\s]|\([^()\s]*\))*)?>?(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?)\)", re.MULTILINE
+)
+
+
+def _links_of_the_page(root: Path, config: WikiConfig, sources: tuple[str | None, ...], output: str, text: str) -> str:
+    """The body with the links of its template, and of the overlay, written from the folder of the page.
+
+    One to a file that this wiki does not have is only its words. A path in them starts with `./`: as it was, the audit
+    would refuse the page on the day that the file exists. The header is not read: it has the title of the page.
+    """
+    folder = posixpath.dirname(output)
+    local_path = local_path_regex(config)
+    lost: list[str] = []
+
+    def target(start: str, path: str) -> str | None:
+        found = posixpath.normpath(posixpath.join(start, path))
+        if found.split("/")[0] == "..":
+            return None
+        # This page and its folders may not exist yet, and they will.
+        return found if PurePosixPath(output).is_relative_to(unquote(found)) or (root / unquote(found)).exists() else None
+
+    def rewrite(match: re.Match[str]) -> str:
+        path = match["path"]
+        if not path or re.match(r"[A-Za-z][\w+.-]*:|/", path) or target(folder, path):
+            return match.group()
+        found = next(filter(None, (target(posixpath.dirname(source), path) for source in sources if source)), None)
+        if found is None:
+            lost.append(match.group())
+            return "\0" + local_path.sub(r"./\g<0>", match["label"])
+        return f"[{match['label']}]({match['open']}{posixpath.relpath(found, folder or '.')}{match['rest']})"
+
+    def command(code: re.Match[str]) -> str:
+        return local_path.sub(lambda path: "./" + path[0] if any(path[0] in link for link in lost) else path[0], code[0])
+
+    header = FRONTMATTER_RE.match(text)
+    start = header.end() if header else 0
+    body = _LINK_RE.sub(rewrite, text[start:])
+    # The audit accepts a path in a command when the same line has the link to it, and here the line lost that link.
+    body = re.sub(r"[^\n]*\0[^\n]*", lambda line: re.sub(r"`[^`\n]+`", command, line[0]).replace("\0", ""), body)
+    return text[:start] + body
+
+
 def prepare_page(root: Path, page_type: str, title: str, context: str | None = None,
                  output: str | None = None, *, moc_parent: str | None = None) -> tuple[str, str]:
     if not isinstance(title, str) or not title.strip() or any(ord(c) < 32 for c in title):
@@ -185,6 +237,7 @@ def prepare_page(root: Path, page_type: str, title: str, context: str | None = N
     output, _ = _safe_output_path(root, str(config.paths["memory_root"]),
                                 output or default_output_path(registry, page_type, title),
                                 instructions=instructions)
+    text = _links_of_the_page(root, config, (resolved.template_path, resolved.overlay_path), output, text)
     errors = _render_errors(root, output, text, shape, page_type=page_type,
                            title=title, context=context, moc_parent=moc_parent)
     if errors:

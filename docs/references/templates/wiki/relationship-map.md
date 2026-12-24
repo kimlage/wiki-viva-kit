@@ -23,9 +23,7 @@ updated_at: YYYY-MM-DD
 stale_after_days: 30
 status_epistemologico: hipotese
 moc_parent: memories/index.md
-related_pages:
-  - docs/references/templates/wiki/person.md
-  - docs/references/templates/wiki/holon.md
+related_pages: []
 perception_policy:
   layer: perceptiva
   is_canonical_truth: false

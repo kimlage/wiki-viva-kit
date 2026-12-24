@@ -59,6 +59,7 @@ from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
+from wiki_core.kit_files import PAGE_TYPES
 from wiki_core.page_reads import NotUtf8Error, read_page_bytes, read_page_text
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
@@ -66,7 +67,7 @@ from wiki_core.page_types import (
     template_coverage_error,
     validate_shape,
 )
-from wiki_core.paths import WikiPaths
+from wiki_core.paths import WikiPaths, local_path_regex, top_level_roots
 from wiki_core.process_safety import ProcessSafetyError
 from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
@@ -286,28 +287,13 @@ LINK_AUDIT_FILES = {
 }
 
 
-def _top_level_roots(config: WikiConfig) -> list[str]:
-    """Sorted unique FIRST path segments of the configured layout roots, plus
-    the fixed repo dirs (scripts/, .github/) every kit repo carries."""
-    segments = {
-        str(config.paths[key]).split("/", 1)[0]
-        for key in ("memory_root", "references_root", "raw_root", "derived_root", "skills_root")
-    }
-    segments.update({"scripts", ".github"})
-    return sorted(segments)
-
-
 def _compile_local_path_regexes(
     config: WikiConfig,
 ) -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
-    roots = "|".join(re.escape(segment) for segment in _top_level_roots(config))
+    roots = "|".join(re.escape(segment) for segment in top_level_roots(config))
     prefix_re = re.compile(rf"^(?:AGENTS\.md|(?:{roots})(?:/|$))")
     inline_code_re = re.compile(rf"`((?:AGENTS\.md|{roots})(?:/|\b)[^`\n]*)`")
-    bare_re = re.compile(
-        r"(?<![A-Za-z0-9_./-])"
-        rf"(AGENTS\.md|(?:{roots})/[A-Za-z0-9_./*%-]+)"
-    )
-    return prefix_re, inline_code_re, bare_re
+    return prefix_re, inline_code_re, local_path_regex(config)
 
 
 def build_local_path_regexes(config: WikiConfig) -> None:
@@ -1272,8 +1258,8 @@ def audit_selected_path_boundaries(errors: list[str], config: WikiConfig, select
         locations.append(ROOT / 'data/drive_artifacts_manifest.json')
     if 'action_state_transitions' in names:
         locations.append(ROOT / ACTION_ADOPTION_RECEIPT_PATH)
-    if 'page_type_registry' in names and config.audit.get('page_type_registry_check', False):
-        locations.extend(ROOT / name for name in ('wiki.page-types.yaml', 'wiki.packs.lock.yaml'))
+    if 'page_type_registry' in names:
+        locations.extend(ROOT / name for name in (PAGE_TYPES, 'wiki.packs.lock.yaml'))
     if 'templates_registry' in names:
         locations.extend(ROOT / name for name in ('wiki.templates.yaml', 'wiki.templates.local.yaml'))
     if names & {'context_pass_gate', 'perspective_coverage'}:
@@ -1515,7 +1501,6 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
 
 def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
     today = dt.date.today()
-    registry_declared = (ROOT / "wiki.page-types.yaml").is_file()
     hubs, hub_errors = context_hub_pages(config)
     errors.extend(hub_errors)
     pages = set(str(page) for page in (config.audit.get("core_pages") or ())) | set(hubs)
@@ -1574,18 +1559,6 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
                                  else sorted(RELATION_KEYS - values.keys()))
             if missing_relations:
                 errors.append(f"{rel}: missing relation keys: {', '.join(missing_relations)}")
-            # The v1 page-type registry is authoritative whenever present.
-            # audit_page_type_registry() validates its exact allowed_dirs. The
-            # legacy vocabulary remains only as compatibility for pre-registry
-            # repositories; applying both contracts rejects valid downstream
-            # extensions such as meeting/calendar or project/initiatives.
-            if not registry_declared:
-                page_type = str(values.get("page_type", ""))
-                allowed = ONTOLOGY_DIRNAME_TYPES[directory.rsplit("/", 1)[-1]]
-                if page_type not in allowed:
-                    errors.append(
-                        f"{rel}: page_type `{page_type}` not allowed in {directory}"
-                    )
 
 
 # Extension relaxed to [A-Za-z0-9]{1,8}: the old [a-z]{2,4} missed .jsonl,
@@ -2754,15 +2727,10 @@ def audit_impact(errors: list[str], config: WikiConfig,
 
 
 def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
-    if not config.audit.get("page_type_registry_check", False):
-        return
     try:
         from wiki_core.experience_packs import load_lock
         from wiki_core._experience_pack_common import DEFAULT_LOCK, RECEIPT_ROOT
-        _guard_audit_path(ROOT / 'wiki.page-types.yaml')
-        if not (ROOT / 'wiki.page-types.yaml').exists():
-            errors.append('wiki.page-types.yaml: missing page type registry')
-            return
+        _guard_audit_path(ROOT / PAGE_TYPES)
         _guard_audit_path(ROOT / DEFAULT_LOCK)
         lock = load_lock(ROOT)
         # The delegated validator recursively reads selected active packs and
@@ -2786,18 +2754,19 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
         return
     except (yaml.YAMLError, ValueError, TypeError, AttributeError):
         # The file is read by itself only to say what is wrong with it.
-        problem = yaml_problem(_audit_read_text(ROOT / 'wiki.page-types.yaml'))
+        own = ROOT / PAGE_TYPES
+        problem = yaml_problem(_audit_read_text(own)) if own.exists() else None
         if problem is None:
             raise
-        errors.append(f"wiki.page-types.yaml:{problem.line}: invalid YAML: {problem.reason}")
+        errors.append(f"{PAGE_TYPES}:{problem.line}: invalid YAML: {problem.reason}")
         return
-    if registry is None:
-        errors.append("wiki.page-types.yaml: missing page type registry")
+    if registry is None:  # Only in a wiki that has the code of the kit inside it, and not the types.
+        if config.audit.get("page_type_registry_check", False):
+            errors.append(f"{PAGE_TYPES}: missing page type registry")
         return
     if registry.schema_version != PAGE_TYPES_SCHEMA_VERSION:
         errors.append(
-            f"{registry.path.relative_to(ROOT).as_posix()}: schema_version must be "
-            f"{PAGE_TYPES_SCHEMA_VERSION}"
+            f"{PAGE_TYPES}: schema_version must be {PAGE_TYPES_SCHEMA_VERSION}"
         )
     for page_type, shape in sorted(registry.page_types.items()):
         template = shape.get('template')
@@ -2805,7 +2774,9 @@ def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
             _guard_audit_path(ROOT / str(template))
         error = template_coverage_error(ROOT, page_type, shape)
         if error:
-            errors.append(f"{registry.path.relative_to(ROOT).as_posix()}: {error}")
+            errors.append(f"{PAGE_TYPES}: {error}")
+    if not config.audit.get("page_type_registry_check", False):
+        return  # What each type requires of a page is asked only where the wiki turned it on.
 
     prefix = memory_prefix(config)
     used_types: set[str] = set()

@@ -30,9 +30,17 @@ Enabling CI in the consumer is the consumer's own decision.
 The consumer creates and owns the rest, starting from the kit's examples where
 they help: `wiki.config.yaml`, `wiki.targets.yaml`, its root
 [AGENTS.md](../../../AGENTS.md) and `README.md`, a skills index, `requirements.txt`,
-`pytest.ini`, `.gitignore`, its memory pages (the hubs and the method pages under `<memory_root>/system/`) and the
-page templates it uses. Never copy a path that the B0 plan lists as kit-owned:
+`pytest.ini`, `.gitignore` and its memory pages (the hubs and the method pages under `<memory_root>/system/`).
+Never copy a path that the B0 plan lists as kit-owned:
 an unmanaged copy blocks the sync as a conflict.
+
+The page types and the page templates are read
+[from the kit that runs](../../../docs/references/guides/template-authoring.md#where-a-type-and-its-template-are-read-from)
+when the wiki does not have them, so a wiki that runs a kit in another folder
+keeps only the template that it wants different. After this sync the kit that runs is
+the copy inside the wiki, and the sync brings only some of the templates: this wiki
+still keeps `wiki.page-types.yaml`, `wiki.templates.yaml` and the template of each
+type that it creates.
 
 ```sh
 pip install -r requirements.txt   # PyYAML is the only runtime dependency
@@ -169,6 +177,6 @@ python3 -m pytest tests/ -q      # the consumer's own suite (step 1)
 
 If [wiki_check.py](../../../scripts/wiki_check.py) says that a core page is missing, you
 renamed/omitted one of `audit.core_pages` — create it or update the config. With
-`methodology` in `check.run`, a required page/template that is missing or empty is a
-problem too. Green here means the repo is ready to operate — go to
-[operating.md](operating.md).
+`methodology` in `check.run`, a required page that is missing or empty is a problem too,
+and so is a required template that neither the wiki nor the kit has. Green here means the
+repo is ready to operate — go to [operating.md](operating.md).

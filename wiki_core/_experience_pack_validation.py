@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 from wiki_core.detectors import scan_text
+from wiki_core.kit_files import TEMPLATE_VIEWS, home_of
 from wiki_core._experience_pack_temporal import normalize_temporal_document
 from wiki_core.experience_pack_fixtures import validate_fixture_compiler_contract
 from wiki_core._experience_pack_common import (
@@ -159,10 +160,10 @@ def _validate_slots(manifest: dict[str, Any]) -> None:
 
 
 def _core_block_packages(root: Path) -> set[str]:
-    registry = root / "wiki.templates.yaml"
+    registry = home_of(root, TEMPLATE_VIEWS) / TEMPLATE_VIEWS
     if not registry.is_file() or registry.is_symlink():
         raise PackError("core_template_registry_missing")
-    data = _load_yaml(registry, label="wiki.templates.yaml")
+    data = _load_yaml(registry, label=TEMPLATE_VIEWS)
     packages = data.get("packages")
     if not isinstance(packages, dict):
         raise PackError("core_block_packages_missing")

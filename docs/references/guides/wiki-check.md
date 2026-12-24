@@ -78,7 +78,7 @@ end of the answer names the ones that leave something off:
 | Key | What it leaves off |
 | --- | --- |
 | `audit.forbid_access_secrets: false` | All of `secrets` |
-| `audit.page_type_registry_check` | In `fields`, what each type of page requires |
+| `audit.page_type_registry_check` | In `fields`, what each type of page requires. A type without its template is a problem with the key off too. |
 | `audit.perspective_coverage_check` | In `sources` and `events`, the perspectives that a reading has to cover |
 | `audit.impact_closure_check` | In `events`, if the pages that an event has to change were changed |
 | `llm.required_context_pass: false` | In `events`, a source with a part that nobody read |
@@ -96,7 +96,7 @@ end of the answer names the ones that leave something off:
 | --- | --- | --- |
 | `wiki` | `secrets` | A password or an access key in a text file. Runs whatever the list says. |
 | `wiki` | `personal_data` | Personal data in a page that others can see, and a page opened to others without what that requires. Runs whatever the list says. |
-| `wiki` | `fields` | A header that cannot be read, a missing field, a wrong type or date |
+| `wiki` | `fields` | A header that cannot be read, a missing field, a wrong type or date, and a type of page with no template in the wiki or in the kit |
 | `wiki` | `links` | A link that leads nowhere, or a path that nobody can click |
 | `wiki` | `references` | A field that names a page that does not exist or is of the wrong kind, and two pages with one identity |
 | `wiki` | `orphans` | A page that no other page leads to |
@@ -112,7 +112,7 @@ end of the answer names the ones that leave something off:
 | `wiki` | `input_stage`, `operation_page`, `operational_pass`, `source_registry` | A generated page that is not the current one |
 | `kit` | `commands` | A command that the command reference does not list |
 | `kit` | `prompts` | An instruction for the model that changed without its checksum |
-| `kit` | `methodology` | A page or a template that the method requires |
+| `kit` | `methodology` | A page that the method requires, or a template that neither the wiki nor the kit has |
 | none | `impact` | Who uses what changed and was not reviewed. Only runs when its name is in the list. |
 
 `secrets` reads the files that end in `.md`, `.py`, `.yaml`, `.yml`, `.json`, `.txt`,

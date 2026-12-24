@@ -14,6 +14,12 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-23] Read the types and the templates of the kit
+
+The [gates and auditing](wiki/gates-and-audit.md) page says that the check of the
+methodology reads in the kit a template that the wiki does not have, and that it no
+longer asks for the files of the program. This change does not renew source dates.
+
 ## [2026-12-23] Ask for one check in the pages of the system
 
 The [command reference](wiki/command-reference.md), the

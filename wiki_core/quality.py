@@ -95,8 +95,9 @@ def useful_lines(body: str) -> list[str]:
 
 
 def normalize_repeated_block(text: str) -> str:
-    text = MARKDOWN_LINK_RE.sub(lambda m: m.group(0).split("](", 1)[0] + "]", text)
+    text = MARKDOWN_LINK_RE.sub(lambda m: m.group(0)[1:].split("](", 1)[0], text)
     text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"(?<![\w./-])\./", "", text)  # A new page writes it before a path that lost its link.
     text = re.sub(r"\s+", " ", text.strip().lower())
     return text
 
