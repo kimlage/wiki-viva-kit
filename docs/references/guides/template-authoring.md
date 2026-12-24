@@ -44,7 +44,9 @@ No other file comes from the kit: a page or a guide that is missing is still mis
   `template_none_reason`.
 - **A link in a template is written from the folder of the template.** The new page gets it
   written from its own folder. When the wiki does not have the file, the page keeps only
-  the words of the link.
+  the words of the link, and a path in them starts with `./`, because the check asks for a
+  link in the place of any other path as soon as the file exists. An image and what is in
+  a block of code stay as they are, so write the path of an image from the folder of the page.
 
 A wiki with a [copy of the code](../../../.skills/wiki-viva/reference/setup.md) runs that
 copy, so it has no other kit to read from and needs these files beside it.

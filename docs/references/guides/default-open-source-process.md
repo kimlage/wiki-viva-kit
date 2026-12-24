@@ -259,8 +259,8 @@ pages include:
 | `related_pages` | Explicit graph neighbors. |
 
 Typed pages should be created from templates with
-[wiki_new.py](../../../scripts/wiki_new.py), not from blank files. A new page has no
-link to a file that the wiki does not have: it keeps only the words of that link.
+[wiki_new.py](../../../scripts/wiki_new.py), not from blank files. A link of
+the template to a file that the wiki does not have is only its words in the new page.
 
 ### Source
 

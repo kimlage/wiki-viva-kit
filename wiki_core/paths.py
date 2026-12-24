@@ -1,9 +1,30 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from .config import WikiConfig
+
+
+def top_level_roots(config: WikiConfig) -> list[str]:
+    """Sorted unique FIRST path segments of the configured layout roots, plus
+    the fixed repo dirs (scripts/, .github/) every kit repo carries."""
+    segments = {
+        str(config.paths[key]).split("/", 1)[0]
+        for key in ("memory_root", "references_root", "raw_root", "derived_root", "skills_root")
+    }
+    segments.update({"scripts", ".github"})
+    return sorted(segments)
+
+
+def local_path_regex(config: WikiConfig) -> re.Pattern[str]:
+    """A path of the wiki written as text. The audit asks for a link in its place as soon as the file exists."""
+    roots = "|".join(re.escape(segment) for segment in top_level_roots(config))
+    return re.compile(
+        r"(?<![A-Za-z0-9_./-])"
+        rf"(AGENTS\.md|(?:{roots})/[A-Za-z0-9_./*%-]+)"
+    )
 
 
 @dataclass(frozen=True)

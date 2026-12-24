@@ -67,7 +67,7 @@ from wiki_core.page_types import (
     template_coverage_error,
     validate_shape,
 )
-from wiki_core.paths import WikiPaths
+from wiki_core.paths import WikiPaths, local_path_regex, top_level_roots
 from wiki_core.process_safety import ProcessSafetyError
 from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
@@ -287,28 +287,13 @@ LINK_AUDIT_FILES = {
 }
 
 
-def _top_level_roots(config: WikiConfig) -> list[str]:
-    """Sorted unique FIRST path segments of the configured layout roots, plus
-    the fixed repo dirs (scripts/, .github/) every kit repo carries."""
-    segments = {
-        str(config.paths[key]).split("/", 1)[0]
-        for key in ("memory_root", "references_root", "raw_root", "derived_root", "skills_root")
-    }
-    segments.update({"scripts", ".github"})
-    return sorted(segments)
-
-
 def _compile_local_path_regexes(
     config: WikiConfig,
 ) -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str]]:
-    roots = "|".join(re.escape(segment) for segment in _top_level_roots(config))
+    roots = "|".join(re.escape(segment) for segment in top_level_roots(config))
     prefix_re = re.compile(rf"^(?:AGENTS\.md|(?:{roots})(?:/|$))")
     inline_code_re = re.compile(rf"`((?:AGENTS\.md|{roots})(?:/|\b)[^`\n]*)`")
-    bare_re = re.compile(
-        r"(?<![A-Za-z0-9_./-])"
-        rf"(AGENTS\.md|(?:{roots})/[A-Za-z0-9_./*%-]+)"
-    )
-    return prefix_re, inline_code_re, bare_re
+    return prefix_re, inline_code_re, local_path_regex(config)
 
 
 def build_local_path_regexes(config: WikiConfig) -> None:

@@ -95,10 +95,13 @@
   used whole, and no other path comes from the kit. The folder that the kit calls
   `memories` takes the name that the wiki gives to it. See
   [where a type and its template are read from](docs/references/guides/template-authoring.md#where-a-type-and-its-template-are-read-from).
-- Create a page without a broken link. `wiki_new.py` writes each link of the template
-  from the folder of the page, and keeps only its words when the wiki does not have the
-  file. The check of repeated text and the quality report now compare a link by its
-  words, so that these sentences are still recognized as text of the template.
+- Create a page without the broken links that it took from its template. `wiki_new.py`
+  writes each link from the folder of the page, and keeps only its words when the wiki does
+  not have the file. A path in those words starts with `./`, so that the check does not
+  refuse the page on the day that the file exists. An image and a block of code stay as the
+  template has them. The check of repeated text and the quality report now compare a link
+  by its words, and a path without `./`, so that these sentences are still recognized as
+  text of the template.
 - Refuse in the audit a type of page without a template, or with one that does not exist,
   also with `audit.page_type_registry_check` off. The key still decides whether the
   fields and the folder that each type requires are checked.

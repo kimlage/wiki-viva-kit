@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -21,9 +22,10 @@ from wiki_core import kit_files, page_creation
 from wiki_core._experience_pack_validation import _core_block_packages
 from wiki_core.config import load_config
 from wiki_core.frontmatter import parse_frontmatter
-from wiki_core.kit_files import KIT_ROOT, PAGE_TYPES, TEMPLATE_VIEWS, home_of
+from wiki_core.kit_files import KIT_ROOT, PAGE_TYPES, TEMPLATE_VIEWS, home_of, with_memory_root
 from wiki_core.page_creation import create_page, prepare_page
 from wiki_core.page_types import load_page_type_registry
+from wiki_core.paths import local_path_regex
 from wiki_core.template_sections import validate_section_page
 from wiki_core.templates import resolve_template
 from wiki_core.templates_registry import load_template_registry
@@ -73,9 +75,9 @@ def run(root: Path, script: str, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(root)})
 
 
-def type_errors(root: Path, monkeypatch) -> list[str]:
+def audit_errors(root: Path, monkeypatch, check: str) -> list[str]:
     monkeypatch.setattr(audit, "ROOT", root)
-    monkeypatch.setattr(sys, "argv", ["wiki_audit.py", "--check", "--only", "page_type_registry"])
+    monkeypatch.setattr(sys, "argv", ["wiki_audit.py", "--check", "--only", check])
     with contextlib.redirect_stdout(io.StringIO()) as said:
         code = audit.main()
     errors = [line.removeprefix("ERROR: ") for line in said.getvalue().splitlines() if line.startswith("ERROR: ")]
@@ -83,11 +85,33 @@ def type_errors(root: Path, monkeypatch) -> list[str]:
     return errors
 
 
+def type_errors(root: Path, monkeypatch) -> list[str]:
+    return audit_errors(root, monkeypatch, "page_type_registry")
+
+
+def link_errors(root: Path, monkeypatch) -> list[str]:
+    return audit_errors(root, monkeypatch, "clickable_local_links")
+
+
+def write_what_the_templates_name(root: Path, memory_root: str) -> None:
+    """The files and folders that the templates of the kit name, in a link or as text, and that the wiki lacks."""
+    folder = (KIT_ROOT / TEMPLATE).parent
+    for template in folder.glob("*.md"):
+        text = with_memory_root(template.read_text(encoding="utf-8"), memory_root)
+        links = [posixpath.normpath(posixpath.join(posixpath.dirname(TEMPLATE), href.split("#")[0]))
+                 for href in audit.MARKDOWN_LINK_RE.findall(text) if not audit.is_external_link(href)]
+        for name in [*links, *local_path_regex(load_config(root)).findall(text)]:
+            if not Path(name).suffix:
+                (root / name).mkdir(parents=True, exist_ok=True)
+            elif not (root / name).exists():
+                write(root, name, "# Synthetic\n")
+
+
 # --- The files of the kit -----------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("memory_root", ["memories", "notes", "docs/memory"])
-def test_a_wiki_without_any_template_creates_a_page_of_each_type(tmp_path, memory_root):
+def test_a_wiki_without_any_template_creates_a_page_of_each_type(tmp_path, monkeypatch, memory_root):
     root = new_wiki(tmp_path, memory_root)
     assert WITH_TEMPLATE and len(WITH_TEMPLATE) < len(SHAPES)
     created = {name: create(root, name) for name in WITH_TEMPLATE}
@@ -101,6 +125,11 @@ def test_a_wiki_without_any_template_creates_a_page_of_each_type(tmp_path, memor
     # What is left is to fill the pages in, and to have the pages that every wiki has.
     codes = {row["code"] for row in answer["errors"]}
     assert codes and not codes & {"link_broken", "path_not_link", "type_folder", "type_unknown", "types_file"}
+
+    # The day that the wiki has the files whose links the pages lost, nobody has to correct the pages.
+    write_what_the_templates_name(root, memory_root)
+    assert (root / "AGENTS.md").is_file() and (root / memory_root / "people/index.md").is_file()
+    assert link_errors(root, monkeypatch) == []
 
 
 def test_the_parent_in_a_template_of_the_kit_has_the_folder_of_this_wiki(tmp_path):
@@ -262,6 +291,18 @@ LINKED = "docs/shapes/bed.md"
     ("See [the plan](plan.md#may), [`the shed`](<../the shed.md> \"Old\") and [out](../../../../out.md).",
      "See the plan, `the shed` and out."),
     ("[![bed](bed.png)](plan.md)", "![bed](bed.png)"),
+    # A path is not left as it was: the audit asks for a link in its place as soon as the file exists.
+    ("See [memories/people/index.md](../../memories/people/index.md).", "See ./memories/people/index.md."),
+    ("[`AGENTS.md`](../../AGENTS.md) and [both/and](plan.md)", "`./AGENTS.md` and both/and"),
+    ("Run `python3 scripts/water.py` ([script](../../scripts/water.py)).", "Run `python3 ./scripts/water.py` (script)."),
+    ("Run `python3 scripts/water.py`, not [this](plan.md).", "Run `python3 scripts/water.py`, not this."),
+    # The page that is being created is in the wiki too, and so is its folder.
+    ("[this page](../../memories/beds/north.md#may) and [this one](../../memories/beds/)",) * 2,
+    # The audit does not read a block of code, and it does read a comment and a code in a line.
+    ("```md\n[the plan](plan.md) [the guide](guide.md)\n```\n[the plan](plan.md)",
+     "```md\n[the plan](plan.md) [the guide](guide.md)\n```\nthe plan"),
+    ("[the plan](plan.md)\n\n  ~~~\n[the guide](guide.md)", "the plan\n\n  ~~~\n[the guide](guide.md)"),
+    ("<!-- [the plan](plan.md) --> `[the guide](guide.md)`", "<!-- the plan --> `[the guide](../../docs/shapes/guide.md)`"),
     # It is not a link to a file of the wiki.
     ("![bed](bed.png)", "![bed](bed.png)"),
     ("[site](https://example.invalid/plan.md) [mail](mailto:ana@example.invalid)",) * 2,
@@ -276,6 +317,32 @@ def test_a_link_of_the_template_is_written_from_the_page(wiki, before, after):
     output, text = prepare_page(wiki, "bed", "North")
     assert output == "memories/beds/north.md"
     assert text.endswith("---\n\n# North\n\n" + after + "\n")
+
+
+def test_a_path_that_lost_its_link_is_accepted_also_when_the_file_exists(wiki, monkeypatch):
+    own_types(wiki, bed={"template": LINKED, "allowed_dirs": ["memories/beds"]})
+    write(wiki, LINKED, """---
+page_id: {{page_id}}
+---
+
+# {{title}}
+
+- [memories/people/index.md](../../memories/people/index.md), [`scripts/water.py`](../../scripts/water.py) and
+  [see AGENTS.md first](../../AGENTS.md).
+- Run `python3 scripts/water.py --bed data/raw/beds.csv` ([script](../../scripts/water.py), [beds](../../data/raw/beds.csv)).
+""")
+    create(wiki, "bed", "North")
+    assert link_errors(wiki, monkeypatch) == []
+    for name in ("memories/people/index.md", "scripts/water.py", "AGENTS.md", "data/raw/beds.csv"):
+        write(wiki, name, "# Synthetic\n")
+    assert link_errors(wiki, monkeypatch) == []
+
+
+def test_a_page_that_its_own_template_names_has_the_link_to_itself(wiki, monkeypatch):
+    output, text = prepare_page(wiki, "context_hub", "Garden", output="memories/index.md")
+    create_page(wiki, output, text)
+    assert "- Parent MOC: [memories/index.md](index.md)\n" in text
+    assert link_errors(wiki, monkeypatch) == []
 
 
 def test_a_link_of_the_overlay_is_found_from_its_folder(tmp_path):
@@ -295,7 +362,7 @@ def test_the_title_stays_as_the_person_wrote_it(wiki):
 
 def test_a_page_is_not_created_with_a_link_that_the_check_refuses(wiki, monkeypatch):
     """The same page, without the step that writes its links, is the proof that the first test looks at them."""
-    monkeypatch.setattr(page_creation, "_links_of_the_page", lambda _root, _sources, _output, text: text)
+    monkeypatch.setattr(page_creation, "_links_of_the_page", lambda *values: values[-1])
     create(wiki, "decision")
     create(wiki, "journal_entry")
     lines = run(wiki, "wiki_audit.py", "--check", "--only", "clickable_local_links").stdout.splitlines()
