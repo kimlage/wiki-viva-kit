@@ -5,12 +5,15 @@ There is only one creation writer: a contained, validated, no-clobber link.
 from __future__ import annotations
 
 import os
+import posixpath
+import re
 import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+from urllib.parse import unquote
 
 from wiki_core.config import load_config
-from wiki_core.frontmatter import parse_frontmatter, parse_frontmatter_flat_with_errors
+from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, parse_frontmatter_flat_with_errors
 from wiki_core.page_types import load_page_type_registry, validate_shape
 from wiki_core.templates import default_output_path, instantiate_template, resolve_template
 
@@ -131,6 +134,39 @@ def _atomic_create(path: Path, text: str) -> None:
 
 
 
+# The forms of a link that the audit follows. An image is not one, but it may be what a link shows.
+_LINK_RE = re.compile(
+    r"(?<!!)\[(?P<label>(?:!\[[^\[\]]*\]\([^()]*\)|[^\[\]])+)\]"
+    r"\((?P<open><?)(?P<path>(?:[^<>()#\n]|\([^()\n]*\))*?)"
+    r"(?P<rest>(?:#(?:[^<>()\s]|\([^()\s]*\))*)?>?(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?)\)"
+)
+
+
+def _links_of_the_page(root: Path, sources: tuple[str | None, ...], output: str, text: str) -> str:
+    """The body with the links of its template, and of the overlay, written from the folder of the page.
+
+    One to a file that this wiki does not have is only its words. The header is not read: it has the title of the page.
+    """
+    folder = posixpath.dirname(output)
+
+    def target(start: str, path: str) -> str | None:
+        found = posixpath.normpath(posixpath.join(start, path))
+        return found if found.split("/")[0] != ".." and (root / unquote(found)).exists() else None
+
+    def rewrite(match: re.Match[str]) -> str:
+        path = match["path"]
+        if not path or re.match(r"[A-Za-z][\w+.-]*:|/", path) or target(folder, path):
+            return match.group()
+        found = next(filter(None, (target(posixpath.dirname(source), path) for source in sources if source)), None)
+        if found is None:
+            return match["label"]
+        return f"[{match['label']}]({match['open']}{posixpath.relpath(found, folder or '.')}{match['rest']})"
+
+    header = FRONTMATTER_RE.match(text)
+    start = header.end() if header else 0
+    return text[:start] + _LINK_RE.sub(rewrite, text[start:])
+
+
 def prepare_page(root: Path, page_type: str, title: str, context: str | None = None,
                  output: str | None = None, *, moc_parent: str | None = None) -> tuple[str, str]:
     if not isinstance(title, str) or not title.strip() or any(ord(c) < 32 for c in title):
@@ -185,6 +221,7 @@ def prepare_page(root: Path, page_type: str, title: str, context: str | None = N
     output, _ = _safe_output_path(root, str(config.paths["memory_root"]),
                                 output or default_output_path(registry, page_type, title),
                                 instructions=instructions)
+    text = _links_of_the_page(root, (resolved.template_path, resolved.overlay_path), output, text)
     errors = _render_errors(root, output, text, shape, page_type=page_type,
                            title=title, context=context, moc_parent=moc_parent)
     if errors:

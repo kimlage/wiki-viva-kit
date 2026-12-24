@@ -17,6 +17,7 @@ import scripts.wiki_audit as audit
 from wiki_core.config import load_config
 from wiki_core.markdown_link_roles import declare_link_role
 from wiki_core.page_creation import create_page, prepare_page
+from wiki_core.page_types import load_page_type_registry
 from wiki_core.quality import build_quality_report
 
 KIT = Path(__file__).resolve().parents[1]
@@ -243,6 +244,24 @@ def test_the_text_of_the_registered_template_is_not_a_copy(wiki, kind, place):
     wiki.write(copies("a", "b", body=given))
     assert wiki.errors() == []
     wiki.write(copies("c", body=given))
+    assert [error.split(" (also")[0] for error in wiki.errors()] == ["memories/a/page.md:12: this paragraph is now in 3 pages"]
+
+
+def test_new_pages_of_a_template_whose_link_lost_its_target_are_not_a_copy(wiki):
+    """The page keeps only the words of a link to a file that the wiki does not have, and the template has the link."""
+    wiki.approve({})
+    registry = load_page_type_registry(wiki.path)
+    for kind, shape in registry.page_types.items():
+        if shape["template"] != "none" and kind != "context_instructions":
+            for name in ("Garden", "Library", "Workshop"):
+                create_page(wiki.path, *prepare_page(wiki.path, kind, f"{name} {kind}", name.lower()))
+    assert wiki.errors() == []
+
+
+def test_a_link_and_its_words_are_the_same_copy(wiki):
+    wiki.approve({})
+    linked = COPIED.replace("watering plan", "[watering plan](https://example.invalid/plan)")
+    wiki.write({**copies("a", "b"), **copies("c", body=linked)})
     assert [error.split(" (also")[0] for error in wiki.errors()] == ["memories/a/page.md:12: this paragraph is now in 3 pages"]
 
 
