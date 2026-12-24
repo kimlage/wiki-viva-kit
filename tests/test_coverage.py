@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
+
+from wiki_core import kit_files
 
 ROOT = Path(__file__).resolve().parents[1]
 COVERAGE_PATH = ROOT / "scripts" / "wiki_check_methodology_coverage.py"
@@ -356,15 +359,29 @@ def test_required_template_comes_only_from_the_templates_of_the_kit(tmp_path: Pa
     config.write_text(config.read_text() + "coverage:\n  required_templates: [gate.md, ../../guides/today.md, own.md]\n")
     (tmp_path / "docs/references/templates/wiki/gate.md").unlink()
     (tmp_path / "docs/references/templates/wiki/gate.md").symlink_to(tmp_path / "nowhere")
-    assert (cov.KIT_ROOT / "docs/references/guides/today.md").is_file()
+    assert (kit_files.KIT_ROOT / "docs/references/guides/today.md").is_file()
     assert {e["name"]: e["detail"] for e in cov.run_checks(tmp_path)["errors"]} == {
         f"template:{name}": "missing file" for name in ("gate.md", "../../guides/today.md", "own.md")}
+
+
+@pytest.mark.parametrize("layout", [EN_LAYOUT, PT_LAYOUT], ids=["en", "pt"])
+def test_broken_link_in_the_place_of_the_templates_is_not_replaced_by_the_kit(tmp_path: Path, layout: dict) -> None:
+    def templates_found() -> set[str]:
+        return {check["name"] for check in cov.run_checks(tmp_path)["checks"]
+                if check["name"].startswith("template:") and check["ok"]}
+
+    _scaffold_valid_repo(tmp_path, layout=layout)
+    [gate] = tmp_path.glob("docs/*/templates/wiki/gate.md")
+    shutil.rmtree(gate.parents[1])
+    assert "template:gate.md" in templates_found()
+    gate.parents[1].symlink_to(tmp_path / "nowhere")
+    assert templates_found() == set()
 
 
 def test_wiki_with_the_code_inside_it_has_no_other_kit(tmp_path: Path, monkeypatch) -> None:
     # The sync brings one of these templates to the folder of the kit, and this wiki keeps its own in another one.
     _scaffold_valid_repo(tmp_path, layout=PT_LAYOUT)
-    monkeypatch.setattr(cov, "KIT_ROOT", tmp_path)
+    monkeypatch.setattr(kit_files, "KIT_ROOT", tmp_path)
     [own] = tmp_path.glob("docs/referencias/templates/wiki/gate.md")
     _write(tmp_path / "docs/references/templates/wiki/gate.md", own.read_text())
     assert cov.run_checks(tmp_path)["errors"] == []
@@ -378,7 +395,7 @@ def test_missing_template_fails_loud(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "docs/references/templates/wiki/gate.md").unlink()
     assert "template:gate.md" not in {e["name"] for e in cov.run_checks(tmp_path)["errors"]}
     # One that neither of them has is reported (never a silent no-op).
-    monkeypatch.setattr(cov, "KIT_ROOT", tmp_path / "kit")
+    monkeypatch.setattr(kit_files, "KIT_ROOT", tmp_path / "kit")
     result = cov.run_checks(tmp_path)
     failing = {e["name"]: (e.get("detail") or "") for e in result["errors"]}
     assert "template:gate.md" in failing

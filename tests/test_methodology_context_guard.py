@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from tests.test_coverage import _scaffold_valid_repo, cov
+from wiki_core import kit_files
 from wiki_core.context_policy import PolicyError
 from wiki_core.coordination_context import CoordinationBinding
 
@@ -137,16 +138,24 @@ def test_templates_that_only_the_kit_has_are_not_inputs_of_the_wiki(make_repo, m
     assert {f'template:{name}' for name in cov.load_config(root).coverage['required_templates']} <= checked
 
 
-@pytest.mark.parametrize('case', ['nobody has it', 'the kit is the wiki', 'committed and deleted', 'staged deletion'])
+@pytest.mark.parametrize('case', ['nobody has it', 'the kit is the wiki', 'committed and deleted', 'staged deletion',
+                                  'staged and deleted'])
 def test_a_required_template_without_a_place_to_read_it_refuses_before_target_bodies(make_repo, monkeypatch, case):
     root, binding, args = make_repo()
-    if 'delet' in case:
+    if case == 'staged and deleted':  # In the index and never in a commit.
+        text = (root / TEMPLATES / 'gate.md').read_text()
+        without_templates(root, args)
+        (root / TEMPLATES).mkdir(parents=True)
+        (root / TEMPLATES / 'gate.md').write_text(text)
+        git(root, 'add', TEMPLATES)
+        (root / TEMPLATES / 'gate.md').unlink()
+    elif 'delet' in case:
         (root / TEMPLATES / 'gate.md').unlink()
         if case == 'staged deletion':
             git(root, 'add', '-u')
     else:
         without_templates(root, args)
-        monkeypatch.setattr(cov, 'KIT_ROOT', root if case == 'the kit is the wiki' else root / 'nowhere')
+        monkeypatch.setattr(kit_files, 'KIT_ROOT', root if case == 'the kit is the wiki' else root / 'nowhere')
     no_target_reads(monkeypatch)
     with pytest.raises(PolicyError, match='required input'):
         planned(root, binding, args)

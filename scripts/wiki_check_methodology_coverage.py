@@ -38,7 +38,7 @@ from wiki_core.traversal import wiki_markdown_files
 from wiki_core.llm.context_pass import read_matching_result
 from wiki_core.config import WikiConfig, config_from_mapping, load_config
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
-from wiki_core.kit_files import KIT_ROOT, TEMPLATES, ships
+from wiki_core.kit_files import TEMPLATES, home_of
 from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
@@ -186,14 +186,14 @@ def check_page_file(name: str, rel: str, reads=None) -> dict[str, Any]:
     return {"name": name, "path": rel, "ok": True}
 
 
-def shipped_template(name: str, root: Path) -> Path | None:
-    """The template that the kit has with the name of a required one, for a wiki that does not keep it.
+def shipped_template(name: str, rel: str, root: Path) -> Path | None:
+    """The template that the kit has with the name of a required one, for a wiki that does not keep it in ``rel``.
 
     A wiki with the code of the kit inside it has no other kit to read from.
     """
-    rel = f"{TEMPLATES}wiki/{name.removeprefix('template:')}"
-    shipped = KIT_ROOT / rel
-    return shipped if ships(rel) and shipped.is_file() and KIT_ROOT != Path(root).resolve() else None
+    shipped = f"{TEMPLATES}wiki/{name.removeprefix('template:')}"
+    home = home_of(root, shipped, rel)
+    return home / shipped if home.resolve() != Path(root).resolve() and (home / shipped).is_file() else None
 
 
 def check_template_file(name: str, rel: str, reads=None) -> dict[str, Any]:
@@ -201,7 +201,7 @@ def check_template_file(name: str, rel: str, reads=None) -> dict[str, Any]:
     path = ROOT / rel
     if reads.exists(path):
         text = reads.read_text(path, errors="replace")
-    elif not path.is_symlink() and (shipped := shipped_template(name, ROOT)):
+    elif shipped := shipped_template(name, rel, ROOT):
         text = shipped.read_text(encoding="utf-8")
     else:
         return {"name": name, "path": rel, "ok": False, "detail": "missing file"}
@@ -519,11 +519,14 @@ def methodology_selection(root, binding, *, context_id, approved_revision, base,
         try: return safe_path(path.relative_to(root).as_posix(), allow_root=True)
         except (TypeError, ValueError) as exc: raise PolicyError('methodology path unavailable') from exc
     files, directories = snapshot['physical']['files'], snapshot['physical']['directories']
+    # Check both the index and HEAD: a staged deletion is absent from the index
+    # as well as the worktree, but may still be a required input of the check.
+    absent = set(snapshot['missing_tracked']) | (set(snapshot['trees'][head]) - files.keys())
     required = {safe_path(item) for item in required_page_files(config).values()}
     for name, item in required_template_files(config, paths).items():
         # A template that this wiki does not keep comes from the kit, so it is no input of the wiki.
         item = safe_path(item)
-        if item in files or item in snapshot['trees'][head] or not shipped_template(name, root):
+        if item in files or item in absent or not shipped_template(name, item, root):
             required.add(item)
     if not required <= files.keys():
         raise PolicyError('methodology required input unavailable')
@@ -542,9 +545,6 @@ def methodology_selection(root, binding, *, context_id, approved_revision, base,
         return bool(config.llm.get('required_context_pass', True) and request_names
                 and parent in (caches, caches + '/local-folder')
                 and re.fullmatch(r'[0-9a-f]{64}\.json', Path(name).name))
-    # Check both the index and HEAD: a staged deletion is absent from the index
-    # as well as the worktree, but may still be a required input of the check.
-    absent = set(snapshot['missing_tracked']) | (set(snapshot['trees'][head]) - files.keys())
     if any(candidate(name) for name in absent):
         raise PolicyError('methodology tracked input unavailable')
     selected = set(required) | {name for name in files if candidate(name)}

@@ -20,10 +20,20 @@ def ships(name: str) -> bool:
     return name in (PAGE_TYPES, TEMPLATE_VIEWS) or name.startswith(TEMPLATES) and ".." not in PurePath(name).parts
 
 
-def home_of(root: Path, name: str) -> Path:
-    """Where to read ``name`` from: the wiki, or the kit when it ships that file and the wiki does not have it."""
-    own = root / name
-    if not ships(name) or own.exists():
+def home_of(root: Path, name: str, own_name: str | None = None) -> Path:
+    """Where to read ``name`` from: the wiki, or the kit when it ships that file and the wiki does not have it.
+
+    ``own_name`` is the path of that file in a wiki that keeps its templates in another folder.
+    """
+    if not ships(name):
+        return root
+    own = root / (own_name or name)
+    try:
+        own.stat()
+        return root
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):  # Something of the wiki is there, and it cannot be read.
         return root
     # A link that leads nowhere is still what the wiki has in that place, also when it is the link of a folder.
     broken = any(place.is_symlink() and not place.exists() for place in (own, *own.parents))

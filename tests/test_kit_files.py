@@ -216,6 +216,23 @@ def test_a_broken_link_of_the_wiki_is_not_replaced_by_the_kit(wiki, link, name):
     assert home_of(wiki, name) == wiki
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="the superuser opens any folder")
+def test_templates_of_the_wiki_that_cannot_be_read_are_not_replaced_by_the_kit(wiki):
+    """`Path.exists` raises for a folder without permission until Python 3.13, and says that it is missing since 3.14."""
+    name = TEMPLATE.format("gate")
+    write(wiki, name, "from the wiki\n")
+    (wiki / "docs/references/templates").chmod(0)
+    try:
+        assert home_of(wiki, name) == wiki
+    finally:
+        (wiki / "docs/references/templates").chmod(0o755)
+
+
+def test_a_file_in_the_place_of_the_folder_of_the_templates_is_not_replaced_by_the_kit(wiki):
+    write(wiki, "docs/references/templates", "not a folder\n")
+    assert home_of(wiki, TEMPLATE.format("gate")) == wiki
+
+
 def test_broken_page_types_stop_the_creation_and_the_audit(tmp_path, monkeypatch):
     wiki = new_wiki(tmp_path, check_types=False)
     (wiki / PAGE_TYPES).symlink_to(wiki / "nowhere")
