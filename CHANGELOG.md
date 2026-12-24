@@ -100,10 +100,11 @@
 - Create a page without the broken links that it took from its template. `wiki_new.py`
   writes each link from the folder of the page, and keeps only its words when the wiki does
   not have the file. A path in those words starts with `./`, so that the check does not
-  refuse the page on the day that the file exists. An image and a block of code stay as the
-  template has them. The check of repeated text and the quality report now compare a link
-  by its words, and a path without `./`, so that these sentences are still recognized as
-  text of the template.
+  refuse the page on the day that the file exists, and so does a path in a command that has
+  no link with it any more. An image, a block of code, a path that starts with `/` and an
+  anchor with a space in it stay as the template has them. The check of repeated text and
+  the quality report now compare a link by its words, and a path without `./`, so that
+  these sentences are still recognized as text of the template.
 - Refuse in the audit a type of page without a template, or with one that does not exist,
   also with `audit.page_type_registry_check` off. The key still decides whether the
   fields and the folder that each type requires are checked.
@@ -115,8 +116,9 @@
   it. The checks asked to rewrite the entry, which the process forbids, or to keep the
   dead file. Links, paths in text and fields of the header of an event that no longer
   match the files are now counted in one line of `wiki_check.py`, listed by `--json` in
-  `old_entries` and by `wiki_audit.py --list-stale-gaps`. What a change writes in these
-  pages is still judged, and so is the header of the log. See
+  `old_entries` and by `wiki_audit.py --list-stale-gaps`. `wiki_page_graph.py --impact`
+  leaves them out of its errors too. What a change writes in these pages is still judged,
+  and so is the header of the log. See
   [Old entries](docs/references/guides/wiki-check.md#old-entries-stay-as-they-were-written).
 
 ### Upgrading

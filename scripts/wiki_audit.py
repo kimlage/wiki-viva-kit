@@ -3914,20 +3914,26 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
     stopped: list[str] = []
     for position, (name, run) in enumerate(selected):
         told = len(ctx.errors)
-        try:
-            run(ctx)
-            _tell_old_entries_apart(ctx, told)
-        except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
-            if not isinstance(exc, AuditPathBoundaryError):
-                traceback.print_exc()
-            ctx.errors.append(f"check {name} stopped: {_failure_reason(exc)}")
-            stopped.append(name)
-            following = [name for name, _run in selected[position + 1:]]
-            if following and _refused_download(exc):
-                ctx.errors.append("the next checks did not run: they could download the objects that this "
-                                  "partial clone does not have; use a complete clone")
-                stopped.extend(following)
-                break
+        refused = False
+        # What a check found before it stopped may be of an old entry too.
+        for part in (run, lambda ctx: _tell_old_entries_apart(ctx, told)):
+            try:
+                part(ctx)
+            except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
+                if not isinstance(exc, AuditPathBoundaryError):
+                    traceback.print_exc()
+                ctx.errors.append(f"check {name} stopped: {_failure_reason(exc)}")
+                if name not in stopped:
+                    stopped.append(name)
+                refused = _refused_download(exc)
+                if refused:
+                    break
+        following = [name for name, _run in selected[position + 1:]]
+        if following and refused:
+            ctx.errors.append("the next checks did not run: they could download the objects that this "
+                              "partial clone does not have; use a complete clone")
+            stopped.extend(following)
+            break
     errors = ctx.errors
     warnings = [*ctx.warnings, *_old_entry_warnings(ctx.old_entries)]
 
