@@ -26,8 +26,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts._common import ROOT
 
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.config import load_config  # noqa: E402

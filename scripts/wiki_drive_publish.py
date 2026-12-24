@@ -31,9 +31,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts._common import ROOT
 
 from wiki_core.detectors import contains_secret_structure, scan_text  # noqa: E402
 from wiki_core.extractors.text import extract_captured  # noqa: E402
