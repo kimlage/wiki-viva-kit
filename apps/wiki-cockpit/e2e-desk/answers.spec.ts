@@ -757,23 +757,41 @@ test("whoever only hears the page hears what is new, and of which item each butt
   await expect(page.locator("#live")).toHaveText(`Old lamp: «next week» ${SAVED}`);
 });
 
+// The card leaves slowly, and the person comes back to the page meanwhile: the list is read
+const slowly = (page: Page, duration: number) => page.evaluate((duration) => {
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    if (this.id !== "card") return animate.call(this, frames, options);
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    return animate.call(this, frames, { ...(options as KeyframeAnimationOptions), duration });
+  };
+}, duration);
+
 test("each answer is heard whole, also when the list is read while the card leaves", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
-  // The card leaves slowly, and the person comes back to the page meanwhile
-  await page.evaluate(() => {
-    const animate = Element.prototype.animate;
-    Element.prototype.animate = function (frames, options) {
-      if (this.id !== "card") return animate.call(this, frames, options);
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
-      return animate.call(this, frames, { ...(options as KeyframeAnimationOptions), duration: 1000 });
-    };
-  });
+  await slowly(page, 1000);
   await first(page).click();
   await expect(page.locator("#live")).toHaveText(`Paid plan: Cancel. ${SAVED}`);
   await page.locator('[data-do="general:did"]').click();
   await expect(notice(page)).toContainText("Kitchen colour: I already did it");
   await expect(page.locator("#live")).toHaveText(`Kitchen colour: I already did it. ${SAVED}`);
+});
+
+test("a second tap does not change the answer when the list is read while the card leaves", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await slowly(page, 5000);
+  const card = await page.locator(".big").elementHandle();
+  await first(page).click();
+  // The reading painted the item again
+  await expect.poll(() => card!.evaluate((el) => el.isConnected)).toBe(false);
+  await page.locator('[data-do="general:did"]').dispatchEvent("click");
+  await expect(notice(page)).toContainText("Paid plan: Cancel.");
+  await expect(page.locator("#card-title")).toHaveText("Kitchen colour");
+  const kept = await wiki.tell("kept");
+  expect(kept).toContain("Cancel");
+  expect(kept).not.toContain("I already did it");
 });
 
 test("doing it for me, and an item that is only an action, are copied for the conversation", async ({ page, wiki }) => {

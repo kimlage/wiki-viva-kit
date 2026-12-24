@@ -25,11 +25,11 @@
   not go in, and undoes it with one tap. What looks like an access secret or the number
   of a card is refused, and in doubt a sentence is refused too. When the copy of the
   service cannot be read or downloaded, the page says that the list may be old, and
-  tries that copy again at every reading. With answers off it still only copies, and
+  tries that copy again at every reading. When the list is read while the answered
+  card leaves, a second tap does not change the answer, and who hears the page also
+  hears that it was saved. With answers off it still only copies, and
   only some of its words changed, such as the ones for the search, the links, the time
-  of a copy, the approved changes that are missing and a service that stopped. A
-  person who hears the page hears each answer whole, with where it was saved, also
-  when the list is read again while the card leaves. See
+  of a copy, the approved changes that are missing and a service that stopped. See
   [Recording answers](docs/references/guides/desk.md#recording-answers).
 - Let `due_at` of an action carry an hour with its offset in the page contract,
   the cockpit snapshot and the page reader, and add the optional fields
