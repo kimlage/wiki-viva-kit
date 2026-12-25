@@ -1,6 +1,6 @@
 # Wiki command-line tools
 
-`wiki pre-push` provides opt-in local pre-push checks;
+`wiki pre-push` provides opt-in local pre-push checks, with one hook for all the worktrees;
 see the [installation and consumer configuration guide](../docs/references/guides/pre-push.md).
 
 The tools provide deterministic orchestration; contextual reading is delegated

@@ -582,16 +582,22 @@ false` disables them, and an administrator may also disable them by policy.
 examples use a placeholder for a host-maintained state file. Install only the
 provider's configuration in the consumer repository, adjust paths and
 executor type, and follow the host's trust and policy requirements. The same
-script handles both providers.
+command handles both providers, in a wiki with a copy of the kit and in one without it.
+
+The examples call the [installed command](../../../scripts/README.md#the-installed-command)
+by its path, because a host may start a hook with another `PATH`. When `command -v wiki`
+shows another folder, write that one. On a computer without `wiki` the shell ends with 127,
+and when `wiki` cannot start it ends with 125. Neither holds the agent, which only takes 2
+for an order to go on.
 
 Codex `.codex/hooks.json`:
 
 ```json
 {
   "hooks": {
-    "SessionStart": [{"hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/wiki_session_hook.py\"", "timeout": 45}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/wiki_session_hook.py\" --mode observe --stop-state-file /path/to/runtime-state", "timeout": 45}]}],
-    "SubagentStop": [{"matcher": "^executor$", "hooks": [{"type": "command", "command": "python3 \"$(git rev-parse --show-toplevel)/scripts/wiki_session_hook.py\" --executor-type executor", "timeout": 45}]}]
+    "SessionStart": [{"hooks": [{"type": "command", "command": "\"$HOME/.local/bin/wiki\" --root \"$(git rev-parse --show-toplevel)\" session-hook", "timeout": 45}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "\"$HOME/.local/bin/wiki\" --root \"$(git rev-parse --show-toplevel)\" session-hook --mode observe --stop-state-file /path/to/runtime-state", "timeout": 45}]}],
+    "SubagentStop": [{"matcher": "^executor$", "hooks": [{"type": "command", "command": "\"$HOME/.local/bin/wiki\" --root \"$(git rev-parse --show-toplevel)\" session-hook --executor-type executor", "timeout": 45}]}]
   }
 }
 ```
@@ -601,9 +607,9 @@ Claude Code `.claude/settings.json`:
 ```json
 {
   "hooks": {
-    "SessionStart": [{"hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PROJECT_DIR}/scripts/wiki_session_hook.py\"", "timeout": 45}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PROJECT_DIR}/scripts/wiki_session_hook.py\" --mode observe --stop-state-file /path/to/runtime-state", "timeout": 45}]}],
-    "SubagentStop": [{"matcher": "^executor$", "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PROJECT_DIR}/scripts/wiki_session_hook.py\" --executor-type executor", "timeout": 45}]}]
+    "SessionStart": [{"hooks": [{"type": "command", "command": "\"$HOME/.local/bin/wiki\" --root \"${CLAUDE_PROJECT_DIR}\" session-hook", "timeout": 45}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "\"$HOME/.local/bin/wiki\" --root \"${CLAUDE_PROJECT_DIR}\" session-hook --mode observe --stop-state-file /path/to/runtime-state", "timeout": 45}]}],
+    "SubagentStop": [{"matcher": "^executor$", "hooks": [{"type": "command", "command": "\"$HOME/.local/bin/wiki\" --root \"${CLAUDE_PROJECT_DIR}\" session-hook --executor-type executor", "timeout": 45}]}]
   }
 }
 ```
@@ -615,7 +621,7 @@ semantics: [Codex hooks](https://learn.chatgpt.com/docs/hooks) and
 
 To verify loading, configure a temporary, reviewed wrapper as the SessionStart
 command. Have it write a fresh unpredictable nonce, supplied outside the model
-prompt, to a local temporary receipt and then invoke this script with stdin
+prompt, to a local temporary receipt and then invoke this command with stdin
 unchanged. Do not record the event or transcript. Trust the project and this
 exact wrapper via `/hooks` in interactive Codex, run `codex exec` in the same
 repository, and verify the nonce in the receipt. Remove the temporary diagnostic

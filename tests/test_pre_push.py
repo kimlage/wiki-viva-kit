@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/wiki_pre_push.py'
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts/wiki_pre_push.py'
 
 
 @pytest.fixture(autouse=True)
@@ -27,11 +28,32 @@ def repo(tmp_path):
     root.mkdir()
     git(root, 'init', '-q')
     (root / 'page.md').write_text('initial\n')
+    (root / 'wiki.config.yaml').write_text('repo_id: synthetic\n')
     git(root, 'add', '.')
     git(root, 'commit', '-qm', 'initial')
-    (root / '.git' / 'info' / 'exclude').write_text('/scripts\n')
-    (root / 'scripts').symlink_to(SCRIPT.parent, target_is_directory=True)
+    (root / '.git' / 'info' / 'exclude').write_text('/scripts\n/wiki_core\n')
+    with_copy(root)
     return root
+
+
+def with_copy(worktree):
+    for name in ('scripts', 'wiki_core'):
+        (worktree / name).symlink_to(ROOT / name, target_is_directory=True)
+
+
+def installed(folder):
+    """The command `wiki` as an installation leaves it, in a folder without a kit."""
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / 'wiki_launcher.py', folder)
+    wiki = folder / 'wiki'
+    wiki.write_text(f'#!{sys.executable}\nfrom wiki_launcher import main\nmain()\n')
+    wiki.chmod(0o755)
+    return wiki
+
+
+def install(root, *, check=True):
+    return subprocess.run([str(installed(root.parent / 'bin')), 'pre-push', '--install'], cwd=root, check=check,
+                          capture_output=True, text=True)
 
 
 def commit(root, text):
@@ -61,6 +83,19 @@ def test_pushed_range_rejects_whitespace_and_secret_in_intermediate_commit(tmp_p
     assert token not in result.stderr
 
 
+def test_the_name_of_a_branch_cannot_hide_what_goes(tmp_path):
+    root = repo(tmp_path)
+    base = git(root, 'rev-parse', 'HEAD')
+    new = commit(root, 'token=sk-proj-' + 'a' * 48 + '\n')
+    # Read with the spaces and the ends of a line of Unicode, this is the removal of two branches.
+    local, remote = f'refs/heads/a\u00a0{"0" * 40}', f'refs/heads/b\u2028c\u00a0{"0" * 40}\u00a0d'
+    for name in (local, remote):
+        git(root, 'check-ref-format', name)
+    result = subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), 'origin', 'example'],
+                            input=f'{local} {new} {remote} {base}\n', capture_output=True, encoding='utf-8')
+    assert result.returncode != 0 and 'secret detected' in result.stderr
+
+
 def test_consumer_commands_and_ten_second_target(tmp_path):
     root = repo(tmp_path)
     base = git(root, 'rev-parse', 'HEAD')
@@ -86,21 +121,20 @@ def test_installed_hook_uses_venv_python_for_consumer_command(tmp_path):
     remote = tmp_path / 'remote.git'
     subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
     git(root, 'remote', 'add', 'origin', str(remote))
-    config = {'pre_push': {'quick_commands': [['python3', '-c', 'import yaml']]}}
+    config = {'pre_push': {'quick_commands': [['python3', '-c', 'import sys; assert sys.prefix.endswith(".venv")']]}}
     (root / 'wiki.config.yaml').write_text(json.dumps(config))
     git(root, 'add', 'wiki.config.yaml')
     git(root, 'commit', '-qm', 'consumer gate')
-    subprocess.run([sys.executable, '-m', 'venv', '--system-site-packages', str(root / '.venv')], check=True)
-    selected = root / '.venv' / 'bin' / 'python3'
-    assert subprocess.run([str(selected), '-c', 'import yaml'], capture_output=True).returncode == 0
+    # Only the check of the wiki runs in it, so it does not need the libraries of the kit.
+    subprocess.run([sys.executable, '-m', 'venv', '--without-pip', str(root / '.venv')], check=True)
     fake_bin = tmp_path / 'external-bin'
     fake_bin.mkdir()
     fake = fake_bin / 'python3'
     fake.write_text('#!/bin/sh\nexit 53\n')
     fake.chmod(0o755)
     env = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ['PATH'])
-    assert subprocess.run(['python3', '-c', 'import yaml'], env=env).returncode == 53
-    subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'], check=True)
+    assert subprocess.run(['python3', '-c', 'pass'], env=env).returncode == 53
+    install(root)
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/topic'], cwd=root,
                             capture_output=True, text=True, timeout=15, env=env)
     assert result.returncode == 0, result.stderr
@@ -111,17 +145,13 @@ def test_install_and_real_push_blocks_bad_change(tmp_path):
     remote = tmp_path / 'remote.git'
     subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
     git(root, 'remote', 'add', 'origin', str(remote))
-    installed = subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'],
-                               capture_output=True, text=True)
-    assert installed.returncode == 0, installed.stderr
+    assert install(root).stdout == 'pre-push installed for this repository\n'
     git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
     commit(root, 'bad whitespace  \n')
     push = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/main'], cwd=root,
                           capture_output=True, text=True, timeout=12)
     assert push.returncode != 0 and 'pre-push blocked' in push.stderr
-    repeated = subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'],
-                              capture_output=True, text=True)
-    assert repeated.returncode != 0
+    assert 'in the place of the one that was there' in install(root).stdout
 
 
 def test_deletion_only_does_not_execute_consumer_commands(tmp_path):
@@ -149,10 +179,10 @@ def test_installed_hook_checks_the_invoking_worktree(tmp_path):
     remote = tmp_path / 'remote.git'
     subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
     git(root, 'remote', 'add', 'origin', str(remote))
-    subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'], check=True)
+    install(root)
     other = tmp_path / 'other'
     git(root, 'worktree', 'add', '-qb', 'other', str(other))
-    (other / 'scripts').symlink_to(SCRIPT.parent, target_is_directory=True)
+    with_copy(other)
     config = {'pre_push': {'quick_commands': [[sys.executable, '-c', 'raise SystemExit(4)']]}}
     (other / 'wiki.config.yaml').write_text(json.dumps(config))
     git(other, 'add', 'wiki.config.yaml')
@@ -167,9 +197,8 @@ def test_install_does_not_disable_an_existing_hook(tmp_path):
     precommit = root / '.git' / 'hooks' / 'pre-commit'
     precommit.write_text('#!/bin/sh\nexit 0\n')
     precommit.chmod(0o755)
-    installed = subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'],
-                               capture_output=True, text=True)
-    assert installed.returncode != 0
+    refused = install(root, check=False)
+    assert refused.returncode == 1 and 'already has hooks of its own' in refused.stderr
     assert precommit.exists()
     assert subprocess.run(['git', 'config', '--get', 'core.hooksPath'], cwd=root).returncode != 0
 
@@ -218,7 +247,7 @@ def test_new_branch_does_not_trust_stale_remote_tracking_refs(tmp_path):
     secret = 'sk-proj-' + 'b' * 48
     commit(root, 'token=' + secret + '\n')
     git(root, 'update-ref', 'refs/remotes/origin/main', git(root, 'rev-parse', 'HEAD'))
-    subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'], check=True)
+    install(root)
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/topic'], cwd=root,
                             capture_output=True, text=True, timeout=12)
     assert result.returncode != 0 and 'secret detected' in result.stderr
@@ -272,7 +301,7 @@ def test_new_ref_can_use_live_remote_main_as_baseline(tmp_path):
     commit(root, 'token=' + secret + '\n')
     git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
     commit(root, 'clean\n')
-    subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'], check=True)
+    install(root)
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/topic'], cwd=root,
                             capture_output=True, text=True, timeout=12)
     assert result.returncode == 0, result.stderr
@@ -289,7 +318,7 @@ def test_distinct_push_url_is_used_for_remote_baseline(tmp_path):
     commit(root, 'token=' + secret + '\n')
     git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
     git(root, 'remote', 'set-url', '--push', 'origin', str(target))
-    subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'], check=True)
+    install(root)
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/topic'], cwd=root,
                             capture_output=True, text=True, timeout=12)
     assert result.returncode != 0 and 'secret detected' in result.stderr
@@ -305,7 +334,7 @@ def test_replace_refs_cannot_hide_a_secret_in_the_pushed_commit(tmp_path):
     secret = 'sk-proj-' + 'g' * 48
     original = commit(root, 'token=' + secret + '\n')
     git(root, 'replace', original, clean)
-    subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'], check=True)
+    install(root)
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/topic'], cwd=root,
                             capture_output=True, text=True, timeout=12)
     assert result.returncode != 0 and 'secret detected' in result.stderr
@@ -412,13 +441,10 @@ def test_installed_hook_survives_removal_of_installing_worktree(tmp_path):
     git(root, 'remote', 'add', 'origin', str(remote))
     other = tmp_path / 'temporary'
     git(root, 'worktree', 'add', '-qb', 'temporary', str(other))
-    (other / 'scripts').symlink_to(SCRIPT.parent, target_is_directory=True)
-    python = other / '.venv' / 'bin' / 'python3'
-    python.parent.mkdir(parents=True)
-    python.symlink_to(sys.executable)
-    subprocess.run([str(python), str(SCRIPT), '--root', str(other), '--install'], check=True)
-    shutil.rmtree(other / '.venv')
-    (other / 'scripts').unlink()
+    with_copy(other)
+    subprocess.run([str(installed(tmp_path / 'bin')), 'pre-push', '--install'], cwd=other, check=True)
+    for name in ('scripts', 'wiki_core'):
+        (other / name).unlink()
     git(root, 'worktree', 'remove', str(other))
     push = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/main'], cwd=root,
                           capture_output=True, text=True, timeout=12)
@@ -455,7 +481,7 @@ def test_chained_url_rewrites_cannot_hide_secret_from_push_target(tmp_path):
     git(root, 'remote', 'add', 'origin', 'alias:')
     git(root, 'config', f'url.{target}.insteadOf', 'alias:')
     git(root, 'config', f'url.{other}.insteadOf', str(target))
-    subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), '--install'], check=True)
+    install(root)
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/topic'], cwd=root,
                             capture_output=True, text=True, timeout=12)
     assert result.returncode != 0 and 'secret detected' in result.stderr
