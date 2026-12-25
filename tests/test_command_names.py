@@ -52,7 +52,7 @@ LEFT = {
     # For a wiki with a copy of the kit, whose sync or whose own program runs the command, installed or not.
     GUIDE.format("wiki-viva-v8-downstream-upgrade"): 6, GUIDE.format("personal-finance-locale-upgrade"): 2,
     GUIDE.format("source-registry-consumer-policy"): 1, GUIDE.format("derived-action-queue"): 2,
-    GUIDE.format("drop-the-copy"): 3,  # What it changes in the pages, and what the copy runs on the way back.
+    GUIDE.format("drop-the-copy"): 4,  # What it changes in the pages, and what the copy runs in between and on the way back.
     # What starts by itself: a hook, a service, an icon and a container. The page of the desk may have an old service.
     GUIDE.format("context-coordinators"): 6, GUIDE.format("local-operator"): 1, GUIDE.format("desk"): 1,
     "docs/references/templates/deploy/web-cockpit/cloud-run.operator.Dockerfile": 1, "scripts/wiki_pre_push.py": 1,

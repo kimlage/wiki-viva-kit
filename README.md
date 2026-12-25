@@ -73,8 +73,9 @@ uv tool install --managed-python --compile-bytecode \
 
 v9.3.0 is the first version with this command. If the
 [published versions](https://github.com/kimlage/wiki-viva-kit/tags) do not have it yet,
-`refs/heads/main` in the place of `refs/tags/v9.3.0` installs the approved branch. Always
-write the whole address: the kit is not in PyPI, where anybody can take the name `wiki-viva`.
+`refs/heads/main` in the place of `refs/tags/v9.3.0` installs the approved branch, and
+`wiki use` still has no version to write. Always write the whole address: the kit is not in
+PyPI, where anybody can take the name `wiki-viva`.
 
 ```sh
 wiki use     # in a wiki without a copy of the kit: write the newest version in wiki.lock

@@ -1530,16 +1530,19 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     page would lose its identity, its relations and its freshness in silence.
     Outside the memory, a Markdown file may open with a horizontal rule and a
     template has ``{{placeholders}}``; neither is a mistake. Source captures are
-    kept as they came and test fixtures may be wrong on purpose.
+    kept as they came and test fixtures may be wrong on purpose. A file of the copy
+    of the kit is not for the wiki to correct: the sync refuses a copy that the wiki
+    changed, and so does the tool that takes the copy out.
     """
     memory = memory_prefix(config)
     exempt = ("tests/", *(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root")))
     today = dt.date.today()
+    copied = _copied_from_the_kit()
     for rel in _judged(markdown_files()):
-        if rel.startswith(exempt):
+        in_memory = rel.startswith(memory)
+        if rel.startswith(exempt) or (rel in copied and not in_memory):
             continue
         text = _audit_read_text(ROOT / rel, errors="replace")
-        in_memory = rel.startswith(memory)
         if not in_memory and not HEADER_START_RE.match(text):
             continue
         problem = frontmatter_problem(text, template=not in_memory)

@@ -122,6 +122,19 @@ wiki check
 unset WIKI_KIT
 ```
 
+This is the check of the first change, also where the automated checks run: give them a clone
+on the version of `wiki.lock`, and `WIKI_KIT`. Two others fail until the copy goes away, and
+there is nothing to correct in the pages for them:
+
+- `wiki check` without `WIKI_KIT` runs the copy, and one from before v9.3.0 does not have this
+  command.
+- The audit of the copy, `python3 scripts/wiki_audit.py --check`, asks for the page of the
+  commands. One from before v9.3.0 also asks for the fields that the page with the list of
+  the pending actions no longer has.
+
+Do not change a file of the copy, whatever a check says of it: the second change would refuse
+to delete it.
+
 ## 2. The copy
 
 Once the first change is approved, on a new branch:

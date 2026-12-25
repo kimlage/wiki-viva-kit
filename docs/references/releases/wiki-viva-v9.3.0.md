@@ -55,7 +55,7 @@ These have no line of their own in the changelog.
   `wiki action-queue`. Nobody writes it in a page any more, so two changes of different
   actions do not conflict there. See the [action queue](../guides/derived-action-queue.md).
 - **The audit refuses more.** A header that is not valid, or that does not start and end with
-  a line that has only `---`. A date in `updated_at` more than one day ahead. A paragraph that
+  a line that has only `---`, less in a file of the copy of the kit. A date in `updated_at` more than one day ahead. A paragraph that
   the change leaves in three pages or more. When one check stops, it says which one and why,
   and the others still run.
 - **The search for secrets finds more.** Codes of invitation, of verification, of one use and
@@ -134,7 +134,9 @@ Two pull requests: one for the pages, and one that only deletes. The copy may be
 version, so nobody has to sync first. The tool stops when the wiki changed a file of the kit.
 
 1. [Install `wiki`](../../../README.md#install) on each computer that works on this wiki, and
-   where its automated checks run.
+   where its automated checks run. In the first of the two pull requests they also need a
+   clone of the kit on v9.3.0 and `WIKI_KIT`, because the copy is still there and would run.
+   The audit of the copy refuses that pull request, and the guide says why.
 2. In the second of the two pull requests, after the removal, write `context_deep_read: v6`
    in `llm.prompt_versions`, also when another version or none is there. With none,
    `wiki ingest` uses version 4. Versions 4 and 5 call the commands by the path that they
