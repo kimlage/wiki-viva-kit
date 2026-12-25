@@ -546,8 +546,13 @@ def load_owner_activity(path: Path) -> dict[str, str]:
         raise ValueError("owner activity is not JSON") from exc
 
 
-def _owner_finding(wt: dict, activity: dict[str, str] | None) -> dict:
-    """Classify a worktree owner declaration against the host observation."""
+def _owner_finding(wt: dict, activity: dict[str, str] | None, proposal_head: str | None = None) -> dict:
+    """Classify a worktree owner declaration against the host observation.
+
+    An ended owner's folder is only `fix:` when its head is the one of the
+    proposal, so its work is in the PR. A different head, or no proposal, may be
+    unique work: `waiting:compare_worktree_head` (kit issue #531).
+    """
     if not wt.get("locked"):
         # Declaration status only: an unlocked worktree may still be in use.
         return {"status": "warn:worktree_owner_undeclared", **wt}
@@ -555,7 +560,9 @@ def _owner_finding(wt: dict, activity: dict[str, str] | None) -> dict:
         return {"status": "warn:worktree_owner_unidentified", **wt}
     state = (activity or {}).get(wt["owner"], "unknown")
     if state == "ended":
-        return {"status": "fix:worktree_owner_ended", "owner_activity": state, **wt}
+        same = proposal_head is not None and wt.get("head") == proposal_head
+        return {"status": "fix:worktree_owner_ended" if same else "waiting:compare_worktree_head",
+                "owner_activity": state, "head_matches_proposal": same, **wt}
     if state == "active":
         return {"status": "observe:worktree_owner_active", "owner_activity": state, **wt}
     return {"status": "waiting:verify_worktree_owner", "owner_activity": "unknown", **wt}
@@ -778,10 +785,12 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
                     if observation["status"] == "integrable":
                         observation["status"] = "waiting:action_association"
         hygiene.extend(f for f in action_findings if f["status"] == "fix:action_stale")
+        open_oids = {p.get("headRefName"): p.get("headRefOid") for p in prs if p.get("state") == "OPEN" and own(p)}
         for wt in worktrees:
             if wt.get("prunable"):
                 hygiene.append({"status": "fix:prunable_worktree", **wt})
                 continue
+            before = len(hygiene)
             if wt["dirty"] is None:
                 hygiene.append({"status": "waiting:worktree_status", **wt})
             elif wt["dirty"]:
@@ -797,7 +806,12 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
                 # "owner=<thread>"` and removes the worktree after push. Whether
                 # that thread is active or ended comes only from the host's
                 # observation; without one, the owner stays unknown.
-                hygiene.append(_owner_finding(wt, owner_activity))
+                hygiene.append(_owner_finding(wt, owner_activity, open_oids.get(wt["branch"])))
+            # A running owner's folder is never a cleanup order: the condition stays as information (#531).
+            if (len(hygiene) > before and hygiene[-1]["status"].startswith("fix:") and wt.get("locked")
+                    and wt.get("owner") and (owner_activity or {}).get(wt["owner"]) == "active"):
+                hygiene[-1] = {**hygiene[-1], "status": "observe:worktree_owner_active",
+                               "owner_activity": "active", "condition": hygiene[-1]["status"]}
         return {"ok": True, "repository": repo, "base": base, "proposals": proposals, "hygiene": hygiene}
     except (ContributionError, OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         return {"ok": False, "status": "waiting:observation_unavailable"}
