@@ -188,6 +188,8 @@ def use(wiki: Path, version: str | None) -> None:
     """Write `wiki.lock`."""
     if has_copy(wiki):
         stop(f"this repository has a copy of the kit, and that is what runs here. {LOCK_FILE} is for a wiki without one")
+    if (wiki / LOCK_FILE).is_symlink():
+        stop(f"{LOCK_FILE} is a link, and what it leads to may be outside this wiki. Put a file in its place")
     commits = published()
     if version is None:
         numbers = [name for name in commits if re.fullmatch(r"v\d+\.\d+\.\d+", name)]

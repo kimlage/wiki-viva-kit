@@ -310,6 +310,16 @@ def test_a_version_is_only_named_when_the_kit_has_it(computer, garden):
     assert computer.where(folder=garden)["version"] == "2.0.0-rc1"
 
 
+def test_a_lock_that_is_a_link_is_not_written(tmp_path, computer, garden):
+    other = tmp_path / "other.txt"
+    (garden / "wiki.lock").symlink_to(other)
+    for text in None, "Not of this wiki.\n":
+        if text:
+            other.write_text(text, encoding="utf-8")
+        assert "wiki.lock is a link" in why_it_stopped(computer.run("use", "v1.2.0", folder=garden))
+        assert other.read_text(encoding="utf-8") == text if text else not other.exists()
+
+
 # The wiki ----------------------------------------------------------------------
 
 def test_the_wiki_is_the_one_of_the_current_folder_or_of_the_root(tmp_path, computer, garden):
