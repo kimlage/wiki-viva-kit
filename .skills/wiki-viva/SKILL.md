@@ -24,7 +24,7 @@ command does the same, from the root of a wiki that has a copy of the kit:
 
 ```text
 wiki check                 python3 scripts/wiki_check.py
-wiki input-stage --write   python3 scripts/wiki_input_stage.py --write
+wiki input-stage --ready   python3 scripts/wiki_input_stage.py --ready
 ```
 
 For a local folder entry, read the applicable physical instruction chain and the
@@ -70,8 +70,10 @@ invent provenance or store access credentials.
 ### Compile and review
 
 Regenerate operational, input-stage, semantic and snapshot read models with the
-repo commands. Review the conceptual Markdown and UI diff. A green low-level
-test does not replace rendered-cockpit readback for visual work.
+repo commands, except a page that the wiki keeps as a
+[short text](../../docs/references/guides/generated-pages.md). Review the conceptual
+Markdown and UI diff. A green low-level test does not replace rendered-cockpit readback
+for visual work.
 
 For technical documentation edits, follow [scoped freshness](../../docs/references/freshness-impact.md).
 Read the complete diff and current rules. Preserve source dates, factual

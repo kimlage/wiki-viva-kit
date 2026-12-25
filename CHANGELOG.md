@@ -160,6 +160,13 @@
 - Judge the recipe and the lenses of a source in the page that holds them, found through
   `page_type` and `config_ref`. `wiki_audit.py` found the recipe through the name of the
   folder, so it never read the ones of a wiki whose folders have other names.
+- Let a wiki keep a short text in the place of each of the four generated pages, with the
+  command that shows the contents now. The command does not write over it, and the checks
+  accept it. Such a wiki leaves that command out of the `--c3-command` list of the sync.
+  A wiki that keeps the contents in Git changes nothing. See
+  [The four generated pages](docs/references/guides/generated-pages.md).
+- Say at the end of `wiki_check.py` how many pages are past their review date, and the
+  command that lists them. It refuses nothing, and `--json` has the number in `past_review`.
 
 ### Upgrading
 
@@ -185,8 +192,12 @@ to a folder has to copy `scripts/_common.py` with it, and give the folder a
 
 A wiki with a copy of the kit does not need the command `wiki`: `python3 scripts/wiki_check.py`
 and the others work as before. The skills, the guides and the generated pages now call them
-by their names, so add to the `AGENTS.md` of this wiki a line such as: "Where `wiki` is not
-installed, `wiki check` is `python3 scripts/wiki_check.py`, and so are the other commands."
+by their names, so add this line to the `AGENTS.md` of this wiki. Keep it in one line: a path
+without its link in the same line is refused by the check.
+
+```markdown
+Where `wiki` is not installed, `wiki check` is `python3 scripts/wiki_check.py` ([file](scripts/wiki_check.py)), and so are the other commands.
+```
 
 After the sync the generated pages of this wiki still have the paths, so `input_stage`,
 `source_registry`, `operation_page` and `operational_pass` fail until somebody writes
@@ -234,7 +245,8 @@ the page that it names. If source A names source B, and B has its rules in a sep
 `source_config` page, A now takes the fields of the page of B, which may be empty, even
 when that `source_config` page lists A. The input stage warns about it: make the
 `config_ref` of A name the page with the rules. A `config_ref` with a comment after its
-value, as the older template of a source had it, is now read without the comment.
+value, as the older template of a source had it, is now read without the comment. So put
+quotes around a path that has a space before a `#`, as in `config_ref: "config/a #1.md"`.
 `wiki_audit.py` may show new warnings about recipes that it did not read before; they
 refuse nothing. With `audit.perspective_coverage_check` on, it refuses a lens that does
 not exist in a source whose rules a `config_ref` names.

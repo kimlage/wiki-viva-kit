@@ -26,16 +26,19 @@ sensitive_data_policy: private_sensitive_allowed
 owner: person-organizer
 starts_at: "YYYY-MM-DDThh:mm"
 ends_at: "YYYY-MM-DDThh:mm"
-attendees: []            # person-... ids; linked in the body
+# person-... ids; linked in the body
+attendees: []
 related_holons: []
 roles: []
 responsibilities: []
-source_refs: []          # source-... (invite/calendar)
+# source-... (invite/calendar)
+source_refs: []
 claims: []
 decisions: []
 actions: []
 evidence_refs: []
-# config_ref: <ingestion-rules page for the calendar source>   # optional
+# Optional:
+# config_ref: <ingestion-rules page for the calendar source>
 ---
 ```
 

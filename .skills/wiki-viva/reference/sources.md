@@ -30,6 +30,8 @@ localized repo the paths differ — the `AGENTS.md` of your wiki routes to them.
    the registry with its state, last update and a link to its config.
 5. **Compile the input stage.** Run `wiki input-stage --write` so the generated
    stage lists the root entity, channel, inherited perspectives and target pages.
+   Where one of these two pages is a [short text](../../../docs/references/guides/generated-pages.md),
+   run its command without `--write`, only to see that the source is there.
 6. **Ingest.** Run the pipeline (see [operating.md](operating.md)). The deep-read
    **reads the source's config rules** and applies them — the rules live in the
    page (agent-consumed), not hardcoded in the toolkit.

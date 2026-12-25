@@ -26,6 +26,7 @@ from wiki_core.quadrants import (
     quadrant_boundary_rule,
     quadrant_semantics,
 )
+from wiki_core.short_pages import short_text
 from wiki_core.source_config import find_source_config
 
 INPUT_STAGE_SCHEMA_VERSION = "wiki_input_stage.v1"
@@ -1033,6 +1034,8 @@ def write_input_stage(
 
 
 def existing_generated_at(paths: WikiPaths, reads=None) -> str | None:
+    if short_text(paths.input_stage_page, reads) is not None:
+        return None  # Its date is the one of the text, and what is shown is made now.
     if paths.input_stage_page.exists() if reads is None else reads.exists(paths.input_stage_page):
         values, _body = parse_frontmatter(paths.input_stage_page if reads is None else reads.read_text(paths.input_stage_page, errors='replace'))
         date_text = str(values.get("updated_at") or "")

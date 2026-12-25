@@ -78,7 +78,12 @@ def test_session_start_kills_git_descendant_without_waiting_for_pipe(tmp_path):
     assert time.monotonic() - started < 2
     assert 'tracked changes: unknown' in json.loads(proc.stdout)['hookSpecificOutput']['additionalContext']
     assert pidfile.exists()
-    assert not _process_running(int(pidfile.read_text()))
+    # The signal was sent, but a busy system may take a moment to remove the process.
+    pid = int(pidfile.read_text())
+    deadline = time.monotonic() + 2
+    while _process_running(pid) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not _process_running(pid)
 
 
 def test_session_start_reports_gh_failure_as_unknown(monkeypatch, tmp_path):

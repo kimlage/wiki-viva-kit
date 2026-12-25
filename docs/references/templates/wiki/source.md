@@ -42,7 +42,8 @@ perspectives_skip_with_reason: []
 #   key: organization-name
 #   label: "Organization name"
 #   asset_path: /source-icons/organization-name.webp
-#   background: light   # transparent | light | dark
+#   # transparent | light | dark
+#   background: light
 # Versioned SYNC telemetry -- a successful receipt + closed event is canonical
 # evidence and survives clean clones. Per-stream derived cursors are preferred;
 # for exactly one selected stream, this receipt is the safe clean-clone fallback.
@@ -89,7 +90,8 @@ last_ingested_at: ""
 refresh_policy: event_driven
 # Used with last_ingested_at/updated_at to suggest next refresh.
 refresh_cadence_days: 45
-# next_refresh_at: YYYY-MM-DD  # optional explicit override when a known event drives the next read
+# Optional explicit override when a known event drives the next read:
+# next_refresh_at: YYYY-MM-DD
 # refresh_trigger: "what should cause the next read"
 related_holons: []
 roles: []

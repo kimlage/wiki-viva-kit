@@ -128,6 +128,8 @@ Recompiling and writing the cockpit before committing:
 python3 scripts/wiki_operation_compile.py --write
 ```
 
+A page kept as a [short text](../../../docs/references/guides/generated-pages.md) refuses `--write`, and its `--check` has nothing to compare.
+
 ## Input stage and source registry freshness
 
 [wiki_input_stage.py](../../../scripts/wiki_input_stage.py) compiles the

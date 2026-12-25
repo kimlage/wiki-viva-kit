@@ -119,7 +119,8 @@ marks, in the
 - **Cockpit recompiled** — if the memory changed, the cockpit
   [operations.md](../../operations.md) was regenerated and the freshness check passed
   green. The cockpit is compiled by [wiki_operation_compile.py](../../../scripts/wiki_operation_compile.py),
-  never edited by hand.
+  never edited by hand. A wiki that keeps a
+  [short text](../../../docs/references/guides/generated-pages.md) there has nothing to regenerate.
 - **Honest status** — no claim of "done" without evidence of a
   real artifact/page. This is the anti-overclaim, detailed below.
 

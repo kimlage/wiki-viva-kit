@@ -144,6 +144,10 @@ python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
   --c3-command "python3 scripts/wiki_operation_compile.py --write"
 ```
 
+Leave out the command of each page that the consumer keeps as a
+[short text](generated-pages.md). With `--write` it stops with an error there, and
+the sync stops with it: the files are already copied, but `kit.lock` is not written.
+
 Review every inferred `source_kind`, lifecycle schedule, stream, locator and
 authorization pointer in the consumer PR. A recipe stores only a pointer to an
 authorized mechanism, never a token. Local organization icons belong under

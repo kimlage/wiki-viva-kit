@@ -29,7 +29,8 @@ gate: github_pr
 sensitive_data_policy: private_sensitive_allowed
 owner: person-example
 moc_parent: memories/sources/index.md
-source_refs: []          # source-... this config governs (bidirectional)
+# source-... this config governs (bidirectional)
+source_refs: []
 related_holons: []
 roles: []
 responsibilities: []

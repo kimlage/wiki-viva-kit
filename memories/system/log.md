@@ -14,6 +14,14 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-25] Say where a generated page is not written
+
+The [daily operation](wiki/daily-operation.md), the [ingestion flow](wiki/ingestion-flow.md),
+the [gates](wiki/gates-and-audit.md) and the [governance of PRs](wiki/pr-governance.md) say
+that a page kept as a [short text](../../docs/references/guides/generated-pages.md) is not
+written with its command. This wiki keeps the contents of its four generated pages. This
+change does not renew source dates.
+
 ## [2026-12-25] Write the commands by their name
 
 The [operations](../operations.md), the [input stage](input-stage.md), the

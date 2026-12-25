@@ -24,6 +24,9 @@ gives the name of each one there. The commands below still work one by one:
 | Quality and hierarchy | Dense pages, low repetition, closed events, operational coverage and relation pages routed through `moc_parent`/parent hubs when configured | `wiki quality-report --check` |
 | Tests | The deterministic core behaves within the selected test scope | Focused tests locally as applicable; full suite in normal public CI |
 
+A cockpit, input stage or registry that the wiki keeps as a
+[short text](../../../docs/references/guides/generated-pages.md) is accepted without a comparison.
+
 Useful audit modes:
 
 - `--public-export` — pre-publication: PII becomes an error on **any** page, not

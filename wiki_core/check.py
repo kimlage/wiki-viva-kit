@@ -38,6 +38,7 @@ from wiki_core.git_env import is_partial_clone
 from wiki_core.information_relations import authored_relation_errors, body_link_cache
 from wiki_core.page_reads import NotUtf8Error, page_reading_cache, pages_read, read_page_text
 from wiki_core.paths import WikiPaths
+from wiki_core.short_pages import short_text, short_text_problem
 from wiki_core.traversal import nested_git_boundary_cache, wiki_markdown_files
 
 SCHEMA_VERSION = "wiki_check.v1"
@@ -130,6 +131,15 @@ class Run:
             return None
         new = self.audit.run_git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0")
         return self.changed | {rel for rel in new if rel}
+
+    @cached_property
+    def age_warnings(self) -> list[str]:
+        """What the audit says of the age of every page, also when only the change is judged."""
+        warnings: list[str] = []
+        with self.audit.judging_only(None):
+            self.audit.audit_frontmatter([], warnings, self.config)
+            self.audit.audit_stale_coverage(warnings, self.config)
+        return warnings
 
     def say(self, *messages: str) -> None:
         self.context.errors.extend(messages)
@@ -232,10 +242,17 @@ def _repeated(run: Run, block: dict[str, Any]) -> str:
 
 
 def _generated(page: str, command: str, problem: Callable[[Run, str], object]) -> Callable[[Run], None]:
-    """A page that a command writes: its own ``--check`` answers whether it is the current one."""
+    """A page that a command writes: its own ``--check`` answers whether it is the current one.
+
+    A wiki may keep a short text there. Then there is nothing to compare, and the command does not run.
+    """
     def part(run: Run) -> None:
         from wiki_core.action_queue import read_queue
         target = getattr(run.paths, page)
+        if (text := short_text(target)) is not None:
+            if wrong := short_text_problem(run.paths.rel(target), text, command):
+                run.say(wrong)
+            return
         try:
             different = problem(run, dt.date.today().isoformat())
         except ValueError:
@@ -274,11 +291,7 @@ def _freshness_budget(run: Run) -> None:
     # In a wiki with impact freshness, the age of a page is judged by who uses it: see ``impact``.
     if run.config.audit.get("freshness_scope") == "impact":
         return
-    audit, warnings = run.audit, []
-    with audit.judging_only(None):  # A budget counts every page.
-        audit.audit_frontmatter([], warnings, run.config)
-        audit.audit_stale_coverage(warnings, run.config)
-    audit.audit_freshness_budget(run.context.errors, warnings, run.config)
+    run.audit.audit_freshness_budget(run.context.errors, run.age_warnings, run.config)  # A budget counts every page.
 
 
 def _methodology(run: Run) -> None:
@@ -363,7 +376,7 @@ SWITCHES: tuple[tuple[str, tuple[str, ...], Callable[[WikiConfig], object]], ...
 GROUPS = tuple(dict.fromkeys(check.group for check in CHECKS if check.group))
 # Checks of the audit that are not here because they only warn, and why each one stayed there.
 ONLY_WARN = {
-    "stale_coverage": "lists pages to review; the budget of freshness counts them",
+    "stale_coverage": "lists pages to review; the budget of freshness and the end of the answer count them",
     "obsidian_directory_links": "a preference of one editor",
     "entity_mention_links": "runs as mentions, only on what changed",
     "templates_registry": "a template never breaks what is written",
@@ -416,6 +429,7 @@ class Report:
     outcomes: list[Outcome] = field(default_factory=list)
     old_entries: list[Citation] = field(default_factory=list)
     not_checked: list[str] = field(default_factory=list)
+    past_review: int | None = None  # How many pages are past their review date, which refuses nothing.
     pages: int = 0
     seconds: float = 0.0
     command: Path | None = None  # The installed program, or nothing when the file `wiki_check.py` was run.
@@ -451,6 +465,8 @@ def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: b
     with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),
           detector_scan_cache(), nested_git_boundary_cache()):
         read_apart = _run(audit, report, public_export)
+        if report.past_review is None:
+            report.not_checked.append(NOTES[report.language]["not_counted"])
         report.pages = len(pages_read() | read_apart)
     report.seconds = time.monotonic() - started
     return report
@@ -521,6 +537,8 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[st
                 or check.name in done and done[check.name].without_base]
     if compared and run.first_version:
         report.not_checked.append(NOTES[report.language]["no_base"].format(names=", ".join(compared)))
+    with suppress(Exception):  # Then nobody counted them. Only a check says what is wrong, and refuses the wiki.
+        report.past_review = sum(warning.endswith(": stale page") for warning in run.age_warnings)
     return read_apart
 
 
@@ -712,7 +730,7 @@ def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str]
 def _name_what_is_left_out(report: Report, chosen: Sequence[Check], config: WikiConfig) -> None:
     notes = NOTES[report.language]
     names = {check.name for check in chosen}
-    report.not_checked += [notes["truth"], runs_here(notes["age"])]
+    report.not_checked.append(notes["truth"])
     if "impact" not in names:
         report.not_checked.append(runs_here(notes["use"]))
     others = [check.name for check in CHECKS if check.name not in names and check.name != "impact"]
@@ -764,6 +782,8 @@ def render_text(report: Report) -> str:
         lines.append(notes["incomplete"])
     if report.old_entries:
         lines.append(runs_here(notes["old_entries"]).format(count=len(report.old_entries)))
+    if report.past_review:
+        lines.append(runs_here(notes["past_review"]).format(count=report.past_review))
     lines.append(notes["read"].format(pages=report.pages, seconds=f"{report.seconds:.1f}"))
     lines.append(notes["not_checked"])
     lines.extend(f"- {note}" for note in report.not_checked)
@@ -806,6 +826,7 @@ def report_to_dict(report: Report) -> dict[str, Any]:
                     "seconds": round(outcome.seconds, 2), "reason": "; ".join(reason for reason, _how in outcome.stops)}
                    for outcome in report.outcomes],
         "old_entries": [{**citation._asdict(), "line": citation.line or None} for citation in report.old_entries],
+        "past_review": report.past_review,
         "not_checked": report.not_checked,
     }
 
