@@ -1523,7 +1523,8 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     template has ``{{placeholders}}``; neither is a mistake. Source captures are
     kept as they came and test fixtures may be wrong on purpose. A file of the copy
     of the kit is not for the wiki to correct: the sync refuses a copy that the wiki
-    changed, and so does the tool that takes the copy out.
+    changed, and so does the tool that takes the copy out. One that the wiki changed
+    is judged as any other.
     """
     memory = memory_prefix(config)
     exempt = ("tests/", *(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root")))
@@ -1531,7 +1532,7 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     copied = _copied_from_the_kit()
     for rel in _judged(markdown_files()):
         in_memory = rel.startswith(memory)
-        if rel.startswith(exempt) or (rel in copied and not in_memory):
+        if rel.startswith(exempt) or (rel in copied and not in_memory and _is_as_listed(rel, copied[rel])):
             continue
         text = _audit_read_text(ROOT / rel, errors="replace")
         if not in_memory and not HEADER_START_RE.match(text):
@@ -1702,17 +1703,24 @@ def audit_freshness_budget(
         )
 
 
-def _copied_from_the_kit() -> set[str]:
-    """The files that `kit.lock` lists in a wiki with a copy of the kit. A list that cannot be read has none."""
+def _copied_from_the_kit() -> dict[str, object]:
+    """What `kit.lock` says of each file in a wiki with a copy of the kit. A list that cannot be read has none."""
     path = ROOT / "kit.lock"
     if not path.is_file():
-        return set()
+        return {}
     try:
         lock = yaml.load(_audit_read_text(path), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     except (yaml.YAMLError, ValueError):  # A date that does not exist is a ValueError, and so is NotUtf8Error.
-        return set()
+        return {}
     files = lock.get("managed_files") if isinstance(lock, dict) else None
-    return set(files) if isinstance(files, dict) else set()
+    return files if isinstance(files, dict) else {}
+
+
+def _is_as_listed(rel: str, row: object) -> bool:
+    """Whether a file has the content that `kit.lock` lists for it, also with the line ends of another system."""
+    listed = row.get("sha256") if isinstance(row, dict) else None
+    content = _audit_read_bytes(ROOT / rel)
+    return listed in [hashlib.sha256(data).hexdigest() for data in (content, content.replace(b"\r\n", b"\n"))]
 
 
 def audit_command_reference(errors: list[str], config: WikiConfig) -> None:
@@ -1729,7 +1737,7 @@ def audit_command_reference(errors: list[str], config: WikiConfig) -> None:
     ref_rel = str(config.paths["command_reference_page"])
     ref_path = ROOT / ref_rel
     tracked = {rel for rel in tracked_files() if Path(rel).name.startswith("wiki_") and rel.endswith(".py")}
-    of_the_kit = _copied_from_the_kit()
+    of_the_kit = set(_copied_from_the_kit())
     if not KIT_ROOT.samefile(ROOT):
         of_the_kit |= {path.relative_to(KIT_ROOT).as_posix() for path in KIT_ROOT.glob("scripts/wiki_*.py")}
     own = {Path(rel).name for rel in tracked - of_the_kit}

@@ -8,6 +8,7 @@ the report now sees, and that a reason never repeats the text of a page.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import re
 import subprocess
@@ -191,18 +192,26 @@ def test_a_header_of_the_copy_of_the_kit_is_not_for_the_wiki_to_correct(wiki):
     """The skill of the versions before 9.3.0 has a header that this one refuses.
 
     Nobody may correct it in the wiki: the tool that takes the copy out stops when a file of
-    the kit is different there.
+    the kit is different there. A file with another content is not the one of the kit.
     """
     broken = "---\nname: example\ndescription: Set up: and operate\n---\n"
-    listed = {name: {"sha256": "0" * 64} for name in (".skills/wiki-viva/SKILL.md", "memories/listed.md")}
+    as_published = {"sha256": hashlib.sha256(broken.encode()).hexdigest()}
     wiki.write({
         ".skills/wiki-viva/SKILL.md": broken,
+        ".skills/windows/SKILL.md": broken.replace("\n", "\r\n"),
+        ".skills/changed/SKILL.md": broken + "A line of the wiki.\n",
+        ".skills/invented/SKILL.md": broken,
         ".skills/own/SKILL.md": broken,
         "memories/listed.md": broken,
-        "kit.lock": yaml.safe_dump({"managed_files": listed}),
+        "kit.lock": yaml.safe_dump({"managed_files": {
+            **{f".skills/{name}/SKILL.md": as_published for name in ("wiki-viva", "windows", "changed")},
+            ".skills/invented/SKILL.md": None,
+            "memories/listed.md": as_published,
+        }}),
     })
     reason = "3: invalid YAML header: mapping values are not allowed here"
-    assert wiki.errors("page_headers") == [f".skills/own/SKILL.md:{reason}", f"memories/listed.md:{reason}"]
+    assert wiki.errors("page_headers") == [f"{name}:{reason}" for name in (
+        ".skills/changed/SKILL.md", ".skills/invented/SKILL.md", ".skills/own/SKILL.md", "memories/listed.md")]
 
 
 def test_the_audit_reports_a_header_that_no_reader_finds(wiki):
