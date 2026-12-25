@@ -1,5 +1,5 @@
-/* Answers that go to the wiki. Loaded before desk.js when the wiki has them on, to replace some of its
-   functions. See docs/references/guides/desk.md. */
+/* Answers that go to the wiki. Loaded before desk.js when they are on, to replace some of its functions.
+   See docs/references/guides/desk.md. */
 "use strict";
 Object.assign(DESK_STRINGS, {
 "record":["Answer","Responder","Responder"],
@@ -64,7 +64,7 @@ if (CODE) history.replaceState(null, "", location.pathname);
 
 function withAnswers() {
   const was = { header, center, side, answers, record, notice, read, answer, unmark: DO.unmark }, KEY = "wiki-desk:session";
-  // Also status, what the service said last, and why, for the words that stay in the field. Stuck ones did not go in
+  // Also status, what the service said last, and why, for the words left in the field. Stuck ones did not go in
   const A = { turn: 0, stuck: [], size: 0, told: [] };
   let session = "", timer;
   const stored = () => { try { session = localStorage.getItem(KEY) || ""; } catch { /* a private window */ } };
@@ -186,7 +186,7 @@ function withAnswers() {
     // Another notice is all new
     if (A.note !== (A.note = S.notice)) A.told = texts("#news b");
     was.center();
-    // These change while the person writes, without the card
+    // These change while the person writes
     if (!$("#news")) $("#top").insertAdjacentHTML("beforebegin", '<div id="news" tabindex="-1"></div>');
     paint("#news", trouble() + all().filter(a => a.problem).map(refusal).join(""));
     paint("#why", A.why?.at === S.key ? `<div class="foot">${box({ bad: true, title: A.why.text })}</div>` : "");
@@ -204,7 +204,7 @@ function withAnswers() {
   };
   function request() {
     const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`);
-    return lines.length ? [t("request", { how: `git fetch && ${A.status.how_to_read}` }), ...lines].join("\n") : "";
+    return lines.length ? [t("request", { how: `git fetch && ${A.status?.how_to_read || "python3 scripts/wiki_today.py --answers --ref origin/main"}` }), ...lines].join("\n") : "";
   }
 
   /* Answering and undoing */
