@@ -70,7 +70,8 @@ These declarations complement occurrence-specific projection links. They are
 not source verification or a per-proposal exception. Configuration and queue
 files actually read by a producer are explicit inputs. Strict typed comparison
 preserves changes such as `false` to `0` and removal of a qualifying field.
-Regenerate the four built-in projections during C3, preserving source dates;
+Regenerate the four built-in projections during C3, preserving source dates,
+except the ones that the wiki keeps as a [short text](generated-pages.md);
 review authored index, log and triage occurrences individually rather than
 reclassifying an entire page type as navigation.
 

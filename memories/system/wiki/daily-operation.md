@@ -117,6 +117,9 @@ python3 scripts/wiki_input_stage.py --check
 python3 scripts/wiki_input_stage.py --write
 ```
 
+Where one of these pages is a [short text](../../../docs/references/guides/generated-pages.md),
+its command is not run with `--write`, here and in the rest of this page.
+
 ## 2. What to look at in the cockpit
 
 [scripts/wiki_operation_compile.py](../../../scripts/wiki_operation_compile.py)
@@ -272,6 +275,7 @@ python3 scripts/wiki_check.py                        # gate 1: structure/links/s
 python3 scripts/wiki_pr_summary.py                   # gate 2: PR summary + checklist
 git diff --check                                     # gate 3: diff hygiene
 # ... write a closeout report if this was a cross-context consolidation round ...
+# ... not for a page that is a short text: see section 1 ...
 python3 scripts/wiki_input_stage.py --write          # recompile root/channel/source staging
 python3 scripts/wiki_operation_compile.py --write    # recompile the cockpit
 python3 scripts/wiki_operational_pass.py --write     # recompile source/action/context pass

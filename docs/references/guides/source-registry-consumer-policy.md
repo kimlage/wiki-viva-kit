@@ -42,5 +42,7 @@ page types need to be rewritten. If a declared `nested_sources` selection should
 include local sources, add their exact repository-relative paths to that same
 selection. Regenerate affected input-stage and operation projections too; their
 input selectors now use the configured memory root and collection directory
-name, including future local pages. Keep exact consumer inventory assertions and
-align translated display expectations with the central EN/ES/PT contract.
+name, including future local pages. Do not regenerate a page that the consumer
+keeps as a [short text](generated-pages.md): its command refuses `--write`. Keep
+exact consumer inventory assertions and align translated display expectations with
+the central EN/ES/PT contract.

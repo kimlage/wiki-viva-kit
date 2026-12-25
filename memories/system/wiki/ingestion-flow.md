@@ -126,6 +126,9 @@ python3 scripts/wiki_input_stage.py --check
 python3 scripts/wiki_input_stage.py --ready
 ```
 
+A wiki that keeps this page as a [short text](../../../docs/references/guides/generated-pages.md)
+runs the first command without `--write`, to see the contents.
+
 ## Step 1 - Manifest
 
 Capture begins in [build_manifest](../../../wiki_core/source_manifest.py), which
@@ -257,7 +260,8 @@ references the source in `source_refs`. The shared-cache `--check` fails within
 its own coverage when a read source has no closed event; it does not inspect the
 protected cache. Only after the applicable review and integration does the
 source page receive `ingestion_state: ingested` + `last_ingested_at` + a line in
-the ingestion log, and the source registry is regenerated.
+the ingestion log, and the source registry is regenerated, unless the wiki keeps it
+as a [short text](../../../docs/references/guides/generated-pages.md).
 
 Local paths become clickable Markdown links, related pages
 and the [system log](../log.md) are updated, the auditing is run

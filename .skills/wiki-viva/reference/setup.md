@@ -109,6 +109,9 @@ wiki input-stage --write
 wiki input-stage --check
 ```
 
+This page may also be a [short text](../../../docs/references/guides/generated-pages.md),
+and then only its command shows the contents, without `--write`.
+
 ## 4. Declare contexts and their targets
 
 A **context** is a top-level area of memory (e.g. `finance`, `system`). For each:
