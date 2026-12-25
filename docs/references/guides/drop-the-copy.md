@@ -39,8 +39,11 @@ the pages that stay:
 | --- | --- |
 | A link to `scripts/wiki_check.py`, or to the file of another command | `wiki check` |
 | A link to another file of the kit | Its address on GitHub, with the commit that has that same text |
-| A link to `kit.lock` | A link to `wiki.lock` |
+| A link to `kit.lock` | The same words, with a link to `wiki.lock` |
 | `python3 scripts/wiki_check.py --json` | `wiki check --json` |
+
+The words of a link to `kit.lock` stay, because what the page says of it may not be true of
+`wiki.lock`: where that reads strange, in a page of today, write it again by hand.
 
 Commit it alone, so that whoever reviews can run the tool on the same commit and compare the
 Git tree. Then write by hand, in another commit, what it lists with the file and the line:

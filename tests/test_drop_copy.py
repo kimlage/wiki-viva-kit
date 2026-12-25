@@ -154,7 +154,7 @@ CHANGED = {
     "a command with its path in backticks": ("[`scripts/wiki_new_ingest.py`](../../scripts/wiki_new_ingest.py)",
                                              "`wiki new-ingest`"),
     "a command with other words": ("[the check](../../scripts/wiki_check.py) says it", "the check (`wiki check`) says it"),
-    "the old list": ("[kit.lock](../../kit.lock)", "[wiki.lock](../../wiki.lock)"),
+    "the old list": ("[`kit.lock`](../../kit.lock) has a digest of each file", "[`kit.lock`](../../wiki.lock) has a digest of each file"),
     "the old list with other words": ("[the version](../../kit.lock)", "[the version](../../wiki.lock)"),
     "a call in backticks": ("Run `python3 scripts/wiki_check.py --json`.", "Run `wiki check --json`."),
     "a call in two backticks": ("``python scripts/wiki_check.py``", "``wiki check``"),

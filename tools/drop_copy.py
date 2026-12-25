@@ -301,18 +301,17 @@ def _link(wiki: Wiki, version: Version, page: str, match: re.Match[str]) -> Swap
     if path not in wiki.lost:
         return None
 
-    def to(address: str, words: str, kind: str) -> Swap:
-        return Swap(match.start(), match[0], f"{match['image']}[{words}]({match['open']}{address}{match['close']})", kind)
+    def to(address: str, kind: str) -> Swap:
+        return Swap(match.start(), match[0], f"{match['image']}[{label}]({match['open']}{address}{match['close']})", kind)
 
-    shown = label.strip("` ")  # Many links show only the path or the name of the file.
-    if path == OLD_LOCK:
-        words = label.replace(OLD_LOCK, NEW_LOCK) if posixpath.basename(shown) == OLD_LOCK else label
-        return to(posixpath.relpath(NEW_LOCK, posixpath.dirname(page) or "."), words, "lock")
+    if path == OLD_LOCK:  # Its words stay: what a page says of the old list may not be true of the new file.
+        return to(posixpath.relpath(NEW_LOCK, posixpath.dirname(page) or "."), "lock")
     if (name := version.command(path)) and not match["image"] and not match["anchor"]:
+        shown = label.strip("` ")  # Many links show only the path or the name of the file.
         after = f"`{name}`" if posixpath.basename(shown) == posixpath.basename(path) else f"{label} (`{name}`)"
         return Swap(match.start(), match[0], after, "name")
     address = wiki.address(path, raw=bool(match["image"]))
-    return to(address + (match["anchor"] or ""), label, "address") if address else None
+    return to(address + (match["anchor"] or ""), "address") if address else None
 
 
 def with_swaps(text: str, swaps: Iterable[Swap]) -> str:
