@@ -123,6 +123,22 @@ def test_base_actions_are_read_together(tmp_path, monkeypatch):
     assert len(asked) == 3  # the tree, the sizes and the texts
 
 
+def test_an_action_that_is_the_same_in_the_base_is_interpreted_once(tmp_path, monkeypatch):
+    setup_repo(tmp_path)
+    actions = tmp_path / 'memories' / 'actions'
+    changed = (actions / 'b.md').read_text(encoding='utf-8').replace('title: b', 'title: other')
+    (actions / 'b.md').write_text(changed, encoding='utf-8')
+    (actions / 'c.md').write_text('no header\n', encoding='utf-8')
+    read = []
+    original = action_queue._parse_document
+    monkeypatch.setattr(action_queue, '_parse_document', lambda text: read.append(text) or original(text))
+    rows, errors = read_queue(tmp_path, base='HEAD')
+    # a is the same in both, b has two texts, and c is wrong only now.
+    assert sorted(text.split('page_id: ')[1][0] for text in read if 'page_id: ' in text) == ['a', 'b', 'b']
+    assert [row['title'] for row in rows] == ['a', 'other']
+    assert [error for error in errors if 'c.md' in error] == ['memories/actions/c.md: invalid frontmatter']
+
+
 def test_check_uses_common_base_when_main_advances(tmp_path, monkeypatch):
     setup_repo(tmp_path)
     git(tmp_path, 'switch', '-qc', 'candidate')

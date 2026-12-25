@@ -69,6 +69,10 @@
   action only with the pull requests whose number the action writes. With 697 pull
   requests and 79 actions, on a busy computer, it gave no answer in 30 minutes and now
   takes less than 3.
+- Check the action queue in about half of the processor time, with the same answer: an
+  action that is the same in the base is interpreted once, and a page that is in no
+  collection is left out by its path. The push hook has 10 seconds for all of its checks,
+  and on a busy computer the queue of a large wiki alone used them.
 - Find in `wiki_check.py` the event that has `source_id` and no page of its source. Only
   `wiki_semantic_inventory.py` did, and the instructions no longer ask for it.
 - Find the page that does not exist and that `decisions`, `actions`, `roles`,

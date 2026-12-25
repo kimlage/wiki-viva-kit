@@ -122,10 +122,12 @@ class WikiPaths:
         """
         from .traversal import wiki_markdown_files
 
-        memory, _ = self._collection_layout(dirname_key)
+        memory, dirname = self._collection_layout(dirname_key)
         candidates = (wiki_markdown_files(memory, wiki_root=self.root) if reads is None
                       else reads.markdown(memory, self.root))
-        return [path for path in candidates if self.collection_root(path, dirname_key) is not None]
+        # The name first: most pages are in no collection, and need no walk up their folders.
+        return [path for path in candidates
+                if dirname in str(path) and self.collection_root(path, dirname_key) is not None]
 
     def action_files(self) -> list[Path]:
         return self.collection_files("actions_dirname")
