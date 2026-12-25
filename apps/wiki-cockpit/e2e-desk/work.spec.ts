@@ -1,0 +1,426 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, test as base, type Page, type Route } from "@playwright/test";
+import { faintText } from "./faint-text";
+
+// The Work page, with the invented day of the kit or a changed copy of it.
+const EXAMPLES = fileURLToPath(new URL("../../wiki-desk/example/", import.meta.url));
+const read = (name: string) => JSON.parse(readFileSync(EXAMPLES + name, "utf8"));
+const DAY = read("today.json"), WORK = read("work.json");
+const NOW = "2026-03-18T17:40:30-03:00";
+const GARDEN = "thread:3f1c", CATALOG = "thread:8b2e";
+
+type Work = typeof WORK;
+type Change = (work: Work) => void;
+type Service = {
+  open: (change?: Change, address?: string, day?: (day: typeof DAY) => void) => Promise<Page>;
+  // The next readings get this
+  now: (change: Change | ((route: Route) => Promise<void>), raw?: boolean) => void;
+  reads: () => number;
+};
+
+const change = (how: Change) => { const work = structuredClone(WORK); how(work); return work; };
+const project = (work: Work, id = GARDEN) => work.projects.find((each: { id: string }) => each.id === id);
+const later = (work: Work, time: string) => { work.read_at = `2026-03-18T${time}:00-03:00`; work.readers.forEach((each: { read_at: string }) => { each.read_at = work.read_at; }); };
+const blind = (work: Work) => {
+  work.projects = [];
+  work.needs_you = work.needs_you.filter((each: { project: string | null }) => !each.project);
+  Object.assign(work.readers[0], { state: "unread", reason: "I do not know how to read this version of the program of the agents" });
+};
+const isle = (page: Page, id = GARDEN) => page.locator(`.w-pj[data-key="${id}"]`);
+const isPhone = (page: Page) => page.viewportSize()!.width <= 640;
+// A phone makes the page smaller when something is wider, so what counts is the size of the window
+const wider = async (page: Page) => await page.evaluate(() => document.documentElement.scrollWidth) - page.viewportSize()!.width;
+// What is wider than its own column would cover the next one
+const spilled = (page: Page) => page.evaluate(() => [...document.querySelectorAll("#work section, #w-mid")].flatMap((column) => {
+  const edge = column.getBoundingClientRect().right + 1;
+  return [...column.querySelectorAll("*")].filter((each) => !each.closest(".sr, .w-isle") && each.checkVisibility() && each.getBoundingClientRect().right > edge).map((each) => `${each.className}: ${each.textContent!.slice(0, 40)}`);
+}));
+const animated = (page: Page) => page.evaluate(() => document.getAnimations().length);
+
+const test = base.extend<{ service: Service }>({
+  service: async ({ page, baseURL }, use) => {
+    const url = baseURL!.replace(/:(\d+)/, (_, port) => `:${Number(port) + 1}`), problems: string[] = [];
+    let answer: Work | ((route: Route) => Promise<void>) = WORK, reads = 0;
+    page.on("pageerror", (error) => problems.push(error.message));
+    page.on("console", (message) => message.type() === "error" && !message.text().startsWith("Failed to load resource") && problems.push(message.text()));
+    page.on("request", (request) => request.url().startsWith(url) || request.url().startsWith("data:") || problems.push(request.url()));
+    await page.route("**/work.json", (route) => { reads++; return typeof answer === "function" ? answer(route) : route.fulfill({ json: answer }); });
+    await use({
+      open: async (how = () => {}, address = "#/work", day) => {
+        answer = change(how);
+        if (day) { const list = structuredClone(DAY); day(list); await page.route("**/today.json", (route) => route.fulfill({ json: list })); }
+        await page.clock.install({ time: new Date(NOW) });
+        await page.goto(url + address);
+        if (address.startsWith("#/work")) await expect(page.locator("#w-mid h1")).toBeVisible();
+        return page;
+      },
+      now: (how, raw = false) => { answer = raw ? how as (route: Route) => Promise<void> : change(how as Change); },
+      reads: () => reads
+    });
+    expect(problems).toEqual([]);
+  }
+});
+
+test("the desk opens on the day, and reads the work only when somebody opens it", async ({ service }) => {
+  const page = await service.open(undefined, "");
+  await expect(page.locator("#card-title")).toBeVisible();
+  await expect(page.locator("#work")).toBeHidden();
+  await page.clock.runFor(120_000);
+  expect(service.reads()).toBe(0);
+  await page.locator('#nav [data-do="view:work"]').click();
+  await expect(page.locator(".w-pj")).toHaveCount(5);
+  await expect(page.locator("#w-mid h1")).toHaveText("6 tasks at work, none stopped");
+  await expect(page.locator("#w-read")).toHaveText("Read at 17:40");
+  await expect(page.locator("#desk")).toBeHidden();
+  expect(service.reads()).toBe(1);
+  await page.goBack();
+  await expect(page.locator("#card-title")).toBeVisible();
+  await expect(page.locator("#work")).toBeHidden();
+});
+
+test("a full day has an island for each project, always in the same place", async ({ service }) => {
+  const page = await service.open();
+  const names = page.locator(".w-pj h2 button");
+  await expect(names).toHaveText(["Garden app", "Catalog of the studio", "Volunteer guide", "Concert of the choir", "Move to the new server"]);
+  await expect(isle(page).locator(".w-sum")).toHaveText("2 at work1 on the computer1 delivered, to be checked");
+  // Who works moves, and who waits does not
+  await expect(isle(page).locator(".w-hop")).toHaveCount(2);
+  await expect(isle(page).locator(".w-blink")).toHaveCount(1);
+  await expect(isle(page).locator(".w-beacon")).toHaveCount(1);
+  await expect(isle(page, "thread:e07a").locator(".w-hop, .w-blink")).toHaveCount(0);
+  const place = () => isle(page).locator(".w-hop").first().evaluate((figure) => getComputedStyle(figure).transform);
+  const before = await place();
+  await page.clock.runFor(360);
+  expect(await place()).not.toBe(before);
+  // The service gives them in another order when another one is busy, and they stay
+  service.now((work) => { work.projects.reverse(); work.projects.forEach((each: { place: number | null }) => { each.place = null; }); });
+  await page.clock.runFor(31_000);
+  await expect.poll(service.reads).toBe(2);
+  await expect(names).toHaveText(["Garden app", "Catalog of the studio", "Volunteer guide", "Concert of the choir", "Move to the new server"]);
+});
+
+test("a reading that comes before the list of the day waits for it", async ({ page, service }) => {
+  let list = () => {};
+  const late = new Promise<void>((done) => { list = done; });
+  await page.route("**/today.json", async (route) => { await late; await route.fulfill({ json: DAY }); });
+  const opened = service.open((work) => { work.projects.forEach((each: { place: number | null }) => { each.place = null; }); });
+  await expect.poll(service.reads).toBe(1);
+  await expect(page.locator("#work")).toBeHidden();
+  list();
+  await opened;
+  const names = page.locator(".w-pj h2 button"), before = await names.allTextContents();
+  await expect(page.locator("#w-read")).toHaveText("Read at 17:40");
+  expect(before).toHaveLength(5);
+  service.now((work) => { work.projects.reverse(); work.projects.forEach((each: { place: number | null }) => { each.place = null; }); });
+  await page.clock.runFor(31_000);
+  await expect.poll(service.reads).toBe(2);
+  await expect(names).toHaveText(before);
+  // Another day, in the same browser
+  await page.reload();
+  await expect(names).toHaveText(before);
+});
+
+test("what holds up work comes whole, and the rest opens the list of the day", async ({ service }) => {
+  const page = await service.open();
+  const cards = page.locator(".w-need");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText("Which plants go first in the list?");
+  await expect(cards.locator(".w-hold")).toHaveText(["Holds up: The list of plants", "Holds up: Photos for the new catalog"]);
+  await expect(page.locator("#w-need .num")).toHaveText("21");
+  const groups = page.locator(".w-list button"), names = await groups.allTextContents();
+  expect(names).toEqual(["Overdue1", "Today3", "Tomorrow2", "Next 7 days5", "Later4", "No date5"]);
+  for (const [n, name] of names.entries()) {
+    await groups.nth(n).click();
+    await expect(page.locator("#rows .row")).toHaveCount(Number(/\d+$/.exec(name)![0]));
+    await page.goBack();
+  }
+  // One of the list opens there, where it is answered. One of a conversation opens the conversation
+  await cards.nth(1).click();
+  await expect(page.locator("#w-mid h1")).toHaveText("What credit line goes under the catalog photos?");
+  await expect(page.locator("#w-mid h1")).toBeFocused();
+  await expect(page.locator("#w-mid .w-frees")).toHaveText("Photos for the new catalog");
+  await page.locator("#w-mid .cta").click();
+  await expect(page.locator("#card-title")).toHaveText("What credit line goes under the catalog photos?");
+  await page.goto(page.url().replace(/#.*/, "#/work"));
+  await cards.first().click();
+  await expect(page.locator("#w-mid .cta")).toHaveAttribute("href", "t3code://threads/7d2e/thread:3f1c");
+  // The conversation of a project holds up the project, which the card already names
+  service.now((work) => { work.needs_you[0].blocks = work.projects.find((each: { id: string }) => each.id === work.needs_you[0].project).title; });
+  await page.goto(page.url().replace(/#.*/, "#/work"));
+  await page.clock.runFor(31_000);
+  await expect(cards.locator(".w-hold")).toHaveText(["Holds up: Photos for the new catalog"]);
+  await cards.first().click();
+  await expect(page.locator("#w-mid .w-frees")).toHaveCount(0);
+  // Also when there is little to say, the page starts at the top
+  const [top, bar] = await Promise.all([page.locator(".w-crumb").boundingBox(), page.locator("#nav").boundingBox()]);
+  expect(top!.y - bar!.y - bar!.height).toBeLessThan(90);
+});
+
+test("a calm day says so, with larger islands", async ({ service }) => {
+  const page = await service.open((work) => { work.projects = [project(work)]; work.needs_you = []; }, "#/work",
+    (day) => { for (const list of ["items", "front", "with_others", "snoozed", "answered", "to_handle", "undated"]) day[list] = []; });
+  await expect(page.locator(".w-calm")).toHaveText("Nothing waits for youThe agents have all that they need.");
+  await expect(page.locator("#w-need .num")).toHaveCount(0);
+  await expect(page.locator(".w-few .w-pj")).toHaveCount(1);
+  await expect(page.locator(".w-beacon")).toHaveCount(0);
+  await expect(isle(page).locator(".w-job small").first()).toContainText("A Model, since 15:04");
+});
+
+test("what stopped and what failed come first, with what can be done", async ({ service }) => {
+  const page = await service.open((work) => {
+    Object.assign(project(work).tasks[1], { state: "stuck", last_sign_at: "2026-03-18T16:31:00-03:00" });
+    project(work, CATALOG).tasks[1].state = "failed";
+  });
+  await expect(page.locator("#w-mid h1")).toHaveText("4 at work, 1 stopped, 1 failed");
+  await expect(isle(page).locator(".w-job").first()).toHaveText("Water reminder, no sign for 1 h");
+  await expect(isle(page, CATALOG).locator(".w-job").first()).toHaveText("Colors for the printer, failed");
+  await isle(page, CATALOG).locator("h2 button").click();
+  await page.locator(".w-task").first().click();
+  await expect(page.locator(".w-more")).toContainText("It stopped with an error.");
+  // It opens the conversation with the words written. The person sends them
+  const link = (await page.getByRole("link", { name: "Write a request to try again" }).getAttribute("href"))!;
+  expect(link).toBe(`t3code://threads/7d2e/${CATALOG}?prompt=${encodeURIComponent("Try the task «Colors for the printer» again and tell me why it failed.")}`);
+  await page.locator(".w-more .ico").click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Try the task «Colors for the printer» again and tell me why it failed.");
+  await expect(page.locator("#live")).toHaveText(/copied/i);
+});
+
+test("a request opens the conversation with the text written, or is copied", async ({ service }) => {
+  const page = await service.open(undefined, `#/work/project/${encodeURIComponent(GARDEN)}`);
+  await expect(page.locator("#w-mid h1")).toHaveText("Garden app");
+  await expect(page.locator(".w-acts .cta")).toHaveAttribute("href", `t3code://threads/7d2e/${GARDEN}`);
+  await page.locator('[data-do="asking"]').click();
+  const asks = page.locator(".w-say");
+  await expect(asks).toHaveCount(4);
+  await expect(page.locator(".w-ready")).toContainText("You send it.");
+  for (const each of await asks.all()) expect(await each.getAttribute("href")).toBe(`t3code://threads/7d2e/${GARDEN}?prompt=${encodeURIComponent((await each.textContent())!)}`);
+  await expect(page.locator(".w-tasks .w-steps")).toHaveAttribute("aria-label", "2 of 5 parts ready");
+});
+
+for (const [name, how] of [
+  ["a program that the reader does not know", blind],
+  ["a service that does not answer", (route: Route) => route.abort()],
+  ["a format that the page does not know", (route: Route) => route.fulfill({ json: { schema: "work.v7" } })],
+  ["an error of the service", (route: Route) => route.fulfill({ status: 503, json: { error: { message: "origin/main is not a revision" } } })]
+] as const) {
+  const said = { "a program": "I do not know how to read this version", "a service": "The local service is not answering", "a format": "This page does not know the format work.v7", "an error": "origin/main is not a revision" }[name.split(" ", 2).join(" ")]!;
+  test(`nothing is called calm without a reading: ${name}`, async ({ service }) => {
+    const raw = how !== blind;
+    service.now(how, raw);
+    // From the start, there is nothing to show
+    const page = await service.open(raw ? undefined : blind, "");
+    service.now(how, raw);
+    await page.locator('#nav [data-do="view:work"]').click();
+    await expect(page.locator("#w-mid h1")).toHaveText("I do not know what is happening now");
+    await expect(page.locator("#w-mid .notice")).toContainText(said);
+    await expect(page.locator("body")).not.toContainText(/none stopped|Nothing waits for you|No work waits for you|No task at work/);
+    // It tries by itself, and also when asked
+    service.now(() => {});
+    await page.locator('#w-mid [data-do="look"]').click();
+    await expect(page.locator("#w-mid h1")).toHaveText("6 tasks at work, none stopped");
+    // Then the last ones that were read stay, faded and still, with their hour
+    service.now(how, raw);
+    await page.clock.runFor(31_000);
+    await expect(page.locator("#w-mid h1")).toHaveText("I do not know what is happening now");
+    await expect(page.locator("#w-mid .notice")).toContainText("Below is what I saw at 17:40.");
+    await expect(page.locator(".w-old .w-pj")).toHaveCount(5);
+    await expect(isle(page).locator(".w-sum")).toHaveText("At 17:40: 3 at work");
+    await expect(page.locator("#w-read span")).toHaveClass("old");
+    await expect(page.locator(".w-hop, .w-blink, .w-beacon")).toHaveCount(0);
+    service.now(() => {});
+    await page.clock.runFor(31_000);
+    await expect(page.locator("#w-mid h1")).toHaveText("6 tasks at work, none stopped");
+    await expect(page.locator(".w-old")).toHaveCount(0);
+  });
+}
+
+test("a part that was not read says so, with the hour and the reason", async ({ service }) => {
+  const page = await service.open((work) => {
+    Object.assign(work.readers[0], { state: "partial", reason: "the tasks were read, and part of the messages was not" });
+    Object.assign(work.readers[1], { state: "unread", reason: "it is being read now" });
+    Object.assign(work.readers[2], { state: "partial", reason: "GitHub took too long to answer", read_at: "2026-03-18T17:31:00-03:00" });
+    work.next = [];
+    work.needs_you = work.needs_you.filter((each: { blocking: boolean }) => !each.blocking);
+  });
+  await expect(page.locator(".w-calm")).toHaveText("I saw no work that waits for youThe tasks were read, and part of the messages was not");
+  await expect(page.locator("#w-mid .w-lack")).toHaveText("The conversations, at 17:40: the tasks were read, and part of the messages was not");
+  await expect(page.locator("#w-need .w-lack")).toHaveText("The wiki, at 17:40: it is being read now");
+  await expect(page.locator("#w-ready .w-lack")).toHaveText("GitHub, at 17:31: GitHub took too long to answer");
+  await expect(page.locator("#w-next")).not.toContainText("Nothing noted");
+  await expect(page.locator("#w-mid h1")).toHaveText("6 tasks at work, none stopped");
+});
+
+test("five projects with thirty tasks each still fit", async ({ service }) => {
+  const page = await service.open((work) => {
+    for (const each of work.projects) {
+      const [task] = project(work).tasks;
+      each.state = "working";
+      each.tasks = Array.from({ length: 30 }, (_, n) => ({ ...task, id: `${each.id}-${n}`, title: `Task ${n + 1} with a name of some words`, state: n < 24 ? "working" : "delivered" }));
+    }
+  });
+  await expect(page.locator("#w-mid h1")).toHaveText("120 tasks at work, none stopped");
+  for (const width of isPhone(page) ? [390, 320] : [page.viewportSize()!.width, 1280, 1100, 728]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await wider(page), String(width)).toBeLessThanOrEqual(0);
+    expect(await spilled(page), String(width)).toEqual([]);
+    const heights = await page.locator(".w-jobs").evaluateAll((all) => all.map((box) => box.scrollHeight));
+    expect(Math.max(...heights), String(width)).toBeLessThanOrEqual(66);
+    expect(await isle(page).locator(".w-bot").count()).toBe(16);
+  }
+  if (isPhone(page)) return;
+  await expect(isle(page).locator(".w-rest")).toHaveText(/^2\d more$/);
+  await isle(page).locator(".w-rest").click();
+  await expect(page.locator(".w-task")).toHaveCount(30);
+});
+
+test("a long text and a hostile one are only text", async ({ service, page }) => {
+  const attack = `<img src=x onerror="window.hurt=1"><script>window.hurt=1</script><style>*{display:none}</style>"'>`;
+  const long = "Averyveryverylongwordwithoutanyspace".repeat(8);
+  await service.open((work) => {
+    const garden = project(work);
+    Object.assign(garden, { title: attack, short: attack, said: attack + long, color: 'red;background:url("x")', figure: attack, link: "javascript:window.hurt=1" });
+    Object.assign(garden.asked[0], { text: attack + long });
+    Object.assign(garden.asked[1], { answer: attack });
+    Object.assign(garden.tasks[0], { title: attack, link: `t3code://threads/7d2e/x?prompt=${attack}`, model: attack, said: long });
+    Object.assign(garden.tasks[2], { state: "waiting", waiting_for: attack });
+    Object.assign(work.needs_you[0], { question: attack + long, blocks: attack, why: attack, open: "javascript:window.hurt=1" });
+    Object.assign(work.done_today[0], { title: long, link: "data:text/html,<script>window.hurt=1</script>" });
+    Object.assign(work.next[0], { title: attack, depends_on: attack });
+    work.readers[0] = { ...work.readers[0], state: "partial", reason: attack };
+  });
+  await expect(isle(page).locator("h2 button")).toHaveText(attack);
+  const safe = async () => {
+    expect(await page.evaluate(() => (globalThis as { hurt?: number }).hurt)).toBeUndefined();
+    expect(await page.locator("#work script, #work style, #work [onerror], #work [src=x], #work [href^='javascript:'], #work [href^='data:']").count()).toBe(0);
+    expect(await wider(page)).toBeLessThanOrEqual(0);
+    expect(await spilled(page)).toEqual([]);
+  };
+  await safe();
+  await page.locator(".w-need").first().click();
+  await expect(page.locator("#w-mid h1")).toContainText(attack);
+  await safe();
+  await page.goto(page.url().replace(/#.*/, `#/work/project/${encodeURIComponent(GARDEN)}`));
+  await expect(page.locator("#w-mid h1")).toHaveText(attack);
+  await page.locator(".w-task").first().click();
+  // An address with a text that somebody else wrote is not the address of a conversation
+  await expect(page.locator(".w-more a")).toHaveCount(0);
+  await safe();
+});
+
+test("a new reading touches only what changed", async ({ service }) => {
+  const page = await service.open();
+  const marked = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement & { kept?: boolean }>(".w-pj, .w-need, .w-isle img")].filter((each) => each.kept).length);
+  await page.evaluate(() => { for (const each of document.querySelectorAll<HTMLElement & { kept?: boolean }>(".w-pj, .w-need, .w-isle img")) each.kept = true; scrollTo(0, 40); });
+  const all = await marked(), from = await page.evaluate(() => scrollY);
+  await page.locator(".w-need").nth(1).focus();
+  service.now((work) => {
+    later(work, "17:41");
+    project(work).tasks[1].title = "Water reminder at seven";
+    work.needs_you.unshift({ ...work.needs_you[0], question: "May the choir sing one more song?", project: "thread:e07a", blocks: "The program" });
+  });
+  await page.clock.runFor(31_000);
+  await expect(page.locator("#w-read")).toHaveText("Read at 17:41");
+  await expect(page.locator(".w-need")).toHaveCount(3);
+  await expect(page.locator(".w-need").first()).toContainText("one more song");
+  // Nothing was made again, so nothing blinks and no movement starts over
+  expect(await marked()).toBe(all);
+  await expect(page.locator(".w-need").nth(2)).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(from);
+  if (!isPhone(page)) await expect(isle(page).locator(".w-job").nth(1)).toContainText("at seven");
+  // Whoever does not see it hears about it
+  await expect(page.locator("#live")).toHaveText("Waiting for you: May the choir sing one more song?");
+});
+
+test("nobody looking, nothing is read", async ({ service }) => {
+  const page = await service.open();
+  expect(service.reads()).toBe(1);
+  const look = (hidden: boolean) => page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  }, hidden);
+  await look(true);
+  const beat = () => page.evaluate(() => document.getAnimations()[0].currentTime);
+  const stopped = await beat();
+  await page.clock.runFor(300_000);
+  expect(await beat()).toBe(stopped);
+  expect(service.reads()).toBe(1);
+  await look(false);
+  await expect.poll(service.reads).toBe(2);
+  await page.clock.runFor(31_000);
+  await expect.poll(service.reads).toBe(3);
+  await page.locator('#nav [data-do="view:today"]').click();
+  await page.clock.runFor(120_000);
+  expect(service.reads()).toBe(3);
+});
+
+test("the keyboard goes everywhere", async ({ service }) => {
+  const page = await service.open(), title = page.locator("#w-mid h1");
+  await page.keyboard.press("2");
+  await expect(title).toHaveText("Catalog of the studio");
+  await expect(title).toBeFocused();
+  await expect(page).toHaveURL(/#\/work\/project\/thread%3A8b2e$/);
+  await page.getByRole("button", { name: "Next project" }).click();
+  await expect(title).toHaveText("Volunteer guide");
+  await page.goBack();
+  await expect(title).toHaveText("Catalog of the studio");
+  await page.keyboard.press("Escape");
+  await expect(title).toHaveText("6 tasks at work, none stopped");
+  // The keys of the list of the day answer nothing here
+  for (const key of ["0", "j", "z", "o", "ArrowDown"]) await page.keyboard.press(key);
+  await expect(title).toHaveText("6 tasks at work, none stopped");
+  if (isPhone(page)) return;
+  await page.keyboard.press("/");
+  await page.keyboard.type("bowls");
+  await expect(title).toHaveText("1 found");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".w-res")).toBeFocused();
+  await page.locator("#w-find").fill("water");
+  await page.locator(".w-res").first().click();
+  await expect(title).toHaveText("Garden app");
+  await expect(page.locator('.w-task[aria-expanded="true"]')).toContainText("Water reminder");
+  await page.locator("#w-find").fill("nothing like this");
+  await expect(title).toHaveText("Nothing with these words");
+  await page.keyboard.press("Escape");
+  await expect(title).toHaveText("6 tasks at work, none stopped");
+});
+
+test("what is ready and what comes next say all that they have", async ({ service }) => {
+  const page = await service.open(), ready = page.locator(".w-s-ready .w-row");
+  await expect(page.locator("#w-ready .num")).toHaveText("10");
+  await expect(ready).toHaveCount(6);
+  await expect(page.locator(".w-fresh")).toHaveCount(1);
+  await page.locator('[data-do="reveal:ready"]').click();
+  await expect(ready).toHaveCount(10);
+  await expect(ready.nth(6)).toBeFocused();
+  await expect(page.locator(".w-next").first()).toContainText("Waits for: The rain has to stop");
+  await expect(page.locator(".w-s-spent")).toContainText("Garden app spent 46% of what can be measured. Of Volunteer guide, only a part shows.");
+});
+
+for (const scheme of ["dark", "light"] as const) {
+  test(`every text can be read, and nothing is wider than the window: ${scheme}`, async ({ service, page }) => {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await service.open((work) => { project(work).tasks[1].state = "stuck"; project(work, CATALOG).tasks[1].state = "failed"; });
+    for (const width of isPhone(page) ? [390, 320] : [page.viewportSize()!.width, 728]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const key of ["Escape", "1"]) {
+        await page.keyboard.press(key);
+        if (key === "1") await page.locator('[data-do="asking"]').click();
+        expect(await page.evaluate(faintText), `${width} ${key}`).toEqual([]);
+        expect(await wider(page), `${width} ${key}`).toBeLessThanOrEqual(0);
+        expect(await spilled(page), `${width} ${key}`).toEqual([]);
+      }
+    }
+    expect(await animated(page)).toBe(0);
+  });
+}
+
+for (const [language, title, asks] of [["es", "6 tareas en marcha, ninguna parada", "Pedir algo"], ["pt", "6 tarefas andando, nenhuma parada", "Pedir algo"]] as const) {
+  test(`the whole page speaks ${language}`, async ({ service }) => {
+    const page = await service.open((work) => { work.language = language; }, "#/work", (day) => { day.language = language; });
+    await expect(page.locator("#w-mid h1")).toHaveText(title);
+    await page.keyboard.press("1");
+    await expect(page.locator('[data-do="asking"]')).toHaveText(asks);
+    await expect(page.locator("#work")).not.toContainText(/At work|Waiting for you|Ready today|Delivered|ago\b/);
+  });
+}

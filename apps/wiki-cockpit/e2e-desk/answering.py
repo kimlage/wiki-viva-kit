@@ -97,7 +97,9 @@ class Desk:
         self.answers.start()
 
     def up(self, answers: Any) -> None:
-        self.server = desk.DeskServer(self.answers.read, self.port, answers=answers, repo_id="example")
+        # The Work page is there too, because both scripts change the functions of the same page.
+        work = desk.file_reader(desk.APP / "example/work.json", "work.v1")
+        self.server = desk.DeskServer(self.answers.read, self.port, answers=answers, repo_id="example", work=work, work_page=True)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
 
