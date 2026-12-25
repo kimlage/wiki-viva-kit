@@ -850,6 +850,7 @@ KINDS: dict[str, dict[str, str]] = {
 NOTES: dict[str, dict[str, str]] = {
     "en": {
         "where": "Wiki: {root}, branch {branch}, kit {version}.",
+        "answered_by": "Wiki: {root}, branch {branch}, kit {version}, answered by {command}.",
         "kit": "Kit: {kit}.",
         "clean": "No problem found.",
         "problems": "{problems} problem(s) in {files} file(s).",
@@ -876,6 +877,7 @@ NOTES: dict[str, dict[str, str]] = {
     },
     "es": {
         "where": "Wiki: {root}, rama {branch}, kit {version}.",
+        "answered_by": "Wiki: {root}, rama {branch}, kit {version}, respuesta de {command}.",
         "kit": "Kit: {kit}.",
         "clean": "Ningún problema encontrado.",
         "problems": "{problems} problema(s) en {files} archivo(s).",
@@ -902,6 +904,7 @@ NOTES: dict[str, dict[str, str]] = {
     },
     "pt": {
         "where": "Wiki: {root}, branch {branch}, kit {version}.",
+        "answered_by": "Wiki: {root}, branch {branch}, kit {version}, resposta de {command}.",
         "kit": "Kit: {kit}.",
         "clean": "Nenhum problema encontrado.",
         "problems": "{problems} problema(s) em {files} arquivo(s).",

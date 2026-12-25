@@ -99,6 +99,17 @@
 - Say in the first line of `wiki_check.py` which folder, branch and version of the kit
   the answer is about, and in `--json` the new fields `root`, `branch`, `kit` and
   `kit_version`. `schema_version` is the same, because nothing else changed there.
+- Add the installed command `wiki`, with `wiki-viva` as a second name. It is installed once
+  on a computer and runs, in each wiki, the version of the kit that this wiki names in
+  `wiki.lock`, so a wiki does not need a copy of the kit. In a repository with a copy it
+  runs the copy, with the libraries that the kit needs. It compares the commit of the
+  version, keeps it in a folder where nobody can write, and ends with 125 when it cannot
+  start. See [Install](README.md#install) and
+  [the installed command](scripts/README.md#the-installed-command).
+- Say in the first line of `wiki_check.py` which installed program answered, and in `--json`
+  in the new field `command`. Other programs are called `wiki` too.
+- Say that the local Google Workspace helper is missing, in `wiki_drive_publish.py`, instead
+  of ending with the name of a library that nobody can install.
 - Read a revision with `--ref` also with a Git from before 2.45.
 - Read `wiki.page-types.yaml`, `wiki.templates.yaml` and what is in
   `docs/references/templates/` from the kit that runs when the wiki does not have the
@@ -152,6 +163,9 @@ text of `wiki_check.py` from the first line finds the new line and an empty one 
 answer; `--json` is the form for a tool. A test or a tool of yours that copies one command
 to a folder has to copy `scripts/_common.py` with it, and give the folder a
 `wiki.config.yaml`.
+
+Nothing changes in a wiki with a copy of the kit until somebody installs the command
+`wiki`. `python3 scripts/wiki_check.py` and the others work as before.
 
 In a copy that has the main branch and not the commit where the change left it,
 `log_changed` and `repeated_text` of `wiki_audit.py --check` now stop, where they used

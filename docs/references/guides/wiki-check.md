@@ -21,8 +21,11 @@ The first line says which folder was read, on which branch and with which versio
 the kit, because two worktrees of one wiki give answers that look the same. Outside a
 branch it has the short name of the commit, and without Git a `-`. When the code of the
 kit is in another folder, a second line says where. `~` is the folder of the person, so
-that an answer copied to a pull request does not have a name in it. `--json` has the same
-in `root`, `branch`, `kit` and `kit_version`, with the two folders written in full.
+that an answer copied to a pull request does not have a name in it. When the answer comes from
+the [installed command](../../../scripts/README.md#the-installed-command), the line ends with
+the program, as in `answered by ~/.local/bin/wiki`, because other programs are called `wiki`
+too. `--json` has the same in `root`, `branch`, `kit`, `kit_version` and `command`, with the
+folders written in full.
 
 The end says how many pages were read, how long it took and what was not
 checked. The command fails when there is a problem, and also when a check stopped

@@ -124,6 +124,8 @@ consumer migrations. No capsule or certification ceremony is required.
 
 - [wiki_core/](wiki_core/README.md): deterministic contracts.
 - [scripts/](scripts/README.md): `wiki_*` command-line tools.
+- [wiki_launcher.py](wiki_launcher.py): the [installed command](scripts/README.md#the-installed-command)
+  `wiki`, which runs them in the version that each wiki names.
 - [apps/wiki-cockpit/](apps/wiki-cockpit/README.md): web cockpit.
 - [apps/wiki-desk/](apps/wiki-desk/README.md): local page for the list of the day.
 - [packs/](packs/registry.yaml): versioned public synthetic experience packs.

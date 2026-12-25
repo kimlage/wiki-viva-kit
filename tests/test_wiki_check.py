@@ -213,7 +213,8 @@ class Wiki:
                 return 1
 
     def check(self, *args: str) -> dict:
-        report = check.run_check(audit, changed_only="--changed" in args, public_export="--public-export" in args)
+        report = check.run_check(audit, changed_only="--changed" in args, public_export="--public-export" in args,
+                                 command=wiki_check.COMMAND)
         self.text = check.render_text(report)
         return check.report_to_dict(report)
 
@@ -762,6 +763,22 @@ def test_the_first_line_says_which_folder_was_read(wiki, monkeypatch, language, 
     assert first_line("first") == where.format(branch="first", version=__version__)
     shutil.rmtree(wiki.path / ".git")
     assert first_line("-") == where.format(branch="-", version=__version__)
+
+
+@pytest.mark.parametrize(("language", "words"), [("en", "answered by"), ("es", "respuesta de"), ("pt", "resposta de")])
+def test_the_first_line_says_which_installed_program_answered(wiki, monkeypatch, language, words):
+    wiki.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [links]")
+    monkeypatch.setenv("HOME", str(wiki.path.parent))
+    assert wiki.check()["command"] is None and words not in wiki.text
+    # The installer leaves in this folder a link to the program, and another program may have the same name elsewhere.
+    installed, home = wiki.path.parent / "bin/wiki", wiki.path.parent / "home"
+    installed.parent.mkdir()
+    installed.symlink_to(ROOT / "wiki_launcher.py")
+    home.symlink_to(wiki.path.parent, target_is_directory=True)
+    for command in installed, home / "bin/wiki":
+        monkeypatch.setattr(wiki_check, "COMMAND", str(command))
+        assert wiki.check()["command"] == str(command)
+        assert wiki.text.splitlines()[0].endswith(f" wiki/change, kit {__version__}, {words} ~/bin/wiki.")
 
 
 def test_the_line_of_the_kit_is_only_for_code_that_is_in_another_folder(wiki, monkeypatch):

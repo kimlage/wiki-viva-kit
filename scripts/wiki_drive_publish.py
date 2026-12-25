@@ -265,7 +265,14 @@ def publish(paths: list[Path], folder_id: str, *, dry_run: bool = False) -> dict
             )
             sys.path.insert(0, helper)
             from googleapiclient.http import MediaIoBaseUpload  # noqa: PLC0415
-            from common.google_clients import DRIVE_SCOPE_FULL, build_service  # noqa: PLC0415
+            try:
+                from common.google_clients import DRIVE_SCOPE_FULL, build_service  # noqa: PLC0415
+            except ModuleNotFoundError as error:
+                if error.name not in {"common", "common.google_clients"}:
+                    raise
+                # It is not a library, and no installation brings it.
+                raise RuntimeError(f"the Google Workspace helper is not in {helper}; "
+                                   "GOOGLE_WORKSPACE_SCRIPTS names its folder") from None
 
             drive = build_service("drive", "v3", required_scopes=[DRIVE_SCOPE_FULL])
 

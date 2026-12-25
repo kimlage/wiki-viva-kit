@@ -118,6 +118,9 @@ def _content_root() -> Path:
 
 
 ROOT = _content_root()
+# The program that runs this command, when it is the installed one. It and the wiki above are read here and once: the
+# command `wiki` takes them out of the environment after that, so that nothing this command starts has them.
+COMMAND = os.environ.get("WIKI_COMMAND")
 
 # Bootstrap: make the repo root importable (so ``import wiki_core`` works) the
 # moment this module is imported. Idempotent — never inserts a duplicate.
