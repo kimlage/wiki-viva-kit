@@ -899,15 +899,17 @@ def main() -> int:
     if args.write:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page, encoding="utf-8")
-        # Stewardship: recompiling the cockpit generates a score-event (idempotent per day).
+        # Stewardship: recompiling the cockpit generates a score-event (idempotent per day),
+        # only where karma is on: with `karma.enabled: false` nothing is scored (kit issue #513).
         # event_type is FROZEN ledger vocabulary (score-events.jsonl); do not localize.
-        record_event(
-            paths.derived_root / "score-events.jsonl",
-            event_type="recompilar_pagina_antiga",
-            actor=config.owner_label,
-            context=config.default_context,
-            dedup_key=f"recompile-cockpit:{dt.date.today().isoformat()}",
-        )
+        if config.karma_enabled:
+            record_event(
+                paths.derived_root / "score-events.jsonl",
+                event_type="recompilar_pagina_antiga",
+                actor=config.owner_label,
+                context=config.default_context,
+                dedup_key=f"recompile-cockpit:{dt.date.today().isoformat()}",
+            )
         print(rel_target)
         return 0
     print(page)
