@@ -10,6 +10,11 @@ from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
 from wiki_core.frontmatter import split_frontmatter
 from wiki_core.paths import WikiPaths
 
+# What a `config_ref` may name. One page may hold a source and its rules: the
+# reference of the source is then its own path, or that of another source whose
+# rules it shares.
+CONFIG_PAGE_TYPES = ("source_config", "source")
+
 
 def _dedupe(values: list[str]) -> list[str]:
     seen: set[str] = set()
@@ -46,10 +51,11 @@ def _repo_path(root: Path, source: str, reads=None) -> Path | None:
 
 
 def _read_config_page(path: Path, paths: WikiPaths, reads=None) -> dict[str, Any] | None:
+    """The rules of a page that a ``config_ref`` names: a configuration page, or a source that holds them."""
     if not (path.exists() if reads is None else reads.exists(path)):
         return None
     values = parse_frontmatter(path if reads is None else reads.read_text(path, errors='replace'))
-    if values.get("page_type") != "source_config":
+    if values.get("page_type") not in CONFIG_PAGE_TYPES:
         return None
     return {
         "path": paths.rel(path),
@@ -65,12 +71,14 @@ def _read_config_page(path: Path, paths: WikiPaths, reads=None) -> dict[str, Any
 
 
 def find_source_config(root: Path, config: WikiConfig, source: str, *, reads=None) -> dict[str, Any] | None:
-    """Return the source_config page that governs a repo-local source page.
+    """Return the page with the rules that govern a repo-local source page.
 
-    The preferred link is `config_ref` on the source page. The fallback scans
+    The preferred link is `config_ref` on the source page. It names the source
+    itself when one page holds both, or a source_config page. The fallback scans
     the source's own configured sources directory's `config` subtree for a
-    matching `source_refs` entry, then the legacy global config. It never scans
-    unrelated contexts. Raw files and URLs have no source page identity.
+    source_config page with a matching `source_refs` entry, then the legacy
+    global config. It never scans unrelated contexts. Raw files and URLs have no
+    source page identity.
     """
 
     paths = WikiPaths(root, config)

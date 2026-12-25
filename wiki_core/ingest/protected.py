@@ -298,7 +298,11 @@ def _validate_source_context(extracted, projected):
                 raise ValueError('source perspectives require explicit qualification')
             aqal = {item for ids in DEFAULT_QUADRANT_MAP.values() for item in ids}
             declared = [item for item in source_meta['perspectives_required'] if item not in aqal]
-            qualified = [item for item in projected['perspectives_required'] if item not in aqal]
+            # A page that is its own configuration declares the rules themselves; the
+            # projection adds to them what the root and the channel ask for.
+            rules = projected.get('source_config') or {}
+            applied = rules if source_meta.get('page_id') and source_meta['page_id'] == rules.get('page_id') else projected
+            qualified = [item for item in applied['perspectives_required'] if item not in aqal]
             if declared != qualified:
                 raise ValueError('source perspectives require explicit qualification')
 
