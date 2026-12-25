@@ -81,6 +81,9 @@ wiki check   # check the wiki; the copies up to v9.2.4 do not have this command
 wiki help    # all the commands
 ```
 
+A wiki that has a copy of the kit can
+[take it out](docs/references/guides/drop-the-copy.md) and run the installed one.
+
 `wiki-viva` is a second name of the same command. The first use of a version on a computer
 downloads it, so it needs the network. To publish files to Drive, install
 `wiki-viva[drive] @ …`. When a library of the kit is missing, repeat the installation with
@@ -238,6 +241,7 @@ private keys, cookies and equivalent credentials—are blocked everywhere.
 | `wiki_core/` | Deterministic core and contracts |
 | `scripts/` | `wiki_*` command-line operations |
 | `wiki_launcher.py` | The installed command `wiki`; `wiki.program-files.txt` lists what it takes of a version |
+| `tools/drop_copy.py` | Takes the copy of the kit out of a wiki; it is not a part of the version that a wiki runs |
 | `apps/wiki-cockpit/` | Visual cockpit and local operator |
 | `apps/wiki-desk/` | Local page for the list of the day, read-only by default |
 | `memories/` | Public synthetic canonical wiki |

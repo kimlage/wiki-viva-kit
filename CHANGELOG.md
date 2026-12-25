@@ -108,6 +108,17 @@
   [the installed command](scripts/README.md#the-installed-command).
 - Say in the first line of `wiki_check.py` which installed program answered, and in `--json`
   in the new field `command`. Other programs are called `wiki` too.
+- Add `tools/drop_copy.py`, which takes the copy of the kit out of a wiki in two changes,
+  one for the pages and one that only deletes. It follows `kit.lock` and the published
+  history, shows the plan until `--write`, stops in a wiki that changed a file of the kit,
+  and lists with the line what is left to write by hand. See
+  [From a copy of the kit to the installed one](docs/references/guides/drop-the-copy.md).
+- Refuse, in the new check `kit_copy` of `wiki check`, a file in the path of a file of the
+  kit in a wiki that runs the installed one. Types, templates, `LICENSE`, `pyproject.toml`
+  and `scripts/README.md` are refused only when they are the same as the ones of the kit.
+- Ask for the deep read of a folder with version 6 of `context_deep_read`, which has the
+  commands by their name. Versions 1 to 5 stay, because their text is a part of the record
+  of the readings, and version 5 still works where `wiki.config.yaml` names it.
 - Write the commands by their name in the generated pages, the skills and the guides:
   `wiki check`, and not `python3 scripts/wiki_check.py`. A message on the screen, or an
   example in `--help`, has the name when the installed command started what wrote it, and
@@ -180,6 +191,9 @@ A wiki with a copy of the kit does not need the command `wiki`: `python3 scripts
 and the others work as before. The skills, the guides and the generated pages now call them
 by their names, so add to the `AGENTS.md` of this wiki a line such as: "Where `wiki` is not
 installed, `wiki check` is `python3 scripts/wiki_check.py`, and so are the other commands."
+
+A wiki that names no version of `context_deep_read` in `llm.prompt_versions` gets version 6
+in the next requests for a folder. Emit again the ones that nobody read yet.
 
 After the sync the generated pages of this wiki still have the paths, so `input_stage`,
 `source_registry`, `operation_page` and `operational_pass` fail until somebody writes

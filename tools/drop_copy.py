@@ -1,0 +1,626 @@
+#!/usr/bin/env python3
+"""Take the copy of the kit out of a wiki, so that the wiki runs the installed one. It takes two changes:
+
+    python3 tools/drop_copy.py --wiki ../garden --texts   # the pages say names and addresses, and wiki.lock appears
+    python3 tools/drop_copy.py --wiki ../garden --remove  # the copy goes away, and nothing else changes
+
+Each one only shows its plan until it is run with --write. It runs from a clone of the kit with the whole history,
+because the history that was published is what says which files of the wiki are copies. What it cannot change by itself
+comes out in a list, with the file and the line. The guide is docs/references/guides/drop-the-copy.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import posixpath
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+from typing import NamedTuple, NoReturn
+from urllib.parse import quote, unquote
+
+import yaml
+
+KIT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KIT))
+
+import wiki_launcher  # noqa: E402
+from wiki_core.append_only import is_append_only  # noqa: E402
+from wiki_core.config import load_config  # noqa: E402
+from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter  # noqa: E402
+from wiki_core.kit_files import CORE, may_be_its_own  # noqa: E402
+from wiki_core.paths import WikiPaths  # noqa: E402
+
+REFUSED = 2
+OLD_LOCK, NEW_LOCK = "kit.lock", wiki_launcher.LOCK_FILE
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+EMPTY_FILE = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+# Every wiki has its own of these, also one that nobody changed yet. So has it the pages of its memory and its data.
+OF_EVERY_WIKI = {"wiki.config.yaml", "wiki.targets.yaml", "AGENTS.md", "CLAUDE.md", "README.md", ".gitignore"}
+# What an agent follows today has to name the version in use, and only a person can write that. An address with a commit
+# would part from the code at the first change of version.
+INSTRUCTIONS = {"AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "GEMINI.md", "SKILL.md", "rules.md", "skills.md"}
+FOLDERS_OF_INSTRUCTIONS = (".skills/", ".agents/", ".claude/", ".codex/", ".github/")
+
+
+def stop(problem: str, items: Iterable[str] = (), now: str = "Nothing was changed") -> NoReturn:
+    print(f"drop_copy: {problem}. {now}.", *(f"  {item}" for item in items), sep="\n", file=sys.stderr)
+    raise SystemExit(REFUSED)
+
+
+def git(folder: Path, *args: str, data: bytes = b"", failure: str = "", now: str = "Nothing was changed") -> str:
+    """What Git answers about one repository, whatever a hook or a shell says about another one."""
+    environment = {name: value for name, value in os.environ.items()
+                   if not name.startswith("GIT_") or name.startswith("GIT_CONFIG_")}
+    literal = ["--literal-pathspecs"] if "--pathspec-from-file=-" in args else []
+    done = subprocess.run(["git", *literal, "-C", str(folder), *args], input=data, capture_output=True, env=environment)
+    if done.returncode:
+        why = " ".join(done.stderr.decode(errors="replace").split())
+        stop(failure or f"Git could not do `{' '.join(args[:2])}` in {folder}: {why}", now=now)
+    return done.stdout.decode("utf-8", "surrogateescape")
+
+
+# The kit ----------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Published:
+    """What the kit published: its main branch and its versions. A clone may also have work that nobody published."""
+
+    commits: frozenset[str]
+    contents: dict[str, dict[str, str]]  # For each path, each content that it had, and a commit that has it.
+
+    @classmethod
+    def read(cls) -> Published:
+        if git(KIT, "rev-parse", "--is-shallow-repository").strip() == "true":
+            stop(f"the clone of the kit in {KIT} does not have the whole history. Bring it with `git fetch --unshallow`")
+        said = git(KIT, "-c", "log.showRoot=true", "log", "-m", "--raw", "--no-abbrev", "--no-renames", "-z",
+                   "--format=commit %H", "refs/remotes/origin/main", "--tags=v*")
+        commits, contents = [], defaultdict(dict)
+        words = (word.strip("\n") for word in said.split("\0"))
+        for word in words:
+            if word.startswith("commit "):
+                commits.append(word.removeprefix("commit "))
+            elif word.startswith(":"):
+                contents[next(words)].setdefault(word.split()[3], commits[-1])
+        return cls(frozenset(commits), dict(contents))
+
+
+class Version(NamedTuple):
+    """The version of the kit that the wiki will run."""
+
+    name: str
+    commit: str
+    files: frozenset[str]
+
+    @classmethod
+    def read(cls, asked: str | None) -> Version:
+        published = wiki_launcher.published()
+        name = asked or wiki_launcher.newest(published)
+        if name not in published:
+            stop(f"the kit did not publish the version '{name}'")
+        commit = published[name]
+        listed = wiki_launcher.lines_of(git(KIT, "show", f"{commit}:{wiki_launcher.PROGRAM_FILES}", failure=(
+            f"{name} is from before the command `wiki`, or the clone of the kit in {KIT} does not have it yet. "
+            "Bring it with `git fetch --tags`, or name another one with --version")))
+        files = git(KIT, "diff", "--name-only", "--no-renames", "-z", EMPTY_TREE, commit, "--", *listed)
+        return cls(name, commit, frozenset(files.split("\0")) - {""})
+
+    def command(self, path: str) -> str | None:
+        """The name of the command that is in this file."""
+        found = re.fullmatch(r"scripts/wiki_(\w+)\.py", path) if path in self.files else None
+        return found and "wiki " + found[1].replace("_", "-")
+
+
+# The wiki ---------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Wiki:
+    """A wiki with a copy of the kit, and which of its files are of that copy."""
+
+    root: Path
+    files: dict[str, tuple[str, str]]  # The mode and the content of each file that Git has.
+    listed: dict[str, dict[str, str]]  # The ones that `kit.lock` lists.
+    source: str
+    copies: frozenset[str]  # The ones that it does not list, and that the kit published with this path and content.
+    also: frozenset[str]  # The ones that a person named.
+    published: Published
+
+    @classmethod
+    def read(cls, root: Path, published: Published, also: set[str], keep: set[str]) -> Wiki:
+        files = {}
+        for entry in git(root, "ls-files", "--stage", "-z").split("\0")[:-1]:
+            about, _, path = entry.partition("\t")
+            files[path] = tuple(about.split()[:2])
+        try:
+            lock = yaml.safe_load((root / OLD_LOCK).read_text(encoding="utf-8"))
+            listed, source = lock["managed_files"], str(lock["source_sha"])
+            listed = {str(path): {"mode": str(row["mode"]), "sha256": str(row["sha256"])} for path, row in listed.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
+            stop(f"{OLD_LOCK} cannot be read, and it is what lists the copy of the kit in this wiki")
+        if missing := sorted((also | keep) - files.keys()):
+            stop("these files are not in the wiki", missing)
+        memory = str(load_config(root).paths["memory_root"]).rstrip("/") + "/"
+        copies = {path for path, (_mode, content) in files.items()
+                  if path not in listed and path not in OF_EVERY_WIKI and not path.startswith((memory, "data/"))
+                  # An empty file is the same everywhere, and says nothing about where it came from.
+                  and content != EMPTY_FILE and content in published.contents.get(path, ())}
+        return cls(root, files, listed, source, frozenset(copies - keep - also), frozenset(also), published)
+
+    def stop_if_changed(self) -> None:
+        """Whoever changed a file of the kit would lose that change."""
+        paths = sorted(self.listed.keys() & self.files.keys())
+        contents = iter(self._contents(paths))
+        if changed := [path for path in paths
+                       if (self.files[path][0], hashlib.sha256(next(contents)).hexdigest())
+                       != (self.listed[path]["mode"], self.listed[path]["sha256"])]:
+            stop(f"this wiki changed {len(changed)} file(s) of the kit, and the changes would be lost. Take each one to "
+                 "the kit, or put back the file of the kit", changed)
+        if unknown := [path for path in paths if self.files[path][1] not in self.published.contents.get(path, ())]:
+            stop(f"the kit did not publish {len(unknown)} file(s) that {OLD_LOCK} lists, so nobody could find them again. "
+                 "Bring the history with `git fetch origin main --tags` in the clone of the kit, or put a published "
+                 "version in this wiki first", unknown)
+
+    def _contents(self, paths: list[str]) -> Iterator[bytes]:
+        """The files as Git has them, which the line ends of another system do not change."""
+        asked = "".join(f"{self.files[path][1]}\n" for path in paths).encode()
+        said = git(self.root, "cat-file", "--batch", data=asked).encode("utf-8", "surrogateescape")
+        at = 0
+        for _path in paths:
+            start = said.index(b"\n", at) + 1
+            at = start + int(said[at:start].split()[2])
+            yield said[start:at]
+            at += 1
+
+    @cached_property
+    def gone(self) -> frozenset[str]:
+        return frozenset((self.listed.keys() | {OLD_LOCK}) & self.files.keys() | self.copies | self.also)
+
+    @cached_property
+    def left(self) -> list[str]:
+        return sorted(self.files.keys() - self.gone)
+
+    @cached_property
+    def gone_folders(self) -> frozenset[str]:
+        """The folders where nothing is left."""
+        def folders(paths: Iterable[str]) -> set[str]:
+            return {folder.as_posix() for path in paths for folder in Path(path).parents}
+        return frozenset(folders(self.gone) - folders(self.left))
+
+    @cached_property
+    def lost(self) -> frozenset[str]:
+        """Every path that a page may no longer point to."""
+        return self.gone | self.gone_folders
+
+    @cached_property
+    def of_the_source(self) -> dict[str, str]:
+        """The content of each file in the commit of the kit that the copy came from, if it was published."""
+        if self.source not in self.published.commits:
+            return {}
+        rows = git(KIT, "ls-tree", "-r", "-z", self.source).split("\0")[:-1]
+        return {path: about.split()[2] for about, _, path in (row.partition("\t") for row in rows)}
+
+    def address(self, path: str, *, raw: bool = False) -> str | None:
+        """Where the text that the page cited stays for ever. A file that is only of this wiki has none."""
+        if path in self.gone_folders:
+            commit = self.source if any(name.startswith(f"{path}/") for name in self.of_the_source) else None
+        elif self.of_the_source.get(path) == self.files[path][1]:
+            commit = self.source
+        else:
+            commit = self.published.contents.get(path, {}).get(self.files[path][1])
+        kind = "tree" if path in self.gone_folders else "raw" if raw else "blob"
+        return commit and f"{wiki_launcher.KIT}/{kind}/{commit}/{quote(path)}"
+
+    def text(self, path: str) -> str | None:
+        """The text of a file, or nothing for a link, for what is not text and for another repository."""
+        file = self.root / path
+        if self.files[path][0] not in ("100644", "100755"):
+            return None
+        data = file.read_bytes()
+        try:
+            return None if b"\0" in data else data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+
+def goes_to(page: str, link: str) -> str:
+    """The path, from the root of the wiki, that a link of a page leads to."""
+    path = unquote(link)
+    return posixpath.normpath(path.lstrip("/") if path.startswith("/") else posixpath.join(posixpath.dirname(page), path))
+
+
+# What changes in a page ----------------------------------------------------------------------------------------------
+
+_LINK = (r"(?P<image>!?)\[(?P<label>(?:[^\[\]]|\[[^\[\]]*\](?:\([^()\s]*\))?)*)\]"
+         r"\((?P<open>\s*<?)(?P<path>[^<>()#\s][^<>()#\n]*?|[^<>()#\s])(?P<anchor>\#[^<>()\s]*)?"
+         r"(?P<close>>?(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?\s*)\)")
+# Python and the file of a command, or only the file when an option comes after it. In another form, such as with an option
+# of Python or with a variable in the path, a person has to look.
+_CALL = (r"(?<![\w./$~{}-])(?:[\w.~-]*/)*python[\d.]*[ \t]+(?P<folder>(?:~?/[\w.~/-]*?/|\./)?)scripts/wiki_(?P<name>\w+)\.py(?!\w|\.\w)"
+         r"|(?<=`)(?:(?:\./)?scripts/)?wiki_(?P<alone>\w+)\.py(?=(?:[ \t]+[a-z][\w-]*){0,2}[ \t]+--?\w)")
+CALL = re.compile(_CALL)
+# A block of code and a piece of code in a line have calls, and no links.
+PIECE = re.compile(r"(?P<block>^[ \t]*(?:```|~~~)(?s:.*?)(?:^[ \t]*(?:```|~~~)[^\n]*|\Z))"
+                   rf"|{_LINK}|(?P<code>(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`))|(?P<plain>{_CALL.replace('?P<', '?P<plain_')})",
+                   re.MULTILINE)
+LABELLED = "<!-- wiki-link-role"
+
+
+class Swap(NamedTuple):
+    """One link or one call that the page had, and what it has in that place."""
+
+    start: int
+    before: str
+    after: str
+    kind: str  # "address", "name", "lock" or "call"
+
+
+def swaps_of(wiki: Wiki, version: Version, page: str, text: str) -> list[Swap]:
+    """What a page says of the files that go away, and what it says without them.
+
+    No answer of the owner is touched: the kit writes a sign before each bracket, backtick and low line in it.
+    """
+    header = FRONTMATTER_RE.match(text)
+    found: list[Swap] = []
+
+    def call(match: re.Match[str], prefix: str = "") -> None:
+        name = version.command(f"scripts/wiki_{match[f'{prefix}name'] or match[f'{prefix}alone']}.py")
+        if name and _file_of(name) in wiki.gone:
+            folder = (match[f"{prefix}folder"] or "").rstrip("/")
+            after = name if folder in ("", ".") else name.replace("wiki ", f"wiki --root {folder} ", 1)
+            found.append(Swap(match.start(), match[0], after, "call"))
+
+    for match in PIECE.finditer(text, header.end() if header else 0):
+        if match["block"] or match["code"]:
+            for inside in CALL.finditer(text, match.start(), match.end()):
+                call(inside)
+        elif match["plain"]:
+            call(match, "plain_")
+        elif not text.startswith(LABELLED, match.end()) and not re.search(r"python[\d.]*[ \t]+\Z", text[max(0, match.start() - 40):match.start()]):
+            if swap := _link(wiki, version, page, match):
+                found.append(swap)
+    return found
+
+
+def _file_of(name: str) -> str:
+    return f"scripts/wiki_{name.removeprefix('wiki ').replace('-', '_')}.py"
+
+
+def _link(wiki: Wiki, version: Version, page: str, match: re.Match[str]) -> Swap | None:
+    if re.match(r"[A-Za-z][\w+.-]*:", match["path"]):
+        return None
+    path, label = goes_to(page, match["path"]), match["label"]
+    if path not in wiki.lost:
+        return None
+
+    def to(address: str, words: str, kind: str) -> Swap:
+        return Swap(match.start(), match[0], f"{match['image']}[{words}]({match['open']}{address}{match['close']})", kind)
+
+    shown = label.strip("` ")  # Many links show only the path or the name of the file.
+    if path == OLD_LOCK:
+        words = label.replace(OLD_LOCK, NEW_LOCK) if posixpath.basename(shown) == OLD_LOCK else label
+        return to(posixpath.relpath(NEW_LOCK, posixpath.dirname(page) or "."), words, "lock")
+    if (name := version.command(path)) and not match["image"] and not match["anchor"]:
+        after = f"`{name}`" if posixpath.basename(shown) == posixpath.basename(path) else f"{label} (`{name}`)"
+        return Swap(match.start(), match[0], after, "name")
+    address = wiki.address(path, raw=bool(match["image"]))
+    return to(address + (match["anchor"] or ""), label, "address") if address else None
+
+
+def with_swaps(text: str, swaps: Iterable[Swap]) -> str:
+    parts, at = [], 0
+    for swap in swaps:
+        parts += text[at:swap.start], swap.after
+        at = swap.start + len(swap.before)
+    return "".join((*parts, text[at:]))
+
+
+def without_swaps(text: str, swaps: Iterable[Swap]) -> str:
+    """The page as it was. It is what proves that nothing else changed."""
+    moved = 0
+    back = []
+    for swap in swaps:
+        start = swap.start + moved
+        if text[start:start + len(swap.after)] != swap.after:
+            raise ValueError("a change is not where it was made")
+        back.append(Swap(start, swap.after, swap.before, swap.kind))
+        moved += len(swap.after) - len(swap.before)
+    return with_swaps(text, back)
+
+
+# What a person has to look at ------------------------------------------------------------------------------------------
+
+
+class Left(NamedTuple):
+    """A place that still depends on a file that goes away."""
+
+    path: str
+    line: int
+    kind: str  # "link", "field", "call", "import", "path" or "file"
+    what: str
+
+
+_ANY_LINK = re.compile(r"\]\(\s*<?([^()<>#\s][^()<>#\n]*?)(?:#[^()<>\s]*)?>?(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?\s*\)"
+                       r"|^ {0,3}\[[^\]\n]+\]:[ \t]*<?([^\s<>#]+)|\b(?:href|src)=[\"']([^\"'#]+)", re.MULTILINE)
+_ANY_CALL = re.compile(r"python[\d.]*[\"']?(?:\\?\s)+[^\n`,#]*?scripts[./]wiki_(?P<name>\w+)"
+                       r"|(?<![\w-])wiki_(?P<named>\w+)\.py[\"']?(?:[ ]+[a-z][\w-]*){0,2}[ ]+--?\w[\w-]*"
+                       r"|(?<![\w./])\./scripts/wiki_(?P<alone>\w+)")
+_IMPORT = re.compile(r"^[ \t]*(?:from|import)[ \t]+(wiki_core|scripts|_common)\b([\w.]*)(?:[ \t]+import[ \t]+(?:\(([^)]*)|([^\n#]*)))?", re.MULTILINE)
+_WORD = re.compile(r"[\w./~@+-]*(?:/|\.(?:[A-Za-z]\w*))[\w./~@+-]*|\bwiki_core\b")
+
+
+def _of_a_call(wiki: Wiki, text: str, match: re.Match[str]) -> bool:
+    """Whether a call is of a file that goes away, and not of another one with that name that the wiki keeps."""
+    file = f"scripts/wiki_{match[match.lastgroup or 0]}.py"
+    before = text[:match.start(match.lastgroup or 0) - len("wiki_")][-300:]
+    folder = re.split(r"[\s\"'`]", before)[-1].rstrip("./").removesuffix("scripts")
+    return file in wiki.gone and goes_to("", folder + file) not in wiki.files.keys() - wiki.gone
+
+
+def left_in_a_page(wiki: Wiki, page: str, text: str) -> Iterator[Left]:
+    """The links, the fields of the header, the calls and the imports that a page would lose."""
+    def line(at: int) -> int:
+        return text.count("\n", 0, at) + 1
+
+    for match in _ANY_LINK.finditer(text):
+        link = match[1] or match[2] or match[3]
+        if not re.match(r"[A-Za-z][\w+.-]*:", link) and goes_to(page, link) in wiki.lost:
+            yield Left(page, line(match.start()), "link", goes_to(page, link))
+    if header := FRONTMATTER_RE.match(text):
+        for match in re.finditer(r"[^\s\"'\[\],]+", header[0]):
+            if match[0].partition("#")[0] in wiki.gone:
+                yield Left(page, line(match.start()), "field", match[0])
+    for match in _ANY_CALL.finditer(text):
+        if _of_a_call(wiki, text, match):
+            yield Left(page, line(match.end()), "call", " ".join(match[0].split()))
+    yield from _imports(wiki, page, text)
+
+
+def _imports(wiki: Wiki, path: str, text: str) -> Iterator[Left]:
+    for match in _IMPORT.finditer(text):
+        module = "scripts/_common" if match[1] == "_common" else (match[1] + match[2]).replace(".", "/")
+        inside = [f"{module}/{name.split()[0]}.py" for name in (match[3] or match[4] or "").split(",") if name.split()]
+        if {f"{module}.py", f"{module}/__init__.py", *inside} & wiki.gone:
+            yield Left(path, text.count("\n", 0, match.start()) + 1, "import", " ".join(match[0].split()))
+
+
+def left_in_code(wiki: Wiki, path: str, text: str) -> Iterator[Left]:
+    """The imports, and each path of a file that goes away, in what is not a page."""
+    found = {left.line: left for left in _imports(wiki, path, text)}
+    for number, words in enumerate(text.split("\n"), 1):
+        if number in found:
+            continue
+        for word in map(str, _WORD.findall(words)):
+            named = word.strip("./")
+            # `$ROOT/scripts/x.py`, `/home/ana/garden/scripts/x.py`, `scripts.x` and a path from the folder of this file.
+            ends = (named[at:] for at in (0, *(slash.end() for slash in re.finditer("/", named))))
+            if (named == "wiki_core" and CORE in wiki.gone or goes_to(path, word) in wiki.gone
+                    or any(end in wiki.gone and ("/" in end or end == named) for end in ends)
+                    or "/" not in named and {f"{(dotted := named.replace('.', '/'))}.py", f"{dotted}/__init__.py"} & wiki.gone):
+                found[number] = Left(path, number, "path", word)
+                break
+    yield from (found[number] for number in sorted(found))
+
+
+# The two changes ---------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Plan:
+    """What the pages of the wiki need before the copy goes away."""
+
+    wiki: Wiki
+    version: Version
+    changed: dict[str, tuple[str, str, list[Swap]]]  # For each page, its text before and after, and what changed.
+    instructions: list[Left]  # In what an agent follows today, or in the page of the commands.
+    pages: list[Left]
+    code: list[Left]
+    records: Counter[str]  # The links and calls in the log and in the ingestion events, which nobody rewrites.
+
+    @classmethod
+    def make(cls, wiki: Wiki, version: Version) -> Plan:
+        paths = WikiPaths(wiki.root, load_config(wiki.root))
+        plan = cls(wiki, version, {}, [], [], [], Counter())
+        for path in wiki.left:
+            if (text := wiki.text(path)) is None:
+                continue
+            if not path.endswith(".md"):
+                plan.code += left_in_code(wiki, path, text)
+            elif is_append_only(wiki.root / path, parse_frontmatter(text)[0], paths):
+                plan.records[path] = sum(1 for _ in left_in_a_page(wiki, path, text))
+            elif path == str(paths.config.paths["command_reference_page"]):
+                if count := sum(1 for _ in left_in_a_page(wiki, path, text)):
+                    plan.instructions.append(Left(path, 1, "page", f"{count} link(s) and call(s) of the copy. "
+                                                                   "`wiki help` lists the commands of the version in use"))
+            elif _is_followed_today(path, paths):
+                plan.instructions += left_in_a_page(wiki, path, text)
+            else:
+                swaps = swaps_of(wiki, version, path, text)
+                if swaps:
+                    plan.changed[path] = text, _proved(text, swaps), swaps
+                plan.pages += left_in_a_page(wiki, path, plan.changed[path][1] if swaps else text)
+        plan.code += [Left(path, 1, "file", "in the path of a file of the kit") for path in wiki.left
+                      if path in version.files and not may_be_its_own(path)]
+        return plan
+
+    @property
+    def broken(self) -> list[Left]:
+        """What would lead nowhere without the copy, or send an agent to a file that is not there."""
+        return [*self.instructions, *(left for left in self.pages if left.kind in ("link", "field"))]
+
+
+def _is_followed_today(path: str, paths: WikiPaths) -> bool:
+    folders = *FOLDERS_OF_INSTRUCTIONS, *(f"{paths.rel(folder)}/" for folder in (paths.templates_root, paths.skills_root))
+    return posixpath.basename(path) in INSTRUCTIONS or path.startswith(folders)
+
+
+def _proved(text: str, swaps: list[Swap]) -> str:
+    """The new text, after a proof that taking back each link and each call gives the page that was there."""
+    new = with_swaps(text, swaps)
+    if without_swaps(new, swaps) != text or new.count("\n") != text.count("\n"):
+        raise AssertionError("the change of a page touched more than a link or a call")
+    return new
+
+
+def write_texts(plan: Plan) -> str:
+    wiki = plan.wiki.root
+    for path, (_before, after, _swaps) in plan.changed.items():
+        (wiki / path).write_bytes(after.encode("utf-8"))
+    (wiki / NEW_LOCK).write_text(wiki_launcher.lock_text(plan.version.name, plan.version.commit), encoding="utf-8")
+    paths = sorted([*plan.changed, NEW_LOCK])
+    git(wiki, "add", "--pathspec-from-file=-", "--pathspec-file-nul", data="\0".join(paths).encode("utf-8", "surrogateescape"),
+        now=f"The pages changed. `git restore .` puts them back, and leaves {NEW_LOCK}")
+    return _tree(wiki, {path: "M" if path in plan.wiki.files else "A" for path in paths})
+
+
+def remove(plan: Plan) -> str:
+    wiki = plan.wiki
+    names = "\0".join(sorted(wiki.gone)).encode("utf-8", "surrogateescape")
+    git(wiki.root, "rm", "-q", "--pathspec-from-file=-", "--pathspec-file-nul", data=names)
+    return _tree(wiki.root, dict.fromkeys(wiki.gone, "D"))
+
+
+def _tree(wiki: Path, planned: dict[str, str]) -> str:
+    """The Git tree with the change, after Git says that it has what was planned and nothing else."""
+    words = git(wiki, "diff", "--cached", "--no-renames", "--name-status", "-z", "HEAD").split("\0")[:-1]
+    done = dict(zip(words[1::2], words[::2]))
+    if not done.items() <= planned.items() or "D" in planned.values() and done != planned:
+        raise AssertionError("Git has another change than the one of the plan")
+    return git(wiki, "write-tree").strip()
+
+
+# What is said ---------------------------------------------------------------------------------------------------------------
+
+
+def show_left(title: str, left: list[Left]) -> None:
+    if not left:
+        return
+    print(f"\n{title}: {len(left)} line(s) in {len({row.path for row in left})} file(s)")
+    same: dict[tuple[str, str, str], list[str]] = defaultdict(list)
+    for row in left:
+        same[row.path, row.kind, row.what].append(str(row.line))
+    for (path, kind, what), lines in same.items():
+        print(f"  {path}:{', '.join(lines)}  {kind}: {what}")
+
+
+def result(plan: Plan, action: str, base: str, tree: str | None) -> str:
+    """For the pull request. It has only counts and hashes, because a page may have the name of a person."""
+    wiki, swaps = plan.wiki, [swap for _before, _after, swaps in plan.changed.values() for swap in swaps]
+    kinds, listed = Counter(swap.kind for swap in swaps), wiki.listed.keys() & wiki.files.keys()
+    rows: list[tuple[str, object]] = [
+        ("Version that the wiki runs without the copy", f"{plan.version.name}, `{plan.version.commit}`"),
+        ("Commit of the kit that the copy came from", f"`{wiki.source}`"),
+        (f"Files of the copy that `{OLD_LOCK}` lists, all as the kit published them", len(listed)),
+        ("Other files that are the same, in the same path, as one that the kit published", len(wiki.copies)),
+        ("Files of the kit that this wiki had changed", 0),
+    ]
+    if action == "texts":
+        lines = sum(old != new for before, after, _swaps in plan.changed.values()
+                    for old, new in zip(before.split("\n"), after.split("\n")))
+        rows += [
+            ("Pages changed", len(plan.changed)),
+            ("Lines changed. The same page comes back when only their links and calls are put back", lines),
+            ("Links to a command, now its name", kinds["name"]),
+            ("Links to another file of the kit, now its address in a fixed commit", kinds["address"]),
+            (f"Links to `{OLD_LOCK}`, now to `{NEW_LOCK}`", kinds["lock"]),
+            ("Calls by the path of a file, now by name", kinds["call"]),
+            ("Links and calls in the log and in the ingestion events, which stay as they were written", plan.records.total()),
+        ]
+    else:
+        rows += [
+            ("Files that a person named", len(wiki.also)),
+            ("Files deleted, and files changed", f"{len(wiki.gone)}, 0"),
+            ("Pages (`.md`) among them", sum(path.endswith(".md") for path in wiki.gone)),
+            ("Files in the repository before, and after", f"{len(wiki.files)}, {len(wiki.left)}"),
+        ]
+    rows += [
+        ("Lines left for a person: instructions and page of the commands, other pages, code",
+         f"{len(plan.instructions)}, {len(plan.pages)}, {len(plan.code)}"),
+        ("Commit before", f"`{base}`"),
+        ("Git tree after", f"`{tree}`" if tree else "only with --write"),
+    ]
+    return "\n".join(["| What | Result |", "| --- | --- |", *(f"| {name} | {value} |" for name, value in rows)])
+
+
+def check_folder(root: Path) -> str:
+    """Stop where a mistake could not be undone with one command, and answer with the commit where the wiki is."""
+    if not (root / wiki_launcher.CONFIG_FILE).is_file():
+        stop(f"there is no {wiki_launcher.CONFIG_FILE} in {root}")
+    if Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve() != root:
+        stop(f"{root} is not the top folder of a Git repository")
+    if not (root / CORE).is_file() or not (root / OLD_LOCK).is_file():
+        stop(f"there is no copy of the kit with its {OLD_LOCK} in {root}")
+    if (root / NEW_LOCK).is_symlink():
+        stop(f"{NEW_LOCK} is a link, and what it leads to may be outside this wiki. Put a file in its place")
+    if git(root, "status", "--porcelain", "--untracked-files=normal"):
+        stop("the wiki has changes that are not in a commit. Commit them, or take them out of the folder")
+    head = git(root, "rev-parse", "--symbolic-full-name", "HEAD").strip()
+    if head in ("HEAD", "refs/heads/main", "refs/heads/master"):
+        stop("the wiki is on its main branch, or on none. Make a branch for this change")
+    return git(root, "rev-parse", "HEAD").strip()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--wiki", required=True, type=Path, help="the folder of the wiki, on a branch and with nothing to commit")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--texts", action="store_true", help=f"change links and calls in the pages, and write {NEW_LOCK}")
+    action.add_argument("--remove", action="store_true", help="only delete the copy, once no page needs it")
+    parser.add_argument("--version", help=f"the version that the wiki will run: the one in {NEW_LOCK}, or else the newest")
+    parser.add_argument("--also", action="extend", nargs="+", default=[], metavar="FILE",
+                        help="another file that goes away with the copy, such as the page that lists the commands")
+    parser.add_argument("--keep", action="extend", nargs="+", default=[], metavar="FILE",
+                        help=f"a file that is the same as one of the kit, is not in {OLD_LOCK}, and the wiki uses")
+    parser.add_argument("--write", action="store_true", help="do it. Without this, the plan is only shown")
+    args = parser.parse_args(argv)
+    root = args.wiki.resolve()
+    base = check_folder(root)
+    asked = args.version
+    if (root / NEW_LOCK).exists():
+        named, commit = wiki_launcher.read_lock(root)
+        asked = asked or named
+        if args.remove and asked != named:
+            stop(f"{NEW_LOCK} names {named}. Change it with --texts")
+    elif args.remove:
+        stop(f"there is no {NEW_LOCK}. Run --texts first, and approve that change")
+    version = Version.read(asked)
+    if args.remove and commit != version.commit:
+        stop(f"{NEW_LOCK} has a commit that is not the one of {version.name} in the kit")
+    wiki = Wiki.read(root, Published.read(), set(args.also), set(args.keep))
+    wiki.stop_if_changed()
+    plan = Plan.make(wiki, version)
+
+    if wiki.copies:
+        print(f"Not in {OLD_LOCK}, and the same as a file that the kit published. They go away too. Name with --keep the "
+              "ones that this wiki uses:", *(f"  {path}" for path in sorted(wiki.copies)), sep="\n")
+    if args.texts:
+        for path, (before, _after, swaps) in plan.changed.items():
+            print(f"\n{path}")
+            for swap in swaps:
+                print(f"  {before.count(chr(10), 0, swap.start) + 1}: {' '.join(swap.before.split())}  ->  {' '.join(swap.after.split())}")
+    else:
+        print(f"\n{len(wiki.gone)} file(s) go away, {len(wiki.listed.keys() & wiki.gone)} of them listed in {OLD_LOCK}.")
+    show_left("To write by hand, because an agent follows it today", plan.instructions)
+    show_left("To look at in other pages", plan.pages)
+    show_left("To look at in what is not a page", plan.code)
+    if args.remove and (plan.changed or plan.broken):
+        stop(f"{len(plan.changed)} page(s) still have what --texts changes, and {len(plan.broken)} line(s) above still need the copy")
+    done = None
+    if args.write:
+        done = write_texts(plan) if args.texts else remove(plan)
+    print(f"\n{result(plan, 'texts' if args.texts else 'remove', base, done)}")
+    print("\nThis is only the plan. Nothing was changed." if not done else "\nIt is ready to commit."
+          if done != git(root, "rev-parse", "HEAD^{tree}").strip() else "\nThere was nothing to change.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

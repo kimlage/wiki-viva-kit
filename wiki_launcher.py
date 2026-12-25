@@ -185,6 +185,15 @@ def download(version: str, commit: str, folder: Path) -> None:
 
 # The command ------------------------------------------------------------------
 
+def newest(commits: dict[str, str]) -> str:
+    numbers = [name for name in commits if re.fullmatch(r"v\d+\.\d+\.\d+", name)]
+    return max(numbers, key=lambda name: [int(part) for part in name[1:].split(".")], default="")
+
+
+def lock_text(version: str, commit: str) -> str:
+    return f"# The Wiki Viva Kit this wiki runs. Install: {KIT}#install\nversion: {version}\ncommit: {commit}\n"
+
+
 def use(wiki: Path, version: str | None) -> None:
     """Write `wiki.lock`."""
     if has_copy(wiki):
@@ -193,13 +202,11 @@ def use(wiki: Path, version: str | None) -> None:
         stop(f"{LOCK_FILE} is a link, and what it leads to may be outside this wiki. Put a file in its place")
     commits = published()
     if version is None:
-        numbers = [name for name in commits if re.fullmatch(r"v\d+\.\d+\.\d+", name)]
-        version = max(numbers, key=lambda name: [int(part) for part in name[1:].split(".")], default="")
+        version = newest(commits)
     if version not in commits:
         stop(f"the kit has no version '{version}'")
     find_version(version, commits[version])
-    (wiki / LOCK_FILE).write_text(f"# The Wiki Viva Kit this wiki runs. Install: {KIT}#install\n"
-                                  f"version: {version}\ncommit: {commits[version]}\n", encoding="utf-8")
+    (wiki / LOCK_FILE).write_text(lock_text(version, commits[version]), encoding="utf-8")
     print(f"{LOCK_FILE} has {version} now. The next step is `wiki check`.")
 
 

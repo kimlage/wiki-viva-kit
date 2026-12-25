@@ -10,6 +10,7 @@ retired release-certification machinery.
 - [Desk](references/guides/desk.md): the list of the day as a local page, read-only by default.
 - [Protected coordination](references/guides/context-coordination-protected.md): explicit host binding, current approved policy and local operator API.
 - [Check of the whole wiki](references/guides/wiki-check.md): one command, what it covers and what it leaves out.
+- [From a copy of the kit to the installed one](references/guides/drop-the-copy.md): two changes, what is left to write by hand and the way back.
 - [Bounded ingestion](references/guides/bounded-ingestion.md): approved source admission, local folder entry, independent Git selections and byte budgets.
 - [Authorized dynamic collections](references/guides/context-dynamic-selection.md): bounded owner queries, canonical predicates and set invalidation.
 - [Context impact and integration](references/guides/context-impact-integration.md): canonical requirements, selective review and read-only preflight.
