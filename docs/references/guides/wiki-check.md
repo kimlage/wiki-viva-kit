@@ -112,7 +112,7 @@ end of the answer names the ones that leave something off:
 | `wiki` | `events` | What was read from a source and did not reach a page of the wiki |
 | `wiki` | `repetition` | A paragraph that the change leaves in three pages or more |
 | `wiki` | `quality` | The counters that `audit.quality_max_*` limits, by page |
-| `wiki` | `mentions` | The name of an entity without a link, in the pages that changed |
+| `wiki` | `mentions` | The name of an entity without a link, in the pages that changed. One link to its page, anywhere in the text, is enough |
 | `wiki` | `storage` | A file that is not text inside a wiki that only keeps text |
 | `wiki` | `kit_copy` | In a wiki that runs the [installed kit](drop-the-copy.md): a file in the path of a file of the kit. A type, a template, `pyproject.toml` or `scripts/README.md` is a problem only when it is the same as the one of the kit. What the program reads only in the wiki is not one: `packs/`, `.skills/` and `LICENSE`. |
 | `wiki` | `log` | A change that the log of the wiki does not tell |

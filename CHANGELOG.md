@@ -203,6 +203,11 @@ copy goes on as before, and takes this version with the sync.
   The templates no longer have `roles` and `responsibilities`, except the ones of a role, of
   a responsibility and of an assignment. The quality report counts an action without a
   responsibility only when its header has `responsibilities` and it is empty.
+- Ask for one link to each page that a page names, as the message of `mentions` always said:
+  "link the first time each name appears". The check asked for it at every time. One link in
+  the text is now enough, by the path of the page, by a reference link or by its full address
+  on GitHub or under `today.link_base`
+  ([issue 576](https://github.com/kimlage/wiki-viva-kit/issues/576)).
 
 ### Upgrading
 
