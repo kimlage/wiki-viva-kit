@@ -42,9 +42,9 @@ else py=$(command -v python3) || { echo "pre-push blocked: Python unavailable" >
 "$py" -c "import yaml" >/dev/null 2>&1 || { echo "pre-push blocked: Python dependencies unavailable" >&2; exit 1; }
 exec "$py" "$root/scripts/wiki_pre_push.py" --root "$root" "$@"
 '''
-# What may be in one of these two hooks besides its own lines: the place of the command, a comment, or a PATH that a person
-# wrote for the former one to find its Python. Any other line is work of that person.
-MAY_CHANGE = re.compile(r'''wiki=.*|(export )?PATH=("[^"]*"|'[^']*'|[^\s;&|]*)|export PATH|\s*(#.*)?''')
+# What may be in one of these two hooks besides its own lines: the place of the command as `shlex.quote` writes it, a comment,
+# or a PATH that a person wrote for the former one to find its Python. Any other line is work of that person.
+MAY_CHANGE = re.compile(r'''wiki=(?:'[^']*'|"'"|[A-Za-z0-9_@%+=:,./-])+|(export )?PATH=("[^"]*"|'[^']*'|[^\s;&|]*)|export PATH|\s*(#.*)?''')
 BY_HAND = 'Put the lines of the guide in it by hand: docs/references/guides/pre-push.md, in the folder that `wiki path` shows'
 
 
@@ -254,8 +254,10 @@ def remote_url_may_be_rewritten(root: Path, url: str, deadline: float) -> bool:
 
 def check(root: Path, updates: str, deadline: float, push_url: str | None, installed: str) -> None:
     changes: list[tuple[str, str, str | None]] = []
-    for line in updates.splitlines():
-        fields = line.split()
+    # Git writes a space between the fields and a line feed after each line. The name of a branch may have other characters
+    # that Python takes for a space or for the end of a line.
+    for line in filter(None, updates.split('\n')):
+        fields = line.split(' ')
         if len(fields) != 4:
             raise Blocked('invalid Git pre-push input')
         _, local, _, remote = fields
@@ -341,6 +343,7 @@ def install(root: Path) -> str:
         raise Blocked(f'{hook} has lines that this command did not write, and it was not changed. {BY_HAND}')
     hookdir.mkdir(exist_ok=True)
     new = hookdir / 'pre-push.new'
+    new.unlink(missing_ok=True)  # What a stopped installation left, or a link, which would be written in its place.
     new.write_text(HOOK % shlex.quote(Path(command).as_posix()), encoding='utf-8', newline='\n')
     new.chmod(0o755)
     os.replace(new, hook)  # In one step, because another worktree may be pushing.
@@ -358,7 +361,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--install', action='store_true')
-    parser.add_argument('--timeout', type=float, default=10)
+    parser.add_argument('--timeout', type=float, default=30)
     parser.add_argument('--_worker', metavar='COMMAND', help=argparse.SUPPRESS)
     parser.add_argument('remote', nargs='?')
     parser.add_argument('url', nargs='?')

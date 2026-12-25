@@ -8,14 +8,19 @@
   needs the installed command now, and can run again. **To do in a wiki that has the hook of
   before:** run it once in each clone, before the copy of the kit goes away, because that hook
   calls the copy. It takes the place of the hook that it wrote before, also of one with a
-  `PATH` that somebody added, and refuses any other without a change. See
+  `PATH` or a comment that somebody added, and refuses any other without a change. See
   [Pre-push checks](docs/references/guides/pre-push.md).
 - Refuse a push to a remote with the name of an option. The hook of before took one called
   `--help` for a question, showed the help and let the push go without a check.
+- Read the names of the branches of a push as Git writes them. One made on purpose, with
+  characters that Python takes for a space or for the end of a line, went without a check.
+- Give the check before a push 30 seconds, and not 10. On a busy computer it refused a clean
+  push of 400 pages, which took 16.
 - Let `pre_push.quick_commands` have `[wiki, quality-report, --check]`. It calls the `wiki`
   that the hook runs, and not another program with this name in the `PATH`. `python3` there
   goes on being the one of the `.venv` of the worktree, and without it, it is the Python of
-  the installed command.
+  the installed command. In a worktree with a copy of the kit from before v9.4.0, it is the
+  Python of the installed command also when there is a `.venv`.
 - Call `wiki session-hook` in the examples for Codex and Claude Code, so that they serve a
   wiki without a copy of the kit. See
   [Optional session hooks](docs/references/guides/context-coordinators.md#optional-session-hooks).

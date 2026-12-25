@@ -83,6 +83,19 @@ def test_pushed_range_rejects_whitespace_and_secret_in_intermediate_commit(tmp_p
     assert token not in result.stderr
 
 
+def test_the_name_of_a_branch_cannot_hide_what_goes(tmp_path):
+    root = repo(tmp_path)
+    base = git(root, 'rev-parse', 'HEAD')
+    new = commit(root, 'token=sk-proj-' + 'a' * 48 + '\n')
+    # Read with the spaces and the ends of a line of Unicode, this is the removal of two branches.
+    local, remote = f'refs/heads/a\u00a0{"0" * 40}', f'refs/heads/b\u2028c\u00a0{"0" * 40}\u00a0d'
+    for name in (local, remote):
+        git(root, 'check-ref-format', name)
+    result = subprocess.run([sys.executable, str(SCRIPT), '--root', str(root), 'origin', 'example'],
+                            input=f'{local} {new} {remote} {base}\n', capture_output=True, encoding='utf-8')
+    assert result.returncode != 0 and 'secret detected' in result.stderr
+
+
 def test_consumer_commands_and_ten_second_target(tmp_path):
     root = repo(tmp_path)
     base = git(root, 'rev-parse', 'HEAD')

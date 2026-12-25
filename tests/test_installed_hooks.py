@@ -185,8 +185,9 @@ def test_the_former_hook_is_replaced(tmp_path, former):
     "#!/bin/sh\nexec ./other-checks\n", "",
     FORMER_HOOK.replace("exec ", "./other-checks || exit 1\nexec "),
     FORMER_HOOK.replace("exec ", "PATH=/opt/synthetic/bin other-checks || exit 1\nexec "),
+    FORMER_HOOK.replace("root=", "wiki=x; ./other-checks || exit 1\nroot="),
     FORMER_HOOK + "./other-checks\n",
-], ids=["another", "empty", "with a line", "with a command after a PATH", "with a line at the end"])
+], ids=["another", "empty", "with a line", "with a command after a PATH", "with a command after a name", "with a line at the end"])
 def test_what_somebody_else_wrote_is_refused_and_stays(tmp_path, text):
     root = repo(tmp_path)
     hook = put(root, text)
@@ -195,11 +196,14 @@ def test_what_somebody_else_wrote_is_refused_and_stays(tmp_path, text):
     assert hook.read_text(encoding="utf-8") == text and [*hook.parent.iterdir()] == [hook]
 
 
-def test_a_line_that_somebody_put_in_the_new_hook_stays(tmp_path):
+@pytest.mark.parametrize("line, mine", [("exec ", "./other-checks || exit 1\nexec "), ("wiki=", "wiki=$(./which-wiki) && ./other-checks || exit 1 #")],
+                         ids=["a line", "the place of the command"])
+def test_what_somebody_put_in_the_new_hook_stays(tmp_path, line, mine):
     root = repo(tmp_path)
     install(root)
     hook = root / ".git/wiki-viva-hooks/pre-push"
-    text = hook.read_text(encoding="utf-8").replace("exec ", "./other-checks || exit 1\nexec ")
+    text = hook.read_text(encoding="utf-8").replace("\n" + line, "\n" + mine)
+    assert mine in text
     write(hook.parent, {"pre-push": text})
     assert "was not changed" in install(root, check=False).stderr
     assert hook.read_text(encoding="utf-8") == text
@@ -218,6 +222,16 @@ def test_a_hook_in_another_place_is_refused_and_stays(tmp_path):
     assert hook.is_symlink() and (root / ".git/other/pre-push").read_text(encoding="utf-8") == FORMER_HOOK
 
 
+def test_a_link_with_the_name_of_the_new_file_is_not_followed(tmp_path):
+    root = repo(tmp_path)
+    hook = put(root, FORMER_HOOK)
+    write(root, {"mine.md": "Mine.\n"})
+    (hook.parent / "pre-push.new").symlink_to(root / "mine.md")
+    install(root)
+    assert (root / "mine.md").read_text(encoding="utf-8") == "Mine.\n" and not hook.is_symlink()
+    assert [*hook.parent.iterdir()] == [hook]
+
+
 def test_the_hook_follows_the_command_to_another_folder(tmp_path):
     root = repo(tmp_path)
     git(tmp_path, "init", "-q", "--bare", "remote.git")
@@ -228,7 +242,8 @@ def test_the_hook_follows_the_command_to_another_folder(tmp_path):
     push = ["git", "push", "origin", "HEAD:refs/heads/main"]
     refused = subprocess.run(push, cwd=root, capture_output=True, text=True)
     assert refused.returncode != 0 and f"pre-push blocked: {first} is not there" in refused.stderr
-    subprocess.run([str(second), "pre-push", "--install"], cwd=root, check=True)
+    for _ in range(2):  # The second one replaces a hook with a path in quotes.
+        subprocess.run([str(second), "pre-push", "--install"], cwd=root, check=True)
     done = subprocess.run(push, cwd=root, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
 

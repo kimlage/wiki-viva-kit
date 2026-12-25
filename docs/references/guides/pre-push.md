@@ -18,9 +18,9 @@ it also works for a service whose `PATH` does not have it, and it does not follo
 
 Run it again when `wiki` goes to another folder. It takes the place of the hook that it
 wrote before. **A hook from before v9.4.0 runs only in a worktree with a copy of the kit**,
-and this also replaces it, even if somebody added lines with a `PATH`, which go away. When
-the kit that runs in the wiki is a copy from before v9.4.0, a clone of the kit writes the
-new hook, once for the repository:
+and this also replaces it, even if somebody added lines with a `PATH` or comments, which go
+away. When the kit that runs in the wiki is a copy from before v9.4.0, a clone of the kit
+writes the new hook, once for the repository:
 
 ```sh
 WIKI_KIT=~/wiki-viva-kit wiki pre-push --install
@@ -38,8 +38,12 @@ root=$(git rev-parse --show-toplevel) || exit 1
 "$HOME/.local/bin/wiki" --root "$root" pre-push "$@" || exit 1
 ```
 
+Git keeps the full path of the hook. **A clone that goes to another folder pushes without
+the hook and without a warning**: run `git config --unset core.hooksPath` there, and install
+it again.
+
 The default budget is
-10 seconds; timeout, failed checks, and incomplete object reads block the push.
+30 seconds; timeout, failed checks, and incomplete object reads block the push.
 Timeout and catchable interruption terminate the worker group. A descendant that
 deliberately leaves that group, or a forced termination of the supervisor,
 requires containment by the host.
@@ -76,8 +80,13 @@ the one that the hook runs, wherever it is installed. One that starts with `pyth
 and otherwise the Python that runs `wiki`, which has the libraries of the kit and not the
 others that a script of the wiki may need. On Windows this also applies to `python.exe` and
 `python3.exe`, with case-insensitive names. Explicit paths, version-specific names and
-other commands are run as declared, and are looked for in the `PATH` of whoever pushes. A
-copy from before v9.4.0 does that with `wiki` too.
+other commands are run as declared, and are looked for in the `PATH` of whoever pushes.
+
+In a worktree with a copy of the kit from before v9.4.0, `wiki` is also looked for in the
+`PATH`, and `python3` is always the Python that runs `wiki`, even when there is a `.venv`. If
+a script of the wiki needs a library that only the `.venv` has, update the copy first, or
+write `.venv/bin/python3` in its command.
+
 Commands run from the working tree, so every pushed tip must be the checked-out
 HEAD and tracked files must match
 HEAD. The hook blocks if index flags such as `assume-unchanged` or
