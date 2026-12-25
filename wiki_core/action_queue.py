@@ -58,12 +58,17 @@ def pointer_errors(root: Path, paths: WikiPaths) -> list[str]:
     return []
 
 
-def _inventory(documents: dict[str, str], *, allow_legacy: bool = False) -> tuple[dict[str, tuple[str, dict, str]], list[str]]:
+def _inventory(documents: dict[str, str], *, allow_legacy: bool = False,
+               parsed: dict[str, tuple[dict, str]] | None = None) -> tuple[dict[str, tuple[str, dict, str]], list[str]]:
+    """The actions by ``page_id``. ``parsed`` keeps each text that was interpreted, for a second inventory."""
+    parsed = {} if parsed is None else parsed
     actions = {}
     errors = []
     for path, text in sorted(documents.items()):
         try:
-            fm, body = _parse_document(text)
+            if text not in parsed:
+                parsed[text] = _parse_document(text)
+            fm, body = parsed[text]
         except ActionTransitionError:
             errors.append(f'{path}: invalid frontmatter')
             continue
@@ -101,15 +106,17 @@ def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None
     paths = WikiPaths(root, config or load_config(root))
     docs = {p.relative_to(root).as_posix(): read_page_text(p)
             for p in paths.action_files() if p != paths.pending_actions_file}
-    current, errors = _inventory(docs, allow_legacy=allow_legacy)
+    parsed: dict[str, tuple[dict, str]] = {}
+    current, errors = _inventory(docs, allow_legacy=allow_legacy, parsed=parsed)
     if base is not None:
         errors.extend(pointer_errors(root, paths))
         try:
             blobs = git_tree_blobs(local_git_tree(root, 'ls-tree', '-r', '-z', base))
         except (OSError, GitSafetyError):
             return [], errors + ['base action inventory unavailable']
-        selected = [rel for rel in blobs
-                    if rel.endswith('.md') and paths.collection_root(root / rel, 'actions_dirname') is not None]
+        dirname = paths.config.paths['actions_dirname']
+        selected = [rel for rel in blobs if rel.endswith('.md') and dirname in rel
+                    and paths.collection_root(root / rel, 'actions_dirname') is not None]
         try:
             # One Git process per action dominated the queue of a wiki with a long history.
             contents = read_git_blobs(lambda args, input_bytes: local_git_tree(root, *args, input_bytes=input_bytes),
@@ -117,7 +124,8 @@ def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None
             base_docs = {rel: raw.decode('utf-8') for rel, raw in zip(selected, contents)}
         except (OSError, GitSafetyError):
             return [], errors + ['base action blob unavailable']
-        previous, base_errors = _inventory(base_docs)
+        # Most actions are the same in the base: interpret each text once.
+        previous, base_errors = _inventory(base_docs, parsed=parsed)
         errors.extend(f'base: {error}' for error in base_errors)
         for page_id, (old_path, _fm, old_text) in previous.items():
             if page_id not in current:

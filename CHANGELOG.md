@@ -64,6 +64,15 @@
   fewer Git processes, and with 500 pages or more independent checks run at the same
   time in copies of the process, which add some hundreds of megabytes of memory while
   they run. Where a copy cannot be made, they run one by one.
+- Let `wiki_integration_check.py` finish in a wiki with many pull requests, with the
+  same report: it reads the policy of each destination commit once, and compares an
+  action only with the pull requests whose number the action writes. With 697 pull
+  requests and 79 actions, on a busy computer, it gave no answer in 30 minutes and now
+  takes less than 3.
+- Check the action queue in about half of the processor time, with the same answer: an
+  action that is the same in the base is interpreted once, and a page that is in no
+  collection is left out by its path. The push hook has 10 seconds for all of its checks,
+  and on a busy computer the queue of a large wiki alone used them.
 - Find in `wiki_check.py` the event that has `source_id` and no page of its source. Only
   `wiki_semantic_inventory.py` did, and the instructions no longer ask for it.
 - Find the page that does not exist and that `decisions`, `actions`, `roles`,
