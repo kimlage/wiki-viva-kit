@@ -1,19 +1,19 @@
 # Desk
 
-`scripts/wiki_desk.py` opens the [list of the day](today.md) as a local page:
+`wiki desk` opens the [list of the day](today.md) as a local page:
 one item at a time, with its question, why it matters now, what was already
 checked, what the agent would do and the answers. The queue is beside it, by
 date. It answers the owner who asks almost every day what is waiting, and wants
 to decide without reading a report.
 
 ```bash
-python3 scripts/wiki_desk.py --ref origin/main    # the approved pages
-python3 scripts/wiki_desk.py                      # the files of this folder, as they are now
-python3 scripts/wiki_desk.py --ref origin/main --export desk.html   # one file
+wiki desk --ref origin/main    # the approved pages
+wiki desk                      # the files of this folder, as they are now
+wiki desk --ref origin/main --export desk.html   # one file
 ```
 
 Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
-and `--data FILE` shows a saved `wiki_today.py --json`. The page is in the
+and `--data FILE` shows a saved `wiki today --json`. The page is in the
 `language` of the wiki.
 
 ## It only reads, unless answers are on
@@ -89,9 +89,9 @@ name of the person that Git has. **It records a choice. It does not authorize
 paying, sending, deleting or publishing.** It is off by default.
 
 ```bash
-python3 scripts/wiki_desk.py --ref origin/main    # the service
-python3 scripts/wiki_desk.py --open               # opens the page, able to answer
-python3 scripts/wiki_desk.py --forget             # no browser can answer until the next --open
+wiki desk --ref origin/main    # the service
+wiki desk --open               # opens the page, able to answer
+wiki desk --forget             # no browser can answer until the next --open
 ```
 
 An answer is first kept in `~/.local/state/wiki-desk/<repo_id>/`, which only this
@@ -219,6 +219,7 @@ The other three return what `GET /answers.json` does:
 ```json
 {"schema_version": "wiki_desk_answers.v1", "repo_id": "example", "read_only": null, "session": true,
  "commit": "1a2b3c4", "list": null, "waiting": 1, "problem": null,
+ "how_to_read": "wiki today --answers --ref origin/main",
  "answers": [{"key": "0b6f6b52-6f0e-4b43-9d0a-5a3f8a1c2d4e", "code": "paid-plan", "title": "Paid plan",
    "label": "Cancel", "day": null, "time": null, "text": "export the files first", "at": "2026-03-18T07:12",
    "state": "saved", "problem": null, "in_wiki_at": null, "undo": true}]}
@@ -239,6 +240,8 @@ The other three return what `GET /answers.json` does:
   while the first copy is on its way, and `old` when the copy could not be downloaded or
   read. The list is then the one of the last `git fetch`, and may be older than what this
   page already showed.
+- `how_to_read` is the command that shows the answers of `main` in a terminal, by its
+  name when the installed command started the desk, and by its path when it did not.
 - `problem` is why the last try failed: `offline`, `busy`, `late`, `failed`,
   `credential`, `protected` or `off`, with a `message` in English. `late` is an answer that
   was undone and may still arrive. `stopped` says that it waits for the person to try

@@ -20,7 +20,9 @@ DERIVED_POINTER = """# Pending actions
 
 <!-- wiki-viva:derived-action-queue -->
 The active queue is derived from action pages.
-Run `python3 -m scripts.wiki_action_queue` or open the action board."""
+Run `wiki action-queue` or open the action board."""
+# The text that a wiki may still have, from before the commands were written by their names.
+FORMER_POINTER = DERIVED_POINTER.replace("wiki action-queue", "python3 -m scripts.wiki_action_queue")
 POINTER_METADATA_KEYS = frozenset({
     'page_id', 'page_type', 'title', 'context', 'visibility', 'updated_at',
     'stale_after_days', 'sources_policy', 'gate', 'sensitive_data_policy',
@@ -53,7 +55,7 @@ def pointer_errors(root: Path, paths: WikiPaths) -> list[str]:
     if set(fm) - POINTER_METADATA_KEYS or any(isinstance(v, (list, dict, set)) for v in fm.values()):
         return [f'{rel}: pointer contains unsupported or materialized metadata']
     normalized = body.replace('\r\n', '\n').replace('\r', '\n')
-    if normalized != '\n' + DERIVED_POINTER + '\n':
+    if normalized not in (f'\n{DERIVED_POINTER}\n', f'\n{FORMER_POINTER}\n'):
         return [f'{rel}: queue must contain only the exact derived pointer']
     return []
 

@@ -29,7 +29,7 @@ Enabling CI in the consumer is the consumer's own decision.
 
 The consumer creates and owns the rest, starting from the kit's examples where
 they help: `wiki.config.yaml`, `wiki.targets.yaml`, its root
-[AGENTS.md](../../../AGENTS.md) and `README.md`, a skills index, `requirements.txt`,
+`AGENTS.md` and `README.md`, a skills index, `requirements.txt`,
 `pytest.ini`, `.gitignore` and its memory pages (the hubs and the method pages under `<memory_root>/system/`).
 Never copy a path that the B0 plan lists as kit-owned:
 an unmanaged copy blocks the sync as a conflict.
@@ -59,7 +59,7 @@ A new consumer starts with its own `tests/`, never the kit's:
 3. Keep the step 6 gates in the consumer's own validation (local checks, a
    pre-push hook or its own CI); they are not pytest tests.
 
-## 2. Configure the repo profile — [wiki.config.yaml](../../../wiki.config.yaml)
+## 2. Configure the repo profile — `wiki.config.yaml`
 
 Read [wiki_core/config.py](../../../wiki_core/config.py) for the authoritative key
 list and defaults. The essentials:
@@ -86,7 +86,7 @@ Create one top page that says what this wiki is about. For a personal wiki it
 is the person page; for a team it is the team page; for a company it is the
 company page; for this kit it is the page declared by `root_entity.page`.
 Configure it in
-[wiki.config.yaml](../../../wiki.config.yaml):
+the `wiki.config.yaml` of your wiki:
 
 ```yaml
 root_entity:
@@ -105,8 +105,8 @@ Then create input-channel pages for the systems or document streams that feed
 the root entity, and run:
 
 ```sh
-python3 scripts/wiki_input_stage.py --write
-python3 scripts/wiki_input_stage.py --check
+wiki input-stage --write
+wiki input-stage --check
 ```
 
 ## 4. Declare contexts and their targets
@@ -115,9 +115,9 @@ A **context** is a top-level area of memory (e.g. `finance`, `system`). For each
 
 1. Create the hub `<memory_root>/<ctx>/index.md` (the audit requires it). Start
    from a copy of the example context hub.
-2. Map it in [wiki.targets.yaml](../../../wiki.targets.yaml): which pages and
+2. Map it in the `wiki.targets.yaml` of your wiki: which pages and
    entity ids a source in that context typically impacts. This keeps
-   [wiki_new_ingest.py](../../../scripts/wiki_new_ingest.py) generic — names live
+   `wiki new-ingest` generic — names live
    only in the profile, never in code.
 
 The kit ships an `example` context — replace or keep it as a living sample.
@@ -127,7 +127,7 @@ The kit ships an `example` context — replace or keep it as a living sample.
 The defaults are English; [wiki_core/config.py](../../../wiki_core/config.py)
 lists every layout key and its default. To run the tree in another language, pin
 every name you rename under the `paths:` block in
-[wiki.config.yaml](../../../wiki.config.yaml), plus `default_context`, the
+`wiki.config.yaml`, plus `default_context`, the
 `coverage` pages and `audit.core_pages`. Example (Portuguese):
 
 ```yaml
@@ -159,7 +159,7 @@ command. The resulting `kit.lock` records only portable kit-owned inventory;
 it must never contain local paths, routes, private evidence or consumer data.
 The consumer PR is the reversible review and promotion boundary.
 
-The consumer's effective [AGENTS.md](../../../AGENTS.md) and any applicable
+The consumer's effective `AGENTS.md` and any applicable
 scoped instructions remain consumer-owned: C1 does not select the root agent
 instructions. Carry the coordinator and integrator opening, resumption and
 closeout obligations into the effective instructions through the consumer's
@@ -171,11 +171,11 @@ alone does not establish consumer adoption or runtime delivery.
 ## 6. Verify the gates are green
 
 ```sh
-python3 scripts/wiki_check.py
+wiki check
 python3 -m pytest tests/ -q      # the consumer's own suite (step 1)
 ```
 
-If [wiki_check.py](../../../scripts/wiki_check.py) says that a core page is missing, you
+If `wiki check` says that a core page is missing, you
 renamed/omitted one of `audit.core_pages` — create it or update the config. With
 `methodology` in `check.run`, a required page that is missing or empty is a problem too,
 and so is a required template that neither the wiki nor the kit has. Green here means the

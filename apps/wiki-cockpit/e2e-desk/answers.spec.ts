@@ -908,6 +908,38 @@ test("the answered ones say how many wait for an agent, and copy the request", a
   await expect(page.locator(".left-out")).not.toHaveClass(/hot/);
 });
 
+// The command in the request that the page copies
+const command = async (page: Page) => {
+  await page.locator('.tray[data-tab="answered"] [data-do="request"]').click();
+  return /See them with: (.*?)\. They record/.exec(await copied(page))?.[1];
+};
+
+test("a service that does not say the command yet still gives a request that runs", async ({ page, wiki }) => {
+  await page.route(/\/answers(\.json)?$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), how_to_read: undefined } });
+  });
+  await wiki.open();
+  await first(page).click();
+  await expect(note(page)).toHaveText(WAITING);
+  expect(await command(page)).toBe("git fetch && python3 scripts/wiki_today.py --answers --ref origin/main");
+});
+
+test("answers that are turned off while the page is open leave the request that waits", async ({ page, wiki }) => {
+  await wiki.open();
+  await first(page).click();
+  await expect(note(page)).toHaveText(WAITING);
+  await wiki.tell("off");
+  await comeBack(page, async () => {
+    await again(page).evaluateAll(([button]) => (button as HTMLElement | undefined)?.click());
+    await expect(state(page)).toHaveText("Read only", { timeout: 1000 });
+  });
+  expect(await command(page)).toBe("git fetch && python3 scripts/wiki_today.py --answers --ref origin/main");
+  // The page still goes on
+  await wiki.show("garden-tools", "Garden tools");
+  await expect(state(page)).toHaveText("Read only");
+});
+
 test("answers with the keyboard, and nothing takes the field away while it writes", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();

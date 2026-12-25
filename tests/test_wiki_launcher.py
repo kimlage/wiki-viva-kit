@@ -374,7 +374,7 @@ def test_a_repository_with_a_copy_of_the_kit_runs_its_copy(tmp_path, kit, comput
                  "wiki.lock": "<<<<<<< ours\n"})
     found = computer.where(folder=wiki / "scripts")
     assert (found["version"], found["kit"], found["wiki"]) == ("0.1.0", str(wiki), str(wiki))
-    assert "the copy in this repository (0.1.0)" in computer.run("version", folder=wiki).stdout
+    assert "the copy of the kit in this repository (0.1.0)" in computer.run("version", folder=wiki).stdout
     assert "has a copy of the kit" in why_it_stopped(computer.run("use", "v1.2.0", folder=wiki))
     # Another kit can be tried in a wiki with a copy and in one without it, and it says so each time.
     for copy in True, False:
@@ -386,6 +386,28 @@ def test_a_repository_with_a_copy_of_the_kit_runs_its_copy(tmp_path, kit, comput
             (wiki / "wiki_core/__pycache__").mkdir(exist_ok=True)
             assert "wiki.lock has to have" in why_it_stopped(computer.run("where", folder=wiki))
     assert "wiki_core/__init__.py" in why_it_stopped(computer.run("where", folder=wiki, WIKI_KIT=str(tmp_path / "home")))
+
+
+@pytest.mark.parametrize(("line", "reason"), [
+    ("import no_such_library", "ModuleNotFoundError: No module named 'no_such_library'"),
+    ("<<<<<<< ours", "SyntaxError: invalid syntax"), ("raise SystemExit(2)", "SystemExit: 2"),
+    ("raise SystemExit('The copy is broken')", "SystemExit: The copy is broken"),
+])
+def test_a_copy_that_does_not_start_says_that_it_is_the_copy(tmp_path, computer, line, reason):
+    wiki = tmp_path / "garden"
+    write(wiki, {**SMALL_KIT, "wiki_core/__init__.py": '__version__ = "0.1.0"\n', "wiki.config.yaml": "",
+                 "scripts/_common.py": f"{line}\n"})
+    # In a hook, the 2 of that exit would hold the agent.
+    for command in "session-hook", "where":
+        why = why_it_stopped(computer.run(command, folder=wiki))
+        assert why.startswith(f"wiki: the copy of the kit in this repository (0.1.0) could not start: {reason}")
+
+
+def test_a_copy_may_take_out_of_the_environment_what_the_command_says(tmp_path, computer):
+    wiki = tmp_path / "garden"
+    write(wiki, {**SMALL_KIT, "wiki_core/__init__.py": '__version__ = "0.1.0"\n', "wiki.config.yaml": "", "scripts/_common.py":
+                 SMALL_KIT["scripts/_common.py"] + "\nos.environ.pop('WIKI_COMMAND')\n"})
+    assert computer.where(folder=wiki)["left to others"] == "[]"
 
 
 def test_the_code_of_a_command_is_not_changed_but_for_the_hook(kit, computer, garden):

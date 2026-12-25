@@ -3,7 +3,7 @@
 Opt in per repository after reviewing this script and the existing hook setup:
 
 ```sh
-python3 scripts/wiki_pre_push.py --root . --install
+wiki pre-push --root . --install
 ```
 
 The installer configures `core.hooksPath` locally and refuses to replace an

@@ -41,6 +41,7 @@ from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
 )
 from wiki_core.llm.context_pass import read_matching_result, is_local_folder_request, result_cache_for_request
+from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.action_adoption import (
     ACTION_ADOPTION_RECEIPT_PATH,
@@ -62,7 +63,7 @@ from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
-from wiki_core.kit_files import PAGE_TYPES
+from wiki_core.kit_files import KIT_ROOT, PAGE_TYPES
 from wiki_core.page_reads import NotUtf8Error, read_page_bytes, read_page_text
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
@@ -1715,35 +1716,52 @@ def audit_freshness_budget(
         )
 
 
+def _copied_from_the_kit() -> set[str]:
+    """The files that `kit.lock` lists in a wiki with a copy of the kit. A list that cannot be read has none."""
+    path = ROOT / "kit.lock"
+    if not path.is_file():
+        return set()
+    try:
+        lock = yaml.load(_audit_read_text(path), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    except (yaml.YAMLError, ValueError):  # A date that does not exist is a ValueError, and so is NotUtf8Error.
+        return set()
+    files = lock.get("managed_files") if isinstance(lock, dict) else None
+    return set(files) if isinstance(files, dict) else set()
+
+
 def audit_command_reference(errors: list[str], config: WikiConfig) -> None:
     """Doc-code gate of the meta-wiki (P2): the command reference must not drift.
 
-    Every tracked `wiki_*.py` CLI anywhere in the repo must be cited in the configured
-    command-reference page, and every `wiki_*.py` cited there must exist in the
-    repo. Cheap to maintain (one row in the table) and kills silent doc-code drift.
+    Every tracked `wiki_*.py` CLI that is of this wiki must be cited in the configured
+    command-reference page, and every `wiki_*.py` cited there must exist, here or in the
+    kit that runs. Cheap to maintain (one row in the table) and kills silent doc-code drift.
+
+    The commands of the kit are in the guide of the kit, so a wiki does not have to repeat
+    them. They are the paths that `kit.lock` lists in a wiki with a copy, and the ones that
+    the kit has when it runs from another folder. In the kit itself, all of them are its own.
     """
     ref_rel = str(config.paths["command_reference_page"])
     ref_path = ROOT / ref_rel
-    tracked_clis = {
-        Path(rel).name
-        for rel in tracked_files()
-        if Path(rel).name.startswith("wiki_") and rel.endswith(".py")
-    }
+    tracked = {rel for rel in tracked_files() if Path(rel).name.startswith("wiki_") and rel.endswith(".py")}
+    of_the_kit = _copied_from_the_kit()
+    if not KIT_ROOT.samefile(ROOT):
+        of_the_kit |= {path.relative_to(KIT_ROOT).as_posix() for path in KIT_ROOT.glob("scripts/wiki_*.py")}
+    own = {Path(rel).name for rel in tracked - of_the_kit}
     if not ref_path.exists():
         # FAIL LOUD: with wiki CLIs tracked, a missing reference page means the
         # doc-code gate cannot run at all (it used to no-op silently). With no
         # wiki CLIs tracked the gate is inapplicable and stays quiet.
-        if tracked_clis:
+        if own:
             errors.append(
                 f"{ref_rel}: missing command reference page "
-                f"({len(tracked_clis)} tracked wiki CLI(s) to document)"
+                f"({len(own)} tracked wiki CLI(s) to document)"
             )
         return
     text = _audit_read_text(ref_path)
     mentioned = set(re.findall(r"\b(wiki_[a-z0-9_]+\.py)\b", text))
-    for name in sorted(tracked_clis - mentioned):
+    for name in sorted(own - mentioned):
         errors.append(f"{ref_rel}: undocumented CLI: {name}")
-    for name in sorted(mentioned - tracked_clis):
+    for name in sorted(mentioned - {Path(rel).name for rel in tracked | of_the_kit}):
         errors.append(f"{ref_rel}: documented but nonexistent CLI: {name}")
 
 
@@ -1785,13 +1803,13 @@ def audit_drive_artifact_links(warnings: list[str], config: WikiConfig) -> None:
         for rel, count in sorted(offenders.items()):
             warnings.append(
                 f"{rel}: {count} local link(s) to unversioned artifact; "
-                "use an authorized stable external link or publish with wiki_drive_publish.py "
+                f"use an authorized stable external link or publish with {runs_here('`wiki drive-publish`')} "
                 "within the authorized file and destination scope"
             )
     else:
         warnings.append(
             f"{total} link(s) to unversioned local artifact in {len(offenders)} page(s); "
-            "use an authorized stable external link or publish with wiki_drive_publish.py "
+            f"use an authorized stable external link or publish with {runs_here('`wiki drive-publish`')} "
             "within the authorized file and destination scope. "
             "Use --list-stale-gaps to list."
         )
@@ -2343,8 +2361,10 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
     build_local_path_regexes(config)
     files = link_audit_files(config)
     known_paths = set(files)
+    skills = str(config.paths["skills_root"]).rstrip("/") + "/"
     for rel in files:
-        instruction = is_context_instruction(rel, memory_prefix(config), known_paths)
+        # A skill names the instructions of the wiki that uses it. A link would lead to the ones beside the skill.
+        instruction = rel.startswith(skills) or is_context_instruction(rel, memory_prefix(config), known_paths)
         path = ROOT / rel
         text = _without_answers(_audit_read_text(path, errors="replace"))
         for lineno, line in body_lines_without_frontmatter(text):
@@ -3001,7 +3021,7 @@ def audit_consolidation(errors: list[str], warnings: list[str], config: WikiConf
     if legacy_unconsolidated:
         warnings.append(
             f"{legacy_unconsolidated} legacy event(s) without consolidated_into; "
-            "close them when revisiting those sources (wiki_consolidate.py --check)"
+            f"close them when revisiting those sources ({runs_here('`wiki consolidate --check`')})"
         )
 
 

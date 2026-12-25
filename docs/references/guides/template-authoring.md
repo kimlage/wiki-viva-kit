@@ -58,7 +58,7 @@ copy, so it has no other kit to read from and needs these files beside it.
 ## 1. The fixed vocabulary
 
 Everything you compose comes from these sets. The registry validator
-(`wiki_audit.py`, WARN gate) flags anything outside them, so a typo fails loudly
+(`wiki audit`, WARN gate) flags anything outside them, so a typo fails loudly
 instead of rendering nothing.
 
 | Block | Allowed values |
@@ -122,7 +122,7 @@ it emphasizes; the rest is inherited. The resolution order is
 
 The frontmatter fields a well-formed page of this type should carry. The cockpit
 template inspector shows conformity ("in mold" / "out of mold") and can compose a
-brief to fill the gaps. `wiki_migrate_templates.py --pinned` reports every page
+brief to fill the gaps. `wiki migrate-templates --pinned` reports every page
 missing them. Pinning does not *invent* values — it marks what a human (or agent)
 still needs to fill.
 
@@ -188,14 +188,14 @@ health, per-stream freshness vs cadence, and an "ingest N channels" brief.
 
 ## 4. Validate, migrate, verify
 
-- **Validate** the registry: `python3 scripts/wiki_audit.py` runs the
+- **Validate** the registry: `wiki audit` runs the
   `templates_registry` and `source_recipes` checks (WARN-first) — unknown
   primitives, bad facet keys, or credential-smell recipe keys are reported.
 - **Migrate** legacy sources into the contract:
-  `python3 scripts/wiki_migrate_templates.py` (dry-run) →  `--apply`. It is
+  `wiki migrate-templates` (dry-run) →  `--apply`. It is
   additive-only and never invents data; unknown values become `TODO`
-  placeholders you complete before merge. See the consumer's configured
-  `paths.command_reference_page`.
+  placeholders you complete before merge. See the
+  [command reference of the kit](https://github.com/kimlage/wiki-viva-kit/blob/main/memories/system/wiki/command-reference.md).
 - **Verify** in the cockpit: open a page of the new type, click the type chip to
   see the template inspector (mold + facet field-map), and press `F` to center it
   through the four lenses.

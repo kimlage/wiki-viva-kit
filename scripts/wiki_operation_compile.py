@@ -40,6 +40,7 @@ from wiki_core.action_state import (
     resolve_action_state,
 )
 from wiki_core.closure import build_ingestion_closure_report
+from wiki_core.command_names import runs_here
 from wiki_core.consolidate import pending_consolidations
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.freshness import age_days
@@ -98,7 +99,7 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "updated": "Actualizado el: {now}.",
         "h_state": "## Estado actual",
         "git_state_hint": "- Estado actual de Git: verifique en vivo con `git status --short --branch` y el PR antes de actuar; el commit y la rama no se fijan en el panel porque quedan obsoletos después de una fusión.",
-        "generated_by": "- Generado por [scripts/wiki_operation_compile.py](../scripts/wiki_operation_compile.py); el contenido determinista del panel se verifica en CI mediante `--check`.",
+        "generated_by": "- Generado por `wiki operation-compile`; el contenido determinista del panel se verifica en CI mediante `--check`.",
         "biggest_risk": "- Mayor riesgo: consolidar memoria canónica sin un PR o una fuente vinculada.",
         "h_decisions": "## Decisiones pendientes",
         "th_decisions": "| Decisión | Contexto | Fuente |",
@@ -109,8 +110,8 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "h_queue": "## Cola de acciones pendientes",
         "queue_listed": "Identificadores derivados de las páginas de acción ([cola]({pending_path})):",
         "empty_queue": "No hay acciones pendientes registradas.",
-        "consolidation_pending": "- Fuentes pendientes de consolidación: {count} — consulte [scripts/wiki_consolidate.py]({script}).",
-        "consolidation_unavailable": "- Fuentes pendientes de consolidación: no disponible — consulte [scripts/wiki_consolidate.py]({script}).",
+        "consolidation_pending": "- Fuentes pendientes de consolidación: {count} — consulte `wiki consolidate`.",
+        "consolidation_unavailable": "- Fuentes pendientes de consolidación: no disponible — consulte `wiki consolidate`.",
         "h_alerts": "## Alertas",
         "alert_stale": "- La página de operaciones queda desactualizada después de 1 día.",
         "alert_quadrants": "- Los eventos de ingestión relevantes deben declarar los cuatro cuadrantes o una ausencia explícita.",
@@ -124,7 +125,7 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "closure_sources_closed": "| Fuentes ingeridas con evento cerrado | {closed}/{total} |",
         "closure_sources_gap": "| Fuentes ingeridas SIN evento cerrado (0 = saludable) | {gap} |",
         "closure_compression": "| Candidato -> compresión de destino | {candidates} -> {targets} ({ratio} por destino) |",
-        "closure_report_link": "- Informe detallado: [scripts/wiki_ingestion_closure_report.py]({script}).",
+        "closure_report_link": "- Informe detallado: `wiki ingestion-closure-report`.",
         "closure_empty": "Todavía no hay eventos de ingestión registrados.",
         "closure_unavailable": "(informe de cierre no disponible: {error})",
         "h_vitality": "## Vitalidad del contexto",
@@ -153,7 +154,7 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "updated": "Atualizado em: {now}.",
         "h_state": "## Estado agora",
         "git_state_hint": "- Estado Git atual: verifique ao vivo com `git status --short --branch` e o PR antes de agir; commit e branch nao sao versionados no cockpit porque ficam obsoletos apos merge.",
-        "generated_by": "- Gerado por [scripts/wiki_operation_compile.py](../scripts/wiki_operation_compile.py); o conteudo deterministico do cockpit e verificado no CI via `--check`.",
+        "generated_by": "- Gerado por `wiki operation-compile`; o conteudo deterministico do cockpit e verificado no CI via `--check`.",
         "biggest_risk": "- Maior risco: consolidar memoria canonica sem PR ou sem fonte linkada.",
         "h_decisions": "## Decisoes pendentes",
         "th_decisions": "| Decisao | Contexto | Fonte |",
@@ -164,8 +165,8 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "h_queue": "## Fila de acoes pendentes",
         "queue_listed": "Identificadores derivados das páginas de ação ([fila]({pending_path})):",
         "empty_queue": "Sem acoes pendentes registradas.",
-        "consolidation_pending": "- Fontes aguardando consolidacao: {count} — ver [scripts/wiki_consolidate.py]({script}).",
-        "consolidation_unavailable": "- Fontes aguardando consolidacao: indisponivel — ver [scripts/wiki_consolidate.py]({script}).",
+        "consolidation_pending": "- Fontes aguardando consolidacao: {count} — ver `wiki consolidate`.",
+        "consolidation_unavailable": "- Fontes aguardando consolidacao: indisponivel — ver `wiki consolidate`.",
         "h_alerts": "## Alertas",
         "alert_stale": "- A pagina de operacao fica stale apos 1 dia.",
         "alert_quadrants": "- Eventos de ingestao relevantes devem declarar quatro quadrantes ou ausencia explicita.",
@@ -179,7 +180,7 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "closure_sources_closed": "| Fontes ingeridas com evento fechado | {closed}/{total} |",
         "closure_sources_gap": "| Fontes ingeridas SEM evento fechado (0 = saudavel) | {gap} |",
         "closure_compression": "| Compressao candidatos -> alvos | {candidates} -> {targets} ({ratio} por alvo) |",
-        "closure_report_link": "- Relatorio detalhado: [scripts/wiki_ingestion_closure_report.py]({script}).",
+        "closure_report_link": "- Relatorio detalhado: `wiki ingestion-closure-report`.",
         "closure_empty": "Sem eventos de ingestao registrados ainda.",
         "closure_unavailable": "(relatorio de closure indisponivel: {error})",
         "h_vitality": "## Vitalidade dos contextos",
@@ -204,7 +205,7 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "updated": "Updated at: {now}.",
         "h_state": "## Current state",
         "git_state_hint": "- Current Git state: check live with `git status --short --branch` and the PR before acting; commit and branch are not versioned in the cockpit because they go stale after merge.",
-        "generated_by": "- Generated by [scripts/wiki_operation_compile.py](../scripts/wiki_operation_compile.py); the cockpit's deterministic content is verified in CI via `--check`.",
+        "generated_by": "- Generated by `wiki operation-compile`; the cockpit's deterministic content is verified in CI via `--check`.",
         "biggest_risk": "- Biggest risk: consolidating canonical memory without a PR or a linked source.",
         "h_decisions": "## Pending decisions",
         "th_decisions": "| Decision | Context | Source |",
@@ -215,8 +216,8 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "h_queue": "## Pending action queue",
         "queue_listed": "Identifiers derived from action pages ([queue]({pending_path})):",
         "empty_queue": "No pending actions recorded.",
-        "consolidation_pending": "- Sources awaiting consolidation: {count} — see [scripts/wiki_consolidate.py]({script}).",
-        "consolidation_unavailable": "- Sources awaiting consolidation: unavailable — see [scripts/wiki_consolidate.py]({script}).",
+        "consolidation_pending": "- Sources awaiting consolidation: {count} — see `wiki consolidate`.",
+        "consolidation_unavailable": "- Sources awaiting consolidation: unavailable — see `wiki consolidate`.",
         "h_alerts": "## Alerts",
         "alert_stale": "- The operations page goes stale after 1 day.",
         "alert_quadrants": "- Relevant ingestion events must declare the four quadrants or explicit absence.",
@@ -230,7 +231,7 @@ COCKPIT_STRINGS: dict[str, dict[str, str]] = {
         "closure_sources_closed": "| Ingested sources with a closed event | {closed}/{total} |",
         "closure_sources_gap": "| Ingested sources WITHOUT a closed event (0 = healthy) | {gap} |",
         "closure_compression": "| Candidate -> target compression | {candidates} -> {targets} ({ratio} per target) |",
-        "closure_report_link": "- Detailed report: [scripts/wiki_ingestion_closure_report.py]({script}).",
+        "closure_report_link": "- Detailed report: `wiki ingestion-closure-report`.",
         "closure_empty": "No ingestion events recorded yet.",
         "closure_unavailable": "(closure report unavailable: {error})",
         "h_vitality": "## Context vitality",
@@ -586,9 +587,7 @@ def collect_context_vitality(paths: WikiPaths, today: dt.date) -> list[ContextVi
     return rows
 
 
-def _closure_section_lines(
-    root: Path, config: WikiConfig, s: dict[str, str], page_dir: Path
-) -> list[str]:
+def _closure_section_lines(root: Path, config: WikiConfig, s: dict[str, str]) -> list[str]:
     """Deterministic "ingestion closure" section (Phase 4.1 primary metric).
 
     Built from `build_ingestion_closure_report`, whose inputs are versioned page
@@ -606,9 +605,6 @@ def _closure_section_lines(
     if not summary or int(summary["events_total"]) == 0:
         lines.append(s["closure_empty"])
         return lines
-    report_link = _rel_to_page_dir(
-        root / "scripts" / "wiki_ingestion_closure_report.py", page_dir
-    )
     lines.append(s["closure_intro"])
     lines += ["", s["th_closure"], "| --- | ---: |"]
     lines.append(
@@ -636,7 +632,7 @@ def _closure_section_lines(
         )
     )
     lines.append("")
-    lines.append(s["closure_report_link"].format(script=report_link))
+    lines.append(s["closure_report_link"])
     return lines
 
 
@@ -780,13 +776,12 @@ def build_page(root: Path, config: WikiConfig, *, generated_at: dt.datetime | No
         lines.append(s["alert_stale_contexts"].format(contexts=rendered))
     # Consolidation backlog (volatile: derived cache is local-only). Keeps the
     # "ingesting = integrating" loop visible on every daily resume.
-    consolidate_script = _rel_to_page_dir(root / "scripts" / "wiki_consolidate.py", paths.operation_page.parent)
     try:
         consolidation_count = len(pending_consolidations(root, config))
     except Exception:
-        lines.append(s["consolidation_unavailable"].format(script=consolidate_script))
+        lines.append(s["consolidation_unavailable"])
     else:
-        lines.append(s["consolidation_pending"].format(count=consolidation_count, script=consolidate_script))
+        lines.append(s["consolidation_pending"].format(count=consolidation_count))
 
     # PRIMARY HONEST METRIC (Phase 4.1): ingestion closure. The karma score left
     # the cockpit; closure takes its place. This is DETERMINISTIC — derived from
@@ -794,7 +789,7 @@ def build_page(root: Path, config: WikiConfig, *, generated_at: dt.datetime | No
     # the gitignored derived cache — so it stays IN the --check stable view: a
     # divergence between committed cockpit and recompile is a real signal, not
     # churn. "0 sources without a closed event" is the healthy target.
-    lines += _closure_section_lines(root, config, s, paths.operation_page.parent)
+    lines += _closure_section_lines(root, config, s)
 
     lines += [
         "",
@@ -866,8 +861,7 @@ def page_problem(root: Path, config: WikiConfig) -> str | None:
     if not target.exists():
         return f"{paths.rel(target)}: missing"
     if stable_cockpit_view(page) != stable_cockpit_view(read_page_text(target)):
-        return (f"{paths.rel(target)} out of date: recompile with "
-                "`python3 scripts/wiki_operation_compile.py --write` "
+        return (f"{paths.rel(target)} out of date: recompile with {runs_here('`wiki operation-compile --write`')} "
                 "(the cockpit's deterministic content diverges from a recompile at HEAD).")
     return None
 

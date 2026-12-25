@@ -2,7 +2,7 @@
 
 ``~/.local/state/wiki-desk/<repo_id>`` has the answers that wait, the copy of the
 approved branch that puts them in the wiki, and the sessions. A session starts
-with a code that ``wiki_desk.py --open`` hands to the browser. The code works once,
+with a code that `wiki desk --open` hands to the browser. The code works once,
 for a minute, and becomes the key of a session. The disk has only their digests,
 so nobody can enter with what is written here. See docs/references/guides/desk.md.
 """

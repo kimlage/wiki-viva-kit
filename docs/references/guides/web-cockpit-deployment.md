@@ -32,7 +32,7 @@ must still operate through proposal branches and Pull Requests.
 Local/private validation must prove the data origin before visual review:
 
 ```sh
-python3 scripts/wiki_web_server.py --host 127.0.0.1 --port 8765
+wiki web-server --host 127.0.0.1 --port 8765
 cd apps/wiki-cockpit
 npm run dev:proxy -- --port 5174
 WIKI_COCKPIT_SNAPSHOT_URL=http://127.0.0.1:5174/api/snapshot/pages.json \
@@ -60,7 +60,7 @@ their private deployment boundary.
 Each implementation should generate its own deploy inputs and review proof:
 
 ```sh
-python3 scripts/wiki_web_deploy_bundle.py \
+wiki web-deploy-bundle \
   --out data/derived/wiki/web-cockpit-deploy \
   --target vercel_static \
   --mode static \

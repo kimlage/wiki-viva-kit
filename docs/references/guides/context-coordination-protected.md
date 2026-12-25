@@ -10,7 +10,7 @@ Protected coordination is disabled by default. A local operator may configure it
 WIKI_COORDINATION_ALLOWED_CONTEXTS=example \
 WIKI_COORDINATION_TRUSTED_REF=refs/remotes/origin/main \
 WIKI_COORDINATION_CONTEXT_MODE=folder \
-python3 scripts/wiki_web_server.py
+wiki web-server
 ```
 
 The trusted ref defaults to `refs/remotes/origin/main` when the allowlist is supplied. A configured host defaults to folder mode, binding the approved `wiki.config.yaml` access configuration and exact physical context paths; `.` denotes the root. `WIKI_COORDINATION_CONTEXT_MODE=folder` selects the same mode explicitly. An explicitly selected `v1` binding retains the `context.yaml` reader for historical verification but refuses new packets. The default does not migrate legacy context IDs, grant access or establish historical-receipt mappings; those require explicit consumer migration. A payload cannot select or change the policy file, mode, allowlist or trusted ref. The values are validated and pinned on startup; changes require a controlled restart. The ref tip is resolved and the approved policy is revalidated on every request. The host must maintain that reference through an independent approval process; a Git ref alone does not attest review. Missing or invalid binding fails closed. Do not place this host binding in an untrusted proposed branch or expose the operator to untrusted clients.
@@ -108,7 +108,7 @@ An independently configured folder-mode binding can run a qualified
 secrets-only selection under one context without claiming a global audit:
 
 ```sh
-python3 scripts/wiki_audit.py --only secrets --context-guard CONTEXT \
+wiki audit --only secrets --context-guard CONTEXT \
   --context-policy-revision APPROVED_SHA --context-selection-sha256 SELECTION_SHA256
 ```
 
@@ -194,7 +194,7 @@ provide filesystem and process isolation appropriate to its threat model.
 
 ## Context-bound methodology check
 
-The existing `wiki_check_methodology_coverage.py --check` can use an R1
+The existing `wiki check-methodology-coverage --check` can use an R1
 worktree selection with an independently configured folder binding. This is the
 methodology check only: it does not run or qualify a global audit, other gates,
 historical blob/message scans, preflight, review, merge or runtime observation.
@@ -250,7 +250,7 @@ The HEAD/index metadata check is not coverage of historical or index bodies.
 
 ## Context-bound input-stage check
 
-The existing `wiki_input_stage.py --check` supports an R1-selected worktree
+The existing `wiki input-stage --check` supports an R1-selected worktree
 readset, independently of the methodology check. An invocation without a
 context guard keeps the legacy caller-trust behavior. The guarded route does
 not run or qualify another check, the global audit, preflight, gate composition,
@@ -370,7 +370,7 @@ An independently admitted host can check the changed, same-owner Git text
 blobs of a specific proposal without reading unchanged denied files:
 
 ```sh
-python3 scripts/wiki_audit_proposal.py --context CONTEXT \
+wiki audit-proposal --context CONTEXT \
   --approved-revision BASE_SHA --base BASE_SHA --head HEAD_SHA \
   --branch wiki/BRANCH --selection-sha256 APPROVED_SELECTION_SHA256
 ```
@@ -631,7 +631,7 @@ audit, a consumer gate, or normative approval.
 The existing coordinator CLI selects folder authority for a trusted local caller:
 
 ```sh
-python3 scripts/wiki_coordination.py --root REPO --context-id CONTEXT_FOLDER \
+wiki coordination --root REPO --context-id CONTEXT_FOLDER \
   --approved-revision APPROVED_SHA --revision CONTENT_SHA --packet-request REQUEST.json \
   --folder ENTRY_FOLDER --index INDEX_PATH
 ```
@@ -664,7 +664,7 @@ Keep existing profile IDs, `action_ids`, `front_refs`, action page IDs and dialo
 The trusted local dialogue writer still uses profile attribution and the existing transition/CAS/idempotency boundary. It now requires the exact repository-relative action path inside the configured actions directory, in addition to the canonical action ID and expected document SHA:
 
 ```sh
-python3 scripts/wiki_coordination.py --root REPO --profile PROFILE \
+wiki coordination --root REPO --profile PROFILE \
   --action-id ACTION_ID --action-path memories/actions/ACTION.md \
   --event-file EVENT.json --expected-sha256 DOCUMENT_SHA256
 ```

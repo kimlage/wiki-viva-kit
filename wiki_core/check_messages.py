@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from wiki_core.check_reasons import reason_in
+from wiki_core.command_names import runs_here
 from wiki_core.config import SUPPORTED_LANGUAGES
 from wiki_core.detectors import contains_secret_structure
 from wiki_core.today_answers import replace_answers
@@ -617,15 +618,15 @@ HOW: dict[str, dict[str, str]] = {
         "source_state": "correct the fields of the state of the source, so that they agree",
         "event": "write the news in the pages it changes and list them in `consolidated_into`",
         "event_source": "confirm which source it is and put its page in `source_refs`; `source_id` is not a link to it",
-        "event_create": "create the event with `wiki_consolidate.py` and integrate it",
+        "event_create": "create the event with `wiki consolidate` and integrate it",
         "event_back": "add the source to `source_refs` of that page",
         "event_claims": "link the claims in `claims`, or write the reason in `sem_claim`",
         "event_folder": "create the folder, or correct the path in `wiki.config.yaml`",
         "quadrant": "write the content of the four quadrants",
         "gate_state": "write a valid `gate_state` in the header",
         "closure": "write in `impact_closure` what was updated, or the reason for not updating",
-        "llm_pass": "do the reading with `wiki_llm_context_pass.py` and record the result",
-        "llm_file": "generate the file again with `wiki_llm_context_pass.py`",
+        "llm_pass": "do the reading with `wiki llm-context-pass` and record the result",
+        "llm_file": "generate the file again with `wiki llm-context-pass`",
         "copy": "keep the paragraph in one page and link to it from the others; a page that must repeat it lists "
                 "`repetition` in `quality_exempt` and says why in `quality_exempt_reason`",
         "thin": "write at least three lines, or join it with another page",
@@ -702,15 +703,15 @@ HOW: dict[str, dict[str, str]] = {
         "source_state": "corrija los campos del estado de la fuente, para que concuerden",
         "event": "escriba la novedad en las páginas que cambia y enumérelas en `consolidated_into`",
         "event_source": "confirme cuál es la fuente y ponga su página en `source_refs`; `source_id` no la enlaza",
-        "event_create": "cree el evento con `wiki_consolidate.py` e intégrelo",
+        "event_create": "cree el evento con `wiki consolidate` e intégrelo",
         "event_back": "agregue la fuente a `source_refs` de esa página",
         "event_claims": "enlace las afirmaciones en `claims`, o escriba el motivo en `sem_claim`",
         "event_folder": "cree la carpeta, o corrija la ruta en `wiki.config.yaml`",
         "quadrant": "escriba el contenido de los cuatro cuadrantes",
         "gate_state": "escriba un `gate_state` válido en el encabezado",
         "closure": "escriba en `impact_closure` lo que se actualizó, o el motivo para no actualizar",
-        "llm_pass": "haga la lectura con `wiki_llm_context_pass.py` y registre el resultado",
-        "llm_file": "genere el archivo de nuevo con `wiki_llm_context_pass.py`",
+        "llm_pass": "haga la lectura con `wiki llm-context-pass` y registre el resultado",
+        "llm_file": "genere el archivo de nuevo con `wiki llm-context-pass`",
         "copy": "deje el párrafo en una sola página y enlácela desde las demás; la página que tiene que repetirlo "
                 "pone `repetition` en `quality_exempt` y dice por qué en `quality_exempt_reason`",
         "thin": "escriba al menos tres líneas, o únala a otra página",
@@ -789,15 +790,15 @@ HOW: dict[str, dict[str, str]] = {
         "source_state": "corrija os campos do estado da fonte, para eles combinarem",
         "event": "escreva a novidade nas páginas que ela muda e liste essas páginas em `consolidated_into`",
         "event_source": "confirme qual é a fonte e ponha a página dela em `source_refs`; `source_id` não liga a ela",
-        "event_create": "crie o evento com `wiki_consolidate.py` e integre",
+        "event_create": "crie o evento com `wiki consolidate` e integre",
         "event_back": "acrescente a fonte em `source_refs` daquela página",
         "event_claims": "ligue as afirmações em `claims`, ou escreva o motivo em `sem_claim`",
         "event_folder": "crie a pasta, ou corrija o caminho em `wiki.config.yaml`",
         "quadrant": "escreva o conteúdo dos quatro quadrantes",
         "gate_state": "escreva um `gate_state` válido no cabeçalho",
         "closure": "escreva em `impact_closure` o que foi atualizado, ou o motivo de não atualizar",
-        "llm_pass": "faça a leitura com `wiki_llm_context_pass.py` e registre o resultado",
-        "llm_file": "gere o arquivo de novo com `wiki_llm_context_pass.py`",
+        "llm_pass": "faça a leitura com `wiki llm-context-pass` e registre o resultado",
+        "llm_file": "gere o arquivo de novo com `wiki llm-context-pass`",
         "copy": "deixe o parágrafo em uma página só e coloque nas outras um link para ela; a página que precisa "
                 "repetir põe `repetition` em `quality_exempt` e diz por quê em `quality_exempt_reason`",
         "thin": "escreva pelo menos três linhas, ou junte a página a outra",
@@ -857,7 +858,7 @@ NOTES: dict[str, dict[str, str]] = {
         "incomplete": "The check did not reach the end, so there may be more problems.",
         "old_entries": "{count} citation(s) in old entries of the log or of the ingestion events no longer match the "
                        "files. They are not problems: an old entry stays as it was written. "
-                       "`python3 scripts/wiki_check.py --json` lists them in `old_entries`.",
+                       "`wiki check --json` lists them in `old_entries`.",
         "read": "{pages} pages read in {seconds} s.",
         "not_checked": "Not checked:",
         "not_run": "These checks did not run: {names}.",
@@ -866,9 +867,9 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "this copy does not have the main branch, so nobody can say what changed",
         "no_configuration": "without it nothing else can be checked",
         "truth": "if what is written is true, and if the addresses outside the wiki still open",
-        "age": "which pages are past their review date (`python3 scripts/wiki_audit.py` lists them)",
+        "age": "which pages are past their review date (`wiki audit` lists them)",
         "use": "who uses what changed, and the record of those reviews "
-               "(`python3 scripts/wiki_audit.py --only impact --check`)",
+               "(`wiki audit --only impact --check`)",
         "others": "what is not in `check.run` of `wiki.config.yaml`: {names}",
         "off": "what these keys of `wiki.config.yaml` leave off: {keys}",
         "no_base": "what a change does to what was already there ({names}), because this wiki has no commit in a "
@@ -884,7 +885,7 @@ NOTES: dict[str, dict[str, str]] = {
         "incomplete": "La verificación no llegó al final, así que puede haber más problemas.",
         "old_entries": "{count} cita(s) en entradas antiguas del log o de los eventos de ingestión ya no coinciden "
                        "con los archivos. No son problemas: una entrada antigua queda como se escribió. "
-                       "`python3 scripts/wiki_check.py --json` las lista en `old_entries`.",
+                       "`wiki check --json` las lista en `old_entries`.",
         "read": "{pages} páginas leídas en {seconds} s.",
         "not_checked": "No se comprobó:",
         "not_run": "Estas comprobaciones no se ejecutaron: {names}.",
@@ -893,9 +894,9 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "esta copia no tiene la rama principal, así que nadie puede decir qué cambió",
         "no_configuration": "sin ella no se puede comprobar nada más",
         "truth": "si lo escrito es verdad, y si las direcciones de fuera de la wiki todavía abren",
-        "age": "qué páginas pasaron la fecha de revisión (`python3 scripts/wiki_audit.py` las lista)",
+        "age": "qué páginas pasaron la fecha de revisión (`wiki audit` las lista)",
         "use": "quién usa lo que cambió, y el registro de esas revisiones "
-               "(`python3 scripts/wiki_audit.py --only impact --check`)",
+               "(`wiki audit --only impact --check`)",
         "others": "lo que no está en `check.run` de `wiki.config.yaml`: {names}",
         "off": "lo que estas claves de `wiki.config.yaml` dejan apagado: {keys}",
         "no_base": "lo que un cambio le hace a lo que ya estaba ({names}), porque esta wiki todavía no tiene un "
@@ -911,7 +912,7 @@ NOTES: dict[str, dict[str, str]] = {
         "incomplete": "A verificação não chegou ao fim, então pode haver mais problemas.",
         "old_entries": "{count} citação(ões) em entradas antigas do log ou dos eventos de ingestão não batem mais "
                        "com os arquivos. Não são problemas: uma entrada antiga fica como foi escrita. "
-                       "`python3 scripts/wiki_check.py --json` lista em `old_entries`.",
+                       "`wiki check --json` lista em `old_entries`.",
         "read": "{pages} páginas lidas em {seconds} s.",
         "not_checked": "Não foi conferido:",
         "not_run": "Estas verificações não rodaram: {names}.",
@@ -920,9 +921,9 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "esta cópia não tem a branch principal, então ninguém consegue dizer o que mudou",
         "no_configuration": "sem ela não dá para conferir mais nada",
         "truth": "se o que está escrito é verdade, e se os endereços de fora da wiki ainda abrem",
-        "age": "quais páginas passaram da data de revisão (`python3 scripts/wiki_audit.py` lista)",
+        "age": "quais páginas passaram da data de revisão (`wiki audit` lista)",
         "use": "quem usa o que mudou, e o registro dessas revisões "
-               "(`python3 scripts/wiki_audit.py --only impact --check`)",
+               "(`wiki audit --only impact --check`)",
         "others": "o que não está em `check.run` do `wiki.config.yaml`: {names}",
         "off": "o que estas chaves do `wiki.config.yaml` deixam desligado: {keys}",
         "no_base": "o que uma mudança faz com o que já estava lá ({names}), porque esta wiki ainda não tem um "
@@ -992,7 +993,7 @@ def explain(message: str, *, language: str, memory_root: str, read: Callable[[st
     what = _filled(WHAT[language][code], groups)
     if at_base:  # What is wrong is in the page of the main branch, whatever this copy has now.
         code, how, what = "action_base", "action_base", _filled(WHAT[language]["action_base"], {"reason": what})
-    return Problem(path, line, code, what, _filled(HOW[language][how], groups), detail)
+    return Problem(path, line, code, what, _filled(runs_here(HOW[language][how]), groups), detail)
 
 
 def unexplained(message: str, *, language: str, memory_root: str) -> Problem:

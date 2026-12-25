@@ -12,7 +12,7 @@ factual claim. It never exempts a dependency reached from another factual seed.
 Do not raise freshness budgets, renew dates or repeatedly alter the last
 reported dependency simply to obtain a passing check.
 
-Adopt shared changes through the [normal sync workflow](../../../AGENTS.md#upgrades-and-releases).
+Adopt shared changes through the [normal sync workflow](https://github.com/kimlage/wiki-viva-kit/blob/main/AGENTS.md#upgrades-and-releases).
 Review B0, copy the committed runtime, apply explicit consumer migration and
 validate the consumer. Source facts stay with their canonical documents; code
 correctness stays with tests and review. Neither creates authority or proves

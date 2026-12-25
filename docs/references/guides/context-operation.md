@@ -15,7 +15,7 @@ Use the [protected coordinator](context-coordination-protected.md), configured b
 For a trusted local CLI caller, the same packet can be prepared without a web server:
 
 ```sh
-python3 scripts/wiki_coordination.py --root REPO --context-id CONTEXT \
+wiki coordination --root REPO --context-id CONTEXT \
   --approved-revision APPROVED_SHA --revision CONTENT_SHA --packet-request REQUEST.json
 ```
 
@@ -50,7 +50,7 @@ existing log history.
 The integrator checks the exact base and branch HEAD, packet, result and actual diff. Use `POST /api/coordination/protected/preflight` in a host-bound authenticated operator, or the finite CLI:
 
 ```sh
-python3 scripts/wiki_context_flow.py --repo REPO --approved-revision APPROVED_SHA \
+wiki context-flow --repo REPO --approved-revision APPROVED_SHA \
   preflight --context CONTEXT --base BASE_SHA --head HEAD_SHA --branch wiki/TASK \
   --packet PACKET.json --result RESULT.json
 ```

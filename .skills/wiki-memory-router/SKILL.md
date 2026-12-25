@@ -5,6 +5,9 @@ description: Route reading, editing and delegation in Markdown/Git living-wiki r
 
 # Wiki Memory Router
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Choose the task first
 
 Identify your role and authorized read scope before opening repository content.
@@ -66,14 +69,14 @@ implementation and gates. They are not a mandate for a scoped executor to read
 or run global maintenance.
 
 1. Identify the authorized checkout root, using `git rev-parse --show-toplevel`
-   when available. Read that root's [AGENTS.md](../../AGENTS.md) and applicable
+   when available. Read the `AGENTS.md` of your wiki, in that root, and applicable
    scoped instructions before acting. Resolve paths against the checkout,
    not an agent installation or a fixed host directory.
    For an authorized local folder entry, read the physical instruction chain
    and context index; see [bounded ingestion](../../docs/references/guides/bounded-ingestion.md)
    for selection and its limits. Neither the folder nor a link grants access,
    and local preparation is separate from the approved packet in step 3.
-2. Read [wiki.config.yaml](../../wiki.config.yaml) for configured names and resolve
+2. Read the `wiki.config.yaml` of your wiki for configured names and resolve
    the selected folder's context index under `paths.memory_root`, including
    nested contexts. Use its ancestor/local instructions and applicable skills;
    the global memory index is required only when the task needs root or
@@ -106,7 +109,7 @@ or run global maintenance.
    needs the global operational pass; its existence does not widen a local read.
 7. When resuming ingestion or integration, the responsible integrator checks for
    deep reads awaiting integration within the authorized scope. For an authorized
-   repository-wide check, run [scripts/wiki_consolidate.py](../../scripts/wiki_consolidate.py)
+   repository-wide check, run `wiki consolidate`
    with `--check`; a local lookup alone does not trigger that global operation.
 8. Select the context-specific skills from its index and applicable instructions.
    Missing local instructions, evidence or authority are a concrete pending item
@@ -121,14 +124,14 @@ or run global maintenance.
     Verify tools, host/session and account in the executing instance; do not
     assume the parent's capabilities transfer. Record an exact blocker and a
     bounded condition for resuming the same IDs, preserving independent work.
-12. Before finalizing a canonical change, the responsible integrator runs [scripts/wiki_check.py](../../scripts/wiki_check.py) and [scripts/wiki_pr_summary.py](../../scripts/wiki_pr_summary.py).
+12. Before finalizing a canonical change, the responsible integrator runs `wiki check` and `wiki pr-summary`.
 
 ## Rules
 
 - Do not persist access secrets.
 - Private useful operational context may be extracted in private repos when the repo policy allows it.
 - Every local file, directory, script, template or page reference in Markdown should be a real Markdown link.
-- Canonical memory changes go through a branch and the PR review policy in [AGENTS.md](../../AGENTS.md).
+- Canonical memory changes go through a branch and the PR review policy in the `AGENTS.md` of your wiki.
 - Apply already granted authorization within its stated scope without requesting
   the same consent again. Preserve independent review and technical gates;
   policy does not grant missing tool access or override a tool denial.

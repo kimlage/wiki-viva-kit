@@ -2,10 +2,10 @@
 """Consolidate a deep-read source into the wiki (the integration half).
 
 Usage:
-  python3 scripts/wiki_consolidate.py --source <source_id> --emit-event --packet
-  python3 scripts/wiki_consolidate.py --source <source_id> --source-page memories/sources/x.md
-  python3 scripts/wiki_consolidate.py --check
-  python3 scripts/wiki_consolidate.py --all-pending
+  wiki consolidate --source <source_id> --emit-event --packet
+  wiki consolidate --source <source_id> --source-page memories/sources/x.md
+  wiki consolidate --check
+  wiki consolidate --all-pending
 
 --emit-event generates the normalized EVENT page from the recorded deep read
 (quadrants filled from llm-cache — never placeholders) with consolidated_into:[]
@@ -31,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.consolidate import (
     PACKET_SUFFIX,
@@ -199,7 +200,7 @@ def consolidate_one(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter)
     config = load_config(ROOT)
     parser.add_argument("--source", help="source_id to consolidate")
     parser.add_argument("--request", help="exact retained contextual request; does not grant access")

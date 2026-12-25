@@ -8,7 +8,7 @@ from __future__ import annotations
 
 try:
     from scripts._common import ROOT
-except ModuleNotFoundError:  # `python3 scripts/wiki_desk.py`
+except ModuleNotFoundError:  # The file was called by its path.
     from _common import ROOT
 
 from wiki_core.web.desk import main  # noqa: E402

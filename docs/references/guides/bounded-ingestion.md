@@ -6,10 +6,10 @@ context, policy and budget before retaining a request. An authorized agent
 must read the request, record its own results and arrange review and
 incorporation; those outcomes are not produced automatically.
 
-[wiki_ingest.py](../../../scripts/wiki_ingest.py) remains available for the
+`wiki ingest` remains available for the
 separately authorized working-tree compatibility route. Its old
 `--approved-revision` and `--policy-context` flags, and the matching flags on
-[wiki_llm_context_pass.py](../../../scripts/wiki_llm_context_pass.py), are
+`wiki llm-context-pass`, are
 refused for new v1 operations, including recording and checking results. They do
 not fall back to compatibility. Historical v1 artifacts and their prompt remain
 preserved; reading a mixed historical cache under current authority needs a
@@ -48,7 +48,7 @@ instructions and an index; an auxiliary folder still contributes any physical
 instructions along the way. A child with only an index does not become a new
 context. Use `--index PATH` to select an index in a qualified context folder;
 the root requires an explicit index. Missing instructions or index, symlinks and
-nested Git roots block local preparation. In `wiki_ingest.py`, `--folder`
+nested Git roots block local preparation. In `wiki ingest`, `--folder`
 cannot be mixed with approved-policy arguments. Automatic discovery does not select the root index;
 choose it explicitly when the root is the intended context. The physical entry
 folder and selected index are retained and revalidated before writes.
@@ -190,7 +190,7 @@ suggestions. A proposed event is not an approved change: after incorporation,
 use the existing context impact and review operations with approved before/after
 revisions to evaluate downstream requirements, owner by owner. Discovery alone
 does not establish a completed review or authorize propagation.
-For `wiki_context_flow.py impact`, omitting `--consumer` discovers current
+For `wiki context-flow impact`, omitting `--consumer` discovers current
 requirements in the working directory for the selected `--context`. Run it
 inside an authorized folder below the wiki root; `--before` must be an approved
 ancestor and `--after` the current approved revision. The result remains a
@@ -234,7 +234,7 @@ association is not a grant or proof of remote identity. The primary
 `source_ref` remains a separately authorized wiki-local source.
 
 The trusted local operator can inspect the configured IDs and actors, without
-displaying roots or identities, using `wiki_coordination.py --show-host-binding`.
+displaying roots or identities, using `wiki coordination --show-host-binding`.
 The `compare` source stage compares an originally selected file to a separately
 host-pinned current selection for the same repository identity and path. It
 examines only explicitly selected authorized candidates, returning a manual
@@ -243,14 +243,14 @@ perform a review. See [protected independent Git](protected-independent-git.md)
 for configuration, filesystem limits, exact stage inputs and provenance.
 
 Protected folder ingestion requires the v5 prompt, which points to
-`wiki_coordination.py --source-stage`. A configuration explicitly selecting
+`wiki coordination --source-stage`. A configuration explicitly selecting
 v4 must be updated through its approved policy process before preparing a new
 folder request. When no version is configured, this route defaults to v5.
 Version and prompt text participate in the request fingerprint: requests using
 v4 must be prepared and read again, while retained historical artifacts and the
 v4 prompt remain unchanged.
 
-The legacy `wiki_ingest.py` and `wiki_llm_context_pass.py` approved-v1 flags
+The legacy `wiki ingest` and `wiki llm-context-pass` approved-v1 flags
 are retired for new operations, including result recording and checks through
 those flags; they refuse before opening the selected source or result. Local
 working-tree compatibility without those flags remains available. Existing
@@ -317,7 +317,7 @@ both are configurable and must be repeated consistently for the same request.
 It does not automatically inspect linked sources, expose an HTTP transport,
 or incorporate the event in memory. Explicitly selected independent Git
 evidence has the separate [host binding](protected-independent-git.md). The existing
-`wiki_coordination.py` offers `--source-stage` operations to a trusted
+`wiki coordination` offers `--source-stage` operations to a trusted
 local operator, with stage JSON on stdin and an approved revision. When the
 folder is omitted, each stage selects it from the current working directory
 inside the wiki; it does not cross a nested Git repository. When invoking the
@@ -339,7 +339,7 @@ For example, a trusted local operator can prepare a selected root-context source
 using the existing CLI (replace all placeholders with authorized values):
 
 ```sh
-python3 scripts/wiki_coordination.py --root REPO --context-id . \
+wiki coordination --root REPO --context-id . \
   --approved-revision APPROVED_SHA --source-stage prepare <<'JSON'
 {"entry_folder":".","entry_index":"index.md","source_ref":"source.txt","source_context":"example","context_selection":{"omit_root_entity":true}}
 JSON
@@ -439,14 +439,12 @@ integrated wiki page is a separate operation.
 The commands and selectors below apply to the separate working-tree
 compatibility route, not to the host-bound protected stages above.
 
-For example, from the wiki root, enter the chosen context and prepare a source
-using paths anchored to that root (replace the example paths and context):
+For example, from the wiki root, choose the context folder and prepare a source
+(replace the example paths and context):
 
 ```sh
-wiki_root="$(git rev-parse --show-toplevel)"
-cd "$wiki_root/path/to/context"
-python3 "$wiki_root/scripts/wiki_ingest.py" --root "$wiki_root" \
-  --source "$wiki_root/path/to/source.md" --context SOURCE_CONTEXT
+wiki ingest --folder path/to/context \
+  --source path/to/source.md --context SOURCE_CONTEXT
 ```
 
 The source must exist and be authorized, and the context must have the required
@@ -492,7 +490,7 @@ An integrator can compare a previously recorded independent Git selection with
 an explicitly chosen newer revision without editing the wiki:
 
 ```sh
-python3 scripts/wiki_consolidate.py --source SOURCE_ID --request REQUEST_PATH \
+wiki consolidate --source SOURCE_ID --request REQUEST_PATH \
   --source-file SOURCE_FILE --folder CONTEXT_FOLDER --source-page SOURCE_PAGE --candidate CANDIDATE_PAGE \
   --repo-compare REPOSITORY_ROOT IDENTITY NEW_REVISION FILE_PATH
 ```
@@ -525,7 +523,7 @@ The ingestion response names the retained request. Record each result with the
 same explicit source, folder, index and limits; the CLI selects the matching
 request and revalidates the inputs. Git-bound recording additionally requires
 the exact `--request`. For consolidation, select that request with
-`wiki_consolidate.py --source SOURCE_ID --request REQUEST_PATH --emit-event
+`wiki consolidate --source SOURCE_ID --request REQUEST_PATH --emit-event
 --source-ref SOURCE_PAGE_ID` (add `--packet` when needed). Each interpretation
 has its own event and gate state. For local requests, pass `--candidate PATH`
 for each candidate page to inspect; an empty list is allowed. The packet marks
@@ -562,7 +560,7 @@ Quality telemetry reports physical chunks once and interpretation calls separate
 
 For the host-bound CLI, a handled `--source-stage` preparation failure returns
 exit code 1 and a JSON blocker; argument parsing errors can return exit code 2
-without that JSON. The separate working-tree `wiki_ingest.py` returns exit code
+without that JSON. The separate working-tree `wiki ingest` returns exit code
 2 when it reports a blocked preparation. When present, structured blockers use
 the [task-result contract](../schemas/wiki-task-result-v1.schema.json): action,
 target, sanitized reason, owner, required action, interface, status and resume

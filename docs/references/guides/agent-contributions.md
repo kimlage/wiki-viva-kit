@@ -2,7 +2,7 @@
 
 An optional local agent can use the [native board](native-action-board.md),
 [context packets and dialogue](context-coordinators.md), and the same
-[contribution CLI](../../../scripts/wiki_contribution.py). No Hermes, Dot,
+command `wiki contribution`. No Hermes, Dot,
 provider SDK, account, scheduler or second task database is required. The agent
 application already open on the project remains the executor; the kit never
 launches another agent. Claude, Codex, Hermes or a manual operator can supply
@@ -69,14 +69,14 @@ when enabled. A ready draft or null GitHub review decision is never a substitute
 ## CLI and Git workflow API
 
 ```sh
-python3 scripts/wiki_contribution.py prepare --root /path/to/project \
+wiki contribution prepare --root /path/to/project \
   --request /path/to/request.json --review /path/to/review.json --apply
-python3 scripts/wiki_contribution.py publish --root /path/to/project \
+wiki contribution publish --root /path/to/project \
   --request /path/to/request.json --apply
-python3 scripts/wiki_contribution.py integrate --root /path/to/project \
+wiki contribution integrate --root /path/to/project \
   --request /path/to/request.json --pr 123 \
   --head-review /path/to/generated-head-review.json --apply
-python3 scripts/wiki_contribution.py reconcile --root /path/to/project \
+wiki contribution reconcile --root /path/to/project \
   --request /path/to/request.json --pr 123 --apply
 ```
 
@@ -193,7 +193,7 @@ reads actual Git objects and bytes; it never repeats the merge. A failed
 readback stays unknown/refused. The PR number is optional during recovery:
 
 ```sh
-python3 scripts/wiki_contribution.py reconcile --root /path/to/project \
+wiki contribution reconcile --root /path/to/project \
   --request /path/to/original-request.json --apply
 ```
 
@@ -238,7 +238,7 @@ remain in each private consumer.
 
 ## Read-only integration observation
 
-Run `python3 scripts/wiki_integration_check.py --root /path/to/repo [--pr N] [--json]`
+Run `wiki integration-check --root /path/to/repo [--pr N] [--json]`
 to observe GitHub proposal readiness and local branch/worktree hygiene. Without
 `--pr`, the command inventories proposals, local and remote branches and
 worktrees. A filtered observation does not claim that the global branch inventory

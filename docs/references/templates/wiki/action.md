@@ -75,7 +75,7 @@ local operator endpoint `/api/actions/transition`. The operator request is
 bound to the page's exact `content_sha256` and appends a chained
 `action_state_history` receipt. A direct Markdown/agent edit that changes
 the semantic lifecycle state without that receipt is rejected by
-`wiki_audit.py` at the PR gate. Equivalent legacy-to-canonical adoption remains
+`wiki audit` at the PR gate. Equivalent legacy-to-canonical adoption remains
 a permitted migration no-op. `/api/actions/run` is intentionally different: it
 runs an allowlisted operator command card and does not change a domain action.
 

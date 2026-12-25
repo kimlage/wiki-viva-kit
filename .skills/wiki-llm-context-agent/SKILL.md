@@ -5,6 +5,9 @@ description: Run the deep contextual reading (LLM pass) over the chunks selected
 
 # Wiki LLM Context Agent
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Architecture model
 
 `wiki_core` does the deterministic work (root/input-stage compilation,
@@ -28,7 +31,7 @@ check does not prove the protected source was read or incorporated.
    grant access or prove the agent read the content.
 2. For an approved folder-policy source, use the `prepare` stage through the
    existing trusted host or the trusted-local-operator interface in
-   [wiki_coordination.py](../../scripts/wiki_coordination.py). Select the
+   `wiki coordination`. Select the
    source, current policy revision, entry folder/index, explicit context inputs,
    any required perspective paths and authorized integrator. Choose budgets
    appropriate to the harness. Follow [bounded ingestion](../../docs/references/guides/bounded-ingestion.md#host-bound-protected-source-preparation)
@@ -74,10 +77,10 @@ check does not prove the protected source was read or incorporated.
    test is not a completed ingestion.
 
 For a separately authorized working-tree folder route, use
-[wiki_ingest.py](../../scripts/wiki_ingest.py) with `--folder` or a nested
+`wiki ingest` with `--folder` or a nested
 working directory and follow the local selection and cache instructions in the
 guide. That route does not enforce the approved folder policy. Its
-[wiki_llm_context_pass.py](../../scripts/wiki_llm_context_pass.py) recording and
+`wiki llm-context-pass` recording and
 check commands are separate from the host-bound stages. Old approved-v1 flags
 on those commands are refused for new operations; retained historical artifacts
 are not deleted or automatically requalified.
@@ -85,8 +88,8 @@ are not deleted or automatically requalified.
 ## Rules
 
 - The authorized integrator may update target memory pages in the proposal;
-  applying them to the approved version follows the repository's PR policy and
-  [AGENTS.md](../../AGENTS.md).
+  applying them to the approved version follows the PR policy and the
+  `AGENTS.md` of your wiki.
 - Fill in the four quadrants or declare explicit absence (the validator
   fails an empty quadrant).
 - Every claim declares `status_epistemologico` and references the `chunk_id`.

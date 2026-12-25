@@ -30,6 +30,7 @@ from wiki_core import __version__, check_apart
 from wiki_core.append_only import Citation
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped, unexplained
 from wiki_core.check_reasons import reason_in
+from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors import detector_scan_cache
 from wiki_core.frontmatter import frontmatter_parsing_cache, parse_frontmatter, yaml_problem
@@ -230,7 +231,7 @@ def _repeated(run: Run, block: dict[str, Any]) -> str:
             f"(also {', '.join(rel for rel in pages if rel != page)})")
 
 
-def _generated(page: str, script: str, problem: Callable[[Run, str], object]) -> Callable[[Run], None]:
+def _generated(page: str, command: str, problem: Callable[[Run, str], object]) -> Callable[[Run], None]:
     """A page that a command writes: its own ``--check`` answers whether it is the current one."""
     def part(run: Run) -> None:
         from wiki_core.action_queue import read_queue
@@ -245,7 +246,7 @@ def _generated(page: str, script: str, problem: Callable[[Run, str], object]) ->
             raise _ActionsFirst from None
         if different:
             state = "is out of date" if target.exists() else "is missing"
-            run.say(f"{run.paths.rel(target)}: generated page {state}; run `python3 scripts/{script} --write`")
+            run.say(f"{run.paths.rel(target)}: generated page {state}; run " + runs_here(f"`wiki {command} --write`"))
     return part
 
 
@@ -309,12 +310,12 @@ CHECKS: tuple[Check, ...] = (
     Check("storage", "wiki", ("drive_artifact_links",)),
     Check("log", "wiki", ("log_changed",)),
     Check("freshness", "wiki", (_freshness_budget,)),
-    Check("input_stage", "wiki", (_generated("input_stage_page", "wiki_input_stage.py", _input_stage_problem),)),
-    Check("operation_page", "wiki", (_generated("operation_page", "wiki_operation_compile.py", _operation_problem),
+    Check("input_stage", "wiki", (_generated("input_stage_page", "input-stage", _input_stage_problem),)),
+    Check("operation_page", "wiki", (_generated("operation_page", "operation-compile", _operation_problem),
                                      "operation_page")),
-    Check("operational_pass", "wiki", (_generated("operational_pass_page", "wiki_operational_pass.py",
+    Check("operational_pass", "wiki", (_generated("operational_pass_page", "operational-pass",
                                                   _operational_pass_problem),)),
-    Check("source_registry", "wiki", (_generated("source_registry_page", "wiki_source_registry.py",
+    Check("source_registry", "wiki", (_generated("source_registry_page", "source-registry",
                                                  _source_registry_problem),)),
     Check("commands", "kit", ("command_reference",)),
     Check("prompts", "kit", ("prompt_checksums",)),
@@ -417,7 +418,7 @@ class Report:
     not_checked: list[str] = field(default_factory=list)
     pages: int = 0
     seconds: float = 0.0
-    command: Path | None = None  # The installed program, or nothing after `python3 scripts/wiki_check.py`.
+    command: Path | None = None  # The installed program, or nothing when the file `wiki_check.py` was run.
 
     @property
     def complete(self) -> bool:
@@ -711,9 +712,9 @@ def _tell(audit: ModuleType, report: Report, check: str, messages: Sequence[str]
 def _name_what_is_left_out(report: Report, chosen: Sequence[Check], config: WikiConfig) -> None:
     notes = NOTES[report.language]
     names = {check.name for check in chosen}
-    report.not_checked += [notes["truth"], notes["age"]]
+    report.not_checked += [notes["truth"], runs_here(notes["age"])]
     if "impact" not in names:
-        report.not_checked.append(notes["use"])
+        report.not_checked.append(runs_here(notes["use"]))
     others = [check.name for check in CHECKS if check.name not in names and check.name != "impact"]
     if others:
         report.not_checked.append(notes["others"].format(names=", ".join(others)))
@@ -762,7 +763,7 @@ def render_text(report: Report) -> str:
     if not report.complete:
         lines.append(notes["incomplete"])
     if report.old_entries:
-        lines.append(notes["old_entries"].format(count=len(report.old_entries)))
+        lines.append(runs_here(notes["old_entries"]).format(count=len(report.old_entries)))
     lines.append(notes["read"].format(pages=report.pages, seconds=f"{report.seconds:.1f}"))
     lines.append(notes["not_checked"])
     lines.extend(f"- {note}" for note in report.not_checked)

@@ -21,7 +21,7 @@ between public reusable toolkit behavior and downstream private wiki content.
 It is intentionally a reference guide, not a status page. Live method pages,
 the root memory and the command-reference page are resolved from
 `wiki.config.yaml`; the implementation lives in
-[wiki_core](../../../wiki_core/__init__.py) and [scripts](../../../scripts/wiki_ingest.py).
+[wiki_core](../../../wiki_core/__init__.py) and [scripts](../../../scripts/README.md).
 
 ## Executive model
 
@@ -29,7 +29,7 @@ Wiki Viva Kit is a repository pattern:
 
 - Markdown pages are the canonical memory.
 - Git history is the audit trail.
-- Pull Requests are the review boundary under [AGENTS.md](../../../AGENTS.md).
+- Pull Requests are the review boundary under the `AGENTS.md` of your wiki.
   This kit requires independent conceptual review and passing gates/CI;
   consumers retain their own review and promotion policies.
 - Python performs deterministic compilation, checking, indexing and reporting.
@@ -63,13 +63,13 @@ proposal until repository review requirements pass and it is merged.
 ## Default repository shape
 
 The open-source kit ships with English paths by default. Downstream repos can
-localize names through [wiki.config.yaml](../../../wiki.config.yaml), but the
+localize names through their `wiki.config.yaml`, but the
 default layout is:
 
 | Path | Role |
 | --- | --- |
 | [wiki_core](../../../wiki_core/__init__.py) | Deterministic Python core. |
-| [scripts](../../../scripts/wiki_ingest.py) | `wiki_*` CLIs that expose the core. |
+| [scripts](../../../scripts/README.md) | `wiki_*` CLIs that expose the core. |
 | [tests](https://github.com/kimlage/wiki-viva-kit/blob/c46568234f8d16d81f1e38140246a31d4faff9c8/tests/test_wiki_pipeline.py) | Unit and fixture tests for the reusable kit. |
 | Configured `paths.memory_root` | Living wiki: canonical Markdown memory. |
 | Configured `root_entity.page` | Semantic root entity for this consumer. |
@@ -77,14 +77,14 @@ default layout is:
 | Configured system/method pages | The kit documents its local operating model. |
 | `WikiPaths.ingest_dir` | Proposals, normalized events and archived ingestion records. |
 | Configured `paths.references_root` | Perennial guides, templates, release notes, synthetic fixtures and snapshots. |
-| Wiki templates | Page contracts used by `wiki_new.py` and by humans: the file of the wiki, whole, or [the one of the kit](template-authoring.md#where-a-type-and-its-template-are-read-from) when the wiki does not have it. |
+| Wiki templates | Page contracts used by `wiki new` and by humans: the file of the wiki, whole, or [the one of the kit](template-authoring.md#where-a-type-and-its-template-are-read-from) when the wiki does not have it. |
 | `data/raw/` | Local raw-source cache, gitignored by default. |
 | `data/derived/wiki/` | Deterministic manifests, chunks, indexes, requests, cache and reports. |
 | Portable `.skills/wiki-*` packages | Agent playbooks. |
 | [.github/workflows/wiki.yml](https://github.com/kimlage/wiki-viva-kit/blob/main/.github/workflows/wiki.yml) | CI gate wiring. |
-| [wiki.config.yaml](../../../wiki.config.yaml) | Repo profile, paths, privacy and gate settings. |
+| `wiki.config.yaml` | Repo profile, paths, privacy and gate settings. |
 | [wiki.page-types.yaml](../../../wiki.page-types.yaml) | Typed page registry and required frontmatter: the one of the wiki, whole, or the one of the kit. |
-| [wiki.targets.yaml](../../../wiki.targets.yaml) | Local context-to-target map used by ingestion proposals. |
+| `wiki.targets.yaml` | Local context-to-target map used by ingestion proposals. |
 
 Only the configured memory and reference roots,
 the toolkit code, config and tests belong in Git. Raw and derived artifacts are
@@ -132,7 +132,7 @@ erDiagram
 
 ### Repository profile
 
-The repository profile is [wiki.config.yaml](../../../wiki.config.yaml). It
+The repository profile is the `wiki.config.yaml` of your wiki. It
 declares identity (`repo_id`, `owner_label`), language, contexts, paths,
 privacy, approvals, LLM request parameters, freshness and audit policy. Code
 reads this profile through [wiki_core/config.py](../../../wiki_core/config.py)
@@ -174,7 +174,7 @@ relationship explicit before the first ingestion.
 
 ### Input stage
 
-[wiki_input_stage.py](../../../scripts/wiki_input_stage.py) compiles the root
+`wiki input-stage` compiles the root
 entity, input-channel pages, canonical source pages and source-config sidecars
 into the configured `root_entity.input_stage_page`. The input stage
 does not fetch external tools. It only stages what has already been declared so
@@ -259,7 +259,7 @@ pages include:
 | `related_pages` | Explicit graph neighbors. |
 
 Typed pages should be created from templates with
-[wiki_new.py](../../../scripts/wiki_new.py), not from blank files. A link of
+`wiki new`, not from blank files. A link of
 the template to a file that the wiki does not have is only its words in the new page.
 
 ### Source
@@ -324,7 +324,7 @@ the right lenses.
 An ingestion proposal is Markdown under `WikiPaths.ingest_dir`. It is
 not the final memory. It carries source references, quadrants, privacy risks,
 target pages and gate state. It moves through the state machine with
-[wiki_gate.py](../../../scripts/wiki_gate.py).
+`wiki gate`.
 
 ### Ingestion event
 
@@ -341,8 +341,8 @@ not self-reference.
 The page resolved by `WikiPaths.operation_page` is a generated dashboard. The
 page resolved by `WikiPaths.operational_pass_page` is a broader
 source/action/context compilation. Neither should be hand-edited. They are
-recompiled by [wiki_operation_compile.py](../../../scripts/wiki_operation_compile.py)
-and [wiki_operational_pass.py](../../../scripts/wiki_operational_pass.py).
+recompiled by `wiki operation-compile`
+and `wiki operational-pass`.
 
 ### System log
 
@@ -416,12 +416,12 @@ sequenceDiagram
     participant Agent
     participant Repo
     participant Reviewer
-    Operator->>Toolkit: wiki_input_stage.py --check
-    Operator->>Toolkit: wiki_ingest.py --source ... --context ...
+    Operator->>Toolkit: wiki input-stage --check
+    Operator->>Toolkit: wiki ingest --source ... --context ...
     Toolkit->>Toolkit: manifest, extract, chunk, index, pre-scan, input context
     Toolkit-->>Agent: LLM context request with root/channel/targets
     Agent->>Toolkit: record valid result in cache
-    Agent->>Toolkit: wiki_consolidate.py --emit-event --packet
+    Agent->>Toolkit: wiki consolidate --emit-event --packet
     Agent->>Repo: integrate target pages on wiki branch
     Repo->>Repo: audit, consolidate, quality, cockpit, tests
     Agent->>Reviewer: open PR with summary
@@ -433,16 +433,16 @@ sequenceDiagram
 Before reading sources, keep the root-driven staging page current:
 
 ```sh
-python3 scripts/wiki_input_stage.py --write
-python3 scripts/wiki_input_stage.py --check
-python3 scripts/wiki_input_stage.py --ready
+wiki input-stage --write
+wiki input-stage --check
+wiki input-stage --ready
 ```
 
 This catches unlinked input channels and stale source-config routing before the
 agent spends semantic work on the wrong target pages.
 
 When checking an existing publication during maintenance or a kit upgrade, use
-`python3 scripts/wiki_input_stage.py --write --if-changed` to avoid publishing a
+`wiki input-stage --write --if-changed` to avoid publishing a
 new Markdown version solely to renew its generation date. The API equivalent
 is `write_input_stage(..., if_changed=True)`; the default remains `False`, so
 ordinary `--write` continues regenerating both outputs normally. `--if-changed`
@@ -489,27 +489,27 @@ source a home, a refresh policy and an ingestion log.
 Useful commands:
 
 ```sh
-python3 scripts/wiki_source_registry.py --write
-python3 scripts/wiki_source_registry.py --check
+wiki source-registry --write
+wiki source-registry --check
 ```
 
 ### 3. Manifest
 
-[wiki_extract_source_manifest.py](../../../scripts/wiki_extract_source_manifest.py)
+`wiki extract-source-manifest`
 and [source_manifest.py](../../../wiki_core/source_manifest.py) classify the
 source and compute a stable `source_id`. The manifest records hash, size, type,
 risk and initial visibility. It is derived cache.
 
 ### 4. Text extraction and chunking
 
-[wiki_extract_text.py](../../../scripts/wiki_extract_text.py) and
+`wiki extract-text` and
 [extractors/text.py](../../../wiki_core/extractors/text.py) produce text from
 supported local formats. [chunking.py](../../../wiki_core/chunking.py) splits
 that text into stable chunks with configured target size and overlap.
 
 ### 5. Index
 
-[wiki_build_index.py](../../../scripts/wiki_build_index.py) and
+`wiki build-index` and
 [index/sqlite.py](../../../wiki_core/index/sqlite.py) build the local FTS index.
 This enables retrieval, inspection and context-package assembly without turning
 the repository into a database service.
@@ -543,8 +543,8 @@ include all required keys, filled quadrants and `sensitivity.has_pii`. The resul
 is recorded with:
 
 ```sh
-python3 scripts/wiki_llm_context_pass.py --record-result result.json --context example
-python3 scripts/wiki_llm_context_pass.py --source path/to/source.md --context example --check
+wiki llm-context-pass --record-result result.json --context example
+wiki llm-context-pass --source path/to/source.md --context example --check
 ```
 
 The gate checks recorded results, not intentions. A plan to read the source is
@@ -552,12 +552,12 @@ not a deep read.
 
 ### 9. Consolidation packet and normalized event
 
-[wiki_consolidate.py](../../../scripts/wiki_consolidate.py) turns recorded cache
+`wiki consolidate` turns recorded cache
 results into a normalized event and an integration packet:
 
 ```sh
-python3 scripts/wiki_consolidate.py --source <source_id> --emit-event --packet
-python3 scripts/wiki_consolidate.py --all-pending
+wiki consolidate --source <source_id> --emit-event --packet
+wiki consolidate --all-pending
 ```
 
 The event captures what the source says. The packet helps the agent find related
@@ -605,9 +605,9 @@ stateDiagram-v2
 Operate it with:
 
 ```sh
-python3 scripts/wiki_gate.py --list
-python3 scripts/wiki_gate.py --transition <proposal>.md --to ready_for_review --reason "compiled"
-python3 scripts/wiki_gate.py --rebase --rebase-key <logical-target>
+wiki gate --list
+wiki gate --transition <proposal>.md --to ready_for_review --reason "compiled"
+wiki gate --rebase --rebase-key <logical-target>
 ```
 
 The state machine is implemented in
@@ -618,15 +618,15 @@ The state machine is implemented in
 After memory changes, recompile the generated operational surfaces:
 
 ```sh
-python3 scripts/wiki_operation_compile.py --write
-python3 scripts/wiki_operational_pass.py --write
+wiki operation-compile --write
+wiki operational-pass --write
 ```
 
 Then check them:
 
 ```sh
-python3 scripts/wiki_operation_compile.py --check
-python3 scripts/wiki_operational_pass.py --check
+wiki operation-compile --check
+wiki operational-pass --check
 ```
 
 These generated pages are not manual notes. They are resumable state compiled
@@ -646,7 +646,7 @@ Open a PR from the `wiki/<topic>` branch. Include:
 Generate a mechanical summary with:
 
 ```sh
-python3 scripts/wiki_pr_summary.py
+wiki pr-summary
 ```
 
 The summary uses the local `origin/main` tracking ref when present, or falls
@@ -666,9 +666,9 @@ promotes the proposal to approved wiki memory.
 The default local gate suite before a PR is:
 
 ```sh
-python3 scripts/wiki_check.py
+wiki check
 python3 -m pytest tests/ -q
-python3 scripts/wiki_pr_summary.py
+wiki pr-summary
 git diff --check
 ```
 
@@ -676,22 +676,22 @@ The gates are intentionally zero-token. They do not judge whether a synthesis is
 conceptually right; they judge whether the repository obeys the mechanical
 contract.
 
-[wiki_check.py](../../../scripts/wiki_check.py) runs the checks of the commands below
-that `check.run` lists in [wiki.config.yaml](../../../wiki.config.yaml), from the audit
+`wiki check` runs the checks of the commands below
+that `check.run` lists in the `wiki.config.yaml` of your wiki, from the audit
 to the quality report. Its [guide](wiki-check.md) has the name of each one.
 
 | Gate | What it protects |
 | --- | --- |
-| [wiki_audit.py](../../../scripts/wiki_audit.py) | Frontmatter, links, secrets, PII boundary, gate state, LLM pass, log updates. |
-| [wiki_check_methodology_coverage.py](../../../scripts/wiki_check_methodology_coverage.py) | Required method pages, templates and perceptive-layer use. |
-| [wiki_operation_compile.py](../../../scripts/wiki_operation_compile.py) | Cockpit freshness. |
-| [wiki_operational_pass.py](../../../scripts/wiki_operational_pass.py) | Source/action/context operational pass freshness. |
-| [wiki_source_registry.py](../../../scripts/wiki_source_registry.py) | Canonical source registry freshness. |
-| [wiki_input_stage.py](../../../scripts/wiki_input_stage.py) | Root entity, input channel and source-config staging freshness. |
-| [wiki_consolidate.py](../../../scripts/wiki_consolidate.py) | Deep-read-complete sources are integrated. |
-| [wiki_quality_report.py](../../../scripts/wiki_quality_report.py) | Density, repetition, hierarchy, open integration and quality telemetry. |
+| `wiki audit` | Frontmatter, links, secrets, PII boundary, gate state, LLM pass, log updates. |
+| `wiki check-methodology-coverage` | Required method pages, templates and perceptive-layer use. |
+| `wiki operation-compile` | Cockpit freshness. |
+| `wiki operational-pass` | Source/action/context operational pass freshness. |
+| `wiki source-registry` | Canonical source registry freshness. |
+| `wiki input-stage` | Root entity, input channel and source-config staging freshness. |
+| `wiki consolidate` | Deep-read-complete sources are integrated. |
+| `wiki quality-report` | Density, repetition, hierarchy, open integration and quality telemetry. |
 | [pytest](https://github.com/kimlage/wiki-viva-kit/blob/c46568234f8d16d81f1e38140246a31d4faff9c8/tests/test_wiki_pipeline.py) | Reusable toolkit behavior. |
-| [wiki_pr_summary.py](../../../scripts/wiki_pr_summary.py) | Reviewer-ready diff summary. |
+| `wiki pr-summary` | Reviewer-ready diff summary. |
 | `git diff --check` | Whitespace and patch hygiene. |
 
 Detailed gate documentation belongs in the consumer's configured method pages.
@@ -709,7 +709,7 @@ This is deliberate. An operational wiki may need private facts, but it must neve
 commit credentials. Before publishing a slice outside the repo, run:
 
 ```sh
-python3 scripts/wiki_check.py --public-export
+wiki check --public-export
 ```
 
 The open-source kit itself should stay public-safe: examples, docs and fixtures
@@ -737,31 +737,31 @@ For a new open-source or downstream repo, the default setup is:
    pip install -r requirements.txt
    ```
 
-3. Edit [wiki.config.yaml](../../../wiki.config.yaml): identity, language,
+3. Edit the `wiki.config.yaml` of your wiki: identity, language,
    root entity, contexts, privacy, paths and gates.
 4. Create or adapt the configured root entity page and input-channel pages.
-5. Edit [wiki.targets.yaml](../../../wiki.targets.yaml): context target pages and
+5. Edit its `wiki.targets.yaml`: context target pages and
    entity IDs.
 6. Create one hub per configured context.
 7. Keep or remove the example context deliberately.
 8. Compile the generated staging pages:
 
    ```sh
-   python3 scripts/wiki_input_stage.py --write
-   python3 scripts/wiki_source_registry.py --write
+   wiki input-stage --write
+   wiki source-registry --write
    ```
 
 9. Run the baseline gates:
 
    ```sh
-   python3 scripts/wiki_check.py
+   wiki check
    python3 -m pytest tests/ -q
    ```
 
 10. Start operational work on a `wiki/<topic>` branch.
 
 Localized repos should not rename code or CLIs. They pin path names in
-[wiki.config.yaml](../../../wiki.config.yaml) and keep deterministic code
+their `wiki.config.yaml` and keep deterministic code
 portable.
 
 ## Daily operating loop
@@ -791,10 +791,10 @@ lets another tool consume or preview a portable bundle.
 Useful commands:
 
 ```sh
-python3 scripts/wiki_okf_export.py --out tmp/okf-bundle --clean
-python3 scripts/wiki_okf_check.py --bundle tmp/okf-bundle --check
-python3 scripts/wiki_okf_visualize.py --bundle tmp/okf-bundle
-python3 scripts/wiki_okf_import.py --bundle tmp/okf-bundle --context system --dry-run
+wiki okf-export --out tmp/okf-bundle --clean
+wiki okf-check --bundle tmp/okf-bundle --check
+wiki okf-visualize --bundle tmp/okf-bundle
+wiki okf-import --bundle tmp/okf-bundle --context system --dry-run
 ```
 
 The adapter code is [okf.py](../../../wiki_core/okf.py).
@@ -821,7 +821,8 @@ pages, links and audited proposals.
 A process change is done when:
 
 - The relevant doc, template, skill or code path is updated.
-- The change is discoverable from [README.md](../../../README.md), the
+- The change is discoverable from the
+  [README of the kit](https://github.com/kimlage/wiki-viva-kit/blob/main/README.md), the
   configured reference root, the meta-wiki, or the command reference.
 - New core behavior has a test or synthetic fixture.
 - Public docs contain no private downstream references.
@@ -859,14 +860,14 @@ A source ingestion is done when:
 
 ## Canonical references
 
-- [README.md](../../../README.md): project entry point.
-- [AGENTS.md](../../../AGENTS.md): agent operating contract.
-- [wiki.config.yaml](../../../wiki.config.yaml): repo profile.
+- [README of the kit](https://github.com/kimlage/wiki-viva-kit/blob/main/README.md): project entry point.
+- `AGENTS.md` of your wiki: agent operating contract.
+- `wiki.config.yaml` of your wiki: repo profile.
 - [wiki.page-types.yaml](../../../wiki.page-types.yaml): page-type registry.
-- [wiki.targets.yaml](../../../wiki.targets.yaml): local ingestion target map.
+- `wiki.targets.yaml` of your wiki: local ingestion target map.
 - Configured method pages: architecture, ingestion flow, gates, privacy and PR
   governance.
-- Configured `paths.command_reference_page`: CLI catalog.
+- Configured `paths.command_reference_page`: the commands that only the wiki has.
 - [canonical-entity-navigation.md](canonical-entity-navigation.md): entity
   navigation rules.
 - [source-refresh-cadence.md](source-refresh-cadence.md): source refresh rules.

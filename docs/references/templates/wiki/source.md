@@ -56,7 +56,7 @@ source_lifecycle:
   reviewed_no_change_receipt: "" # required for reviewed_no_change
   secret_safe_log_refs: []
 stewards: []            # [{id: person-..., role: owner|curator}] -- who owns/curates this source
-# Legacy ingestion hints, still read by wiki_source_registry.py / the audit gate.
+# Legacy ingestion hints, still read by `wiki source-registry` and the audit gate.
 # source_type feeds the registry's Type column; the recipe's schedule supersedes refresh_policy.
 source_type: reference
 ingestion_state: unread   # unread | partial | ingested | stale

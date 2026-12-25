@@ -5,11 +5,14 @@ description: Compile or review the living-wiki operation cockpit with current Gi
 
 # Wiki Operation Compiler
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Workflow
 
-1. Run [scripts/wiki_operation_compile.py](../../scripts/wiki_operation_compile.py) to review the daily cockpit.
-2. Run [scripts/wiki_operational_pass.py](../../scripts/wiki_operational_pass.py) when the task needs source/action/context consolidation, next-step compilation, or cross-context backlog review.
-3. Run [scripts/wiki_input_stage.py](../../scripts/wiki_input_stage.py) when root
+1. Run `wiki operation-compile` to review the daily cockpit.
+2. Run `wiki operational-pass` when the task needs source/action/context consolidation, next-step compilation, or cross-context backlog review.
+3. Run `wiki input-stage` when root
    entity, input channels, source pages or source configs changed.
 4. Review the top "Short-term memory" section first: review-now items, primary actions and latest updates are the resume surface.
 5. Review decisions, actions, stale contexts, source queues, sources needing attention, input-stage warnings and problems/uncertainties.

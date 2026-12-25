@@ -65,8 +65,8 @@ back. Convert it into an explicit action, decision or blocked source row.
 
 | Evidence | Result |
 | --- | --- |
-| [wiki_check.py](../../../../scripts/wiki_check.py) |  |
-| [wiki_page_graph.py](../../../../scripts/wiki_page_graph.py) with `--check --impact --base <reviewed-base-sha>` |  |
+| `wiki check` |  |
+| `wiki page-graph` with `--check --impact --base <reviewed-base-sha>` |  |
 | `git diff --check` |  |
 
 ## Operational Conclusion
