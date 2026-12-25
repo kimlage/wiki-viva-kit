@@ -135,6 +135,15 @@ pages for them:
 Do not change a file of the copy, whatever a check says of it: the second change would refuse
 to delete it.
 
+If the repository has the [checks before a push](pre-push.md), write its hook again before the
+second change, with a clone of the kit from v9.4.0 on. The hook is in `.git`, so neither the
+tool nor `wiki check` sees it. One from before v9.4.0 calls the copy, and without the copy it
+refuses every push. The new one works before and after the change, in all the worktrees:
+
+```sh
+WIKI_KIT=~/wiki-viva-kit wiki pre-push --install
+```
+
 ## 2. The copy
 
 Once the first change is approved, on a new branch:

@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Let one hook check the pushes of all the worktrees of a wiki, the ones with a copy of the
+  kit and the ones without it. `wiki pre-push --install` writes it with the full path of
+  `wiki`, so it also runs where the `PATH` does not have the command, as in a service. It
+  needs the installed command now, and can run again. **To do in a wiki that has the hook of
+  before:** run it once in each clone, before the copy of the kit goes away, because that hook
+  calls the copy. It takes the place of the hook that it wrote before, also of one with a
+  `PATH` that somebody added, and refuses any other without a change. See
+  [Pre-push checks](docs/references/guides/pre-push.md).
+- Refuse a push to a remote with the name of an option. The hook of before took one called
+  `--help` for a question, showed the help and let the push go without a check.
+- Let `pre_push.quick_commands` have `[wiki, quality-report, --check]`. It calls the `wiki`
+  that the hook runs, and not another program with this name in the `PATH`. `python3` there
+  goes on being the one of the `.venv` of the worktree, and without it, it is the Python of
+  the installed command.
+
 ## 9.3.0
 
 A wiki no longer needs a copy of the kit. The command `wiki` is installed once on a

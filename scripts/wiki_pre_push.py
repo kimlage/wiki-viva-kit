@@ -6,6 +6,8 @@ import argparse
 import hashlib
 import os
 import re
+import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -13,9 +15,37 @@ import sys
 import time
 from pathlib import Path
 
-from _common import ROOT
+from _common import COMMAND, CONFIG_FILE, ROOT
 from wiki_session_hook import _run_group, _terminate
 from wiki_core.detectors.secrets import scan_secrets
+
+# The hook of a repository. `wiki` finds the kit of the worktree that pushes, so one hook serves the worktrees with a copy
+# of the kit and the ones without it.
+HOOK = r'''#!/bin/sh
+# Written by `wiki pre-push --install`, which writes it again when it is there.
+wiki=%s
+stop() { echo "pre-push blocked: $1" >&2; exit 1; }
+# Git says the name and the address of the remote, and a remote called --help would only show the help.
+for word; do case $word in -*) stop 'the name or the address of the remote starts with -';; esac; done
+[ -x "$wiki" ] || stop "$wiki is not there. Install it again, and run \`wiki pre-push --install\`: https://github.com/kimlage/wiki-viva-kit#install"
+# This variable tries another kit, and a push is checked by the one of its worktree.
+unset WIKI_KIT
+root=$(git rev-parse --show-toplevel) || exit 1
+exec "$wiki" --root "$root" pre-push "$@"
+'''
+# What this command wrote before, for a worktree with a copy of the kit.
+FORMER_HOOK = '''#!/bin/sh
+root=$(git rev-parse --show-toplevel) || exit 1
+if [ -x "$root/.venv/bin/python3" ]; then py="$root/.venv/bin/python3"
+elif [ -x "$root/.venv/Scripts/python.exe" ]; then py="$root/.venv/Scripts/python.exe"
+else py=$(command -v python3) || { echo "pre-push blocked: Python unavailable" >&2; exit 1; }; fi
+"$py" -c "import yaml" >/dev/null 2>&1 || { echo "pre-push blocked: Python dependencies unavailable" >&2; exit 1; }
+exec "$py" "$root/scripts/wiki_pre_push.py" --root "$root" "$@"
+'''
+# What may be in one of these two hooks besides its own lines: the place of the command, a comment, or a PATH that a person
+# wrote for the former one to find its Python. Any other line is work of that person.
+MAY_CHANGE = re.compile(r'''wiki=.*|(export )?PATH=("[^"]*"|'[^']*'|[^\s;&|]*)|export PATH|\s*(#.*)?''')
+BY_HAND = 'Put the lines of the guide in it by hand: docs/references/guides/pre-push.md, in the folder that `wiki path` shows'
 
 
 class Blocked(Exception):
@@ -127,6 +157,17 @@ def bind_python_command(command: list[str], *, executable: str, windows: bool) -
     return [executable, *command[1:]]
 
 
+def selected_python(root: Path) -> str:
+    """The Python of this worktree, which may have libraries that the checks of the wiki use, or the one that runs this."""
+    own = (root / '.venv/bin/python3', root / '.venv/Scripts/python.exe')
+    return next((str(python) for python in own if os.access(python, os.X_OK)), sys.executable)
+
+
+def bind_wiki_command(command: list[str], *, installed: str) -> list[str]:
+    """Use the `wiki` that started this. The PATH of a service may not have it, or have another program with this name."""
+    return [installed, *command[1:]] if installed and command[0] in {'wiki', 'wiki-viva'} else command
+
+
 def verify_worktree(root: Path, expected: str, deadline: float) -> None:
     """Compare raw worktree bytes, including submodules, with the pushed tree."""
     head = git(root, deadline, 'rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
@@ -211,7 +252,7 @@ def remote_url_may_be_rewritten(root: Path, url: str, deadline: float) -> bool:
         return True
 
 
-def check(root: Path, updates: str, deadline: float, push_url: str | None) -> None:
+def check(root: Path, updates: str, deadline: float, push_url: str | None, installed: str) -> None:
     changes: list[tuple[str, str, str | None]] = []
     for line in updates.splitlines():
         fields = line.split()
@@ -257,34 +298,54 @@ def check(root: Path, updates: str, deadline: float, push_url: str | None) -> No
                 raise Blocked('consumer checks require the pushed HEAD to be checked out')
             verify_worktree(root, changes[0][1], deadline)
         for command in commands:
-            run(root, bind_python_command(command, executable=sys.executable, windows=os.name == 'nt'), deadline)
+            command = bind_python_command(command, executable=selected_python(root), windows=os.name == 'nt')
+            run(root, bind_wiki_command(command, installed=installed), deadline)
 
 
-def install(root: Path) -> None:
+def is_ours(hook: Path) -> bool:
+    """Whether this command wrote it, now or before, and nothing of anybody else goes away with it."""
+    if hook.is_symlink() or not hook.is_file():
+        return False
+    *lines, last = hook.read_text(encoding='utf-8', errors='replace').splitlines() or ['']
+    for text in (HOOK, FORMER_HOOK):
+        *own, call = text.splitlines()
+        if last == call and all(line in own or MAY_CHANGE.fullmatch(line) for line in lines):
+            return True
+    return False
+
+
+def install(root: Path) -> str:
+    """Write the hook that Git runs before a push of any worktree of this repository, and say what was done."""
+    command = shutil.which(COMMAND) if COMMAND else None
+    if not command:
+        raise Blocked('the hook calls the installed command, and this was started by its file. Install `wiki`, and run '
+                      '`wiki pre-push --install`: https://github.com/kimlage/wiki-viva-kit#install')
     deadline = time.monotonic() + 10
-    common = Path(os.fsdecode(git(root, deadline, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()))
-    configured = subprocess.run(['git', 'config', '--get', 'core.hooksPath'], cwd=root,
-                                capture_output=True, text=True)
-    hooks = common / 'hooks'
-    existing = hooks.is_dir() and any(not path.name.endswith('.sample') for path in hooks.iterdir())
-    if configured.returncode == 0 or existing:
-        raise Blocked('existing hooks configuration requires manual integration')
-    if not (root / 'scripts' / 'wiki_pre_push.py').is_file():
-        raise Blocked('pre-push script must exist in the repository worktree')
+
+    def folder(*asked: str) -> Path:
+        return Path(os.fsdecode(git(root, deadline, 'rev-parse', '--path-format=absolute', *asked).strip()))
+
+    if not folder('--show-toplevel').samefile(root) or not (root / CONFIG_FILE).is_file():
+        raise Blocked(f'the hook works on the top folder of the repository, and {CONFIG_FILE} has to be there')
+    common = folder('--git-common-dir')
     hookdir = common / 'wiki-viva-hooks'
-    hookdir.mkdir(exist_ok=True)
+    if folder('--git-path', 'hooks').resolve() != hookdir.resolve():
+        configured = subprocess.run(['git', 'config', '--get', 'core.hooksPath'], cwd=root, capture_output=True)
+        hooks = common / 'hooks'
+        existing = hooks.is_dir() and any(not path.name.endswith('.sample') for path in hooks.iterdir())
+        if configured.returncode == 0 or existing:
+            raise Blocked(f'this repository already has hooks of its own, and they were not changed. {BY_HAND}')
     hook = hookdir / 'pre-push'
-    if hook.exists():
-        raise Blocked('pre-push hook already exists')
-    hook.write_text('#!/bin/sh\nroot=$(git rev-parse --show-toplevel) || exit 1\n'
-                    'if [ -x "$root/.venv/bin/python3" ]; then py="$root/.venv/bin/python3"\n'
-                    'elif [ -x "$root/.venv/Scripts/python.exe" ]; then py="$root/.venv/Scripts/python.exe"\n'
-                    'else py=$(command -v python3) || { echo "pre-push blocked: Python unavailable" >&2; exit 1; }; fi\n'
-                    '"$py" -c "import yaml" >/dev/null 2>&1 || { echo "pre-push blocked: Python dependencies unavailable" >&2; exit 1; }\n'
-                    'exec "$py" "$root/scripts/wiki_pre_push.py" --root "$root" "$@"\n', encoding='utf-8')
-    hook.chmod(0o755)
+    replaced = os.path.lexists(hook)
+    if replaced and not is_ours(hook):
+        raise Blocked(f'{hook} has lines that this command did not write, and it was not changed. {BY_HAND}')
+    hookdir.mkdir(exist_ok=True)
+    new = hookdir / 'pre-push.new'
+    new.write_text(HOOK % shlex.quote(Path(command).as_posix()), encoding='utf-8', newline='\n')
+    new.chmod(0o755)
+    os.replace(new, hook)  # In one step, because another worktree may be pushing.
     run(root, ['git', 'config', '--local', 'core.hooksPath', str(hookdir)], deadline)
-    print('pre-push installed for this repository')
+    return 'pre-push installed for this repository' + (', in the place of the one that was there' if replaced else '')
 
 
 def main() -> int:
@@ -298,13 +359,14 @@ def main() -> int:
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--install', action='store_true')
     parser.add_argument('--timeout', type=float, default=10)
-    parser.add_argument('--_worker', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--_worker', metavar='COMMAND', help=argparse.SUPPRESS)
     parser.add_argument('remote', nargs='?')
     parser.add_argument('url', nargs='?')
     args = parser.parse_args()
     if not 0 < args.timeout <= 60:
         parser.error('--timeout must be greater than zero and at most 60')
-    if not args.install and not args._worker:
+    worker = args._worker is not None
+    if not args.install and not worker:
         try:
             raw = sys.stdin.buffer.read(1_000_001)
             if len(raw) > 1_000_000:
@@ -313,9 +375,10 @@ def main() -> int:
         except (OSError, UnicodeError, ValueError):
             print('pre-push blocked: invalid Git pre-push input', file=sys.stderr)
             return 1
-        # The worker is another process, so it is told the folder again. A `--root` that was written comes after it.
-        result = _run_group([sys.executable, str(Path(__file__).resolve()), '--root', str(args.root), *sys.argv[1:], '--_worker'],
-                            payload, args.timeout)
+        # The worker is another process, so it is told again the folder and the command that started this one. A `--root`
+        # that was written comes after it.
+        result = _run_group([sys.executable, str(Path(__file__).resolve()), '--root', str(args.root), *sys.argv[1:],
+                             '--_worker', COMMAND or ''], payload, args.timeout)
         if result is None:
             print('pre-push blocked: time budget exceeded or worker unavailable', file=sys.stderr)
             return 1
@@ -328,19 +391,19 @@ def main() -> int:
         return 0
     try:
         if args.install:
-            install(args.root.resolve())
+            print(install(args.root.resolve()))
         else:
-            check(args.root.resolve(), sys.stdin.read(), time.monotonic() + args.timeout, args.url)
+            check(args.root.resolve(), sys.stdin.read(), time.monotonic() + args.timeout, args.url, args._worker)
     except Blocked as error:
-        print(f'FAIL:{error}' if args._worker else f'pre-push blocked: {error}',
-              file=sys.stdout if args._worker else sys.stderr)
-        return 0 if args._worker else 1
+        print(f'FAIL:{error}' if worker else f'pre-push blocked: {error}',
+              file=sys.stdout if worker else sys.stderr)
+        return 0 if worker else 1
     except (OSError, ValueError):
         message = 'a quick check failed or could not complete'
-        print(f'FAIL:{message}' if args._worker else f'pre-push blocked: {message}',
-              file=sys.stdout if args._worker else sys.stderr)
-        return 0 if args._worker else 1
-    if args._worker:
+        print(f'FAIL:{message}' if worker else f'pre-push blocked: {message}',
+              file=sys.stdout if worker else sys.stderr)
+        return 0 if worker else 1
+    if worker:
         print('OK')
     return 0
 

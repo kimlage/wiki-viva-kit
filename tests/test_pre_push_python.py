@@ -11,6 +11,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'wiki_pre_push.py'
+# The hook that a repository has since before the command `wiki`. It goes on working where there is a copy of the kit.
+FORMER_HOOK = '''#!/bin/sh
+root=$(git rev-parse --show-toplevel) || exit 1
+if [ -x "$root/.venv/bin/python3" ]; then py="$root/.venv/bin/python3"
+elif [ -x "$root/.venv/Scripts/python.exe" ]; then py="$root/.venv/Scripts/python.exe"
+else py=$(command -v python3) || { echo "pre-push blocked: Python unavailable" >&2; exit 1; }; fi
+"$py" -c "import yaml" >/dev/null 2>&1 || { echo "pre-push blocked: Python dependencies unavailable" >&2; exit 1; }
+exec "$py" "$root/scripts/wiki_pre_push.py" --root "$root" "$@"
+'''
 
 
 @pytest.fixture
@@ -34,6 +43,13 @@ def test_windows_aliases_bind_to_selected_interpreter(prepush, alias):
 def test_posix_aliases_bind_to_selected_interpreter(prepush, alias):
     assert prepush.bind_python_command([alias, '-c', 'import yaml'], executable='/tmp/venv/bin/python3', windows=False) == [
         '/tmp/venv/bin/python3', '-c', 'import yaml']
+
+
+@pytest.mark.parametrize('name', ['wiki', 'wiki-viva'])
+def test_wiki_binds_to_the_command_that_started_the_hook(prepush, name):
+    assert prepush.bind_wiki_command([name, 'check'], installed='/synthetic/bin/wiki') == ['/synthetic/bin/wiki', 'check']
+    assert prepush.bind_wiki_command([name, 'check'], installed='') == [name, 'check']
+    assert prepush.bind_wiki_command(['wikipedia', name], installed='/synthetic/bin/wiki') == ['wikipedia', name]
 
 
 def test_explicit_or_versioned_executables_are_not_rewritten(prepush):
@@ -83,7 +99,10 @@ def test_windows_real_push_uses_selected_venv_for_python3(tmp_path):
     for name in ('page.md', 'wiki.config.yaml'):
         committed = subprocess.check_output(['git', 'show', f'HEAD:{name}'], cwd=root)
         assert committed == (root / name).read_bytes()
-    subprocess.run([sys.executable, str(scripts / 'wiki_pre_push.py'), '--root', str(root), '--install'], check=True)
+    hooks = root / '.git' / 'wiki-viva-hooks'
+    hooks.mkdir()
+    (hooks / 'pre-push').write_bytes(FORMER_HOOK.encode())
+    git(root, 'config', 'core.hooksPath', str(hooks))
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/main'], cwd=root,
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
