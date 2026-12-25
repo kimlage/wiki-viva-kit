@@ -12,7 +12,7 @@ of the YAML reader and of the operating system stay in English, and the whole an
 does when that file cannot be read:
 
 ```text
-Wiki: ~/wikis/garden, branch wiki/new-beds, kit 9.2.4.
+Wiki: ~/wikis/garden, branch wiki/new-beds, kit 9.3.0.
 
 memories/garden/beds.md:24 · the link leads to a file that does not exist: `seeds.md` · correct the path, or take the link out
 ```
