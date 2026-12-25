@@ -1,0 +1,122 @@
+"""What is happening, for a service that is asked again and again and may not make anybody wait.
+
+``wiki work`` waits for each part. On a busy computer the pages take some seconds, and GitHub
+takes what it wants, while the desk asks every half a minute, from any number of windows. So
+here only the conversations are read every time: they change all the time, and their reader has
+a deadline. The pages and the proposals come from their last reading, with its hour, and the
+next one is made beside. Asked for by the Work page of the desk.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+from wiki_core.work import KEEP_PROPOSALS, WorkReader, _agents, _Reading
+from wiki_core.work_agents import Agents, Thread
+
+KEEP_PAGES = 120  # seconds before the pages are read again. A reading of the desk for its own list counts too
+KEEP_FAILURE = 10  # seconds before a part that could not be read is tried again
+SHARED = 5  # seconds in which another window gets the reading that was just made
+PATIENCE = 1.5  # seconds, from the start, for a part that was never read. After them it is on its way
+
+
+class _Part:
+    """The last reading of a slow part, and whether another one is being made."""
+
+    def __init__(self, keep: float) -> None:
+        self.keep = keep
+        self._last: _Reading | None = None
+        self._at, self._busy = 0.0, False
+        self._change = threading.Condition()
+
+    def put(self, reading: _Reading) -> None:
+        with self._change:
+            if reading.state == "unread" and self._last and self._last.state != "unread":
+                # What was read before stays, with its hour, and the reason why there is nothing newer.
+                reading = replace(self._last, state="partial", reason=reading.reason)
+            self._last, self._at = reading, time.monotonic()
+            self._change.notify_all()
+
+    def begin(self, read: Callable[[], _Reading], day: dt.date) -> None:
+        """Read again beside, unless what is here is recent or somebody is at it. Nothing of another day is kept."""
+        with self._change:
+            if self._last and self._last.at.date() != day:
+                self._last = None
+            keep = self.keep if self._last and self._last.state != "unread" else KEEP_FAILURE
+            if self._busy or self._last and time.monotonic() - self._at < keep:
+                return
+            self._busy = True
+
+        def run() -> None:
+            try:
+                self.put(read())
+            finally:
+                self._busy = False
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def get(self, patience: float) -> _Reading | None:
+        with self._change:
+            self._change.wait_for(lambda: self._last, timeout=max(0.0, patience))
+            return self._last
+
+
+class WorkService(WorkReader):
+    """One reading at a time, for all the windows that ask."""
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self._one = threading.Lock()
+        self._shown: tuple[float, dict[str, Any]] | None = None
+        self._pages, self._pulls = _Part(KEEP_PAGES), _Part(KEEP_PROPOSALS)
+        self._known: dict[str, Thread] = {}
+
+    def read(self, now: dt.datetime | None = None) -> dict[str, Any]:
+        with self._one:
+            if self._shown and time.monotonic() - self._shown[0] < SHARED:
+                return self._shown[1]
+            payload = super().read(now)
+            # What could not be read is tried again for whoever asks next.
+            whole = all(row["state"] != "unread" for row in payload["readers"])
+            self._shown = (time.monotonic(), payload) if whole else None
+            return payload
+
+    def readings(self, now: dt.datetime, day: dt.datetime) -> dict[str, _Reading]:
+        until = time.monotonic() + PATIENCE
+        self._pulls.begin(lambda: self._read_proposals(self.config, self.strings, now, day), day.date())
+        agents = _agents(self.config, self.strings, now, day)
+        if agents.value:
+            self._complete(agents.value)
+        # After the agents, and not beside them: both need the processor, and the agents have a deadline.
+        self._pages.begin(lambda: self._wiki(self.strings, now, self.today), day.date())
+        late = _Reading("unread", self.strings["reasons"]["on_its_way"], now)
+        pages, pulls = (part.get(until - time.monotonic()) or late for part in (self._pages, self._pulls))
+        return {"wiki": pages, "proposals": pulls, "agents": agents}
+
+    def _complete(self, found: Agents) -> None:
+        """The words that a busy computer left no time for are the ones of the reading before, so that nothing comes and goes."""
+        for thread in found.threads if found.missing else ():
+            before = self._known.get(thread.id)
+            if before is None:
+                continue
+            thread.spent = thread.spent or before.spent
+            if thread.asked or thread.said or thread.line:  # its words were read
+                continue
+            for name in ("asked", "line", "said", "said_at"):
+                setattr(thread, name, getattr(before, name))
+            # A question may have an answer by now when its conversation went on. In the main one of a project only the
+            # person answers, who has to open it first.
+            if thread.last_sign_at == before.last_sign_at or not thread.parent and thread.seen_at == before.seen_at:
+                thread.questions = thread.questions or before.questions
+        self._known = {thread.id: thread for thread in found.threads}
+
+    def list_of_the_day(self) -> dict[str, Any]:
+        """The list for the first page of the desk, which is read again every time. It serves here too."""
+        payload = self.today()
+        self._pages.put(self._wiki(self.strings, dt.datetime.fromisoformat(payload["now"]), lambda: payload))
+        return payload

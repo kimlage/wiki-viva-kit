@@ -22,19 +22,21 @@ from typing import Any
 
 import pytest
 
+from wiki_core.project_looks import FIGURES
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_today
 from wiki_core.web import desk
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = desk.APP / "example" / "today.json"
+EXAMPLE_WORK = desk.APP / "example" / "work.json"
 SCRIPTS = ("strings.js", "text.js", "figures.js", "desk.js")
 LANGUAGES = ("en", "es", "pt")
 
 
 @contextlib.contextmanager
-def _serving(read: desk.Reader) -> Iterator[desk.DeskServer]:
-    with desk.DeskServer(read, port=0) as server:
+def _serving(read: desk.Reader, **options: Any) -> Iterator[desk.DeskServer]:
+    with desk.DeskServer(read, port=0, **options) as server:
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
         thread.start()
         try:
@@ -140,6 +142,35 @@ def test_what_is_happening_has_the_protections_of_the_list() -> None:
     assert "Access-Control-Allow-Origin" not in reply.headers
 
 
+def test_the_work_page_comes_only_when_there_is_one() -> None:
+    read, work = desk.file_reader(EXAMPLE), desk.file_reader(EXAMPLE_WORK, "work.v1")
+    index = (desk.APP / "index.html").read_bytes()
+    with _serving(read, work=work) as server:  # a wiki without agents has what is happening, and no page for it
+        assert _ask(server, "/").body == index and _ask(server, "/work.json").status == 200
+        assert [_ask(server, path).status for path in ("/work.js", "/work.css")] == [404, 404]
+    with _serving(read, work=work, work_page=True) as server:
+        page = _ask(server, "/").body
+        assert page.index(b"desk.css") < page.index(b"work.css") < page.index(b"figures.js") < page.index(b"work.js") < page.index(b"desk.js")
+        for name, kind in (("work.js", "text/javascript"), ("work.css", "text/css")):
+            reply = _ask(server, f"/{name}")
+            assert (reply.status, reply.headers["Content-Type"], reply.body) == (200, f"{kind}; charset=utf-8", (desk.APP / name).read_bytes())
+            assert reply.headers["Content-Security-Policy"] and _ask(server, f"/{name}", method="POST").status == 405
+
+
+@pytest.mark.parametrize("agents", ["off", "t3-code"])
+def test_a_wiki_that_says_which_program_has_its_agents_has_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agents: str) -> None:
+    (tmp_path / "wiki.config.yaml").write_text(f"repo_id: garden\nwork: {{proposals: off, agents: {agents}}}\n", encoding="utf-8")
+    given: dict[str, Any] = {}
+
+    def serve(*_: Any, **options: Any) -> None:
+        given.update(options)
+        raise desk.DeskError("enough")
+
+    monkeypatch.setattr(desk, "DeskServer", serve)
+    assert desk.main(["--root", str(tmp_path)]) == 2
+    assert given["work_page"] is (agents != "off") and given["work"] is not None
+
+
 def test_a_ready_file_says_nothing_about_what_is_happening(server: desk.DeskServer) -> None:
     assert _ask(server, "/work.json").status == 404
 
@@ -147,7 +178,7 @@ def test_a_ready_file_says_nothing_about_what_is_happening(server: desk.DeskServ
 def test_what_is_happening_has_the_list_that_the_desk_shows(tmp_path: Path) -> None:
     (tmp_path / "wiki.config.yaml").write_text("repo_id: garden\nwork: {proposals: off}\n", encoding="utf-8")
     shown = desk.file_reader(EXAMPLE)()
-    found = desk.work_reader(tmp_path, None, lambda: shown)()
+    found = desk.wiki_work(tmp_path, None, lambda: shown, desk.WorkService).read()
     assert [(row["id"], row["state"]) for row in found["readers"]] == [("wiki", "partial" if any(
         row["severity"] == "error" for row in shown["warnings"]) else "ok"), ("proposals", "off"), ("agents", "off")]
     assert {row["code"] for row in found["needs_you"]} <= {item["code"] for item in shown["items"]} and found["needs_you"]
@@ -204,7 +235,8 @@ def test_a_port_in_use_is_explained(server: desk.DeskServer) -> None:
 
 
 @pytest.mark.parametrize("options", [("--port", "0"), ("--port", "70000"), ("--port", "x"), ("--data", "missing.json"),
-                                     ("--data", str(EXAMPLE), "--ref", "main"), ("--root", "missing")])
+                                     ("--data", str(EXAMPLE), "--ref", "main"), ("--root", "missing"),
+                                     ("--work", str(EXAMPLE_WORK)), ("--data", str(EXAMPLE), "--work", "missing.json")])
 def test_a_wrong_option_stops_before_listening(options: tuple[str, ...], capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
         desk.main(list(options))
@@ -266,8 +298,8 @@ def _strings() -> dict[str, list[str]]:
     return json.loads(text.split("=", 1)[1].rstrip().removesuffix(";"))
 
 
-def _answer_strings() -> dict[str, list[str]]:
-    text = (desk.APP / desk.ANSWERS_SCRIPT).read_text(encoding="utf-8")
+def _answer_strings(name: str = desk.ANSWERS_SCRIPT) -> dict[str, list[str]]:
+    text = (desk.APP / name).read_text(encoding="utf-8")
     return json.loads("{" + text.split("Object.assign(DESK_STRINGS, {", 1)[1].split("\n});", 1)[0] + "}")
 
 
@@ -279,10 +311,29 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)
     # The answers have a limit of their own, and the page does not know the file: the service adds it.
     assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 21_000 and desk.ANSWERS_SCRIPT not in index
-    for name in (*names, desk.ANSWERS_SCRIPT):
+    work = ("work.js", "work.css")
+    assert sum((desk.APP / name).stat().st_size for name in work) < 70_000 and "work" not in index
+    for name in (*names, desk.ANSWERS_SCRIPT, *work):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name
         assert not re.search(r"\beval\(|new Function|\.write\(", text), name
+
+
+def test_the_ready_figures_are_the_ones_that_the_page_draws() -> None:
+    text = (desk.APP / "figures.js").read_text(encoding="utf-8")
+    drawn = re.findall(r'^  (\w+): "\d ', text, re.MULTILINE) + re.findall(r"^    (\w+)(?:\(\) \{|: \(\) =>)", text, re.MULTILINE)
+    assert sorted(drawn) == sorted(FIGURES)
+
+
+def test_the_work_page_has_its_own_words() -> None:
+    strings, code = _answer_strings("work.js"), (desk.APP / "work.js").read_text(encoding="utf-8").split("\n});", 1)[1]
+    assert not strings.keys() & (_strings().keys() | _answer_strings().keys())  # one of the same name would change the other pages
+    prefixes = {*re.findall(r"`(\w+_)\$\{", code)}
+    for key, texts in strings.items():
+        assert len(texts) == len(LANGUAGES) and all(text.strip() == text and text for text in texts), key
+        assert len({tuple(sorted(re.findall(r"\{\w+\}", text))) for text in texts}) == 1, key
+        base = re.sub(r"_(?:one|other)$", "", key)
+        assert f'"{base}"' in code or any(key.startswith(prefix) for prefix in prefixes), f"{key} is not used"
 
 
 @pytest.mark.parametrize("answers", [False, True])
@@ -317,6 +368,21 @@ def test_only_the_lines_of_the_wiki_are_called_answered() -> None:
                         r"|enviad\w+|registrad\w+|feit[ao]s?|hech[ao]s?)\b", re.IGNORECASE)
     # These name what the wiki has. A copied answer is only copied.
     assert {key for key, texts in _strings().items() for text in texts if claims.search(text)} == {"answered", "record_answered"}
+
+
+def test_the_example_of_the_work_is_what_a_reading_gives() -> None:
+    guide = (ROOT / "docs/references/guides/work.md").read_text(encoding="utf-8")
+    promised = json.loads(re.search(r'^```json\n(\{"schema": "work\.v1".*?)^```', guide, re.MULTILINE | re.DOTALL)[1])
+    example = desk.file_reader(EXAMPLE_WORK, "work.v1")()
+    assert example.keys() == promised.keys()
+    for name in ("readers", "projects", "needs_you", "done_today", "next", "under_way"):
+        assert {frozenset(row) for row in example[name]} == {frozenset(promised[name][0])}, name
+    for name in ("asked", "tasks"):
+        assert {frozenset(row) for project in example["projects"] for row in project[name]} == {frozenset(promised["projects"][0][name][0])}, name
+    codes = {item["code"] for item in desk.file_reader(EXAMPLE)()["items"]}
+    assert {row["code"] for row in example["needs_you"] if row["code"]} <= codes
+    assert example["needs_you_counts"] == {"blocking": sum(row["blocking"] for row in example["needs_you"]),
+                                           "other": sum(not row["blocking"] for row in example["needs_you"])}
 
 
 def test_the_example_shows_every_case() -> None:
