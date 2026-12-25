@@ -185,7 +185,10 @@ copy goes on as before, and takes this version with the sync.
 - Let a wiki keep a short text in the place of each of the four generated pages, with the
   command that shows the contents now. The command does not write over it, and the checks
   accept it. Such a wiki leaves that command out of the `--c3-command` list of the sync.
-  A wiki that keeps the contents in Git changes nothing. See
+  A wiki that keeps the contents in Git changes nothing. In the others, the contents of
+  `wiki operational-pass` no longer end with how to write the page, and the web cockpit no
+  longer offers "Refresh home view", which could only fail
+  ([issue 575](https://github.com/kimlage/wiki-viva-kit/issues/575)). See
   [The four generated pages](docs/references/guides/generated-pages.md).
 - Say at the end of `wiki_check.py` how many pages are past their review date, and the
   command that lists them. It refuses nothing, and `--json` has the number in `past_review`.

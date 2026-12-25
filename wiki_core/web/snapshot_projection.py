@@ -2998,7 +2998,7 @@ def build_snapshot(
         ),
     )
     operations = _operations_payload(root, config, today=reference_date)
-    actions = build_operator_command_cards(config)
+    actions = build_operator_command_cards(config, root)
     timeline = build_timeline_payload(
         root,
         config,
