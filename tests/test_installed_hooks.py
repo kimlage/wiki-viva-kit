@@ -263,3 +263,26 @@ def test_the_lines_for_a_hook_of_somebody_else_work(place, tree):
     finally:
         hook.unlink()
         place.install()
+
+
+def examples() -> list[tuple[str, str]]:
+    """Each event and the line that a host gives to the shell, in the examples of the guide."""
+    text = (GUIDES / "context-coordinators.md").read_text(encoding="utf-8")
+    settings = [json.loads(block) for block in re.findall(r"```json\n(\{\n  \"hooks\".*?)```", text, re.DOTALL)]
+    return [(event, hook["command"]) for each in settings for event, [group] in each["hooks"].items() for hook in group["hooks"]]
+
+
+def test_the_examples_for_a_session_run_and_never_hold_the_agent(place, tree, tmp_path):
+    found = examples()
+    assert [event for event, _ in found] == ["SessionStart", "Stop", "SubagentStop"] * 2
+    for event, line in found:
+        def run(line: str, home: Path) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(["/bin/sh", "-c", line], cwd=tree, capture_output=True, text=True,
+                                  env=place.service(HOME=str(home), CLAUDE_PROJECT_DIR=str(tree)),
+                                  input=json.dumps({"hook_event_name": event, "cwd": str(tree), "agent_type": "executor"}))
+
+        done = run(f"{line} --timeout 60", place.computer.home)
+        assert done.returncode == 0 and json.loads(done.stdout), done.stderr
+        # With an option that this version does not have, and on a computer without the command.
+        assert run(f"{line} --no-such-option", place.computer.home).returncode == 125
+        assert run(line, tmp_path).returncode == 127

@@ -16,6 +16,9 @@
   that the hook runs, and not another program with this name in the `PATH`. `python3` there
   goes on being the one of the `.venv` of the worktree, and without it, it is the Python of
   the installed command.
+- Call `wiki session-hook` in the examples for Codex and Claude Code, so that they serve a
+  wiki without a copy of the kit. See
+  [Optional session hooks](docs/references/guides/context-coordinators.md#optional-session-hooks).
 
 ## 9.3.0
 

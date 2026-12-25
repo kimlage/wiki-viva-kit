@@ -53,9 +53,10 @@ LEFT = {
     GUIDE.format("wiki-viva-v8-downstream-upgrade"): 6, GUIDE.format("personal-finance-locale-upgrade"): 2,
     GUIDE.format("source-registry-consumer-policy"): 1, GUIDE.format("derived-action-queue"): 2,
     GUIDE.format("drop-the-copy"): 4,  # What it changes in the pages, and what the copy runs in between and on the way back.
-    # What starts by itself: a hook, a service, an icon and a container. The page of the desk may have an old service.
-    GUIDE.format("context-coordinators"): 6, GUIDE.format("local-operator"): 1, GUIDE.format("desk"): 1,
-    "docs/references/templates/deploy/web-cockpit/cloud-run.operator.Dockerfile": 1, "scripts/wiki_pre_push.py": 1,
+    # What starts by itself: a service, an icon and a container. The page of the desk may have an old service.
+    GUIDE.format("local-operator"): 1, GUIDE.format("desk"): 1,
+    "docs/references/templates/deploy/web-cockpit/cloud-run.operator.Dockerfile": 1,
+    "scripts/wiki_pre_push.py": 1,  # The hook that it wrote before, to know it when it is there.
     "apps/wiki-desk/answers.js": 1,
     # What a model was asked is part of the record of its answer, so these texts do not change.
     PROMPT.format("v1"): 1, PROMPT.format("v2"): 1, PROMPT.format("v3"): 1, PROMPT.format("v4"): 2, PROMPT.format("v5"): 2,
