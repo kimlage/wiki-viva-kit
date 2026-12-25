@@ -568,6 +568,45 @@ def _owner_finding(wt: dict, activity: dict[str, str] | None, proposal_head: str
     return {"status": "waiting:verify_worktree_owner", "owner_activity": "unknown", **wt}
 
 
+def _pages_config(root: Path, repo: str) -> dict | None:
+    """Read the platform's publication setting for the repository, read-only.
+
+    `None` means the platform publishes no site from it. Anything that cannot be
+    read raises, so that no branch is taken for leftover by guess (#508).
+    """
+    host, _, path = repo.partition("/")
+    try:
+        p = subprocess.run(["gh", "api", "--hostname", host, f"repos/{path}/pages"],
+                           cwd=root, text=True, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ContributionError("publication_unverified") from exc
+    if p.returncode:
+        if "HTTP 404" in p.stderr:
+            return None
+        raise ContributionError("publication_unverified")
+    try:
+        config = json.loads(p.stdout)
+    except json.JSONDecodeError as exc:
+        raise ContributionError("publication_unverified") from exc
+    if not isinstance(config, dict):
+        raise ContributionError("publication_unverified")
+    return config
+
+
+def _publication(config: dict | None) -> dict | None:
+    """The branch an active publication serves, with its evidence; a name alone is none."""
+    if not config or config.get("build_type") == "workflow":
+        return None
+    source = config.get("source") if isinstance(config.get("source"), dict) else {}
+    branch = source.get("branch")
+    if not isinstance(branch, str) or not branch:
+        return None
+    return {"branch": branch, "evidence": {
+        "provider": "github_pages", "build_type": config.get("build_type") or "legacy",
+        "source_branch": branch, "source_path": source.get("path"),
+        "status": config.get("status"), "html_url": config.get("html_url")}}
+
+
 def _worktrees(root: Path) -> list[dict]:
     records = _git(root, "worktree", "list", "--porcelain").split("\n\n")
     result = []
@@ -769,8 +808,22 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
             for branch in local:
                 if branch != default and branch not in open_heads:
                     hygiene.append({"status": "fix:merged_branch_remaining" if branch in closed_heads else "fix:local_branch_without_pr", "branch": branch})
-            for branch in remote:
-                if branch != default and branch not in open_heads:
+            unowned = [branch for branch in remote if branch != default and branch not in open_heads]
+            publication: dict | None = None
+            publication_known = True
+            if unowned:
+                # Deleting the branch a site is served from takes the site down (#508).
+                try:
+                    publication = _publication(_pages_config(root, repo))
+                except ContributionError:
+                    publication_known = False
+            for branch in unowned:
+                if not publication_known:
+                    hygiene.append({"status": "waiting:publication_unverified", "branch": branch})
+                elif publication and branch == publication["branch"]:
+                    hygiene.append({"status": "observe:publication_branch_active", "branch": branch,
+                                    "evidence": publication["evidence"]})
+                else:
                     hygiene.append({"status": "fix:merged_branch_remaining" if branch in closed_heads else "fix:remote_branch_without_pr", "branch": branch})
         action_findings, action_available = _action_findings(root, base, prs, repo)
         for pr, observation, destination_policy in zip(prs, proposals, closure_policies):

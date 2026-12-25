@@ -32,6 +32,8 @@
 
 - Never tell to clean the worktree of an owner that is active, and ask to compare heads before
   the one of an ended owner is removed (#531).
+- Never tell to delete the branch an active site is served from, and wait when the site setting
+  cannot be read (#508).
 
 ## 9.4.0
 

@@ -360,6 +360,12 @@ What each `fix:` of a worktree asks: `fix:dirty_worktree`, commit or drop the ch
 `fix:worktree_owner_ended`, remove the folder, whose work is in the PR;
 `fix:prunable_worktree`, `git worktree prune`. Compare heads before any removal.
 
+A remote branch without a PR that an active site is served from gets
+`observe:publication_branch_active`, with the platform's setting as `evidence`; deleting
+it would take the site down. A branch name such as `gh-pages` is not evidence. When the
+setting cannot be read, every remote branch without a PR gets
+`waiting:publication_unverified` instead of a `fix:`.
+
 The check never removes a worktree.
 
 For a process failure, record its cause and the applicable rule or source on
