@@ -28,7 +28,7 @@ adds `refresh_cadence_days`, and prints `Next refresh` plus `Status`. An explici
 ## Recipe and stream freshness
 
 The current source-entity model adds a machine-readable `recipe:` block to the
-source's `source_config` page. The recipe is the primary operational contract
+page that holds the rules of the source. The recipe is the primary operational contract
 for synchronization and declares:
 
 | Field | Meaning |

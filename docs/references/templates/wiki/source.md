@@ -22,7 +22,15 @@ owner: {{owner_id}}
 # --- Source identity read by the cockpit's source read model (wiki_core/web/sources.py) ---
 platform: ""            # slack | gmail | whatsapp | web | repo | manual … (feeds the recipe too)
 source_locator: ""      # the stable address on that platform (workspace/channel, label, url, repo)
-config_ref: ""          # the source_config page that carries this source's `recipe:` block
+config_ref: ""          # the path of this page, which holds the rules and the `recipe:` block below
+# What the rules of this page add to the ones of the root and of the channel.
+input_channel_ref: ""
+process_refs: []
+target_pages: []
+quadrants: []
+perspectives_required: []
+perspectives_optional: []
+perspectives_skip_with_reason: []
 # Optional local brand asset. Keep the file below apps/wiki-cockpit/public/source-icons/;
 # remote URLs and traversal paths are rejected. Known platforms such as Google
 # Drive already have a bundled identity, so declare this only for custom brands.
@@ -115,6 +123,46 @@ attachment_policy: "Keep the original traceable; attachments and derivatives mus
 - Never copy a token, cookie, password, access code, credential, individualized
   secure link, or full dump without judgment -- anywhere.
 
+## How to read
+
+- How to fetch and extract it: format, frequency, scope.
+- How to find what is relevant: filters, windows, tabs, labels.
+- Domain logic: append-only ledger, mandatory readback, deduplication key.
+
+## What not to do
+
+- What never to copy, change or send, and what stays private.
+
+## Recipe
+
+The cockpit and the agents execute this block when `config_ref` names this page.
+The [source config template](source-config.md) explains each field and has the
+optional ones.
+
+```yaml
+recipe:
+  schema_version: wiki_source_recipe.v1
+  platform: ""            # the same as above
+  locator: ""             # the same as `source_locator` above
+  source_kind: collection # item | collection | account | endpoint | repository
+  pipelines:
+    - { kind: content, cadence_days: 30 }
+  streams:
+    - id: ""              # the concrete channel, label or tab inside the source
+      label: ""
+      selected: true
+      privacy: private_sensitive_allowed
+      target_pages: []    # the memory pages that this stream keeps fresh
+  auth:
+    method: none          # none | env | mcp | keychain | onepassword | oauth_file
+    ref: ""               # a POINTER to the credential, never the secret
+  schedule:
+    mode: on_demand       # one_shot | on_demand | recurring | event_driven
+    cadence_days: 0       # >0 only when mode is recurring
+  how_to_export: |
+    Describe how a human exports the authorized RAW of this source.
+```
+
 ## Ingestion log
 
 This page is the hierarchical node holding this source's ingestion log: each
@@ -122,7 +170,7 @@ ingestion becomes a row linking the normalized event. The source registry
 ([system/source-registry.md](../../../../memories/system/source-registry.md))
 indexes these pages with state and date.
 
-Freshness now comes from the **recipe** in `config_ref`, not from this page: each
+Freshness comes from the **recipe** of the page in `config_ref`: each
 stream declares its own `cadence_days`, and the cockpit compares it to the stream's
 cursor. The `sync:` block above only records the last *run* (status + timestamp);
 "Sincronizar com Codex" advances the cursors and writes the receipt it points to.

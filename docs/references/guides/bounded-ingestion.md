@@ -146,6 +146,8 @@ Declared path links from the source to its configuration/channel and their
 `target_pages` are resolved through that same authorized packet builder; they
 do not have to be copied into the stage payload. Unresolved page IDs still need
 an exact selected path; they never trigger an unrestricted catalog scan.
+When the `config_ref` of the source page is its own path, select only `source_page`:
+its rules come with it, and the same path in `source_config` is refused.
 To restrict the selected targets, pass `"target_selection":"explicit"` with
 an explicit `target_pages` list on every stage. Declared but unselected targets
 remain visible as omissions and are not selected merely by that declaration.

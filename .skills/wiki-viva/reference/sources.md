@@ -9,16 +9,21 @@ localized repo the paths differ — [AGENTS.md](../../../AGENTS.md) routes to th
 
 1. **Create the source page** (page_type `source`) under the sources dir, with
    `source_type`, `ingestion_state` (`unread | partial | ingested | stale`) and
-   `last_ingested_at`. This page is the hierarchical node that holds the source's
-   ingestion log.
-2. **Create its config page** (page_type `source_config`) under the sources
-   `config/` subdir, holding that source's **ingestion rules** (how to fetch/
-   extract, formats, frequency, what never to copy), **search rules** (how to find
-   the relevant chunks), and **business rules** (domain logic — e.g. ledger
-   append-only, readback required, dedup key). Point the source page's
-   `config_ref:` at it (and the config page's `source_refs` back at the source).
+   `last_ingested_at`. This page is the hierarchical node that holds the source,
+   its rules and its ingestion log.
+2. **Write its rules in the same page** and point its `config_ref:` at the page
+   itself. Without this reference the kit does not read them.
+   - **How to read:** how to fetch and extract, formats, frequency, how to find the
+     relevant chunks, and the domain logic (e.g. ledger append-only, readback
+     required, dedup key).
+   - **What not to do:** what never to copy or change, and the privacy boundaries.
+   - **Recipe:** the `recipe:` block that the cockpit and the agents execute. The
+     `source-config` template explains each field.
+
    Add `input_channel_ref`, `process_refs`, `target_pages`, `quadrants` and
    perspective fields when the source should inherit the root/input-stage model.
+   Sources that follow the same rules point their `config_ref:` at the one that has
+   them. A source with a separate `source_config` page is still accepted.
 3. **Attach it to an input channel.** The input-channel page declares the source
    system or document stream, its quadrants, refresh policy and target pages.
 4. **Register it.** Run `wiki_source_registry.py --write` so the source appears in
@@ -29,8 +34,8 @@ localized repo the paths differ — [AGENTS.md](../../../AGENTS.md) routes to th
    **reads the source's config rules** and applies them — the rules live in the
    page (agent-consumed), not hardcoded in the toolkit.
 
-The config page keeps the content/source page single-purpose: rules live in the
-sidecar, linked, not inline.
+An agent that opens the page of a source finds in it what the source is, how to
+read it and what not to do.
 
 ## Model external tools as linked entities
 

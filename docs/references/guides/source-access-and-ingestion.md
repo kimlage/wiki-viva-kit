@@ -51,7 +51,7 @@ refuse when configured. Existing privacy and secret gates remain mandatory.
 
 The existing ingestion plan and Add surface expose a linked-action preview.
 A normalized event must explicitly record `source_account` and `source_refs`.
-Its linked source-config page may declare `action_binding`:
+The page with its rules may declare `action_binding`:
 
 ```yaml
 action_binding:
@@ -68,7 +68,7 @@ action_binding:
   required_sources: [corporate, tasks]
 ```
 
-The event links its config with `config_ref`. The server supplies its canonical
+The event names that page with `config_ref`. The server supplies its canonical
 snapshot; no browser-supplied snapshot or callback command is accepted. The
 composer reuses the normalized-event identity resolver, real manifest, canonical
 action index and explicit coordinator routes. It returns `reuse`, `propose`,
