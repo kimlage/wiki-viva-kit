@@ -23,8 +23,13 @@ Local lookup and inspection do not imply permission to refresh a source or
 publish an artifact externally. Run `python3 scripts/<command> --help` for
 exact options; only use preview/apply modes actually exposed by that command.
 
+The installed command `wiki`, or `wiki-viva`, runs each of them in the version of the kit
+that the wiki names: `wiki check` is `wiki_check.py`. See
+[the installed command](../../../scripts/README.md#the-installed-command).
+
 | Command | Purpose |
 | --- | --- |
+| [wiki_launcher.py](../../../wiki_launcher.py) | The installed command itself, with the forms `wiki use`, `wiki path`, `wiki version` and `wiki help` |
 | [wiki_action_adopt.py](../../../scripts/wiki_action_adopt.py) | Adopt a downstream action baseline |
 | [wiki_action_queue.py](../../../scripts/wiki_action_queue.py) | Read and validate the derived action queue |
 | [wiki_archive.py](../../../scripts/wiki_archive.py) | Archive resolved proposals/events |

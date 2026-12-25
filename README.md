@@ -56,6 +56,53 @@ The [sealed demo admin journeys](docs/references/guides/sealed-demo-admin-journe
 cover the ritual, honest unavailable admin surface and equivalent 2D paths.
 They also describe adoption and preservation of consumer-owned source icons.
 
+## Install
+
+`wiki` is one command for all the wikis of a computer. In each one it runs the version of
+the kit that this wiki names in its `wiki.lock`. In a repository with a copy of the kit,
+such as this one, it runs the copy. [uv](https://docs.astral.sh/uv/) installs it, with a
+Python and the libraries that the kit needs. It also needs Git, and `pdftotext` of poppler
+to read a PDF:
+
+```sh
+uv tool install --managed-python --compile-bytecode \
+  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v9.3.0.tar.gz"
+```
+
+v9.3.0 is the first version with this command. Until it is published, `refs/heads/main` in
+the place of `refs/tags/v9.3.0` installs the approved branch. Always write the whole
+address: the kit is not in PyPI, where anybody can take the name `wiki-viva`.
+
+```sh
+wiki use     # in a wiki without a copy of the kit: write the newest version in wiki.lock
+wiki check   # in any wiki
+wiki help    # all the commands
+```
+
+`wiki-viva` is a second name of the same command. The first use of a version on a computer
+downloads it, so it needs the network. To publish files to Drive, install
+`wiki-viva[drive] @ …`. When a command says that a library is missing, repeat the
+installation with `--reinstall`; without this option uv answers that the command is already
+installed. `uv tool uninstall wiki-viva` takes the command out, and
+`python3 scripts/wiki_check.py` goes on working in a repository with a copy. The page of the
+commands says [what the command does](scripts/README.md#the-installed-command), and with
+which exit codes.
+
+### Another program called `wiki`
+
+Other programs have this name too.
+
+- **It is in the folder where uv installs**, which is `~/.local/bin` if nobody changed it.
+  The installation stops with `Executable already exists: wiki`, and leaves neither of the
+  two names. Take the other program out and install again, or add `--force`, which writes
+  over it. To keep both, put `UV_TOOL_BIN_DIR=<another folder>` before the command, with a
+  folder that is in your `PATH`.
+- **It is in another folder**, as the ones of npm and Homebrew. uv installs without a
+  warning, and `wiki` is the program of the folder that comes first in your `PATH`. The
+  first line of `wiki check` ends with the program that answered, as in
+  `answered by ~/.local/bin/wiki`. Any other answer is from another program: use
+  `wiki-viva`, or put `~/.local/bin` first in your `PATH`.
+
 ## Quickstart
 
 ```sh
@@ -163,7 +210,8 @@ A kit release consists of:
 5. a PR independently reviewed under [AGENTS.md](AGENTS.md).
 
 During release preparation, set `wiki_core.__version__` to the release version
-and update the primary release-notes link above in the same reviewed change.
+and update the primary release-notes link and the address in [Install](#install) in the
+same reviewed change.
 Between releases it identifies the latest declared release, not the exact
 source revision or a promise that the checkout is identical to that tag. Use
 the full Git SHA for adoption and verification. Published tags are historical;
@@ -184,6 +232,7 @@ private keys, cookies and equivalent credentials—are blocked everywhere.
 | --- | --- |
 | `wiki_core/` | Deterministic core and contracts |
 | `scripts/` | `wiki_*` command-line operations |
+| `wiki_launcher.py` | The installed command `wiki`; `wiki.program-files.txt` lists what it takes of a version |
 | `apps/wiki-cockpit/` | Visual cockpit and local operator |
 | `apps/wiki-desk/` | Local page for the list of the day, read-only by default |
 | `memories/` | Public synthetic canonical wiki |

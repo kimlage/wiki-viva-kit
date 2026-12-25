@@ -14,6 +14,12 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-24] List the installed command
+
+The [command reference](wiki/command-reference.md) has the command `wiki`, which runs the
+others in the version of the kit that each wiki names. This change does not renew source
+dates.
+
 ## [2026-12-23] Say that an old entry of the log is not rewritten
 
 The [gates and auditing](wiki/gates-and-audit.md) page says that an old entry of the

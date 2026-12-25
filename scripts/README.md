@@ -85,15 +85,62 @@ revision checks, STOP/terminal rules, idempotency and review. A local change is
 not an integrated or served result. See [coordination](../docs/references/guides/context-coordinators.md)
 for handoff and recovery; inspecting a result does not require redispatch.
 
+## The installed command
+
+[`wiki`](https://github.com/kimlage/wiki-viva-kit#install), or `wiki-viva`, is installed once
+on a computer and runs these commands in any wiki. What this section says does not change
+from one version to another without a notice.
+
+| Form | What it does |
+| --- | --- |
+| `wiki <name> …` | Runs `scripts/wiki_<name>.py` of the version of this wiki: `wiki operation-compile` is `wiki_operation_compile.py`. |
+| `wiki use [version]` | Writes the version in `wiki.lock`. Without one, it is the newest that is published. It refuses a repository with a copy of the kit. |
+| `wiki path` | Shows the folder of the kit in use, with its guides, skills and code, and downloads it if it is not there. |
+| `wiki version` | Shows the wiki, the version and the folder of the kit. |
+| `wiki help` | Lists the commands. |
+| `wiki --root <folder> …` | Works on the wiki in that folder, for a hook or a service. |
+| `WIKI_KIT=<folder> wiki …` | Tries a change of the kit in a wiki, with the kit in that folder. It says so each time. |
+
+**Which wiki:** the one in `--root`, or the nearest folder with a `wiki.config.yaml`, the
+current one or above it, inside the same Git repository. A variable that a command of
+another wiki left in the environment does not count.
+
+**Which code:** the kit in `WIKI_KIT`; or the copy in the repository of the wiki, when it has
+`wiki_core/__init__.py`; or the version in `wiki.lock`.
+
+`wiki.lock` stands beside `wiki.config.yaml` and has two lines, a published version and its
+commit. Empty lines and comments do not count, and with anything else, such as a conflict of
+a merge, the command stops:
+
+```text
+# The Wiki Viva Kit this wiki runs. Install: https://github.com/kimlage/wiki-viva-kit#install
+version: v9.3.0
+commit: 0123456789abcdef0123456789abcdef01234567
+```
+
+The first use of a version on a computer downloads it from the public repository of the kit
+and compares the commit. It stays in `~/.local/share/wiki-viva/<version>-<commit>`, or in the
+folder that `WIKI_VIVA_HOME` names. Nobody can write there, so that a correction made by
+mistake does not change every wiki of the computer; `chmod -R u+w` before you delete one.
+[wiki.program-files.txt](https://github.com/kimlage/wiki-viva-kit/blob/main/wiki.program-files.txt)
+lists what a version takes from the repository.
+
+The [exit codes](#exit-codes) are the ones of the command that runs. Everything that fails
+before it starts is 125. In a hook, an agent takes 2 for an order to go on, so
+`wiki session-hook` ends with 125 where the command would end with 2.
+
 ## Which wiki a command works on
+
+This is for a command that is called by its path, as in `python3 scripts/wiki_check.py`.
 
 A command never chooses between two wikis. It works on the first of these:
 
 1. The folder of `--root`, in the commands that have this option. The command itself says
    what is wrong with it.
 2. The folder in `WIKI_INSTALLED_CONTENT_ROOT`. Whoever starts an installed copy of this
-   code puts it in the environment. It needs a `wiki.config.yaml`, also when `--root` is
-   written: without one, no command that follows this list starts.
+   code, as the command `wiki` does, puts it in the environment. It needs a
+   `wiki.config.yaml`, also when `--root` is written: without one, no command that follows
+   this list starts.
 3. The wiki that the file of the command is in, as in `python3 scripts/wiki_check.py`.
 4. When that file is not in a wiki, the wiki of the current folder: the nearest folder
    with a `wiki.config.yaml`, there or above it, inside the same Git repository.
@@ -110,12 +157,14 @@ The commands that take a repository in the call or from the current folder, such
 [wiki_sync_from_kit.py](wiki_sync_from_kit.py), say so in `--help` and do not follow this
 list. The one that builds the demo of the kit always works on the kit.
 
+## Exit codes
+
 | Exit code | What it says |
 | --- | --- |
 | 0 | The command did what was asked, and a check found nothing wrong. |
 | 1 | A check found a problem, or the command could not finish its work. |
 | 2 | The call is wrong, such as an option that does not exist, or the command refused the work, such as a source with a secret in it. Its message says which. |
-| 125 | The command does not know which wiki it is for. It did not start, and nothing was checked. |
+| 125 | The command could not start, and nothing was checked. It does not know which wiki it is for or, when it is called as `wiki`, it has no version of the kit to run. |
 
 A hook or a script that calls a command must not take 125 for an answer about the wiki.
 
