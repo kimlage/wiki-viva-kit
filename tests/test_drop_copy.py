@@ -571,13 +571,12 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     source = publish(published, first, {})
 
     # The example has its own types and templates. The rest of the program is a copy, with its list.
-    wiki, commands = tmp_path / "wiki", "memories/system/wiki/command-reference.md"
+    wiki = tmp_path / "wiki"
     own = {name: text for name, text in example.PAGES.items() if name not in example.KIT_FILES}
     own |= dict.fromkeys(["README.md", "docs/README.md", "AGENTS.md"], "# Garden\n")  # The templates of the kit link these.
     own["memories/people/index.md"] = example.page("people", **example.RELATIONS)
     own["memories/index.md"] += "- [People](people/index.md)\n"
     own["wiki.config.yaml"] = example.SETTINGS.replace("[wiki, kit]", "[wiki]")
-    own[commands] = own[commands].partition("- [")[0] + "`wiki help` lists the commands.\n"
     own[".gitignore"] = "__pycache__/\n"  # Python leaves it beside the copy.
     own[BEDS] += "\nSee [the guide](../../docs/references/guides/today.md) and run `python3 scripts/wiki_check.py`.\n"
     copied = sorted({*git(published, "ls-files").splitlines()} - own.keys() - {"tools/drop_copy.py"})
@@ -609,10 +608,15 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
         assert found, done.stdout
         return int(found[1].replace(",", ""))
 
-    drop("--texts", "--version", first, "--write")
-    with (wiki / LOG).open("a", encoding="utf-8") as log:
-        log.write(example.TOLD)
-    git(wiki, "add", LOG)
+    # The page of the commands has only the ones of the kit, so it goes away by hand, with its link and a line in the log.
+    said = drop("--texts", "--version", first, "--write")
+    assert "These hold" in said and f"  {CATALOGUE}:" in said
+    git(wiki, "rm", "-qf", CATALOGUE)
+    index = (wiki / "memories/index.md").read_text(encoding="utf-8")
+    link = "- [Commands](system/wiki/command-reference.md)\n"
+    assert link in index
+    write(wiki, {"memories/index.md": index.replace(link, ""), LOG: (wiki / LOG).read_text(encoding="utf-8") + example.TOLD})
+    git(wiki, "add", "-u")
     commit(wiki, "The pages without the copy")
     pages = check()
     said = drop("--remove", "--write")
@@ -632,3 +636,13 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     assert computer.run("path", folder=wiki).stdout.strip() == str(wiki)  # The copy runs while it is there.
     git(wiki, "revert", "--no-edit", "HEAD")
     assert git(wiki, "rev-parse", "HEAD^{tree}") == there
+
+    # A wiki that uses the packs or the role of a coordinator brings them back. The guide of that role is only in the kit.
+    role, guide = ".skills/wiki-viva/reference/coordinator.md", "docs/references/guides/context-coordinators.md"
+    git(wiki, "checkout", f"{removal}^", "--", "packs", role)
+    text = (wiki / role).read_text(encoding="utf-8")
+    assert f"](../../../{guide}#" in text
+    write(wiki, {role: text.replace(f"](../../../{guide}#", f"]({wiki_launcher.KIT}/blob/{second}/{guide}#")})
+    git(wiki, "add", role)
+    commit(wiki, "The packs and the role that this wiki uses")
+    check()

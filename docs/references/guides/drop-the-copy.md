@@ -45,8 +45,10 @@ the pages that stay:
 The words of a link to `kit.lock` stay, because what the page says of it may not be true of
 `wiki.lock`: where that reads strange, in a page of today, write it again by hand.
 
-A call stays as it is after a change of folder, such as `cd`, or when the wiki has another
-file with that name, because the page may mean another one.
+A call stays as it is after a change of folder, such as `cd`, in the same line or in the same
+block of code between fences, or when the wiki has another file with that name, because the
+page may mean another one. The tool does not see a `cd` in any other place: look at the calls
+that come after one.
 
 Commit it alone, so that whoever reviews can run the tool on the same commit and compare the
 Git tree. What the tool finds and does not change comes out in two lists, with the file and
@@ -64,8 +66,10 @@ commit:
   `docs/references/guides/today.md`”. An address would go on showing the text of today after
   the wiki changes version.
 - **The page of the commands**: `wiki help` lists the ones of the kit now. Leave in the page
-  the ones of the wiki. When there are none, the page may go away in the second change, with
-  `--also`.
+  the ones of the wiki. When there are none, delete the page now, by hand, with the links to
+  it, and write a line in the log: `wiki check` asks for it when a page of the memory goes
+  away. Do not leave the page for the second change. Nobody would get to it, and `wiki check`
+  refuses that.
 
 **What is only listed** does not stop the removal, because the tool does not know what it is
 for. Look at each one before the second change:
@@ -83,13 +87,20 @@ for. Look at each one before the second change:
 - **A page that is not in UTF-8**. Nobody looked inside it.
 
 The tool does not look for a path that any other page only mentions, nor for a call in a form
-that is not here. The log and the ingestion events stay as they were written, and only their
-number comes out: an [old entry](wiki-check.md#old-entries-stay-as-they-were-written) may cite
-a file that is gone. The answers of the owner stay too.
+that is not here. It does not see that a link is only an example in an indented block of code
+or after a `\`, and changes it as any other. The definition of a link by reference inside a
+quote is neither changed nor listed.
+
+The log and the ingestion events stay as they were written, and only their number comes out:
+an [old entry](wiki-check.md#old-entries-stay-as-they-were-written) may cite a file that is
+gone. The answers of the owner stay too.
 
 The title of a section may have a call or a link. When it changes, the address of that section
 changes with it, and `wiki check` does not look at this part of a link: search the pages for
 the old one.
+
+If `--texts --write` stops in the middle, such as at a page that nobody may write,
+`git restore .` puts all the pages back.
 
 At the end, generate again the pages that the kit writes, in this order, and check. Leave out
 the command of a page with a [short text](generated-pages.md), which stops with an error. The
@@ -126,25 +137,29 @@ has what `--texts` changes. The second list does not stop it.
 
 | Option | What it is for |
 | --- | --- |
-| `--also <file> …` | Another file that goes away, such as the page of the commands |
+| `--also <file> …` | Another file that goes away, such as a hook that only calls the copy. A page of the memory goes away in the first change, by hand |
 | `--keep <file> …` | A file that is the same as one of the kit, that `kit.lock` does not list and that the wiki uses, such as an icon |
 
-Give the same options to `--texts`, or a page may keep a link to a file that goes away. With
-`--also` and the page of the commands, write a line in the log before the commit: `wiki check`
-asks for it when a page of the memory goes away.
+Give the same options to `--texts`, or a page may keep a link to a file that goes away.
 
 `--keep` refuses a file that `kit.lock` lists, because the list is what says that it is of the
-copy. To have one of them in the wiki, bring it back after the commit, with
+copy. To have one of them in the wiki, bring it back after the commit, in another one, with
 `git checkout <commit before the second change> -- <file>`. `wiki check` accepts `packs/`,
 `.skills/` and `LICENSE`, because some commands read them only in the wiki: `wiki pack` needs
 `packs/registry.yaml` and the packs, and `wiki coordination` the role of a coordinator, in
-`.skills/wiki-viva/reference/coordinator.md`.
+`.skills/wiki-viva/reference/coordinator.md`. `LICENSE` is only for a pack without its own.
+
+`wiki check` looks at the links of `.skills/` as in any other page, and refuses one to a file
+that is gone. The role of a coordinator has one, to the guide of the coordinators. Put in its
+place the address on GitHub, in the version in use:
+`https://github.com/kimlage/wiki-viva-kit/blob/v9.3.0/docs/references/guides/context-coordinators.md`.
 
 Folders with only a `__pycache__` may stay in the computer. Nothing reads them.
 
 The table at the end of each change has only counts and hashes, so it can go to the pull
-request. In the second one, the pages that `wiki check` read before, less the ones that went
-away, have to be the ones that it reads now.
+request. In the second one, `git ls-files '*.md' | wc -l` before the removal, less the pages
+in the table, is what it says afterwards. `wiki check` says a higher number of pages, because
+it also reads the ones of the main branch, to compare.
 
 ## Afterwards
 
@@ -154,5 +169,5 @@ when they are not the same as the ones of the kit, and so do its own `pyproject.
 `scripts/README.md`.
 
 **The way back** is `git revert <commit of the second change>`. The copy runs while it is
-there, also with a `wiki.lock`, and what was written in the pages meanwhile stays. To go
-again, revert that commit.
+there, also with a `wiki.lock`, and what was written in the pages meanwhile stays. If a file
+was brought back, revert that commit first. To go again, revert the revert.
