@@ -136,6 +136,7 @@ class Desk:
         self.wiki: Any = today()
         self.threads: Any = []
         self.pulls: Any = []
+        self.missing: list[str] = []
         self.root, self.asked = tmp_path, 0
         monkeypatch.setitem(work.AGENT_READERS, "t3-code", lambda strings, day: self._give(self.threads, Agents(self.threads)))
         monkeypatch.setattr(work, "origin_repository", lambda root: "")
@@ -149,7 +150,7 @@ class Desk:
 
     def _proposals(self, names: tuple[str, ...], day: dt.datetime, hidden: str) -> Any:
         self.asked += 1
-        return self._give(self.pulls, (self.pulls, []))
+        return self._give(self.pulls, (self.pulls, self.missing))
 
     def read(self, now: dt.datetime = NOW) -> dict[str, Any]:
         self.reader = work.WorkReader(self.root, lambda: self._give(self.wiki, self.wiki), self.config)
@@ -194,6 +195,19 @@ def test_the_three_parts_come_together(desk: Desk) -> None:
     assert [(row["title"], row["project"], row["kind"]) for row in payload["done_today"]] == [
         ("Hose, longer", "garden", "proposal"), ("Pots", "garden", "task"), ("Bench", None, "proposal"), ("The roof", None, "conversation"), ("Rent", None, "wiki")]
     assert payload["done_today"][-1]["link"] == "https://bank.example/1"
+
+
+def test_a_repository_that_answered_with_nothing_also_says_what_was_closed(desk: Desk) -> None:
+    def shown() -> list[str]:
+        desk.threads = [task("garden", "", proposals=[Proposal("Hose", "https://github.com/O/R/pull/1", "open", ago(90)),
+                                                      Proposal("Elsewhere", "https://github.com/o/z/pull/3", "open", ago(9))])]
+        return [row["title"] for row in desk.read()["projects"][0]["proposals"]]
+
+    assert shown() == ["Elsewhere"]
+    desk.missing = ["o/r"]  # and one that did not answer says nothing
+    assert shown() == ["Elsewhere", "Hose"]
+    desk.pulls = Unread("proposals_slow")
+    assert shown() == ["Elsewhere", "Hose"]
 
 
 def test_everything_that_waits_for_the_person_with_what_holds_work_first(desk: Desk) -> None:
@@ -318,8 +332,9 @@ def test_a_secret_in_a_title_does_not_leave(desk: Desk) -> None:
     assert SECRET not in json.dumps(payload) and payload["projects"][0]["tasks"][0]["waiting_for"] == STRINGS["hidden"]
 
 
-def test_a_service_asks_github_once_a_minute(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
-    clock = [100.0]
+@pytest.mark.parametrize("pulls", [[], Unread("proposals_slow"), OSError()])
+def test_a_service_asks_github_once_a_minute(desk: Desk, monkeypatch: pytest.MonkeyPatch, pulls: Any) -> None:
+    clock, desk.pulls = [100.0], pulls
     monkeypatch.setattr(work.time, "monotonic", lambda: clock[0])
     desk.read()
     desk.reader.read(NOW + dt.timedelta(seconds=30))

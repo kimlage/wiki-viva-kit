@@ -44,6 +44,7 @@ class _Reading:
     reason: str
     at: dt.datetime
     value: Any = None
+    places: tuple[str, ...] = ()  # the repositories that answered, also the ones with nothing to show
 
 
 class WorkReader:
@@ -90,11 +91,12 @@ class WorkReader:
         try:
             found, missing = read_proposals(names, day, strings["hidden"])
             reason = reasons["proposals_missing"].format(names=", ".join(missing)) if missing else ""
-            reading = _Reading("partial" if missing else "ok", reason, now, found)
+            reading = _Reading("partial" if missing else "ok", reason, now, found, tuple(name for name in names if name not in missing))
         except Unread as why:
-            return _Reading("unread", reasons[str(why)], now)
+            reading = _Reading("unread", reasons[str(why)], now)
         except Exception as error:  # noqa: BLE001
-            return _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
+            reading = _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
+        # A reading that failed is kept too: with GitHub out, each one waits for all the time that it has.
         self._proposals = (time.monotonic(), names, day.date(), reading)
         return reading
 
@@ -122,6 +124,11 @@ def _agents(config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, da
     except Exception as error:  # noqa: BLE001 - only the name of the error, because its text may be of a conversation
         return _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
     return _Reading("partial" if found.missing else "ok", reasons[found.missing] if found.missing else "", now, found)
+
+
+def _place(link: str) -> str:
+    """The repository of a proposal. GitHub does not tell capitals apart in its name."""
+    return link.rsplit("/pull/", 1)[0].lower()
 
 
 class _Work:
@@ -166,13 +173,13 @@ class _Work:
         """What GitHub says now takes the place of what the conversation had kept. Returns the links of the ones in a project."""
         now, linked = {proposal.link: proposal for proposal in self.proposals}, set()
         # A repository with more open ones than were asked for says nothing about the ones that did not come.
-        opened = Counter(link.rsplit("/pull/", 1)[0] for link, row in now.items() if row.state != "merged")
-        places = {link.rsplit("/pull/", 1)[0] for link in now if self.readings["proposals"].state == "ok"}
+        opened = Counter(_place(link) for link, row in now.items() if row.state != "merged")
+        places = {f"https://github.com/{name}".lower() for name in self.readings["proposals"].places} | {_place(link) for link in now}
         for project in self.tree.projects:
             rows = {proposal.link: proposal for thread in self.tree.all_below(project) for proposal in thread.proposals}
             # One that a conversation still has as open, in a repository that was read, was closed since then.
             gone = {link for link, row in rows.items() if row.state != "merged" and link not in now
-                    and (place := link.rsplit("/pull/", 1)[0]) in places and opened[place] < EACH}
+                    and _place(link) in places and opened[_place(link)] < EACH}
             project.proposals = [now.get(link, row) for link, row in rows.items() if link not in gone]
             linked |= rows.keys()
         return linked
