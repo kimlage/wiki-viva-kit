@@ -40,6 +40,8 @@
   are read instead of refused (#152).
 - A copy of the kit in one wiki, run with `--root` for another wiki, no longer gives that wiki
   its own role file as the coordinator role of the kit.
+- Code run with `python -c`, `python -` or on the input no longer finds the wiki's own code
+  depending on the current folder.
 
 ## 9.4.0
 
