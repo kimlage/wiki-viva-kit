@@ -188,17 +188,6 @@ REQUIRED_KEYS = {
     "sensitive_data_policy",
 }
 
-RELATION_KEYS = {
-    "owner",
-    "related_holons",
-    "roles",
-    "responsibilities",
-    "source_refs",
-    "claims",
-    "decisions",
-    "actions",
-    "evidence_refs",
-}
 
 def memory_prefix(config: WikiConfig) -> str:
     """Repo-relative memory root with a trailing slash (prefix-match shape)."""
@@ -1565,16 +1554,12 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
     pages = set(str(page) for page in (config.audit.get("core_pages") or ())) | set(hubs)
     pages.update(rel for rel in markdown_files() if ontology_dir_for(rel, config))
     paths = WikiPaths(ROOT, config)
-    pointer_rel = paths.rel(paths.pending_actions_file)
-    pointer_valid = False
     if paths.pending_actions_file.exists() or paths.pending_actions_file.is_symlink():
         try:
             _guard_audit_path(paths.pending_actions_file)
-            pointer_diagnostics = pointer_errors(ROOT, paths)
+            errors.extend(pointer_errors(ROOT, paths))
         except AuditPathBoundaryError:
-            pointer_diagnostics = [f"{pointer_rel}: invalid queue path"]
-        errors.extend(pointer_diagnostics)
-        pointer_valid = not pointer_diagnostics
+            errors.append(f"{paths.rel(paths.pending_actions_file)}: invalid queue path")
     for rel in _judged(sorted(pages)):
         path = ROOT / rel
         try:
@@ -1611,13 +1596,6 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
             continue
         if not is_stale_exempt(values.get("stale_exempt")) and is_stale(updated_at, stale_after, today):
             warnings.append(f"{rel}: stale page")
-
-        directory = ontology_dir_for(rel, config)
-        if directory:
-            missing_relations = ([] if rel == pointer_rel and pointer_valid
-                                 else sorted(RELATION_KEYS - values.keys()))
-            if missing_relations:
-                errors.append(f"{rel}: missing relation keys: {', '.join(missing_relations)}")
 
 
 # Extension relaxed to [A-Za-z0-9]{1,8}: the old [a-z]{2,4} missed .jsonl,

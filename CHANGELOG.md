@@ -189,6 +189,15 @@ copy goes on as before, and takes this version with the sync.
   [The four generated pages](docs/references/guides/generated-pages.md).
 - Say at the end of `wiki_check.py` how many pages are past their review date, and the
   command that lists them. It refuses nothing, and `--json` has the number in `past_review`.
+- Accept a page of the ontology without `owner`, `related_holons`, `roles`,
+  `responsibilities`, `source_refs`, `claims`, `decisions`, `actions` or `evidence_refs`. The
+  audit asked for the nine in every page there, also when all of them were empty, and refused
+  a page made from the template of a decision, which never had them all. A field that is not
+  there is now accepted as an empty list is. The value of one that is there is judged as
+  before, and `wiki.page-types.yaml` still says which fields each type of page has to have.
+  The templates no longer have `roles` and `responsibilities`, except the ones of a role, of
+  a responsibility and of an assignment. The quality report counts an action without a
+  responsibility only when its header has `responsibilities` and it is empty.
 
 ### Upgrading
 

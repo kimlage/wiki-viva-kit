@@ -32,8 +32,6 @@ perspective_bundle_optional:
   - perspective-privacy-publication
 source_refs: []
 related_holons: []
-roles: []
-responsibilities: []
 claims: []
 decisions: []
 actions: []

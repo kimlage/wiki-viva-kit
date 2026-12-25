@@ -94,8 +94,6 @@ refresh_cadence_days: 45
 # next_refresh_at: YYYY-MM-DD
 # refresh_trigger: "what should cause the next read"
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 source_counts:
   original_sources: 1

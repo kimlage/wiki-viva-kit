@@ -62,7 +62,7 @@ RULES = _rules(
     ("future_date", "date", r"updated_at (?P<value>\S+) is in the future \(today is (?P<today>\S+)\)"),
     ("dates_invalid", "date", r"invalid (?:operation )?updated_at or stale_after_days"),
     ("field_missing", "field_add",
-     r"missing (?:relation )?keys: (?P<fields>.+)|missing required shape (?:field|alternative) `(?P<fields2>.+)`"
+     r"missing keys: (?P<fields>.+)|missing required shape (?:field|alternative) `(?P<fields2>.+)`"
      r"|missing declared pack field `(?P<fields3>.+)`|missing (?P<fields4>purpose)"),
     ("field_choice", "value", r"(?P<field>[\w.-]+) must be one of (?P<value>.+)"),
     ("field_kind", "value",
@@ -654,9 +654,10 @@ HOW: dict[str, dict[str, str]] = {
         "exemption": "write the reason in `quality_exempt_reason`",
         "parent": "fill in `moc_parent` with the page above it",
         "responsibility": "link an action to it, or close the responsibility",
-        "action_owner": "fill in `responsibilities` with the one it serves",
+        "action_owner": "write this action in `actions` of the page of its responsibility, or take the empty "
+                        "`responsibilities` out of this one",
         "role": "create a role page for the subject",
-        "role_pair": "fill in `roles` in one and `responsibilities` in the other",
+        "role_pair": "fill in `responsibilities` in the page of the role and `roles` in the page of the responsibility",
         "quality": "correct pages until the count is within the limit of `wiki.config.yaml`",
         "generate": "do not edit it by hand; run `{command}`",
         "short_text_command": "write `{command}` in the text",
@@ -744,9 +745,10 @@ HOW: dict[str, dict[str, str]] = {
         "exemption": "escriba el motivo en `quality_exempt_reason`",
         "parent": "complete `moc_parent` con la página que está por encima",
         "responsibility": "enlace una acción a ella, o cierre la responsabilidad",
-        "action_owner": "complete `responsibilities` con la que atiende",
+        "action_owner": "escriba esta acción en `actions` de la página de su responsabilidad, o quite de esta el campo "
+                        "`responsibilities` vacío",
         "role": "cree una página de papel para el tema",
-        "role_pair": "complete `roles` en una y `responsibilities` en la otra",
+        "role_pair": "complete `responsibilities` en la página del papel y `roles` en la página de la responsabilidad",
         "quality": "corrija páginas hasta quedar dentro del límite de `wiki.config.yaml`",
         "generate": "no la edite a mano; ejecute `{command}`",
         "short_text_command": "escriba `{command}` en el texto",
@@ -836,9 +838,10 @@ HOW: dict[str, dict[str, str]] = {
         "exemption": "escreva o motivo em `quality_exempt_reason`",
         "parent": "preencha `moc_parent` com a página que fica acima",
         "responsibility": "ligue uma ação a ela, ou encerre a responsabilidade",
-        "action_owner": "preencha `responsibilities` com a que ela atende",
+        "action_owner": "escreva esta ação em `actions` da página da responsabilidade dela, ou tire desta o campo "
+                        "`responsibilities` vazio",
         "role": "crie uma página de papel para o assunto",
-        "role_pair": "preencha `roles` em uma e `responsibilities` na outra",
+        "role_pair": "preencha `responsibilities` na página do papel e `roles` na página da responsabilidade",
         "quality": "corrija páginas até ficar dentro do limite de `wiki.config.yaml`",
         "generate": "não edite à mão; rode `{command}`",
         "short_text_command": "escreva `{command}` no texto",

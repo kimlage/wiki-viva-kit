@@ -23,8 +23,6 @@ moc_parent: memories/index.md
 # perspective_bundle_required: []
 # perspective_bundle_optional: []
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 claims: []
 decisions: []

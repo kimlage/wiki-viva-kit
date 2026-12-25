@@ -31,8 +31,6 @@ card_status: in_progress
 # external link (never version an access secret)
 card_url: ""
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 claims: []
 decisions: []

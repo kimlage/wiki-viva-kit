@@ -23,8 +23,6 @@ moc_parent: memories/index.md
 cadence: on_demand
 input_channels: []
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 claims: []
 decisions: []

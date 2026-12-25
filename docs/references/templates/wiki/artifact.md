@@ -22,8 +22,6 @@ owner: {{owner_id}}
 moc_parent: memories/index.md
 artifact_type: document
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 claims: []
 decisions: []

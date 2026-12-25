@@ -29,8 +29,6 @@ ends_at: "YYYY-MM-DDThh:mm"
 # person-... ids; linked in the body
 attendees: []
 related_holons: []
-roles: []
-responsibilities: []
 # source-... (invite/calendar)
 source_refs: []
 claims: []

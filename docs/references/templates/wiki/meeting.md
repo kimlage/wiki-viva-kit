@@ -33,8 +33,6 @@ moc_parent: memories/index.md
 # person-... ids; each one linked in the body
 participants: []
 related_holons: []
-roles: []
-responsibilities: []
 # source-... (recording, minutes, invite)
 source_refs: []
 claims: []
