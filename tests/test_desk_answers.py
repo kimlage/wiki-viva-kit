@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
+from types import SimpleNamespace
 from pathlib import Path
 from typing import Any
 
@@ -1648,3 +1649,31 @@ def test_to_try_again_while_a_try_fails_gets_another_try(place: Place, monkeypat
             assert rows(answers) == ({"paid-plan": ("in_wiki", None)} if waits else {})
         else:
             until(lambda: answers.problem and answers.problem.code == "offline")
+
+
+def test_the_index_of_the_items_follows_the_day_of_the_owner(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue #563: the machine is a day ahead of the owner, in Bogota. The index changes with the day of the owner."""
+    utc = {"now": dt.datetime(2026, 3, 26, 2, 0, tzinfo=dt.timezone.utc)}  # 21:00 of the 25th in Bogota
+
+    class Machine(dt.date):
+        @classmethod
+        def today(cls) -> dt.date:
+            return dt.date(2026, 3, 26)
+
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz: dt.tzinfo | None = None) -> dt.datetime:
+            return utc["now"].astimezone(tz) if tz else utc["now"].replace(tzinfo=None)
+
+    monkeypatch.setattr(desk_answers, "dt", SimpleNamespace(**{**vars(dt), "date": Machine, "datetime": Clock}))
+    built: list[int] = []
+    with place.desk() as answers:
+        answers.read()  # the pages are there, and the index of the 25th
+        answers._index()
+        build = answers._build
+        monkeypatch.setattr(answers, "_build", lambda *args, **kwargs: built.append(1) or build(*args, **kwargs))
+        answers._index()
+        assert built == []
+        utc["now"] = dt.datetime(2026, 3, 26, 6, 0, tzinfo=dt.timezone.utc)  # the 26th has begun in Bogota too
+        answers._index()
+        assert built == [1]

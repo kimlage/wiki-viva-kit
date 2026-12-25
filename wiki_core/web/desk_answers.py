@@ -502,9 +502,11 @@ class Answers:
         """The items of the pages, by code. Our own lines do not change their marks."""
         with self._reading:
             own = self._own_lines()
-            version = self._pages.commit, own, dt.date.today()
-            if self._known[0] != version:
+            if self._known[0] is None or self._known[0][0] != self._pages.commit:
                 self._config = load_config(self._pages.path)
+            # The day where the owner is, as the list counts it, and not the one of this machine (kit issue #563).
+            version = self._pages.commit, own, self._now().date()
+            if self._known[0] != version:
                 items = self._build(own, with_sources=False)["items"]
                 self._known = version, {item["code"]: item for item in items}
             return self._known[1]
