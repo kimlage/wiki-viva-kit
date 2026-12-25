@@ -31,7 +31,8 @@ def main() -> int:
     groups = [items[i::args.workers] for i in range(args.workers)]
     groups = [group for group in groups if group]
     print(f'Running {len(items)} tests in {len(groups)} processes.', flush=True)
-    with tempfile.TemporaryDirectory(prefix='wiki-pytest-') as temp:
+    # A process that a test left behind may still write here when every test has passed.
+    with tempfile.TemporaryDirectory(prefix='wiki-pytest-', ignore_cleanup_errors=True) as temp:
         def run(index: int, group: list[str]) -> tuple[int, int, str]:
             log = Path(temp) / f'{index}.log'
             # The folder pytest picks by itself is one for all: a process that cleans it at the
