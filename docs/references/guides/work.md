@@ -48,7 +48,8 @@ nothing where it could not look. In the payload that reader is `unread`, or `par
 only something is missing. A repository with more than 50 open pull requests, or more than 50
 merged today, is one of these: the 50 that changed last are read, and the text says so.
 
-A service that stays open, like the [desk](desk.md), asks GitHub at most once a minute.
+A service that stays open, like the [desk](desk.md#what-the-agents-are-doing), asks GitHub at most once a
+minute, and does not wait for it.
 
 ## What waits for the person
 

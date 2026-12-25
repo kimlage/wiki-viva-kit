@@ -51,7 +51,8 @@ With `today.answers: true` in the approved branch the page also
 - **All of them**, with a search and filters by date and by area.
 - **With others, snoozed, answered and resolved**, with how many of the answered
   ones wait for an agent, and two sections: **Work**, with the day
-  each one was updated, and **Sources**, with the day each one was last read.
+  each one was updated, and **Sources**, with the day each one was last read. In a wiki that
+  says which program has its agents, **Work** is [another page](#what-the-agents-are-doing).
 - **The date of the content**, always. It stands out when it is not today's, and
   also when approved changes on this disk are missing from what is shown. When
   the reading is from another day, its date comes beside the date of the content.
@@ -76,14 +77,50 @@ back at the next reading. Nothing is fetched: `origin/main` is as new as
 the last `git fetch` of this computer. With answers on, the service downloads the
 branch into its own copy and reads that.
 
-`/work.json` has the payload of [`wiki work`](work.md), what is happening now, with the same
-list and the same protections. The page does not show it yet. The service reads the `work`
-section of the configuration when it starts, and with `--data` this address does not exist.
-
 The service reads the wiki again for every request. The page asks again when you
 come back to it, every ten minutes and when the day turns. A question that is
 open stays open, with what you have written in it. If its item left the list
 meanwhile, the new reading waits until you answer or close the question.
+
+## What the agents are doing
+
+With [`work.agents`](work.md#where-it-looks) in the configuration, the **Work** page shows what is
+happening now, for whoever has many agents at work and wants to know in one look what waits
+for them and what stopped. The desk still opens on the list of the day.
+
+- **An island for each project**, always in the same place. Its [name, color and
+  figure](work.md#how-each-project-looks) are the ones of the configuration, or the page chooses
+  them. Each thing on it is a fact: a figure that moves is an agent at work, one that stands
+  still waits, a box was delivered, a machine is a command that runs alone, a green stretch of the
+  edge is something ready today, and an amber block waits for the person. An exclamation mark
+  stands on a task that stopped by itself or failed.
+- **What waits for you.** What holds up somebody's work comes whole and first. The rest is counted
+  by its date, and each count opens the list of the day there.
+- **What you asked** last in each project, and whether somebody took it or answered it.
+- **What is ready today**, with a mark on what is newer than your last visit, what comes next and
+  which project spends the most.
+
+A project opens with its tasks. **Open the conversation** goes to the program of the agents. **Ask
+for something** opens it with a request already written, such as «stop the task»: nothing is sent
+until the person sends it there. The page never stops, repeats or answers anything by itself.
+
+It reads again every half a minute while somebody looks, and stops when the page is hidden or
+another one is open. Only what changed is painted. When the conversations cannot be read, the last
+ones that were read stay, faded, with their hour and the reason, and the page says that it does not
+know what is happening now. The other parts say the same for themselves.
+
+| Key | What it does |
+|---|---|
+| `1` to `9` | Open that project |
+| `/` | Find a task, a request or something ready |
+| `Esc` | Go back |
+
+`/work.json` has its payload, [`work.v1`](work.md#the-payload), with the protections of the list.
+One reading at a time serves all the windows. The conversations are read every time. The pages of the
+wiki and the proposals on GitHub come from their last reading, of up to two minutes and of one
+minute, and the next one is made beside it. The service reads the `work` section of the configuration
+when it starts. With `--data` this address only exists with `--work FILE`, which shows a saved
+`wiki work --json`. The exported file does not have this page.
 
 ## Recording answers
 
@@ -274,7 +311,7 @@ is no wiki to ask, and the address does not exist.
 ## Who can open it
 
 The service listens on `127.0.0.1` only, and there is no option to change that.
-With answers off it answers GET for the page, its five files, `/today.json`,
+With answers off it answers GET for the page, its files, `/today.json`,
 `/refresh.json` and `/work.json`, and nothing else.
 It refuses another name in the `Host` header and a request that comes from
 another site, so a page on the internet cannot read the list through your

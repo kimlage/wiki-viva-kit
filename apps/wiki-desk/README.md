@@ -1,7 +1,7 @@
 # Wiki desk
 
 The page of `wiki desk`: the list of the
-day, one item at a time. How to use it is in the
+day, one item at a time, and what the agents are doing. How to use it is in the
 [Desk guide](../../docs/references/guides/desk.md).
 
 Plain HTML, CSS and JavaScript, without a build step, a package or a request to
@@ -15,15 +15,16 @@ another address. The scripts share one scope and load in this order:
 | `text.js` | Escaping, links, Markdown, days and hours |
 | `figures.js` | Icons, block figures and the ground, drawn by code |
 | `answers.js` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts |
+| `work.js`, `work.css` | The page of [what the agents are doing](../../docs/references/guides/desk.md#what-the-agents-are-doing), with its texts |
 | `desk.js` | The state, the views, the copying and the keyboard |
 
-`index.html` does not name `answers.js`: the service adds it, only when
-`today.answers` is on. Its one function, `withAnswers()`, takes the place of some
-functions of `desk.js` by their names, right before the page starts. Whoever renames
-one of them changes both files.
+`index.html` does not name `answers.js` or the two files of the Work page: the service adds them, only
+when `today.answers` or `work.agents` is on. The one function of each script, `withAnswers()` and
+`withWork()`, takes the place of some functions of `desk.js` by their names, right before the page
+starts. Whoever renames one of them changes these files too.
 
 It shows one `wiki_today.v1` payload, from `/today.json` or from inside the
-exported file.
+exported file. The Work page also shows one `work.v1`, from `/work.json`.
 
 ## Rules of the page
 
@@ -39,7 +40,12 @@ exported file.
   scheme that every browser knows, and another address is copied. The policy of
   the page refuses any script it does not know.
 - A figure is chosen by the words of the item. Without a match it is abstract.
-- Together the files stay under 101 KB, and `answers.js` under 21 KB more.
+- Together the files stay under 101 KB, with `answers.js` under 21 KB more and the Work page
+  under 70 KB more. A wiki that does not use one of them does not load it.
+- The Work page paints again only what changed, because it does it every half a minute in front of
+  somebody. Its figures are paused animations that the script moves eight times in a second: left to
+  the browser, they would draw the whole page sixty times.
+- Without a reading, nothing is called calm, ready or stopped.
 
 ## Working on it
 
@@ -47,7 +53,7 @@ The kit has an invented day in `example/`, which the sync does not bring to othe
 wikis. Edit a file and reload:
 
 ```bash
-wiki desk --data apps/wiki-desk/example/today.json
+wiki desk --data apps/wiki-desk/example/today.json --work apps/wiki-desk/example/work.json
 ```
 
 `tests/test_desk.py` covers the service, the exported file and the texts. The
