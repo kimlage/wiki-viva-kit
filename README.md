@@ -60,9 +60,11 @@ They also describe adoption and preservation of consumer-owned source icons.
 
 `wiki` is one command for all the wikis of a computer. In each one it runs the version of
 the kit that this wiki names in its `wiki.lock`. In a repository with a copy of the kit,
-such as this one, it runs the copy. [uv](https://docs.astral.sh/uv/) installs it, with a
-Python and the libraries that the kit needs. It also needs Git, and `pdftotext` of poppler
-to read a PDF:
+such as this one, it runs the code of that repository, even when there is a `wiki.lock`.
+So use it only in a repository that you trust.
+
+[uv](https://docs.astral.sh/uv/) installs it, with a Python and the libraries that the kit
+needs. It also needs Git, and `pdftotext` of poppler to read a PDF:
 
 ```sh
 uv tool install --managed-python --compile-bytecode \
@@ -75,18 +77,19 @@ address: the kit is not in PyPI, where anybody can take the name `wiki-viva`.
 
 ```sh
 wiki use     # in a wiki without a copy of the kit: write the newest version in wiki.lock
-wiki check   # in any wiki
+wiki check   # check the wiki; the copies up to v9.2.4 do not have this command
 wiki help    # all the commands
 ```
 
 `wiki-viva` is a second name of the same command. The first use of a version on a computer
 downloads it, so it needs the network. To publish files to Drive, install
-`wiki-viva[drive] @ …`. When a command says that a library is missing, repeat the
-installation with `--reinstall`; without this option uv answers that the command is already
-installed. `uv tool uninstall wiki-viva` takes the command out, and
-`python3 scripts/wiki_check.py` goes on working in a repository with a copy. The page of the
-commands says [what the command does](scripts/README.md#the-installed-command), and with
-which exit codes.
+`wiki-viva[drive] @ …`. When a library of the kit is missing, repeat the installation with
+`--reinstall`; without this option uv answers that the command is already installed. A
+library that only your wiki uses does not come with `wiki`.
+
+`uv tool uninstall wiki-viva` takes the command out, and `python3 scripts/wiki_check.py`
+goes on working in a repository with a copy. The page of the commands says
+[what the command does](scripts/README.md#the-installed-command), and with which exit codes.
 
 ### Another program called `wiki`
 
@@ -98,10 +101,12 @@ Other programs have this name too.
   over it. To keep both, put `UV_TOOL_BIN_DIR=<another folder>` before the command, with a
   folder that is in your `PATH`.
 - **It is in another folder**, as the ones of npm and Homebrew. uv installs without a
-  warning, and `wiki` is the program of the folder that comes first in your `PATH`. The
-  first line of `wiki check` ends with the program that answered, as in
-  `answered by ~/.local/bin/wiki`. Any other answer is from another program: use
-  `wiki-viva`, or put `~/.local/bin` first in your `PATH`.
+  warning, and `wiki` is the program of the folder that comes first in your `PATH`. To know
+  which one it is, run `wiki version` in a wiki. The one of this kit answers with three
+  lines, `wiki`, `version` and `kit`, or with one that starts with `wiki:` and says what is
+  missing. If it is another program, use `wiki-viva`, or put `~/.local/bin` first in your
+  `PATH`. From v9.3.0, the first line of `wiki check` also ends with the program that
+  answered, as in `answered by ~/.local/bin/wiki`.
 
 ## Quickstart
 
