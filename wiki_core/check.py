@@ -294,6 +294,15 @@ def _freshness_budget(run: Run) -> None:
     run.audit.audit_freshness_budget(run.context.errors, run.age_warnings, run.config)  # A budget counts every page.
 
 
+def _left_from_a_copy(run: Run) -> None:
+    """The files of the kit that came back to a wiki that runs it from another folder."""
+    from wiki_core.kit_files import left_from_a_copy
+    audit = run.audit
+    run.say(*(f"{rel}: the same as the file of the kit that runs" if the_same
+              else f"{rel}: in the path of a file of the kit that runs"
+              for rel, the_same in left_from_a_copy(run.root, audit._judged(audit.tracked_files()))))
+
+
 def _methodology(run: Run) -> None:
     from scripts.wiki_check_methodology_coverage import run_checks
     run.say(*(f"{row['path']}: methodology: {row.get('detail') or row['name']}"
@@ -321,6 +330,7 @@ CHECKS: tuple[Check, ...] = (
     Check("quality", "wiki", (_quality,)),
     Check("mentions", "wiki", (_mentions,)),
     Check("storage", "wiki", ("drive_artifact_links",)),
+    Check("kit_copy", "wiki", (_left_from_a_copy,)),
     Check("log", "wiki", ("log_changed",)),
     Check("freshness", "wiki", (_freshness_budget,)),
     Check("input_stage", "wiki", (_generated("input_stage_page", "input-stage", _input_stage_problem),)),

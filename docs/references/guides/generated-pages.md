@@ -78,6 +78,9 @@ with an error, and what comes after it does not run.
 - A proposal of the web cockpit leaves the page as it is. The view of the operations in
   that cockpit reads the file, so it has no sections there.
 - `wiki audit` does not ask for the date of today in the operation page.
+- Only `wiki operation-compile`, when it writes its page, records by itself the point for
+  taking care of it (`recompilar_pagina_antiga`, once a day, in `score-events.jsonl`). With a
+  short text in the operation page, the wiki does not get this point any more.
 
 To have the contents in the page again, take the line of the mark out and run the command
 with `--write`.

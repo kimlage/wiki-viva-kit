@@ -244,13 +244,15 @@ review suggestion and unknown file consumption; it does not write a page or
 perform a review. See [protected independent Git](protected-independent-git.md)
 for configuration, filesystem limits, exact stage inputs and provenance.
 
-Protected folder ingestion requires the v5 prompt, which points to
-`wiki coordination --source-stage`. A configuration explicitly selecting
+Protected folder ingestion requires the v6 prompt, which points to
+`wiki coordination --source-stage`, or v5, which has the same guidance and calls
+that command by the path that it has in a copy of the kit. A configuration explicitly selecting
 v4 must be updated through its approved policy process before preparing a new
-folder request. When no version is configured, this route defaults to v5.
+folder request, and one selecting v5 before the wiki stops having a copy. When no version is
+configured, this route defaults to v6.
 Version and prompt text participate in the request fingerprint: requests using
-v4 must be prepared and read again, while retained historical artifacts and the
-v4 prompt remain unchanged.
+another version must be prepared and read again, while retained historical artifacts and the
+older prompts remain unchanged.
 
 The legacy `wiki ingest` and `wiki llm-context-pass` approved-v1 flags
 are retired for new operations, including result recording and checks through

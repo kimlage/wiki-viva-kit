@@ -128,6 +128,8 @@ consumer migrations. No capsule or certification ceremony is required.
   `wiki`, which runs them in the version that each wiki names.
 - [apps/wiki-cockpit/](apps/wiki-cockpit/README.md): web cockpit.
 - [apps/wiki-desk/](apps/wiki-desk/README.md): local page for the list of the day.
+- [tools/drop_copy.py](tools/drop_copy.py): takes the copy of the kit
+  [out of a wiki](docs/references/guides/drop-the-copy.md). It runs from a clone of the kit.
 - [packs/](packs/registry.yaml): versioned public synthetic experience packs.
 - [.skills/](.skills/README.md): portable agent skills.
 - [docs/references/templates/wiki/](docs/references/templates/wiki/README.md):

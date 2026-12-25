@@ -114,6 +114,7 @@ end of the answer names the ones that leave something off:
 | `wiki` | `quality` | The counters that `audit.quality_max_*` limits, by page |
 | `wiki` | `mentions` | The name of an entity without a link, in the pages that changed |
 | `wiki` | `storage` | A file that is not text inside a wiki that only keeps text |
+| `wiki` | `kit_copy` | In a wiki that runs the [installed kit](drop-the-copy.md): a file in the path of a file of the kit. A type, a template, `pyproject.toml` or `scripts/README.md` is a problem only when it is the same as the one of the kit. What the program reads only in the wiki is not one: `packs/`, `.skills/` and `LICENSE`. |
 | `wiki` | `log` | A change that the log of the wiki does not tell |
 | `wiki` | `freshness` | More old pages than `audit.freshness_budget` accepts. With `freshness_scope: impact` the age of a page is part of `impact`. |
 | `wiki` | `input_stage`, `operation_page`, `operational_pass`, `source_registry` | A generated page that is not the current one |
@@ -220,7 +221,7 @@ the mistake in a synthetic wiki, and both have to refuse it.
 
 | Older command | Name here |
 | --- | --- |
-| `wiki audit --check` | Every name except `input_stage`, `operational_pass`, `source_registry`, `quality` and `methodology` |
+| `wiki audit --check` | Every name except `input_stage`, `operational_pass`, `source_registry`, `quality`, `methodology` and `kit_copy`, which no older command has |
 | `wiki audit --public-export --check` | The same, with `--public-export` |
 | `wiki action-queue --check` | `actions` |
 | `wiki consolidate --check`, `wiki ingestion-closure-report --check` | `events` |

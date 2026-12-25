@@ -242,11 +242,12 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 def require_approved_prompt_version(version: str, *, folder: bool = False) -> None:
     """Reject legacy or missing prompt guidance before approved source reads."""
     path = PROMPTS_DIR / f"context_deep_read.{version}.md"
-    expected = "v5" if folder else "v4"
-    if version != expected or path.is_symlink() or not path.is_file():
+    # v5 and v6 give the same guidance. v5 calls the commands by their path, and a wiki with a copy of the kit may keep it.
+    accepted = ("v5", "v6") if folder else ("v4",)
+    if version not in accepted or path.is_symlink() or not path.is_file():
         raise ContextRequestBlocked(
             "approved_prompt_migration_required",
-            f"Approved ingestion requires the installed {expected} deep-read prompt; migrate the configured prompt version before preparing this request.",
+            f"Approved ingestion requires the installed {' or '.join(accepted)} deep-read prompt; migrate the configured prompt version before preparing this request.",
         )
 
 
