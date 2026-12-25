@@ -41,6 +41,7 @@ from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
 )
 from wiki_core.llm.context_pass import read_matching_result, is_local_folder_request, result_cache_for_request
+from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.action_adoption import (
     ACTION_ADOPTION_RECEIPT_PATH,
@@ -1785,13 +1786,13 @@ def audit_drive_artifact_links(warnings: list[str], config: WikiConfig) -> None:
         for rel, count in sorted(offenders.items()):
             warnings.append(
                 f"{rel}: {count} local link(s) to unversioned artifact; "
-                "use an authorized stable external link or publish with wiki_drive_publish.py "
+                f"use an authorized stable external link or publish with {runs_here('`wiki drive-publish`')} "
                 "within the authorized file and destination scope"
             )
     else:
         warnings.append(
             f"{total} link(s) to unversioned local artifact in {len(offenders)} page(s); "
-            "use an authorized stable external link or publish with wiki_drive_publish.py "
+            f"use an authorized stable external link or publish with {runs_here('`wiki drive-publish`')} "
             "within the authorized file and destination scope. "
             "Use --list-stale-gaps to list."
         )
@@ -3001,7 +3002,7 @@ def audit_consolidation(errors: list[str], warnings: list[str], config: WikiConf
     if legacy_unconsolidated:
         warnings.append(
             f"{legacy_unconsolidated} legacy event(s) without consolidated_into; "
-            "close them when revisiting those sources (wiki_consolidate.py --check)"
+            f"close them when revisiting those sources ({runs_here('`wiki consolidate --check`')})"
         )
 
 

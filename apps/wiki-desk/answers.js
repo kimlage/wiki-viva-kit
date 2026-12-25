@@ -204,7 +204,7 @@ function withAnswers() {
   };
   function request() {
     const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`);
-    return lines.length ? [t("request", { how: "git fetch && python3 scripts/wiki_today.py --answers --ref origin/main" }), ...lines].join("\n") : "";
+    return lines.length ? [t("request", { how: `git fetch && ${A.status.how_to_read}` }), ...lines].join("\n") : "";
   }
 
   /* Answering and undoing */

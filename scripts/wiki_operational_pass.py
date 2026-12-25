@@ -13,6 +13,7 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.operational_pass import (
     build_operational_pass_page,
@@ -37,11 +38,11 @@ def page_problem(root: Path, config: WikiConfig, *, date: str, contexts: tuple[s
     paths = WikiPaths(root, config)
     target = root / target_path if target_path is not None else paths.operational_pass_page
     if not target.exists():
-        return f"{paths.rel(target)}: missing (run wiki_operational_pass.py --write)"
+        return f"{paths.rel(target)}: missing (run {runs_here('`wiki operational-pass --write`')})"
     expected = build_operational_pass_page(root, config, updated_at=_recorded_date(target, root, date),
                                            contexts=contexts, target_path=target_path)
     if expected != read_page_text(target):
-        return f"{paths.rel(target)}: operational pass out of date; run wiki_operational_pass.py --write"
+        return f"{paths.rel(target)}: operational pass out of date; run {runs_here('`wiki operational-pass --write`')}"
     return None
 
 

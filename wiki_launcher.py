@@ -275,7 +275,7 @@ def main() -> None:
     if chosen is None:
         return
     script, words, name = chosen
-    # From here on it is as `python3 scripts/wiki_<name>.py`, in this same process.
+    # From here on it is as when Python runs the file of the command, in this same process.
     sys.argv = [str(script), *words]
     try:
         runpy.run_path(str(script), run_name="__main__")

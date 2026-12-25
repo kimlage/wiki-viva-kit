@@ -20,6 +20,7 @@ try:  # importing _common bootstraps sys.path so wiki_core resolves
 except ModuleNotFoundError:
     from _common import ROOT  # direct run: scripts/ on sys.path
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.git_env import PartialCloneError, local_git_command, local_git_environment
 from wiki_core.paths import WikiPaths
@@ -446,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print("## Validation checklist")
     print()
-    print("- [ ] `python3 scripts/wiki_check.py`")
+    print(runs_here("- [ ] `wiki check`"))
     print("- [ ] `git diff --check`")
     return 0
 

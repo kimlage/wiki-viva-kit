@@ -1,6 +1,6 @@
 # Wiki desk
 
-The page of [scripts/wiki_desk.py](../../scripts/wiki_desk.py): the list of the
+The page of `wiki desk`: the list of the
 day, one item at a time. How to use it is in the
 [Desk guide](../../docs/references/guides/desk.md).
 
@@ -47,7 +47,7 @@ The kit has an invented day in `example/`, which the sync does not bring to othe
 wikis. Edit a file and reload:
 
 ```bash
-python3 scripts/wiki_desk.py --data apps/wiki-desk/example/today.json
+wiki desk --data apps/wiki-desk/example/today.json
 ```
 
 `tests/test_desk.py` covers the service, the exported file and the texts. The

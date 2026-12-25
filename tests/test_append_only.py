@@ -16,6 +16,7 @@ from tests.test_wiki_check import (  # noqa: F401 - ``clean`` and ``large`` are 
 from wiki_core import append_only, check
 from wiki_core.append_only import APPEND_ONLY_PAGE_TYPES, is_append_only, new_lines
 from wiki_core.check_messages import NOTES, RULES
+from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.freshness_impact import repository_report
 from wiki_core.markdown_link_roles import declare_link_role
@@ -105,7 +106,7 @@ def test_a_file_that_only_old_entries_cite_can_be_deleted(cited, language):
         assert report["old_entries"] == [
             {"path": FROST, "line": _line(cited, FROST, "old_helper"), "field": "", "cites": SCRIPT},
             {"path": LOG, "line": _line(cited, LOG, OLD_LINE), "field": "", "cites": SCRIPT}]
-        assert NOTES[language]["old_entries"].format(count=2) in cited.text.splitlines()
+        assert runs_here(NOTES[language]["old_entries"]).format(count=2) in cited.text.splitlines()
         cited.commit(state)
     assert git(cited.path, "diff", "--name-only", "origin/main") == SCRIPT
 

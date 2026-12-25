@@ -8,11 +8,11 @@ the manual step-by-step run (each module had its own CLI). The LLM pass stays
 delegated to the agent running the repo.
 
 Approved folder-policy preparation (stage JSON is supplied on stdin):
-  python3 scripts/wiki_coordination.py --context-id CONTEXT_FOLDER \\
+  wiki coordination --context-id CONTEXT_FOLDER \\
     --approved-revision APPROVED_SHA --source-stage prepare < STAGE.json
 
 Working-tree compatibility example (does not establish approved policy or source freshness):
-  python3 scripts/wiki_ingest.py --source X.md --context system --dry-run
+  wiki ingest --source X.md --context system --dry-run
 
 This script's former approved-v1 flags are retired and are refused without
 falling back to compatibility. The source-stage command is for a trusted local
@@ -35,13 +35,14 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.ingest import run
 from wiki_core.llm.context_pass import DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_REQUEST_MAX_BYTES
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--source", required=True)
     parser.add_argument("--context", required=True)
@@ -63,7 +64,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.approved_revision is not None or args.policy_context is not None:
-        parser.error('new approved v1 ingestion is retired; use wiki_coordination.py --source-stage with a trusted host binding')
+        parser.error('new approved v1 ingestion is retired; use ' + runs_here('`wiki coordination --source-stage`') + ' with a trusted host binding')
 
     root = args.root.resolve()
     from wiki_core.llm.context_pass import local_entry_selection

@@ -20,7 +20,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-CHECKER = Path(__file__).with_name('wiki_integration_check.py')
+CHECKER = 'scripts/wiki_integration_check.py'
+# How to run the full check: by its name when the installed command started this, and by its file when it did not. The
+# worker is another process, so it receives this from the one that was started.
+FULL_CHECK = '`wiki integration-check`' if getattr(sys.modules.get('scripts._common'), 'COMMAND', None) else f'`python3 {CHECKER}`'
 MAX_INPUT = 1_000_000
 FIELDS = ('proposal', 'head', 'base', 'review', 'gates', 'pending', 'responsible-thread')
 
@@ -59,7 +62,7 @@ def check(root: Path, timeout: float) -> dict:
                   + (' (limit reached)' if len(prs) >= 25 else ''))
     except (OSError, ValueError, subprocess.TimeoutExpired):
         remote = 'PR state unknown'
-    return {'ok': True, 'summary': f'Local tracked changes: {local}; {remote}. Run wiki_integration_check.py for full verification.'}
+    return {'ok': True, 'summary': f'Local tracked changes: {local}; {remote}. Run {FULL_CHECK} for full verification.'}
 
 
 def _repository_root(path: Path) -> Path | None:
@@ -192,7 +195,7 @@ def handle(event: dict, root: Path, mode: str, stop_state: str,
     continued = event.get('stop_hook_active') is not False
     if name == 'SessionStart':
         observation = check(root, timeout)
-        summary = observation.get('summary') or 'Integration observation unavailable; run wiki_integration_check.py when available.'
+        summary = observation.get('summary') or f'Integration observation unavailable; run {FULL_CHECK} when available.'
         return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': summary}}
     if name == 'SubagentStop':
         if event.get('agent_type') not in executor_types:
@@ -210,7 +213,7 @@ def handle(event: dict, root: Path, mode: str, stop_state: str,
             findings.append('uncommitted_changes')
         if without_upstream is True:
             findings.append('local_branch_without_upstream')
-        remote_note = 'PR state unknown offline; see SessionStart or wiki_integration_check.py.'
+        remote_note = f'PR state unknown offline; see SessionStart or {FULL_CHECK}.'
         if not findings:
             if dirty is None or without_upstream is None:
                 return {'systemMessage': 'Local Git observation incomplete. ' + remote_note}
@@ -406,6 +409,7 @@ def _read_input(timeout: float) -> str | None:
 
 
 def main() -> int:
+    global FULL_CHECK
     started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, help='Repository root; defaults to event cwd')
@@ -413,17 +417,18 @@ def main() -> int:
     parser.add_argument('--stop-state-file', type=Path, help='Fresh trusted runtime JSON with matching session_id and state')
     parser.add_argument('--executor-type', action='append', default=[], help='Exact executor agent_type; repeatable')
     parser.add_argument('--timeout', type=float, default=5, help='Total event budget in seconds (default: 5)')
-    parser.add_argument('--_worker', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--_worker', metavar='FULL_CHECK', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not 0 < args.timeout <= 60:
         parser.error('--timeout must be greater than 0 and at most 60 seconds')
     if not args._worker:
         raw = _read_input(args.timeout - (time.monotonic() - started))
         remaining = args.timeout - (time.monotonic() - started)
-        output = (_run_group([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], '--_worker'], raw, remaining)
+        output = (_run_group([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], '--_worker', FULL_CHECK], raw, remaining)
                   if raw is not None and len(raw) <= MAX_INPUT else None)
         print(output.strip() if output else json.dumps({'systemMessage': 'Hook timed out or unavailable; no continuation requested.'}))
         return 0
+    FULL_CHECK = args._worker
     try:
         raw = sys.stdin.buffer.read(MAX_INPUT + 1).decode('utf-8')
         event = json.loads(raw) if len(raw) <= MAX_INPUT else None

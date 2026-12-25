@@ -18,7 +18,7 @@ from pathlib import Path
 
 try:
     from scripts._common import ROOT
-except ModuleNotFoundError:  # `python3 scripts/wiki_today.py`
+except ModuleNotFoundError:  # The file was called by its path.
     from _common import ROOT
 
 from wiki_core.config import load_config  # noqa: E402

@@ -45,6 +45,7 @@ from wiki_core import __version__, check, check_apart
 from wiki_core.action_queue import DERIVED_POINTER
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, RULES, WHAT, explain
 from wiki_core.check_reasons import reason_in
+from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, config_from_mapping
 from wiki_core.today_answers import ANSWER_WORDS, Answered, write_answer
 
@@ -735,7 +736,7 @@ def _without_main_branch(wiki: Wiki) -> None:
 
 def test_the_end_says_what_was_not_checked(wiki):
     off = NOTES["en"]["off"].format(keys="`audit.wiki_text_storage` (storage)")
-    assert wiki.check()["not_checked"] == [*(NOTES["en"][name] for name in ("truth", "age", "use")), off]
+    assert wiki.check()["not_checked"] == [*(runs_here(NOTES["en"][name]) for name in ("truth", "age", "use")), off]
     assert "Not checked:\n- " in wiki.text
 
 
@@ -1038,7 +1039,7 @@ def test_the_uses_of_what_changed_can_be_asked_for(wiki):
     wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [impact]")
     report = wiki.check()
     assert "impact" in [row["name"] for row in report["checks"]]
-    assert NOTES["en"]["use"] not in report["not_checked"]
+    assert runs_here(NOTES["en"]["use"]) not in report["not_checked"]
 
 
 @pytest.mark.parametrize("section", [["wiki"], {}, {"run": "wiki"}, {"run": [""]}, {"run": [1]},

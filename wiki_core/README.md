@@ -7,7 +7,7 @@ indexes, gates, graph checks, page types, score events, quality telemetry,
 Wilber/AQAL quadrant contracts, the local web cockpit read/action model and
 portable export/import helpers. The retired release-certification and drift
 machinery is removed; downstream adoption uses
-[wiki_sync_from_kit.py](../scripts/wiki_sync_from_kit.py). The web package also owns safe source triage,
+`wiki sync-from-kit`. The web package also owns safe source triage,
 ingestion wizard planning and proposal-branch Git workflow contracts for the
 localhost operator API. It intentionally does not embed an LLM client.
 
@@ -39,7 +39,8 @@ atomic replacement and POSIX also fsyncs the parent directory.
 [check.py](check.py) runs the existing checks over the same material, each page
 opened once, and [check_messages.py](check_messages.py) turns their messages into the
 page, the line, what is wrong and how to fix it, in each language, with the reasons of
-[check_reasons.py](check_reasons.py). In a large wiki, [check_apart.py](check_apart.py)
+[check_reasons.py](check_reasons.py). [command_names.py](command_names.py) writes each
+command there in the form that runs where the message is read. In a large wiki, [check_apart.py](check_apart.py)
 runs some of them at the same time. A rule stays in the module that already had it. See
 the [guide](../docs/references/guides/wiki-check.md).
 

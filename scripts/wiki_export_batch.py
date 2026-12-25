@@ -13,9 +13,9 @@ The intelligence stays outside Python: here there is only JSON reading + assembl
 the batch envelope. No network, no LLM client, no secret.
 
 Examples:
-  python3 scripts/wiki_export_batch.py > batch.jsonl
-  python3 scripts/wiki_export_batch.py --model claude-haiku-4-5 --max-tokens 1500
-  python3 scripts/wiki_export_batch.py --include-cached   # reprocess everything
+  wiki export-batch > batch.jsonl
+  wiki export-batch --model claude-haiku-4-5 --max-tokens 1500
+  wiki export-batch --include-cached   # reprocess everything
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ try:  # importing _common bootstraps sys.path so wiki_core resolves
 except ModuleNotFoundError:
     from _common import ROOT  # direct run: scripts/ on sys.path
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.paths import WikiPaths
 
@@ -85,7 +86,7 @@ def build_batch_requests(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--model", default=_DEFAULT_MODEL, help=f"model (default {_DEFAULT_MODEL})")
     parser.add_argument("--max-tokens", type=int, default=2000, help="max_tokens per request (default 2000)")

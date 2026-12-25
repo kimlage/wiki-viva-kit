@@ -10,8 +10,8 @@ The artifacts (packet + proposal) go to data/derived/wiki/insight-jobs/
 (gitignored). The agent reads the packet, synthesizes and opens the insight page via PR.
 
 Examples:
-  python3 scripts/wiki_insight_job.py --theme "honesty gate" --context system
-  python3 scripts/wiki_insight_job.py --theme "reconciliation" --context finance --dry-run
+  wiki insight-job --theme "honesty gate" --context system
+  wiki insight-job --theme "reconciliation" --context finance --dry-run
 """
 
 from __future__ import annotations
@@ -24,13 +24,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.insight import run
 
 
 def main() -> int:
     config = load_config(ROOT)
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--theme", required=True, help="theme/subject of the insight")
     parser.add_argument("--context", default=config.default_context)
     parser.add_argument("--limit", type=int, default=10, help="maximum chunks gathered")

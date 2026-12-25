@@ -254,7 +254,7 @@ CONSOLIDATE_STRINGS: dict[str, dict[str, str]] = {
         "h_source": "## Fuente",
         "row_source_page": "- Fuente canónica: [{label}]({href}).",
         "row_source_id": "- source_id: `{source_id}`.",
-        "row_generated": "- Evento generado a partir de la lectura profunda registrada (llm-cache) por [scripts/wiki_consolidate.py]({script}); revisar e INTEGRAR antes de consolidar.",
+        "row_generated": "- Evento generado a partir de la lectura profunda registrada (llm-cache) por `wiki consolidate`; revisar e INTEGRAR antes de consolidar.",
         "h_quadrants": "## Cuadrantes",
         "th_quadrants": "| Cuadrante | Contenido extraído | Ausencia/límite |",
         "q_ii": "Interior individual",
@@ -278,7 +278,7 @@ CONSOLIDATE_STRINGS: dict[str, dict[str, str]] = {
         "h_source": "## Fonte",
         "row_source_page": "- Fonte canonica: [{label}]({href}).",
         "row_source_id": "- source_id: `{source_id}`.",
-        "row_generated": "- Evento gerado da leitura profunda gravada (llm-cache) por [scripts/wiki_consolidate.py]({script}); revisar e INTEGRAR antes de consolidar.",
+        "row_generated": "- Evento gerado da leitura profunda gravada (llm-cache) por `wiki consolidate`; revisar e INTEGRAR antes de consolidar.",
         "h_quadrants": "## Quadrantes",
         "th_quadrants": "| Quadrante | Conteudo extraido | Ausencia/limite |",
         "q_ii": "Interior individual",
@@ -302,7 +302,7 @@ CONSOLIDATE_STRINGS: dict[str, dict[str, str]] = {
         "h_source": "## Source",
         "row_source_page": "- Canonical source: [{label}]({href}).",
         "row_source_id": "- source_id: `{source_id}`.",
-        "row_generated": "- Event generated from the recorded deep read (llm-cache) by [scripts/wiki_consolidate.py]({script}); review and INTEGRATE before consolidating.",
+        "row_generated": "- Event generated from the recorded deep read (llm-cache) by `wiki consolidate`; review and INTEGRATE before consolidating.",
         "h_quadrants": "## Quadrants",
         "th_quadrants": "| Quadrant | Extracted content | Absence/limit |",
         "q_ii": "Interior individual",
@@ -592,7 +592,6 @@ def build_event_markdown(
             if frm or to:
                 rel_rows.append(f"| {frm} | {to} | {kind} |")
 
-    script_href = "../../../../scripts/wiki_consolidate.py"
     source_rows: list[str] = []
     if source_page and root is not None and event_dir is not None:
         import os
@@ -605,7 +604,7 @@ def build_event_markdown(
             label = label.replace('\\', '\\\\').replace('[', '\\[').replace(']', '\\]')
         source_rows.append(s["row_source_page"].format(label=label, href=href))
     source_rows.append(s["row_source_id"].format(source_id=source_id))
-    source_rows.append(s["row_generated"].format(script=script_href))
+    source_rows.append(s["row_generated"])
     manifest_ref = None
     if request_id and root is not None and event_dir is not None:
         import os
