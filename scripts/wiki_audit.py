@@ -1723,7 +1723,7 @@ def _copied_from_the_kit() -> set[str]:
         return set()
     try:
         lock = yaml.load(_audit_read_text(path), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
-    except (yaml.YAMLError, NotUtf8Error):
+    except (yaml.YAMLError, ValueError):  # A date that does not exist is a ValueError, and so is NotUtf8Error.
         return set()
     files = lock.get("managed_files") if isinstance(lock, dict) else None
     return set(files) if isinstance(files, dict) else set()

@@ -297,7 +297,7 @@ def test_the_page_of_commands_has_to_list_only_the_ones_of_the_wiki(wiki, monkey
         "documented but nonexistent CLI: wiki_no_such.py"]
 
 
-@pytest.mark.parametrize("lock", ["managed_files: [", "managed_files: 3\n", "[]\n", ""])
+@pytest.mark.parametrize("lock", ["managed_files: [", "managed_files: 3\n", "[]\n", "", "synced_at: 2026-02-30\nmanaged_files: {}\n"])
 def test_a_list_of_the_copy_that_cannot_be_read_leaves_the_commands_to_the_wiki(wiki, monkeypatch, lock):
     wiki.write("scripts/wiki_retired.py", '"""Synthetic."""\n')
     wiki.write("kit.lock", lock)
