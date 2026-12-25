@@ -91,8 +91,10 @@ The title of a section may have a call or a link. When it changes, the address o
 changes with it, and `wiki check` does not look at this part of a link: search the pages for
 the old one.
 
-At the end, generate again the pages that the kit writes, in this order, and check. The copy
-is still there and would run, so `WIKI_KIT` names the clone, on the version of `wiki.lock`:
+At the end, generate again the pages that the kit writes, in this order, and check. Leave out
+the command of a page with a [short text](generated-pages.md), which stops with an error. The
+copy is still there and would run, so `WIKI_KIT` names the clone, on the version of
+`wiki.lock`:
 
 ```sh
 git -C ~/wiki-viva-kit switch --detach v9.3.0
