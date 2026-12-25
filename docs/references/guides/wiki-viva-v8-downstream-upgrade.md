@@ -138,10 +138,10 @@ as explicit C3 commands:
 python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
   --kit /path/to/wiki-viva-kit \
   --consumer /path/to/consumer \
-  --c3-command "wiki migrate-templates --apply --operational-recipes" \
-  --c3-command "wiki source-registry --write" \
-  --c3-command "wiki input-stage --write" \
-  --c3-command "wiki operation-compile --write"
+  --c3-command "python3 scripts/wiki_migrate_templates.py --apply --operational-recipes" \
+  --c3-command "python3 scripts/wiki_source_registry.py --write" \
+  --c3-command "python3 scripts/wiki_input_stage.py --write" \
+  --c3-command "python3 scripts/wiki_operation_compile.py --write"
 ```
 
 Review every inferred `source_kind`, lifecycle schedule, stream, locator and
@@ -174,7 +174,7 @@ Run B0 again. C1 should report only unchanged files. Then run the consumer's
 own gates, at minimum:
 
 ```sh
-wiki check
+python3 scripts/wiki_check.py
 python3 -m pytest tests/        # the consumer's own suite, not the kit's
 npm --prefix apps/wiki-cockpit run check:architecture
 npm --prefix apps/wiki-cockpit run check:assets

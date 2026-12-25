@@ -5,6 +5,9 @@ description: Route reading, editing and delegation in Markdown/Git living-wiki r
 
 # Wiki Memory Router
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Choose the task first
 
 Identify your role and authorized read scope before opening repository content.

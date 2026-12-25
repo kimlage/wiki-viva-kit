@@ -5,6 +5,9 @@ description: Convert a new source into deterministic manifest, extracted text/ch
 
 # Wiki Ingestion Agent
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Workflow
 
 1. Follow the [memory router](../wiki-memory-router/SKILL.md) for your role.

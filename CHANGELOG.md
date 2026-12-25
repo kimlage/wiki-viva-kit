@@ -111,8 +111,9 @@
 - Write the commands by their name in the generated pages, the skills and the guides:
   `wiki check`, and not `python3 scripts/wiki_check.py`. A message on the screen, or an
   example in `--help`, has the name when the installed command started what wrote it, and
-  the path when it did not. A guide or a skill that cites a file that only the kit has now
-  has the address of this file on GitHub.
+  the path when it did not. What a program runs, such as a hook or the sync of a copy, still
+  has the path. A guide or a skill that cites a file that only the kit has now has the
+  address of this file on GitHub.
 - Ask, in the check `commands`, only for the commands of the wiki itself in its page of
   commands. They are the ones that are not in `kit.lock`, nor in the kit that runs when it
   is in another folder, compared by path. A command of the kit may still be listed there.
@@ -175,12 +176,14 @@ answer; `--json` is the form for a tool. A test or a tool of yours that copies o
 to a folder has to copy `scripts/_common.py` with it, and give the folder a
 `wiki.config.yaml`.
 
-Nothing changes in a wiki with a copy of the kit until somebody installs the command
-`wiki`. `python3 scripts/wiki_check.py` and the others work as before.
+A wiki with a copy of the kit does not need the command `wiki`: `python3 scripts/wiki_check.py`
+and the others work as before. The skills, the guides and the generated pages now call them
+by their names, so add to the `AGENTS.md` of this wiki a line such as: "Where `wiki` is not
+installed, `wiki check` is `python3 scripts/wiki_check.py`, and so are the other commands."
 
-The generated pages of a wiki with a copy have the commands by their name after the sync,
-so `input_stage`, `source_registry`, `operation_page` and `operational_pass` fail until
-somebody writes these pages again, in this order: `wiki_input_stage.py`,
+After the sync the generated pages of this wiki still have the paths, so `input_stage`,
+`source_registry`, `operation_page` and `operational_pass` fail until somebody writes
+these pages again, in this order: `wiki_input_stage.py`,
 `wiki_source_registry.py`, `wiki_operation_compile.py` and `wiki_operational_pass.py`, each
 with `--write`. A page that points to the action queue with the command by its path is still
 accepted.

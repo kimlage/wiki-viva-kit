@@ -7,7 +7,7 @@ indexes, gates, graph checks, page types, score events, quality telemetry,
 Wilber/AQAL quadrant contracts, the local web cockpit read/action model and
 portable export/import helpers. The retired release-certification and drift
 machinery is removed; downstream adoption uses
-`wiki sync-from-kit`. The web package also owns safe source triage,
+`wiki_sync_from_kit.py`. The web package also owns safe source triage,
 ingestion wizard planning and proposal-branch Git workflow contracts for the
 localhost operator API. It intentionally does not embed an LLM client.
 

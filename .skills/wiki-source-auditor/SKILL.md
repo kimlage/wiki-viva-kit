@@ -5,6 +5,9 @@ description: Audit source traceability, manifests, extracted text, chunks, index
 
 # Wiki Source Auditor
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Checks
 
 - Original source exists or has a live-source policy.

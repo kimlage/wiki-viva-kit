@@ -205,7 +205,7 @@ way; without any main branch it takes every entry for a new one and says so.
   is gone. `wiki today --check` says it, and which line is wrong.
   The [Today guide](today.md) has the format.
 - What works on one item at a time or on the kit itself: `wiki pack validate`,
-  `wiki okf-check`, `wiki build-demo --check`, `wiki integral-map --check`,
+  `wiki okf-check`, `wiki_build_demo.py --check`, `wiki integral-map --check`,
   `wiki web-snapshot --check-contract` and the results of a deep read that are
   kept in a protected cache.
 

@@ -5,6 +5,9 @@ description: Compile or review the living-wiki operation cockpit with current Gi
 
 # Wiki Operation Compiler
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Workflow
 
 1. Run `wiki operation-compile` to review the daily cockpit.

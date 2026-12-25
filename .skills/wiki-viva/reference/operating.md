@@ -166,5 +166,5 @@ Gate semantics and privacy: [gates-and-privacy.md](gates-and-privacy.md).
   see the [publisher's concurrency and recovery limits](../../../scripts/README.md#task-entry-points).
   Existing links remain available subject to their own access and retention.
 - **Atualização do kit**: revise primeiro o B0 e então sincronize C1/C2/C3 com
-  `wiki sync-from-kit`; a PR do
+  `wiki_sync_from_kit.py`; a PR do
   consumidor é a fronteira reversível de revisão e promoção.

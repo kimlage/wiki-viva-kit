@@ -158,7 +158,7 @@ wiki its own `repo_id`: without one, a wiki is only the same as itself.
 
 The commands that take a repository in the call or from the current folder, such as
 `wiki context`, `wiki repo-read` and
-`wiki sync-from-kit`, say so in `--help` and do not follow this
+`wiki_sync_from_kit.py`, say so in `--help` and do not follow this
 list. The one that builds the demo of the kit always works on the kit.
 
 ## Exit codes
@@ -295,12 +295,13 @@ removals leaves its state unconfirmed. Inspect files and index before retrying.
 
 ## Downstream kit sync
 
-`wiki sync-from-kit` is the supported orchestrator:
+`wiki_sync_from_kit.py` is the supported orchestrator. It runs by its path, from a clone of
+the kit: a version that `wiki` installs does not have it.
 
 ```sh
-wiki sync-from-kit \
+python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
   --kit /path/to/wiki-viva-kit --consumer /path/to/consumer --dry-run
-wiki sync-from-kit \
+python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
   --kit /path/to/wiki-viva-kit --consumer /path/to/consumer \
   --c3-command "python3 scripts/consumer_migration.py"
 ```

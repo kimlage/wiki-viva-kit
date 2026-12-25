@@ -5,6 +5,9 @@ description: Run the deep contextual reading (LLM pass) over the chunks selected
 
 # Wiki LLM Context Agent
 
+Where the command `wiki` is not installed, see
+[Start every session](../wiki-viva/SKILL.md#start-every-session).
+
 ## Architecture model
 
 `wiki_core` does the deterministic work (root/input-stage compilation,

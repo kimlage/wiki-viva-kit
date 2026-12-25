@@ -519,7 +519,7 @@ silently excluded.
 
 ## Plan-bound C1 sync
 
-`wiki sync-guarded` is a separate, conservative route for an
+`scripts/wiki_sync_guarded.py` is a separate, conservative route for an
 externally admitted C1 selection. It does not change the legacy sync or make
 that command protected. The host must independently qualify the code, both
 repository identities and roots, execution, Git executable and configuration,
@@ -559,7 +559,7 @@ regular, non-hardlinked files outside both repositories and remain private where
 For assisted discovery, first run:
 
 ```sh
-wiki sync-guarded --kit KIT --consumer CONSUMER \
+python3 scripts/wiki_sync_guarded.py --kit KIT --consumer CONSUMER \
   --context CONTEXT --approved-revision POLICY_SHA --source-sha KIT_SHA \
   --bootstrap-selection
 ```
@@ -571,7 +571,7 @@ to receive every name in the lock and manifest. Pass the admitted selection
 file and digest using this separate command:
 
 ```sh
-wiki sync-guarded --kit KIT --consumer CONSUMER \
+python3 scripts/wiki_sync_guarded.py --kit KIT --consumer CONSUMER \
   --context CONTEXT --approved-revision POLICY_SHA --source-sha KIT_SHA \
   --selection-file BOOTSTRAP_SELECTION --selection-sha256 BOOTSTRAP_SHA256 \
   --propose-selection
@@ -603,7 +603,7 @@ digest by default. Add `--full-plan` to emit the complete plan as JSON to
 stdout for independent review on an admitted channel:
 
 ```sh
-wiki sync-guarded --kit KIT --consumer CONSUMER \
+python3 scripts/wiki_sync_guarded.py --kit KIT --consumer CONSUMER \
   --context CONTEXT --approved-revision POLICY_SHA --source-sha KIT_SHA \
   --selection-file PRIVATE_SELECTION --selection-sha256 SELECTION_SHA256 --dry-run --full-plan
 ```

@@ -36,7 +36,7 @@ A downstream root's own type declarations do not redefine the synthetic demo.
 ## Upgrading
 
 Adopt the approved pin by B0/C1/C2/C3 and regenerate the source registry using
-`wiki source-registry`. Existing
+`python3 scripts/wiki_source_registry.py --write`. Existing
 consumer configuration is authoritative; no source-page metadata or custom
 page types need to be rewritten. If a declared `nested_sources` selection should
 include local sources, add their exact repository-relative paths to that same

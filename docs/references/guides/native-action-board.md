@@ -151,7 +151,7 @@ the browser handshake detects an old running process before a mutation.
 
 Use the existing kit sync; do not copy private pages into the public kit or
 introduce another task store. From a clean consumer proposal branch, first run
-B0 (`wiki sync-from-kit --dry-run`) against the approved kit commit. Review
+B0 (`wiki_sync_from_kit.py --dry-run`) against the approved kit commit. Review
 C1 managed code changes and C2 generated artifacts; run the consumer's explicit
 C3 migration only if its own policy requires one. This increment needs no
 rewriting of existing task pages and no automatic model or bot activation.

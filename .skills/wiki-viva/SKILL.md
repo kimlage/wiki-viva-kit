@@ -18,7 +18,7 @@ LLM client is required.
 4. Preserve user changes and avoid competing with an active worktree.
 5. Keep public-kit fixtures synthetic and private consumer data private.
 
-The skills, the guides and the pages write every command by its name. Where
+The skills, the guides and the pages write the commands by their names. Where
 [`wiki`](../../scripts/README.md#the-installed-command) is not installed, the file of the
 command does the same, from the root of a wiki that has a copy of the kit:
 
@@ -88,7 +88,7 @@ lanes, capsules, attestations, receipts or exact matrices. Do not edit frozen
 Run B0 from the kit checkout:
 
 ```sh
-wiki sync-from-kit \
+python3 scripts/wiki_sync_from_kit.py \
   --kit . --consumer /path/to/consumer --dry-run
 ```
 
@@ -96,7 +96,7 @@ Review the add/change/remove list and the C2/C3 commands. Then create a focused
 consumer branch and apply:
 
 ```sh
-wiki sync-from-kit \
+python3 scripts/wiki_sync_from_kit.py \
   --kit . --consumer /path/to/consumer \
   --c3-command "python3 scripts/consumer_migration.py"
 ```

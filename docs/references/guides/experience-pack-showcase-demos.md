@@ -25,20 +25,20 @@ Generate only one showcase without rebuilding the default, dense or Genesis
 artifacts:
 
 ```sh
-wiki build-demo --pack-showcase study_research_showcase
-wiki build-demo --pack-showcase personal_finance_showcase
+python3 scripts/wiki_build_demo.py --pack-showcase study_research_showcase
+python3 scripts/wiki_build_demo.py --pack-showcase personal_finance_showcase
 ```
 
 Generate the complete committed demo tree, including both showcases:
 
 ```sh
-wiki build-demo
+python3 scripts/wiki_build_demo.py
 ```
 
 Verify every committed fixture and snapshot by isolated regeneration:
 
 ```sh
-wiki build-demo --check
+python3 scripts/wiki_build_demo.py --check
 ```
 
 Every showcase must prove all of these conditions:

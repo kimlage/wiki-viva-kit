@@ -36,14 +36,24 @@ from wiki_core.consolidate import build_event_markdown
 from wiki_core.paths import WikiPaths
 
 ROOT = Path(__file__).resolve().parents[1]
-BY_PATH = re.compile(r"python3 (?:-m )?scripts[./]wiki_")
+# Python and the file, wherever it is, or the file and an option. A list of words for a program has commas between them.
+BY_PATH = re.compile(r"""python[\d.]*(?:\\?\s)+[^\n`,]*?scripts[./]wiki_(\w+) | \bwiki_(\w+)\.py["']?(?:\ +[a-z][\w-]*){0,2}\ +-
+                     | (?<![\w./])\./scripts/wiki_(\w+)""", re.VERBOSE)
 BY_NAME = re.compile(r"`wiki ([a-z]+(?:-[a-z]+)*)")
+START = "../wiki-viva/SKILL.md#start-every-session"
+GUIDE = "docs/references/guides/{}.md"
 PROMPT = "wiki_core/llm/prompts/context_deep_read.{}.md"
 # Where a version still calls a command by its path, and how many times.
 LEFT = {
     ".skills/wiki-viva/SKILL.md": 2,  # The only place that says what to do where the command is not installed.
-    "wiki_core/command_names.py": 1,  # What writes the path in a message.
     "wiki_core/action_queue.py": 1,  # The text that a page of a wiki may still have.
+    # For a wiki with a copy of the kit, whose sync or whose own program runs the command, installed or not.
+    GUIDE.format("wiki-viva-v8-downstream-upgrade"): 5, GUIDE.format("personal-finance-locale-upgrade"): 2,
+    GUIDE.format("source-registry-consumer-policy"): 1, GUIDE.format("derived-action-queue"): 3,
+    # What starts by itself: a hook, a service, an icon and a container. The page of the desk may have an old service.
+    GUIDE.format("context-coordinators"): 6, GUIDE.format("local-operator"): 1, GUIDE.format("desk"): 1,
+    "docs/references/templates/deploy/web-cockpit/cloud-run.operator.Dockerfile": 1, "scripts/wiki_pre_push.py": 1,
+    "apps/wiki-desk/answers.js": 1,
     # What a model was asked is part of the record of its answer, so these texts do not change.
     PROMPT.format("v1"): 1, PROMPT.format("v2"): 1, PROMPT.format("v3"): 1, PROMPT.format("v4"): 2, PROMPT.format("v5"): 2,
 }
@@ -81,9 +91,37 @@ def wiki(tmp_path) -> Wiki:
 # --- What a version of the kit says ---------------------------------------------------------------------------------
 
 
+def _by_path(text: str) -> list[str]:
+    """The commands that a text calls by the path of their file."""
+    return [next(filter(None, found)).replace("_", "-") for found in BY_PATH.findall(text)]
+
+
 def test_only_these_files_call_a_command_by_its_path(version):
-    found = {name: len(BY_PATH.findall(text)) for name, text in version.items()}
+    # A version does not have the commands of the sync and of the demo. They run in a clone of the kit, always by their path.
+    only_there = set(wiki_launcher.commands(ROOT)) - _commands_of(version)
+    assert only_there == {"build-demo", "sync-from-kit", "sync-guarded"}
+    found = {name: sum(command not in only_there for command in _by_path(text)) for name, text in version.items()}
     assert {name: count for name, count in found.items() if count} == LEFT
+
+
+def _commands_of(version: dict[str, str]) -> set[str]:
+    return {name.removeprefix("scripts/wiki_").removesuffix(".py").replace("_", "-") for name in version
+            if re.fullmatch(r"scripts/wiki_\w+\.py", name)}
+
+
+@pytest.mark.parametrize("text", [
+    "python3 scripts/wiki_check.py", "python scripts/wiki_check.py", "python3.12 ./scripts/wiki_check.py", "./scripts/wiki_check.py",
+    "python3 -m scripts.wiki_check", 'python3 "$(git rev-parse --show-toplevel)/scripts/wiki_check.py"', "python3 \\\n  scripts/wiki_check.py",
+    "`wiki_check.py --json`", "`scripts/wiki_check.py --json`", '"$py" "$root/scripts/wiki_check.py" --json', "wiki_check.py all --json"])
+def test_each_way_to_call_a_command_by_its_path_is_found(text):
+    assert _by_path(text) == ["check"]
+
+
+@pytest.mark.parametrize("text", [
+    "`wiki check --json`", "`wiki_check.py` and `--json`", "The files are `scripts/wiki_*.py`.", "`scripts/wiki_check.py` has them.",
+    'argv: ["python3", "scripts/wiki_check.py", "--json"]', "argv: [python3, scripts/wiki_check.py, --json]"])
+def test_what_only_names_a_file_or_is_a_list_for_a_program_is_not(text):
+    assert _by_path(text) == []
 
 
 def _without_blocks(text: str) -> tuple[str, str]:
@@ -99,13 +137,23 @@ def _without_blocks(text: str) -> tuple[str, str]:
 
 
 def test_every_command_that_is_named_exists(version):
-    known = {*wiki_launcher.commands(ROOT), "use", "path", "version", "help"}
+    known = {*_commands_of(version), "use", "path", "version", "help"}
     named = {}
     for name, text in version.items():
         blocks = _without_blocks(text)[1] if name.endswith(".md") else ""
         named[name] = {*BY_NAME.findall(text), *re.findall(r"^\s*wiki ([a-z]+(?:-[a-z]+)*)", blocks, re.MULTILINE)}
     assert {name: words - known for name, words in named.items() if words - known} == {}
     assert len(set().union(*named.values())) > 40
+
+
+def test_what_the_sync_runs_in_a_copy_does_not_need_the_installed_command(version):
+    assert [name for name, text in version.items() if re.search(r"--c3-command[ =]+[\"']?wiki ", text)] == []
+
+
+def test_a_skill_that_names_a_command_leads_to_what_to_do_without_it(version):
+    skills = {name: text for name, text in version.items() if name.endswith("/SKILL.md") and BY_NAME.search(text)}
+    assert [name for name, text in skills.items() if f"]({START})" not in text] == [".skills/wiki-viva/SKILL.md"]
+    assert "\n## Start every session\n" in skills[".skills/wiki-viva/SKILL.md"] and len(skills) == 6
 
 
 def test_a_skill_or_a_guide_links_only_to_what_the_version_has(version):
