@@ -200,6 +200,15 @@ def test_a_wrong_declaration_is_told_and_the_others_are_read(begun: Begun, field
     assert (museum["reason_code"], museum["reason"]) == ("declaration", told)
 
 
+@pytest.mark.parametrize("field", ["refresh_by", "refresh_with", "config_ref", "refresh_trigger"])
+def test_an_access_secret_in_the_page_of_a_source_stays_in_it(place: Place, clock: SimpleNamespace, field: str) -> None:
+    by = "" if field == "refresh_by" else "refresh_policy: event_driven\n" if field == "refresh_trigger" else "refresh_by: agent\n"
+    place.push(source("museum", "Museum", f"{by}{field}: {SECRET}\n"))
+    git(place.root, "pull", "--quiet")
+    told = json.dumps([Status(place.root).read(), Round(place.root).start()])
+    assert "source-museum" in told and SECRET not in told
+
+
 def test_the_page_type_takes_the_two_fields_and_does_not_ask_for_them() -> None:
     shape = load_page_type_registry(ROOT).page_types["source"]
     assert not {"refresh_by", "refresh_with"} & set(shape["required_frontmatter"])
@@ -436,6 +445,16 @@ def codes(place: Place) -> dict[str, list[str]] | None:
     git(place.root, "fetch", "--quiet")
     found = shown(place)["proposal"]
     return found and {name: [row["code"] for row in found[name]] for name in ("new", "changed", "closed")}
+
+
+def test_who_stays_in_the_branch_of_the_proposal_still_sees_it(proposed: SimpleNamespace) -> None:
+    place = proposed.place
+    assert git(place.root, "branch", "--show-current").strip() == "wiki/round"
+    waits = Status(place.root).read()["proposal"]
+    assert {name: [row["code"] for row in waits[name]] for name in ("new", "changed", "closed")} == {"new": ["boiler"], "changed": ["old-lamp"], "closed": []}
+    integrate(place, squash=True)
+    git(place.root, "fetch", "--quiet")
+    assert Status(place.root).read()["proposal"] is None
 
 
 def test_a_squash_is_also_the_same_version(proposed: SimpleNamespace) -> None:

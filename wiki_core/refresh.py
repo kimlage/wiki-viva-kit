@@ -76,14 +76,14 @@ def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
         by, together = (str(header.get(name) or "").strip() for name in ("refresh_by", "refresh_with"))
         sync = header.get("sync") if isinstance(header.get("sync"), dict) else {}
         partial = "partial" in (sync.get("last_status"), header.get("ingestion_state"))
-        rows[row["page_id"]] = {
+        rows[row["page_id"]] = without_secrets({
             "id": row["page_id"], "title": row["title"], "url": row["url"], "path": header["path"],
             "rules": str(header.get("config_ref") or "") or header["path"], "last_read": row["last_read"],
             "page_state": "partial" if partial and row["state"] in ("read", "due") else row["state"], "needs": row["needs"],
             "priority": str(header.get("refresh_priority") or "").lower(), "by": by, "together": together,
             "policy": str(header.get("refresh_policy") or ""),
-            "trigger": without_secrets(plain_text(str(header.get("refresh_trigger") or "")), config.language),
-        }
+            "trigger": plain_text(str(header.get("refresh_trigger") or "")),
+        }, config.language)
     lines = {name: {**row, "with": []} for name, row in rows.items() if row["by"] in ("agent", "login") and not row["together"]}
     outside = []
     for name, row in rows.items():
@@ -220,6 +220,19 @@ def _list_at(folder: RevisionFolder, commit: str, facts: RepositoryFacts) -> dic
     return build_today(folder.refresh(), repository=facts, now=_now(), with_sources=False)
 
 
+@contextlib.contextmanager
+def _approved(root: Path) -> Iterator[RevisionFolder | None]:
+    """The approved branch as this computer has it, or nothing where there is none."""
+    try:
+        revision = RevisionFolder(root, f"refs/remotes/origin/{remote_of(root)[1]}")
+        revision.refresh()
+    except (GitProblem, RevisionError):
+        yield None
+        return
+    with revision:
+        yield revision
+
+
 # --- the status ---------------------------------------------------------------
 
 
@@ -235,7 +248,7 @@ class Status:
 
     def read(self, revision: RevisionFolder | None = None, *, facts: RepositoryFacts | None = None,
              now: dt.datetime | None = None, links: str = "web") -> dict[str, Any]:
-        """From the pages of a revision, or from the files of the folder, which are read every time."""
+        """From the pages of the approved revision, or from the files of the folder, which are read every time."""
         folder = revision.refresh() if revision else self.root
         config = load_config(folder)
         zone = owner_zone(config.today["timezone"])
@@ -253,16 +266,18 @@ class Status:
             found = facts or (repository_facts(revision.root, revision.commit) if revision else repository_facts(folder))
             return read_pages(folder, found, now=now, links=links)
 
-        def approved() -> dict[str, Any]:
-            return build_today(folder, repository=pages.facts, now=now, links=links, with_sources=False)
-
         pages: Pages = once("pages", pages_now)
         state = Store(config.repo_id).read()
         proposal = state["proposal"]
-        if proposal and revision and once(proposal["commit"], lambda: revision.comes_after(proposal["commit"])):
-            proposal = None
         if proposal:
-            proposal = {**proposal, **still_out(proposal, once("list", approved))}
+            # The agent works in the branch of its proposal, so the files of the folder may already have everything of it.
+            with contextlib.nullcontext(revision) if revision else _approved(self.root) as main:
+                if main and once(proposal["commit"], lambda: main.comes_after(proposal["commit"])):
+                    proposal = None
+                else:
+                    there = main.path if main else folder
+                    approved = once("list", lambda: build_today(there, repository=RepositoryFacts(), now=now, with_sources=False))
+                    proposal = {**proposal, **still_out(proposal, approved)}
         has_copy = once("copy", lambda: revision.has(_CORE) if revision else (folder / _CORE).is_file())
         return build_status(pages, {**state, "proposal": proposal}, now, zone, has_copy=has_copy)
 
