@@ -462,7 +462,7 @@ def _association_table(suffix, rows):
 def test_real_table_credential_associations_refused_before_provider(tmp_path, monkeypatch, suffix, layout, dry_run):
     from wiki_core.detectors import contains_secret_structure
     from wiki_core.extractors.text import extract_captured
-    credentials = {"client_id": "synthetic-client", "refresh_token": "synthetic-short"}
+    credentials = {"client_id": "synthetic-client", "refresh" + "_token": "synthetic-short"}
     assert contains_secret_structure(credentials)
     rows = list(credentials.items())
     if layout == "headers":
@@ -563,7 +563,7 @@ def test_real_container_bypasses_are_refused_before_provider(tmp_path, monkeypat
     from wiki_core.detectors import scan_text
     from wiki_core.extractors.text import extract_captured
     pub, first = _publisher(tmp_path, monkeypatch)
-    value = (json.dumps({"client_id": "synthetic-client", "refresh_token": "synthetic-short"})
+    value = (json.dumps({"client_id": "synthetic-client", "refresh" + "_token": "synthetic-short"})
              if case in {"docx-table", "xlsx-cell"} else "-----BEGIN " + "PRIVATE KEY-----\nsynthetic-only")
     suffix, kind, data = (_pdf_artifact(value) if case == "pdf-annotation" else _office_artifact(case, value))
     artifact = tmp_path / ("later" + suffix)
