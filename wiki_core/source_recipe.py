@@ -1,6 +1,7 @@
 """Source recipe — the executable ingestion manual, as data (not code).
 
-A `source_config` page carries a fenced ```yaml``` block under a `recipe:` key
+The page with the rules of a source (its own page, or a `source_config` one)
+carries a fenced ```yaml``` block under a `recipe:` key
 (schema `wiki_source_recipe.v1`): the platform + locator, the typed pipelines
 with their cadence, and the CHANNELS/streams as first-class rows (id, selected,
 filters, privacy, target pages). This is what an agent reads to ingest on
@@ -151,7 +152,7 @@ class SourceRecipe:
 
 
 def extract_recipe_mapping(text: str) -> dict[str, Any] | None:
-    """Pull the `recipe:` mapping out of a source_config page. Accepts either a
+    """Pull the `recipe:` mapping out of the page that holds it. Accepts either a
     top-level `recipe:` key inside the first fenced YAML block, or a standalone
     fenced block whose root IS the recipe. Returns None when absent."""
     for block in _RECIPE_BLOCK_RE.findall(text):

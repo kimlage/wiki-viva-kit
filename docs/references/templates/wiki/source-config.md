@@ -1,8 +1,10 @@
 # Template - source config
 
-Configuration page for **ONE source** (lives in `sources/config/` in memory). It
-holds that source's ingestion, search and business rules, kept off the content
-page (single purpose). The source page points here via `config_ref:`; the
+Separate configuration page for **ONE source** (lives in `sources/config/` in
+memory). A new source does not need it: the [source page](source.md) holds its own
+rules and its recipe, and its `config_ref:` names the page itself. This form is
+still accepted. It holds the source's ingestion, search and business rules, and the
+source page points here via `config_ref:`; the
 [source registry](../../../../memories/system/source-registry.md) shows a Config
 column linking this page. The rules are READ by the agent during ingestion (the
 intelligence lives in the agent, not in the toolkit).

@@ -153,6 +153,13 @@
   leaves them out of its errors too. What a change writes in these pages is still judged,
   and so is the header of the log. See
   [Old entries](docs/references/guides/wiki-check.md#old-entries-stay-as-they-were-written).
+- Let one page hold a source and its rules. The `config_ref` of the source is then its own
+  path, or that of another source whose rules it shares. The input stage, the ingestion and
+  the protected ingestion read the rules there, and the guide and the template of a source
+  now teach this form. A source with a separate `source_config` page works as before.
+- Judge the recipe and the lenses of a source in the page that holds them, found through
+  `page_type` and `config_ref`. `wiki_audit.py` found the recipe through the name of the
+  folder, so it never read the ones of a wiki whose folders have other names.
 
 ### Upgrading
 
@@ -217,6 +224,20 @@ the main branch, to say if the entry is old. Without it they stop. The checks of
 `wiki_audit.py` stop too when only that commit is missing, and without any main branch
 they fail as before. In a partial clone where Git cannot bring the text that the page had
 there, both commands stop at that check and do not run the next ones: use a complete clone.
+
+No source has to change. To join the two pages of one, move the rules, the recipe and the
+fields that only the `source_config` page has to the source, make its `config_ref` its own
+path, point to the source what cited the other page, and write the generated pages again.
+
+A `config_ref` that already named a source was ignored, and is now followed, but only to
+the page that it names. If source A names source B, and B has its rules in a separate
+`source_config` page, A now takes the fields of the page of B, which may be empty, even
+when that `source_config` page lists A. The input stage warns about it: make the
+`config_ref` of A name the page with the rules. A `config_ref` with a comment after its
+value, as the older template of a source had it, is now read without the comment.
+`wiki_audit.py` may show new warnings about recipes that it did not read before; they
+refuse nothing. With `audit.perspective_coverage_check` on, it refuses a lens that does
+not exist in a source whose rules a `config_ref` names.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

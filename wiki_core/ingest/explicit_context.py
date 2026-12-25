@@ -16,6 +16,7 @@ from wiki_core.input_stage import (_channel_payload, _quadrant_boundary_rule,
     _quadrant_semantics, _resolved_perspectives, _root_payload)
 from wiki_core.quadrants import DEFAULT_QUADRANT_MAP
 from wiki_core.repository_reader import canonical_path
+from wiki_core.source_config import CONFIG_PAGE_TYPES
 
 
 class ExplicitContextError(ValueError):
@@ -156,6 +157,8 @@ def connected_ingestion_selection(packet, selection):
     ):
         if role not in selected:
             choices = {ref for value in refs if (ref := path(value))}
+            if role == 'source_config':
+                choices.discard(selected.get('source_page'))  # Its own rules: already selected, once.
             if len(choices) > 1:
                 raise ExplicitContextError('conflicting declared ingestion references')
             if choices:
@@ -218,7 +221,7 @@ def resolve_explicit_ingestion_context(packet, selection, config):
             raise ExplicitContextError('selected context body unavailable')
         return text
 
-    def page(name, expected_type=None):
+    def page(name, *expected_types):
         ref = selected.get(name)
         if not ref:
             return None
@@ -226,14 +229,16 @@ def resolve_explicit_ingestion_context(packet, selection, config):
         page_id, page_type = values.get('page_id'), values.get('page_type')
         if (not isinstance(page_id, str) or not page_id.strip()
                 or not isinstance(page_type, str) or not page_type.strip()
-                or expected_type is not None and page_type != expected_type):
+                or expected_types and page_type not in expected_types):
             raise ExplicitContextError('selected context page invalid')
         return {'path': ref, 'page_id': page_id, 'page_type': page_type,
                 'title': str(values.get('title') or page_id),
                 'context': str(values.get('context') or ''), 'values': values}
 
     source = page('source_page', 'source')
-    config_page = page('source_config', 'source_config')
+    config_page = page('source_config', *CONFIG_PAGE_TYPES)
+    if config_page is None and source and declared_reference_matches(source['values'].get('config_ref'), source):
+        config_page = source  # One page holds the source and its rules.
     channel_page = page('input_channel', 'input_channel')
     root_page = page('root_entity')
     if root_page and root_page['page_type'] not in ('root_entity', 'context_hub'):
@@ -315,7 +320,7 @@ def resolve_explicit_ingestion_context(packet, selection, config):
     target_ids = {parse_frontmatter(body(ref, 'target_page'))[0].get('page_id')
                   for ref in selected['target_pages']}
     for origin, fields in (('Source', (source or {}).get('values', {})),
-                           ('Source configuration', (config_page or {}).get('values', {})),
+                           ('Source configuration', {} if config_page is source else (config_page or {}).get('values', {})),
                            ('Input channel', (channel_page or {}).get('values', {}))):
         for ref in _declared_targets(fields.get('target_pages')):
             # A path-like declaration denotes that path, even if a different
