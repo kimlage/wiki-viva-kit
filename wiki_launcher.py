@@ -278,8 +278,10 @@ def main() -> None:
         runpy.run_path(str(script), run_name="__main__")
     except ModuleNotFoundError as error:
         library = str(error.name).partition(".")[0]
-        how = "with the extra `drive`" if library in DRIVE else "again, with `--reinstall`"
-        stop(f"{name} needs the library '{library}', and this installation does not have it. Install `wiki` {how}: {KIT}#install")
+        # A command that only this wiki has may use a library that the kit does not use.
+        how = ("Install `wiki` with the extra `drive`" if library in DRIVE else
+               "If the kit uses it, install `wiki` again with `--reinstall`; if only this wiki uses it, `wiki` does not bring it")
+        stop(f"{name} needs the library '{library}', and this installation does not have it. {how}: {KIT}#install")
     except SystemExit as end:
         # In a hook, 2 holds the agent. An option that this version does not have would hold it for ever.
         if end.code == 2 and script.stem == "wiki_session_hook":

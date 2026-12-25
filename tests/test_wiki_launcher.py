@@ -429,7 +429,7 @@ def test_a_command_that_starts_itself_again_keeps_its_wiki(computer, garden):
 
 
 @pytest.mark.parametrize(("library", "how"), [
-    ("synthetic_library.part", "needs the library 'synthetic_library'"), ("synthetic_library", "Install `wiki` again, with `--reinstall`"),
+    ("synthetic_library.part", "needs the library 'synthetic_library'"), ("synthetic_library", "If the kit uses it, install `wiki` again with `--reinstall`; if only this wiki uses it, "),
     ("googleapiclient.synthetic", "Install `wiki` with the extra `drive`"), ("google.synthetic", "with the extra `drive`"),
 ])
 def test_a_library_that_is_missing_stops_and_says_what_to_install(kit, computer, garden, library, how):
