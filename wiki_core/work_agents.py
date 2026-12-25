@@ -141,7 +141,8 @@ def line_for_person(markdown: str, start: str, hidden: str) -> tuple[str, str]:
         found = wanted.match(plain_text(_BULLET_RE.sub("", line, count=1) if _BULLET_RE.match(line) else line))
         if found and not _NOTHING_RE.fullmatch(found.group(1)):
             text = visible(found.group(1), hidden)
-            return _cut(text, LINE_LETTERS).rstrip(". "), "\n".join(lines[:place] + lines[place + 1:])
+            text = _cut(text, LINE_LETTERS).rstrip(". ")
+            return text[:1].upper() + text[1:], "\n".join(lines[:place] + lines[place + 1:])
     return "", markdown
 
 

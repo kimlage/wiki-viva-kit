@@ -326,7 +326,7 @@ def test_the_ones_below_give_the_signs_and_the_steps(t3: T3) -> None:
 
 def test_a_command_that_runs_without_an_agent_is_work(t3: T3) -> None:
     item = t3.item("garden", "command_execution", ago=45)
-    t3.background("garden", {"description": "Tune the four pumps", "itemId": item, "awaited": True}, {"description": None, "itemId": None})
+    t3.background("garden", {"description": "Tune the four pumps", "itemId": item, "awaited": True}, {"description": None, "itemId": "item-x"})
     found = t3.read()
     machines = [thread for thread in found.values() if thread.kind == "machine"]
     assert [(one.title, one.parent, one.since) for one in machines] == [
@@ -334,9 +334,18 @@ def test_a_command_that_runs_without_an_agent_is_work(t3: T3) -> None:
     assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "working"
 
 
+def test_a_command_of_a_helper_is_not_one_more_task_and_the_helper_may_be_waiting_for_it(t3: T3) -> None:
+    t3.thread("kiln", parent="garden")
+    for name, origin in (("digger", "provider_native"), ("kiln", "app_owned")):
+        t3.task("garden", name, ago=120, origin=origin)
+    assert t3.states() == {"digger": ("stuck", ""), "kiln": ("delivered", "")}
+    t3.background("garden", {"description": "Fill the pond"})  # the main conversation has no item for it, and T3 Code does not say whose it is
+    assert t3.states() == {"digger": ("waiting", "a command"), "kiln": ("delivered", "")}
+
+
 def test_the_label_of_a_command_may_be_a_whole_script_with_a_key(t3: T3) -> None:
     script = "Check the pumps one by one and write what each of them says in the notebook. " * 9
-    t3.background("garden", {"description": script}, {"description": f"{script} curl -H {SECRET}"})
+    t3.background("garden", {"description": script, "itemId": "a"}, {"description": f"{script} curl -H {SECRET}", "itemId": "b"})
     titles = [thread.title for thread in t3.read().values() if thread.kind == "machine"]
     assert titles[0] == "Check the pumps one by one and write what each of them says in the notebook"
     assert titles[1] == STRINGS["hidden"]
@@ -390,7 +399,7 @@ def test_what_an_agent_needs_waits_until_the_person_says_something_there(t3: T3)
     t3.message("garden", "The task ended", 45, role="user", by="agent")
     t3.message("garden", "The pump is new", 44, role="user", notification={"source": {"kind": "monitor"}})
     t3.message("garden", "Six pots are ready.\nFor you: Six blue pots", 40)
-    assert needs(t3) == [("open the gate", t3_code.moment(at(70)))]
+    assert needs(t3) == [("Open the gate", t3_code.moment(at(70)))]
     assert Tree(t3.read().values(), NOW, STRINGS).project_state(t3.read()["garden"]) == "needs_you"
     t3.message("garden", "It is open", 30, role="user")
     assert needs(t3) == []
@@ -401,7 +410,7 @@ def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
     t3.task("garden", "kiln", ago=60)
     t3.message("kiln", "Fire the plates", 60, role="user", by="agent")
     t3.message("kiln", "It is cold.\nI need you to: buy gas", 50)
-    assert needs(t3, "kiln") == [("buy gas", t3_code.moment(at(50)))]
+    assert needs(t3, "kiln") == [("Buy gas", t3_code.moment(at(50)))]
     assert t3.states() == {"kiln": ("waiting", "your answer")}
     t3.message("kiln", "Use wood", 40, role="user", by="agent")
     assert needs(t3, "kiln") == [] and t3.states() == {"kiln": ("delivered", "")}

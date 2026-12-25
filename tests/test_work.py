@@ -243,13 +243,13 @@ def test_a_task_that_ended_is_told_by_the_line_of_its_agent(desk: Desk) -> None:
 
 @pytest.mark.parametrize(("text", "line"), [
     ("All done.\n\nFor you: The gate opens again.", "The gate opens again"), ("Done.\n**For you:** The `gate` opens\nPR https://x.example/1, head abc", "The gate opens"),
-    ("- for you: the gate", "the gate"), ("For you: one\nFor you: two", "two"), ("> **For you**: the gate", "the gate"),
+    ("- for you: the gate", "The gate"), ("For you: one\nFor you: two", "Two"), ("> **For you**: the gate", "The gate"),
     ("For you: the gate\n" + "More.\n" * 5, ""), ("This is for you: the gate", ""), ("For you: nothing for now.", ""), ("For you:", ""), ("For you: …", ""),
-    (f"For you: use {SECRET}", "-"), ("For you: " + "word " * 40, ("word " * 16).strip() + "…"),
+    (f"For you: use {SECRET}", "-"), ("For you: " + "word " * 40, "W" + ("word " * 16).strip()[1:] + "…"),
 ])
 def test_the_line_for_the_person(text: str, line: str) -> None:
     found, rest = line_for_person(text, "For you:", "-")
-    assert found == line and (rest == text) == (not line) and (not line or line not in rest)
+    assert found == line and (rest == text) == (not line) and (not line or line.casefold() not in rest.casefold())
 
 
 def test_the_wiki_chooses_how_the_lines_begin(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -91,6 +91,7 @@ class _Reader:
         self.runs: dict[str, sqlite3.Row] = {}  # the run that each conversation has now
         self.parents: dict[str, str] = {}
         self.results: dict[str, str] = {}  # what each task that ended brought
+        self.helpers: list[Thread] = []  # the open ones that a model opened by itself
 
     def rows(self, query: str, values: Collection[Any] = ()) -> list[sqlite3.Row]:
         return self.connection.execute(query, tuple(values)).fetchall()
@@ -198,7 +199,10 @@ class _Reader:
             return task
         task.since = moment(still[0]["started_at"] if still else run["requested_at"])
         # T3 Code gives a run to the conversations that it opens. One that a model opened by itself has none, and its row moves.
-        task.status = "working" if run is not None or last["origin"] == "provider_native" else "resting"
+        is_helper = run is None and last["origin"] == "provider_native"
+        task.status = "working" if run is not None or is_helper else "resting"
+        if is_helper:
+            self.helpers.append(task)
         return task
 
     # -- signs of life, and what is waited for ------------------------------------
@@ -231,6 +235,12 @@ class _Reader:
             thread = self.threads[row["thread_id"]]
             if row["awaited"]:  # else, the agent left it running and goes on without it
                 thread.waits_for = thread.waits_for or self._command(row["description"])
+            elif row["item"] is None:
+                # A helper left it, and T3 Code does not say which one. Any of them may be waiting for it.
+                for helper in self.helpers:
+                    if helper.parent == thread.id:
+                        helper.waits_for = helper.waits_for or self.strings["command"]
+                continue
             if not thread.parent:
                 self._add_machine(thread, row)
 
