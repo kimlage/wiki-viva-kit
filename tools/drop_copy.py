@@ -562,7 +562,9 @@ def check_folder(root: Path) -> str:
     if git(root, "status", "--porcelain", "--untracked-files=normal"):
         stop("the wiki has changes that are not in a commit. Commit them, or take them out of the folder")
     head = git(root, "rev-parse", "--symbolic-full-name", "HEAD").strip()
-    if head in ("HEAD", "refs/heads/main", "refs/heads/master"):
+    # In a clone, Git may know which branch is the main one. It answers nothing when it does not.
+    default = git(root, "for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD").strip()
+    if head in ("HEAD", "refs/heads/main", "refs/heads/master", default.replace("refs/remotes/origin/", "refs/heads/", 1)):
         stop("the wiki is on its main branch, or on none. Make a branch for this change")
     return git(root, "rev-parse", "HEAD").strip()
 

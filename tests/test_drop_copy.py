@@ -280,7 +280,8 @@ def test_the_same_wiki_gives_the_same_tree_and_the_removal_only_deletes(tool):
     wiki = tool.wiki({BEDS: page, "Ana Synthetic.md": "Run `python3 scripts/wiki_check.py`.\n",
                       "docs/ours.md": "", CATALOGUE: "Run `python3 scripts/wiki_check.py`.\n"})
     other = tool.folder / "other"
-    git(tool.folder, "clone", "-q", "--branch", "without-the-copy", str(wiki), str(other))
+    git(tool.folder, "clone", "-q", str(wiki), str(other))
+    git(other, "switch", "-qc", "another-branch")
     plan = tool.run("--texts")
     assert "only the plan" in plan and git(wiki, "status", "--porcelain") == ""
 
@@ -338,8 +339,11 @@ def test_it_stops_before_a_change_that_nobody_could_undo(tool, tmp_path):
     (wiki / "new.md").write_text("Not in Git.\n", encoding="utf-8")
     assert "not in a commit" in tool.refuses("--texts", "--write")
     (wiki / "new.md").unlink()
-    for place in ("main", "HEAD~0"):
-        git(wiki, "switch", "-q", *(["--detach"] if place != "main" else []), place)
+    git(wiki, "branch", "plants/all")  # The main one, by what the clone knows of the repository that it came from.
+    git(wiki, "update-ref", "refs/remotes/origin/plants/all", "main")
+    git(wiki, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/plants/all")
+    for place in ("main", "plants/all", "HEAD~0"):
+        git(wiki, "switch", "-q", *(["--detach"] if place == "HEAD~0" else []), place)
         assert "Make a branch" in tool.refuses("--texts", "--write")
     git(wiki, "switch", "-q", "without-the-copy")
     assert "Run --texts first" in tool.refuses("--remove", "--write")
