@@ -149,27 +149,28 @@ A wiki without a copy starts with `wiki use v9.3.0`.
 Run `wiki check`, or `python3 scripts/wiki_check.py`, and correct what it names. What is most
 likely to come up:
 
-1. **The page with the list of the pending actions**, which is `pending.md` in the folder of
+1. **The log of the wiki.** Pages of the memory changed, so write a line in it that says why.
+2. **The page with the list of the pending actions**, which is `pending.md` in the folder of
    the actions if nobody changed its name. Put
    [the exact short text](../guides/derived-action-queue.md) in its place, with the few fields
    that the header may have. A page that still has the list is refused. If ingestion events
    name it in `consolidated_into`, keep what it said in another page, as the guide says.
-2. **What the audit and the search for secrets did not see before**, in the list
+3. **What the audit and the search for secrets did not see before**, in the list
    [above](#other-changes-since-v924). Take a secret out of the page and change it where it is
    used: it is in the history of Git too.
-3. **A type of page without its template.** Name one that exists, or write `template: none`
+4. **A type of page without its template.** Name one that exists, or write `template: none`
    and the reason.
-4. **Automated checks that copy only the last commit.** Ask for the whole history, such as
+5. **Automated checks that copy only the last commit.** Ask for the whole history, such as
    `fetch-depth: 0` in `actions/checkout`.
-5. **Wikis with the same `repo_id`.** Give each one its own: that is how a command knows that
+6. **Wikis with the same `repo_id`.** Give each one its own: that is how a command knows that
    it was called from another wiki.
-6. **Readings of a folder that were asked for and not recorded.** Ask for them again when the
+7. **Readings of a folder that were asked for and not recorded.** Ask for them again when the
    configuration names no version of `context_deep_read`: it is now 6.
-7. **A `config_ref` that names another source.** It was ignored, and is now followed.
+8. **A `config_ref` that names another source.** It was ignored, and is now followed.
 
 To use the list of the day, add [its section and its fields](../guides/today.md#adopting-it).
 Nothing else is on until the wiki asks for it: the answers on the desk, the hooks, the short
 texts and one page for each source.
 
-The changelog has each of these with its detail. Merge under the rules of the wiki, after its
+The changelog has more about the items 4 to 8. Merge under the rules of the wiki, after its
 own gates. Until then the pull request can be closed, and after that `git revert` undoes it.
