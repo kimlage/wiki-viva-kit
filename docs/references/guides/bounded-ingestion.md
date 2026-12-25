@@ -439,14 +439,12 @@ integrated wiki page is a separate operation.
 The commands and selectors below apply to the separate working-tree
 compatibility route, not to the host-bound protected stages above.
 
-For example, from the wiki root, enter the chosen context and prepare a source
-using paths anchored to that root (replace the example paths and context):
+For example, from the wiki root, choose the context folder and prepare a source
+(replace the example paths and context):
 
 ```sh
-wiki_root="$(git rev-parse --show-toplevel)"
-cd "$wiki_root/path/to/context"
-wiki ingest --root "$wiki_root" \
-  --source "$wiki_root/path/to/source.md" --context SOURCE_CONTEXT
+wiki ingest --folder path/to/context \
+  --source path/to/source.md --context SOURCE_CONTEXT
 ```
 
 The source must exist and be authorized, and the context must have the required

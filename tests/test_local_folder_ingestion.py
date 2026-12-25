@@ -1,7 +1,11 @@
 """Physical folder entry is context selection, not an access grant."""
 import json
 import importlib.util
+import os
 from pathlib import Path
+import re
+import shlex
+import shutil
 import subprocess
 import sys
 
@@ -123,6 +127,35 @@ def test_cli_uses_nested_cwd_and_fails_without_index(approved):
     (area / 'index.md').write_text('Entry index')
     second = subprocess.run(command, cwd=area, capture_output=True, text=True)
     assert second.returncode == 0 and not json.loads(second.stdout)['blocked']
+
+
+def test_the_example_of_the_guide_prepares_from_the_root_what_the_folder_does(approved):
+    root, source, _, _ = approved
+    kit, area = Path(__file__).resolve().parents[1], root / 'area' / 'deep'
+    area.mkdir(parents=True)
+    (area / 'AGENTS.md').write_text('Entry guidance')
+    (area / 'index.md').write_text('Entry index')
+    guide = (kit / 'docs/references/guides/bounded-ingestion.md').read_text(encoding='utf-8')
+    example = re.search(r'```sh\nwiki ingest (--folder .*?)\n```', guide, re.DOTALL)[1]
+    for name, used in (('path/to/context', 'area/deep'), ('path/to/source.md', source.name), ('SOURCE_CONTEXT', 'system')):
+        assert example.count(name) == 1
+        example = example.replace(name, used)
+
+    def prepared(folder, *words):
+        environment = {**os.environ, 'WIKI_INSTALLED_CONTENT_ROOT': str(root)}
+        done = subprocess.run([sys.executable, str(kit / 'scripts/wiki_ingest.py'), *words], cwd=folder, env=environment,
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        path = json.loads(done.stdout)['request_path']
+        request = (root / path).read_bytes()
+        shutil.rmtree(root / 'data/derived')  # The next one starts from nothing.
+        return path, request
+
+    from_the_root = prepared(root, *shlex.split(example.replace('\\\n', '')))
+    assert from_the_root == prepared(area, '--source', str(source), '--context', 'system')
+    request = json.loads(from_the_root[1])
+    assert request['folder_request_id']
+    assert {'area/deep/AGENTS.md', 'area/deep/index.md'} <= {item['path'] for item in request['block_context_package']['documents']}
 
 
 @pytest.mark.parametrize('options', [
