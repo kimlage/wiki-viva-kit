@@ -142,7 +142,7 @@ normalize a legacy UTC-generated future day only when the previous date exactly
 matches its last factual receipt, the new instant is strictly later, and the new
 local day is no earlier than that prior instant in the captured calendar. A v6
 date or an unreceipted date cannot use this exception. History is never rewritten.
-Audit accepts v1–v6 and verifies interleaved edits, dialogue and contributions
+Audit accepts v1–v7 and verifies interleaved edits, dialogue and contributions
 without treating an operator edit as an independently reviewed contribution.
 The operator advertises `wiki_web_server.v9` and `action_page_authoring_v1`;
 the browser handshake detects an old running process before a mutation.

@@ -18,10 +18,9 @@ Most extensions are declarations in the template/block vocabulary. Runtime code
 is necessary only when the extension introduces new behavior that no registered
 module provides.
 
-The public v8 package is still a blocked release candidate. Treat the registry
-contract below as the acceptance boundary: missing module metadata or generic
-hosts must be implemented and tested in the kit before downstream authors rely
-on them.
+Treat the registry contract below as the acceptance boundary: missing module
+metadata or generic hosts must be implemented and tested in the kit before
+downstream authors rely on them.
 
 Current support is deliberately asymmetric. Authors can compose validated page
 types, templates, blocks and experience packs, and can select runtime modules

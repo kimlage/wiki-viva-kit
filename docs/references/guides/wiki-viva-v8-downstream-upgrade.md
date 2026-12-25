@@ -141,7 +141,8 @@ python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
   --c3-command "python3 scripts/wiki_migrate_templates.py --apply --operational-recipes" \
   --c3-command "python3 scripts/wiki_source_registry.py --write" \
   --c3-command "python3 scripts/wiki_input_stage.py --write" \
-  --c3-command "python3 scripts/wiki_operation_compile.py --write"
+  --c3-command "python3 scripts/wiki_operation_compile.py --write" \
+  --c3-command "python3 scripts/wiki_operational_pass.py --write"
 ```
 
 Leave out the command of each page that the consumer keeps as a
