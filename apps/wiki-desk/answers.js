@@ -64,8 +64,8 @@ if (CODE) history.replaceState(null, "", location.pathname);
 
 function withAnswers() {
   const was = { header, center, side, answers, record, notice, read, answer, unmark: DO.unmark }, KEY = "wiki-desk:session";
-  // Also status, what the service said last, and why, for the words left in the field. Stuck ones did not go in
-  const A = { turn: 0, stuck: [], size: 0, told: [] };
+  // Also status, what the service said last, and why, for the words left in the field. Stuck: did not go in
+  const A = { turn: 0, stuck: [], size: 0, told: [], how: "python3 scripts/wiki_today.py --answers --ref origin/main" };
   let session = "", timer;
   const stored = () => { try { session = localStorage.getItem(KEY) || ""; } catch { /* a private window */ } };
   const rows = () => A.status?.answers || [], all = () => rows().concat(A.stuck), find = key => all().find(a => a.key === key);
@@ -92,8 +92,8 @@ function withAnswers() {
   }
   const entered = enter();
   function take(status) {
-    A.status = status; clearTimeout(timer);
-    // The service may have what this page thought lost
+    A.status = status; A.how = status?.how_to_read || A.how; clearTimeout(timer);
+    // The service may have what seemed lost
     keepStuck(a => find(a.key) === a);
     // Something is on its way, or the wiki is ahead of the list
     if (rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
@@ -204,7 +204,7 @@ function withAnswers() {
   };
   function request() {
     const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`);
-    return lines.length ? [t("request", { how: `git fetch && ${A.status?.how_to_read || "python3 scripts/wiki_today.py --answers --ref origin/main"}` }), ...lines].join("\n") : "";
+    return lines.length ? [t("request", { how: `git fetch && ${A.how}` }), ...lines].join("\n") : "";
   }
 
   /* Answering and undoing */
@@ -236,7 +236,7 @@ function withAnswers() {
     S.panel = null; render(); say(texts("#news b").at(-1));
     if (held()) focusOn($("#news")); $("#news").scrollIntoView({ block: "center" });
   }
-  // What was just done shows at once
+  // What was done shows at once
   function sooner(a, given) {
     A.size = Math.max(A.size, S.batch);
     const d = S.data, i = d.items.find(x => x.code === a.code), open = S.mine.map(x => x.code).filter(c => c !== a.code);
@@ -261,7 +261,7 @@ function withAnswers() {
       const a = find(key), at = location.hash;
       try { await post("answers/undo", { key }); } catch (e) { return fail(e, t("notUndone")); }
       sooner(a, false); if (!a.label) S.drafts[a.code] = a.text;
-      // Not for whoever went on, or when this one left the list
+      // Not for whoever went on, or when it left the list
       if (at === location.hash && S.by.has(a.code)) DO.open(a.code);
       set("notice", { answer: key, undone: a.code, title: a.title }); refresh();
     },

@@ -185,8 +185,12 @@ to a folder has to copy `scripts/_common.py` with it, and give the folder a
 
 A wiki with a copy of the kit does not need the command `wiki`: `python3 scripts/wiki_check.py`
 and the others work as before. The skills, the guides and the generated pages now call them
-by their names, so add to the `AGENTS.md` of this wiki a line such as: "Where `wiki` is not
-installed, `wiki check` is `python3 scripts/wiki_check.py`, and so are the other commands."
+by their names, so add this line to the `AGENTS.md` of this wiki. Keep it in one line: a path
+without its link in the same line is refused by the check.
+
+```markdown
+Where `wiki` is not installed, `wiki check` is `python3 scripts/wiki_check.py` ([file](scripts/wiki_check.py)), and so are the other commands.
+```
 
 After the sync the generated pages of this wiki still have the paths, so `input_stage`,
 `source_registry`, `operation_page` and `operational_pass` fail until somebody writes

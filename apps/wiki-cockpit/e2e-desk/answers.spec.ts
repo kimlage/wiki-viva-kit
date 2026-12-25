@@ -914,11 +914,14 @@ const command = async (page: Page) => {
   return /See them with: (.*?)\. They record/.exec(await copied(page))?.[1];
 };
 
+// What the service says of this command: the installed one says another, and an older one says nothing
+const says = (page: Page, how_to_read?: string) => page.route(/\/answers(\.json)?$/, async (route) => {
+  const response = await route.fetch();
+  await route.fulfill(response.ok() ? { response, json: { ...(await response.json()), how_to_read } } : { response });
+});
+
 test("a service that does not say the command yet still gives a request that runs", async ({ page, wiki }) => {
-  await page.route(/\/answers(\.json)?$/, async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), how_to_read: undefined } });
-  });
+  await says(page);
   await wiki.open();
   await first(page).click();
   await expect(note(page)).toHaveText(WAITING);
@@ -926,6 +929,7 @@ test("a service that does not say the command yet still gives a request that run
 });
 
 test("answers that are turned off while the page is open leave the request that waits", async ({ page, wiki }) => {
+  await says(page, "wiki today --answers --ref origin/main");
   await wiki.open();
   await first(page).click();
   await expect(note(page)).toHaveText(WAITING);
@@ -934,7 +938,8 @@ test("answers that are turned off while the page is open leave the request that 
     await again(page).evaluateAll(([button]) => (button as HTMLElement | undefined)?.click());
     await expect(state(page)).toHaveText("Read only", { timeout: 1000 });
   });
-  expect(await command(page)).toBe("git fetch && python3 scripts/wiki_today.py --answers --ref origin/main");
+  // The command is the one that the service said last: the files of the other form may not be in this wiki
+  expect(await command(page)).toBe("git fetch && wiki today --answers --ref origin/main");
   // The page still goes on
   await wiki.show("garden-tools", "Garden tools");
   await expect(state(page)).toHaveText("Read only");
