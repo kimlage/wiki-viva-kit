@@ -76,9 +76,7 @@
       "memories/sources/source-error-traces.md",
       "memories/sources/source-health-checks.md"
     ],
-    "orphan_actions": [
-      "memories/actions/action-region-sync-support.md"
-    ],
+    "orphan_actions": [],
     "quality_exempt_pages": [],
     "quality_exemption_missing_reason": [],
     "relation_pages_without_parent": [],
@@ -110,7 +108,7 @@
     "ingestion_events": 0,
     "interpretation_chunks": 0,
     "low_information_density_pages": 3,
-    "orphan_actions": 1,
+    "orphan_actions": 0,
     "page_types": {
       "action": 1,
       "root_entity": 1,

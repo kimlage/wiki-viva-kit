@@ -1972,6 +1972,8 @@ keeping a calm calendar.
                 "priority": "normal",
                 "attention_basis": "Unsourced claims weaken evidence quality.",
                 "source_refs": ["source-product-analytics"],
+                # Empty on purpose: the quality report shows an action that should have one.
+                "responsibilities": [],
             },
             "producao",
             FRESH,

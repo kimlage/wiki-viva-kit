@@ -12,6 +12,7 @@
     "page_id": "action-region-clean-unsourced",
     "page_type": "action",
     "priority": "normal",
+    "responsibilities": [],
     "source_refs": [
       "source-product-analytics"
     ],
@@ -38,7 +39,7 @@
   },
   "resolved_links": [],
   "schema_version": "wiki_web_page_content.v1",
-  "snapshot_id": "wiki-viva-demo-48aa9aa67b1fc077",
+  "snapshot_id": "wiki-viva-demo-58d03d954cbf601f",
   "source_refs": [
     {
       "approved_state": "approved",
