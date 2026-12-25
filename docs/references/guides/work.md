@@ -25,11 +25,13 @@ work:
   proposals: github        # the default. off asks GitHub nothing
   repositories:            # besides the one of the wiki
     - example/garden-app
+  ready_line: "For Dana:"  # the default is "For you:", in the language of the wiki
+  needs_line: "Dana has to:"   # the default is "I need you to:"
 ```
 
 | Reader | What it reads |
 |---|---|
-| `wiki` | The [list of the day](today.md): what is due, what is in progress, what was resolved today |
+| `wiki` | The [list of the day](today.md): what waits for the person, what is in progress, what was resolved today |
 | `proposals` | The open pull requests and the ones merged today, of the repository of the wiki and of `repositories`. It asks one question with `gh`, the GitHub command, and the account that it already has |
 | `agents` | The conversations that a program of agents keeps on this computer. Today there is one reader, for T3 Code |
 
@@ -41,6 +43,36 @@ only something is missing.
 
 A service that stays open, like the [desk](desk.md), asks GitHub at most once a minute.
 
+## What waits for the person
+
+Everything that waits for the person is there, and what holds somebody's work comes first:
+
+1. an open question of an agent, or a line in which it says what it needs;
+2. an item of the list of the day that another action has in its `blocked_by`;
+3. the other items of that list, with what is due first at the top.
+
+The text shows all of the first two and eight in total, and counts the rest.
+
+## A line for the person
+
+The last answer of an agent is written for whoever works on the files. A rule can shorten it,
+and cannot say what it means to the person. So ask the agents to say it themselves. Put this in
+the `AGENTS.md` of the wiki and of each project, with your words:
+
+```markdown
+End the last answer with one line for the person, in up to 40 letters and without technical
+words: `For you: The map opens on the phone`. If you cannot go on without them, write what
+they have to do: `I need you to: choose the plants that go first`.
+```
+
+`For you:` is the title of a task that ended and what its project says. Without it, the title is
+the one that the task had. `I need you to:` waits for the person until they say something in that
+conversation, and then it goes away by itself. In a task, whoever opened it can also answer, and
+when it takes the result it has to repeat what is still needed.
+
+The line is one of the last five of the answer, because a program of agents may ask for a last
+line of its own. An answer such as «nothing» does not count.
+
 ## When a task is stopped
 
 Whoever looks at many agents wants to know which one stopped by itself, and an alarm that
@@ -49,8 +81,8 @@ and its seven steps are in `Tree.state`, in
 [work_agents.py](../../../wiki_core/work_agents.py). In short:
 
 - `working`: it gave a sign in the last 30 minutes, or a task that it opened works.
-- `waiting`: it gave no sign, and it has a reason: a question to the person, a command that
-  runs, its place in the queue or another task. `waiting_for` says which one.
+- `waiting`: it has a question to the person, or it gave no sign and has something to wait for:
+  a command that runs, its place in the queue or another task. `waiting_for` says which one.
 - `delivered`: its turn ended, and nobody has read what it brought.
 - `stuck`: it says that it works, gave no sign for 30 minutes and waits for nothing.
 - `done` and `failed`: it ended.
@@ -76,21 +108,22 @@ are plain and all the moments have the time zone of the wiki.
 {"schema": "work.v1", "read_at": "2026-03-18T17:40:00-03:00", "language": "en",
  "readers": [{"id": "agents", "state": "ok", "read_at": "2026-03-18T17:40:00-03:00", "reason": ""}],
  "projects": [{
-   "id": "thread:3f1c", "title": "Garden app", "link": "t3-thread://v2/7d2e/thread:3f1c", "state": "working",
+   "id": "thread:3f1c", "title": "Garden app", "link": "t3code://threads/7d2e/thread:3f1c", "state": "working",
    "said": "The map opens on the phone. The list of plants is next.", "said_at": "2026-03-18T17:12:00-03:00",
    "seen_at": "2026-03-18T16:58:00-03:00", "last_sign_at": "2026-03-18T17:39:00-03:00",
    "spent": {"share": 0.62, "complete": true},
    "asked": [{"text": "Put the map on the phone", "at": "2026-03-18T15:02:00-03:00", "state": "working",
               "answered_at": null, "answer": null, "task_ids": ["thread:91ab"]}],
    "tasks": [{"id": "thread:91ab", "title": "List of plants", "full_title": "Front 2: list of plants (example/garden-app)",
-              "link": "t3-thread://v2/7d2e/thread:91ab", "kind": "agent", "state": "working",
+              "link": "t3code://threads/7d2e/thread:91ab", "kind": "agent", "state": "working",
               "since": "2026-03-18T15:04:00-03:00", "last_sign_at": "2026-03-18T17:39:00-03:00", "ended_at": null,
               "model": "a-model", "waiting_for": null, "agents": 1, "steps": {"done": 2, "total": 3}, "said": null}],
    "proposals": [{"title": "Open the map on the phone", "link": "https://github.com/example/garden-app/pull/12",
                   "state": "merged", "at": "2026-03-18T17:10:00-03:00"}]}],
- "needs_you": [{"question": "Which plants go first?", "why": "", "link": "t3-thread://v2/7d2e/thread:3f1c",
+ "needs_you": [{"question": "Which plants go first?", "short": "Plants", "why": "", "link": "t3code://threads/7d2e/thread:3f1c",
                 "since": "2026-03-18T17:20:00-03:00", "project": "thread:3f1c", "blocks": "Garden app",
-                "code": null, "due": null, "open": null}],
+                "blocking": true, "code": null, "due": null, "due_date": null, "open": null}],
+ "needs_you_counts": {"blocking": 1, "other": 0}, "desk_due": 0,
  "done_today": [{"title": "Open the map on the phone", "link": "https://github.com/example/garden-app/pull/12",
                  "at": "2026-03-18T17:10:00-03:00", "project": "thread:3f1c", "kind": "proposal"}],
  "next": [{"title": "Map of the plots", "depends_on": "The rain has to stop", "waits_on": "work",
@@ -102,17 +135,23 @@ are plain and all the moments have the time zone of the wiki.
 
 - `readers[].state` is `ok`, `partial`, `unread` or `off`. An empty list means that there is
   nothing only when its reader is `ok`.
-- `needs_you` has the open questions of the agents and what the list of the day has for today
-  or before. `code` is the one to answer an item of the list with, and `open` is where it is
-  resolved. A question that an agent asked and is also in the list comes once, with the `code`.
+- `needs_you` has [everything that waits for the person](#what-waits-for-the-person), in order.
+  `blocks` is what stopped until then, and `blocking` says whether there is any. `short` is a
+  shorter name, when there is one. `code` is the one to answer an item of the list with, and
+  `open` is where it is resolved. A question that an agent asked and is also in the list comes
+  once, with the `code`.
+- `desk_due` counts what the list of the day has until tomorrow, also what is overdue. It is
+  `null` when the wiki could not be read.
 - `asked` has the last requests of the person, the newest first. `unread` means that no
   agent has done anything after it. `task_ids` are the tasks that were opened after a request and
   before the one that followed it.
 - `tasks[].kind` is `agent`, or `machine` for a command that goes on running after the turn
   of the agent ended. `agents` counts who works in the task now, and `steps` the conversations
-  that it opened. `title` is shortened by a fixed rule, and `full_title` is the whole one.
+  that it opened. `title` is the [line for the person](#a-line-for-the-person) in a task that
+  ended, or else the title shortened by a fixed rule. `full_title` is always the whole one.
 - `said` has the first sentences of a long message that have no word of who works on the files,
-  such as a commit or a branch. It is empty when there are none.
+  such as a commit or a branch. It is empty when there are none. In a project, the line for the
+  person takes its place.
 - `spent` only compares the projects: the part of each one in what all of them spent today, by
   the prices that the program of agents has. `complete` is false when the tokens of an agent are
   not known. It is `null` when it could not be measured for all of them.
@@ -125,6 +164,8 @@ A task that was cancelled or interrupted is not in the list, and neither is a sm
 that ended inside the turn of an agent.
 
 ## T3 Code
+
+A link such as `t3code://threads/…` opens the conversation in T3 Code, from any program.
 
 T3 Code has no public way to ask for this from outside, so the reader opens the file where it
 keeps the conversations, `~/.t3/userdata/statev2.sqlite`, or the same in the folder of

@@ -8,6 +8,7 @@ from typing import Any
 from wiki_core.today_dates import Moment, day_label, hour_label, long_day_label, moment_label
 from wiki_core.today_text import _link as link_text, _md as plain
 
+NEEDS_SHOWN = 8
 TASKS_SHOWN = 4  # of each project
 READY_SHOWN = 6
 NEXT_SHOWN = 3
@@ -27,6 +28,9 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         "answered_one": "You answered 1 question",
         "answered_many": "You answered {count} questions",
         "attachment": "(an attachment)",
+        # How the lines begin that an agent leaves at the end of an answer. The wiki may choose others.
+        "ready_line": "For you:",
+        "needs_line": "I need you to:",
         "readers": {"wiki": "the wiki", "proposals": "the proposals on GitHub", "agents": "the conversations of the agents"},
         "reasons": {
             "off": "it is off in the configuration of the wiki",
@@ -50,6 +54,9 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         },
         "heading": "{day}, {hour}: what is happening",
         "needs_you": "Waiting for you: {count}",
+        "needs_you_blocking": "Waiting for you: {count}, and work is stopped for {blocking}",
+        "more_needs_one": "and 1 more in the list of the day",
+        "more_needs_many": "and {count} more in the list of the day",
         "needs_nothing": "Nothing waits for you.",
         "needs_unknown": "Nothing waits for you in what could be read.",
         "under_way": "Being done",
@@ -96,6 +103,8 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         "answered_one": "Respondiste 1 pregunta",
         "answered_many": "Respondiste {count} preguntas",
         "attachment": "(un adjunto)",
+        "ready_line": "Para ti:",
+        "needs_line": "Necesito de ti:",
         "readers": {"wiki": "la wiki", "proposals": "las propuestas en GitHub", "agents": "las conversaciones de los agentes"},
         "reasons": {
             "off": "está apagado en la configuración de la wiki",
@@ -119,6 +128,9 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         },
         "heading": "{day}, {hour}: qué está pasando",
         "needs_you": "Te espera a ti: {count}",
+        "needs_you_blocking": "Te espera a ti: {count}, y hay trabajo parado por {blocking}",
+        "more_needs_one": "y 1 más en la lista del día",
+        "more_needs_many": "y {count} más en la lista del día",
         "needs_nothing": "Nada te espera.",
         "needs_unknown": "Nada te espera en lo que se pudo leer.",
         "under_way": "En marcha",
@@ -165,6 +177,8 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         "answered_one": "Você respondeu a 1 pergunta",
         "answered_many": "Você respondeu a {count} perguntas",
         "attachment": "(um anexo)",
+        "ready_line": "Para você:",
+        "needs_line": "Preciso de você:",
         "readers": {"wiki": "a wiki", "proposals": "as propostas no GitHub", "agents": "as conversas dos agentes"},
         "reasons": {
             "off": "está desligado na configuração da wiki",
@@ -188,6 +202,9 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         },
         "heading": "{day}, {hour}: o que está acontecendo",
         "needs_you": "Espera você: {count}",
+        "needs_you_blocking": "Espera você: {count}, e há trabalho parado por {blocking}",
+        "more_needs_one": "e mais 1 na lista do dia",
+        "more_needs_many": "e mais {count} na lista do dia",
         "needs_nothing": "Nada espera você.",
         "needs_unknown": "Nada espera você no que deu para ler.",
         "under_way": "Sendo feito",
@@ -264,10 +281,13 @@ class _Writer:
         if not rows:
             self.lines += ["", self.strings["needs_nothing" if self.was_read("wiki", "agents") else "needs_unknown"]]
             return
-        self.section(self.strings["needs_you"].format(count=len(rows)), [
-            _row(link_text(row["question"], row["link"]), row["due"] or self.since(row["since"]), self.titles.get(row["project"] or "", ""))
-            for row in rows
-        ])
+        blocking = self.payload["needs_you_counts"]["blocking"]
+        shown = rows[:max(NEEDS_SHOWN, blocking)]
+        lines = [_row(link_text(row["question"], row["link"]), row["due"] or self.since(row["since"]),
+                      plain(self.titles.get(row["project"] or "", row["blocks"] or ""))) for row in shown]
+        if len(rows) > len(shown):
+            lines.append(f"- {self.counted('more_needs', len(rows) - len(shown))}")
+        self.section(self.strings["needs_you_blocking" if blocking else "needs_you"].format(count=len(rows), blocking=blocking), lines)
 
     def under_way(self) -> None:
         moving = [row for row in self.payload["projects"] if row["state"] != "quiet"]

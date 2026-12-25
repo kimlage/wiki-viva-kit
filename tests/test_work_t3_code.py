@@ -247,7 +247,7 @@ def test_a_project_is_a_main_conversation_that_is_open(t3: T3) -> None:
     found = t3.read()
     assert {name: thread.status for name, thread in found.items()} == {"garden": "idle", "closed-today": "done", "branch": "idle"}
     assert all(not thread.parent for thread in found.values())
-    assert found["garden"].link == "t3-thread://v2/env-1/garden"
+    assert found["garden"].link == "t3code://threads/env-1/garden"
 
 
 def test_a_conversation_beside_is_a_task_while_it_works(t3: T3) -> None:
@@ -353,7 +353,7 @@ def test_a_main_conversation_whose_last_turn_failed_stopped(t3: T3) -> None:
 
 
 @pytest.mark.parametrize(("kind", "payload", "text", "why"), [
-    ("user_input_request", {"questions": [{"question": "Blue or **green** pots?"}]}, "Blue or green pots?", ""),
+    ("user_input_request", {"questions": [{"header": "Colour", "question": "Blue or **green** pots?"}]}, "Blue or green pots?", ""),
     ("user_input_request", {"questions": [{"question": "Blue?"}, {"question": "Big?"}]}, "Blue?", "And 1 more question there"),
     ("user_input_request", {"questions": [{"question": "Blue?"}] * 3}, "Blue?", "And 2 more questions there"),
     ("user_input_request", {}, "An agent needs something from you to go on", ""),
@@ -370,11 +370,63 @@ def test_an_open_question_waits_for_the_person(t3: T3, kind: str, payload: dict,
     found = t3.read()
     tree = Tree(found.values(), NOW, STRINGS)
     assert [(one.text, one.why, one.since) for one in found["kiln"].questions] == [(text, why, t3_code.moment(at(12)))]
+    assert found["kiln"].questions[0].short == ("Colour" if "green" in text else "")
     assert found["garden"].questions == [] and tree.project_state(found["garden"]) == "needs_you"
     assert tree.state(found["kiln"]) == ("waiting", "your answer")
 
 
+def needs(t3: T3, name: str = "garden") -> list[tuple[str, Any]]:
+    return [(one.text, one.since) for one in t3.read()[name].questions]
+
+
+def test_what_an_agent_needs_waits_until_the_person_says_something_there(t3: T3) -> None:
+    t3.message("garden", "I need you to: water the lilies", 90)
+    t3.message("garden", "Go on", 80, role="user")
+    assert needs(t3) == []
+    t3.message("garden", "The gate is locked.\n\n**I need you to:** open the gate.", 70)
+    t3.message("garden", "Watched it again.\nI need you to: open the gate", 60)
+    t3.message("garden", "I need you to: choose a colour, and then I paint\n" + "Meanwhile I dig.\n" * 6, 55)  # not at the end
+    t3.message("garden", "I need you to: nothing", 50)
+    t3.message("garden", "The task ended", 45, role="user", by="agent")
+    t3.message("garden", "The pump is new", 44, role="user", notification={"source": {"kind": "monitor"}})
+    t3.message("garden", "Six pots are ready.\nFor you: Six blue pots", 40)
+    assert needs(t3) == [("open the gate", t3_code.moment(at(70)))]
+    assert Tree(t3.read().values(), NOW, STRINGS).project_state(t3.read()["garden"]) == "needs_you"
+    t3.message("garden", "It is open", 30, role="user")
+    assert needs(t3) == []
+
+
+def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
+    t3.thread("kiln", parent="garden")
+    t3.task("garden", "kiln", ago=60)
+    t3.message("kiln", "Fire the plates", 60, role="user", by="agent")
+    t3.message("kiln", "It is cold.\nI need you to: buy gas", 50)
+    assert needs(t3, "kiln") == [("buy gas", t3_code.moment(at(50)))]
+    assert t3.states() == {"kiln": ("waiting", "your answer")}
+    t3.message("kiln", "Use wood", 40, role="user", by="agent")
+    assert needs(t3, "kiln") == [] and t3.states() == {"kiln": ("delivered", "")}
+
+
 # --- words -----------------------------------------------------------------------------
+
+
+def test_the_line_for_the_person_goes_before_any_other_word(t3: T3) -> None:
+    result = "The branch is merged. The pots are blue now.\n\nFor you: Six blue pots\nPR https://github.com/o/r/pull/3"
+    t3.task("garden", "pots", status="completed", ago=100, ended=50, result=result)
+    t3.thread("kiln", parent="garden")
+    t3.task("garden", "kiln")
+    t3.message("kiln", result, 9)
+    t3.thread("roof", settledAt=at(20))
+    t3.message("roof", "The roof is dry.\nFor you: No more leaks.", 25)
+    run = t3.run("garden", "completed", 100, 80)
+    t3.message("garden", "Water the roses", 100, role="user", run=run)
+    t3.message("garden", "I looked for the hose. " * 20, 90, run=run)
+    t3.message("garden", "For you: The roses are watered", 81, run=run)
+    found = t3.read()
+    assert {name: (one.line, one.said) for name, one in found.items()} == {
+        "pots": ("Six blue pots", "The pots are blue now."), "kiln": ("Six blue pots", "The pots are blue now."),
+        "roof": ("No more leaks", "The roof is dry."), "garden": ("The roses are watered", "")}
+    assert found["garden"].asked[0].answer == "The roses are watered"
 
 
 def test_the_requests_of_the_person_and_what_came_back(t3: T3) -> None:

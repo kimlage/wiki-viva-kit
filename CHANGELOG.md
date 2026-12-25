@@ -18,11 +18,14 @@
   doing in each project, what stopped by itself, what is ready today and what comes next. It puts
   together the list of the day, the proposals on GitHub and the conversations of the agents on
   this computer, first the ones of T3 Code. A part that could not be read is said, with the reason
-  and the hour, and never looks empty. `--json` gives the `work.v1` payload, and the desk serves it
+  and the hour, and never looks empty. What holds somebody's work comes first. An agent may end its
+  answer with a line for the person, `For you: …` or `I need you to: …`, in the words that the wiki
+  chooses, and the command shows it. `--json` gives the `work.v1` payload, and the desk serves it
   at `/work.json`, for a page that comes later. It writes nothing and calls no model. **To do in a
   wiki that wants the agents in it:** `work: {agents: t3-code}` in `wiki.config.yaml`. See
   [Work](docs/references/guides/work.md).
-- Say in the payload of `wiki today` what a blocked action waits for, in `depends_on`.
+- Say in the payload of `wiki today` what a blocked action waits for, in `depends_on`, and what an
+  item holds up, in `blocks`.
 
 ## 9.4.0
 

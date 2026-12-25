@@ -22,6 +22,8 @@ SILENT_AFTER = dt.timedelta(minutes=30)
 READ_LETTERS = 6000  # of a message, from its start
 SAID_LETTERS = 280
 TITLE_LETTERS = 48
+LINE_LETTERS = 80
+LAST_LINES = 5  # the line for the person is one of these, because a program may ask for a last line of its own
 OPEN = ("working", "resting")
 
 # What only makes sense to who works on the files. Code between backticks is found apart.
@@ -30,6 +32,7 @@ _TECHNICAL_RE = re.compile(
     r"|\b(?:test suite|suíte)\b|#\d+|`|\b(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}\b", re.IGNORECASE)
 _SENTENCE_RE = re.compile(r".+?(?:[.!?…]+[\"'»”’)\]]*(?=\s|$)|$)")
 _BULLET_RE = re.compile(r"(?:>\s*|[-*+]\s+(?:\[.\]\s+)?|\d+[.)]\s+)+")
+_NOTHING_RE = re.compile(r"\W*(?:(?:nothing|none|nada|ningun[ao]?|nenhuma?|n/a)(?:\s+\w+){0,2}\W*)?", re.IGNORECASE)
 
 
 @dataclass
@@ -45,11 +48,12 @@ class Asked:
 
 @dataclass
 class Question:
-    """An open question to the person, which holds the conversation until it is answered."""
+    """What the person has to answer or to do, which holds the conversation until then."""
 
     text: str
     why: str
     since: dt.datetime | None
+    short: str = ""
 
 
 @dataclass
@@ -78,6 +82,7 @@ class Thread:
     model: str = ""
     waits_for: str = ""  # a command or the queue, in words. Another task is known by its parent.
     steps: tuple[int, int] | None = None  # how many conversations it opened, and how many of them ended
+    line: str = ""  # what its agent wrote for the person at the end, as in "For you: the gate opens again"
     said: str = ""
     said_at: dt.datetime | None = None
     asked: list[Asked] = field(default_factory=list)
@@ -120,6 +125,26 @@ def _lines(markdown: str) -> Iterator[str]:
             yield line
 
 
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit * 1.5 else f"{text[:limit].rsplit(' ', 1)[0]}…"
+
+
+def line_for_person(markdown: str, start: str, hidden: str) -> tuple[str, str]:
+    """The line that an agent leaves for the person at the end of an answer, without the words that ``start`` it, and the rest."""
+    start = start.rstrip(": ")
+    if start.casefold() not in markdown.casefold():
+        return "", markdown
+    wanted = re.compile(rf"{re.escape(start)}\s*:\s*(.+)", re.IGNORECASE)
+    lines = markdown.rstrip().splitlines()
+    for place in range(len(lines) - 1, max(-1, len(lines) - 1 - LAST_LINES), -1):
+        line = lines[place].strip()
+        found = wanted.match(plain_text(_BULLET_RE.sub("", line, count=1) if _BULLET_RE.match(line) else line))
+        if found and not _NOTHING_RE.fullmatch(found.group(1)):
+            text = visible(found.group(1), hidden)
+            return _cut(text, LINE_LETTERS).rstrip(". "), "\n".join(lines[:place] + lines[place + 1:])
+    return "", markdown
+
+
 def _joined(first: str, second: str) -> str:
     """Two lines in one text, with a full stop between them when the first one has nothing at its end."""
     return f"{first}{'' if not first or first[-1] in '.!?…:;,' else '.'} {second}".strip()
@@ -130,8 +155,7 @@ def brief(markdown: str, hidden: str, limit: int = SAID_LETTERS) -> str:
     markdown = _start(markdown)
     if scan_secrets(markdown):
         return hidden
-    text = first_sentences(plain_text(reduce(_joined, _lines(markdown), "")) or plain_text(markdown), limit)
-    return text if len(text) <= limit * 1.5 else f"{text[:limit].rsplit(' ', 1)[0]}…"
+    return _cut(first_sentences(plain_text(reduce(_joined, _lines(markdown), "")) or plain_text(markdown), limit), limit)
 
 
 def in_plain_words(markdown: str, hidden: str, limit: int = SAID_LETTERS) -> str:
@@ -152,7 +176,7 @@ def in_plain_words(markdown: str, hidden: str, limit: int = SAID_LETTERS) -> str
                 return kept
             kept = _joined(kept, sentence)
             if len(kept) > limit:
-                return kept if len(kept) <= limit * 1.5 else f"{kept[:limit].rsplit(' ', 1)[0]}…"
+                return _cut(kept, limit)
     return kept
 
 
@@ -166,7 +190,7 @@ def short_title(title: str) -> str:
     if len(text) > 1.5 * TITLE_LETTERS:  # its details, and not a name: the first part of them says enough
         end = re.search(r"\s\(|[,;.]\s|\s[–—-]\s", text[TITLE_LETTERS // 3:])
         text = text[:TITLE_LETTERS // 3 + end.start()] if end else text
-        text = text if len(text) <= 1.5 * TITLE_LETTERS else f"{text[:TITLE_LETTERS].rsplit(' ', 1)[0]}…"
+        text = _cut(text, TITLE_LETTERS)
     return text[:1].upper() + text[1:]
 
 

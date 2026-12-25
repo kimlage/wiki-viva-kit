@@ -23,7 +23,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from wiki_core.work_agents import (
-    OPEN, Agents, Asked, Proposal, Question, Thread, Unread, brief, in_plain_words, visible,
+    OPEN, Agents, Asked, Proposal, Question, Thread, Unread, brief, in_plain_words, line_for_person, visible,
 )
 
 SECONDS = 1.8
@@ -33,6 +33,7 @@ USER_ROWS = 400  # most messages "from the user" are of other agents, so the one
 SAID_ROWS = 8
 LONG_MESSAGE = 200
 COMMAND_LETTERS = 80
+NEEDS = 5
 LEVELS = 4  # a task that opens a task that opens a task
 
 _P = "orchestration_v2_projection_"
@@ -89,6 +90,7 @@ class _Reader:
         self.threads: dict[str, Thread] = {}
         self.runs: dict[str, sqlite3.Row] = {}  # the run that each conversation has now
         self.parents: dict[str, str] = {}
+        self.results: dict[str, str] = {}  # what each task that ended brought
 
     def rows(self, query: str, values: Collection[Any] = ()) -> list[sqlite3.Row]:
         return self.connection.execute(query, tuple(values)).fetchall()
@@ -99,7 +101,8 @@ class _Reader:
                 raise Unread("agents_version")
 
     def link(self, thread_id: str) -> str | None:
-        return f"t3-thread://v2/{self.environment}/{thread_id}" if self.environment else None
+        """The address that T3 Code opens from any program, and not only from its own conversations."""
+        return f"t3code://threads/{self.environment}/{thread_id}" if self.environment else None
 
     # -- the conversations and their tasks --------------------------------------
 
@@ -191,7 +194,7 @@ class _Reader:
         if run is None and not still:
             task.status = "done" if last["status"] == "completed" else "failed"
             task.since, task.ended_at = moment(last["started_at"]), moment(last["completed_at"])
-            task.said, task.said_at = in_plain_words(last["result"] or "", self.strings["hidden"]), task.ended_at
+            self.results[key] = last["result"] or ""
             return task
         task.since = moment(still[0]["started_at"] if still else run["requested_at"])
         # T3 Code gives a run to the conversations that it opens. One that a model opened by itself has none, and its row moves.
@@ -246,29 +249,54 @@ class _Reader:
 
     def _question(self, kind: str, request: dict[str, Any], updated_at: str) -> Question:
         hidden, why = self.strings["hidden"], str(request.get("reason") or request.get("prompt") or "")
-        text = str(request.get("label") or request.get("title") or "") if kind in ("secret_request", "link_request") else ""
+        text, short = str(request.get("label") or request.get("title") or "") if kind in ("secret_request", "link_request") else "", ""
         if kind == "user_input_request":
             questions = [row for row in request.get("questions") or [] if isinstance(row, dict)]
-            text = str(questions[0].get("question") or "") if questions else ""
+            text, short = (str(questions[0].get(name) or "") for name in ("question", "header")) if questions else ("", "")
             more = len(questions) - 1
             why = self.strings["more_questions_one" if more == 1 else "more_questions_many"].format(count=more) if more > 0 else ""
         text = brief(text, hidden) or self.strings["asks_permission" if kind == "approval_request" else "asks_something"]
-        return Question(text, brief(why, hidden), moment(request.get("startedAt") or updated_at))
+        return Question(text, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden))
 
     # -- what was said, asked and spent --------------------------------------------
 
+    def say(self, thread: Thread, text: str, at: dt.datetime | None) -> None:
+        """What an agent said, in a sentence that anybody understands, and the line that it left for the person."""
+        thread.said_at = at
+        thread.line, rest = line_for_person(text, self.strings["ready_line"], self.strings["hidden"])
+        thread.said = in_plain_words(rest, self.strings["hidden"])
+
     def read_words(self, thread: Thread) -> None:
-        """The last thing that an agent said, in a sentence that anybody understands."""
+        """The last thing that an agent said."""
         rows = self.rows(
             f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND role = 'assistant'"
             " AND streaming = 0 ORDER BY created_at DESC, message_id DESC LIMIT ?", (thread.id, SAID_ROWS))
         rows = [row for row in rows if (row["text"] or "").strip()]
-        row = next((row for row in rows if len(row["text"]) >= LONG_MESSAGE), rows[0] if rows else None)
+        hidden, start = self.strings["hidden"], self.strings["ready_line"]
+        row = next((row for row in rows if len(row["text"]) >= LONG_MESSAGE or line_for_person(row["text"], start, hidden)[0]), rows[0] if rows else None)
         if row is not None:
-            thread.said, thread.said_at = in_plain_words(row["text"], self.strings["hidden"]), moment(row["created_at"])
+            self.say(thread, row["text"], moment(row["created_at"]))
 
-    def read_asked(self, thread: Thread) -> None:
-        """The last requests of the person, and how each turn that took one of them ended."""
+    def read_needs(self, thread: Thread, since: str) -> None:
+        """What an agent wrote that it needs from the person, in what it said after ``since``."""
+        start = self.strings["needs_line"]
+        for row in self.rows(
+                f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ? AND role = 'assistant'"
+                f" AND streaming = 0 AND instr({_field('text')}, ?) ORDER BY created_at, message_id LIMIT ?",
+                (thread.id, since, start.rstrip(": "), NEEDS * 4)):
+            text = line_for_person(row["text"], start, self.strings["hidden"])[0]
+            if text and len(thread.questions) < NEEDS and all(text.casefold() != one.text.casefold() for one in thread.questions):
+                thread.questions.append(Question(text, "", moment(row["created_at"])))
+
+    def last_request(self, thread: Thread) -> str:
+        """When something was last said to a conversation, by the person or by the agent that opened it."""
+        rows = self.rows(f"SELECT created_at FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
+                         " ORDER BY updated_at DESC, message_id DESC LIMIT 1", (thread.id,))
+        return rows[0]["created_at"] if rows else self.day
+
+    def read_asked(self, thread: Thread) -> str:
+        """The last requests of the person, and how each turn that took one of them ended. Returns when the last one was."""
+        newest = ""
         # The plus keeps SQLite from walking the whole conversation in order, to find a few rows of one type.
         cards = [json.loads(row["questions"]) for row in self.rows(
             f"SELECT {_field('questions')} AS questions FROM {_P}turn_items WHERE thread_id = ? AND type = 'user_input_request'"
@@ -285,6 +313,7 @@ class _Reader:
             count = next((count for start, count in starts.items() if text.startswith(start)), 0)
             if count:
                 text = self.strings["answered_one" if count == 1 else "answered_many"].format(count=count)
+            newest = newest or row["created_at"]
             asked = Asked(brief(_uncited(text), self.strings["hidden"]) or self.strings["attachment"], at)
             thread.asked.append(asked)
             # The turn that took the request may end without a word, and then the next one that says something answers it.
@@ -298,7 +327,9 @@ class _Reader:
             for answer in self.rows(
                     f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE run_id = ? AND role = 'assistant'"
                     " AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (first["run_id"],)):
-                asked.answer, asked.answered_at = brief(answer["text"] or "", self.strings["hidden"]), moment(answer["created_at"])
+                line, rest = line_for_person(answer["text"] or "", self.strings["ready_line"], self.strings["hidden"])
+                asked.answer, asked.answered_at = line or brief(rest, self.strings["hidden"]), moment(answer["created_at"])
+        return newest or self.day
 
     def read_failure(self, thread: Thread) -> None:
         """Whether the last turn of a main conversation failed, which leaves it stopped without a word."""
@@ -402,15 +433,19 @@ def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | No
 def _read_words(reader: _Reader) -> None:
     threads = [thread for thread in reader.threads.values() if thread.kind == "agent" and thread.status != "done"]
     projects = [thread for thread in threads if not thread.parent]
+    tasks = [thread for thread in threads if thread.parent and thread.status in OPEN]
     reader.read_proposals([thread.id for thread in threads])
     for thread in projects:
         if thread.status == "idle":
             reader.read_failure(thread)
+        reader.read_needs(thread, reader.read_asked(thread))
+    for thread in tasks:
+        reader.read_needs(thread, reader.last_request(thread))
+    for key, thread in reader.threads.items():
+        if key in reader.results:
+            reader.say(thread, reader.results[key], thread.ended_at)
+    for thread in [*projects, *tasks, *(thread for thread in reader.threads.values() if thread.status == "done" and not thread.parent)]:
         reader.read_words(thread)
-        reader.read_asked(thread)
-    for thread in threads:
-        if thread.parent and thread.status in OPEN:
-            reader.read_words(thread)
 
 
 def _read_spent(reader: _Reader, prices: _Prices) -> None:

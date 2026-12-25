@@ -313,6 +313,14 @@ def _validated_work(raw_value: Any) -> dict[str, Any]:
         if not isinstance(name, str) or not REPOSITORY_RE.fullmatch(name):
             raise ValueError(f"config: invalid work.repositories: {name!r} (use owner/name)")
     work["repositories"] = tuple(dict.fromkeys(repositories or ()))
+    for name in ("ready_line", "needs_line"):
+        if raw_value.get(name) is not None:
+            start = raw_value[name].strip() if isinstance(raw_value[name], str) else ""
+            if not re.fullmatch(r"(?=.*[^\W\d_]{2}).{2,40}", start):
+                raise ValueError(f"config: invalid work.{name}: {raw_value[name]!r} (use a few words, such as \"For Dana:\")")
+            work[name] = start
+    if work["ready_line"] and work["ready_line"] == work["needs_line"]:
+        raise ValueError("config: work.ready_line and work.needs_line have to be different")
     return work
 
 
@@ -440,6 +448,10 @@ class WikiConfig:
             "proposals": "github",
             # ``owner/name`` of the repositories besides the one of the wiki.
             "repositories": (),
+            # How the line begins that an agent leaves for the person when it ends, and the one that says what it
+            # needs from them. Empty: the words of the language of the wiki, in wiki_core/work_text.py.
+            "ready_line": "",
+            "needs_line": "",
         }
     )
     # Methodology-coverage gate targets (wiki_check_methodology_coverage.py).

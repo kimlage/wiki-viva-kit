@@ -20,7 +20,7 @@ import wiki_core.work_proposals as proposals
 from scripts import wiki_work
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.work_agents import (
-    SILENT_AFTER, Agents, Asked, Proposal, Question, Thread, Tree, Unread, brief, in_plain_words, short_title,
+    SILENT_AFTER, Agents, Asked, Proposal, Question, Thread, Tree, Unread, brief, in_plain_words, line_for_person, short_title,
 )
 from wiki_core.work_text import WORK_STRINGS, render_work
 
@@ -114,7 +114,7 @@ def test_no_part_of_a_secret_is_left_by_a_cut() -> None:
 
 def item(code: str, **more: Any) -> dict[str, Any]:
     due = {"date": "2026-03-18", "opens": None, "bucket": "today", "label": "today", **more.pop("due", {})}
-    return {"code": code, "title": f"The {code}", "question": f"Pay the {code}?", "why": "It ends today.", "since": "2026-03-10", "waiting_on": None,
+    return {"code": code, "title": f"The {code}", "question": f"Pay the {code}?", "why": "It ends today.", "since": "2026-03-10", "waiting_on": None, "blocks": [],
             "page": {"url": f"https://wiki.example/{code}"}, "resolve": {"url": f"https://shop.example/{code}"}, "due": due, **more}
 
 
@@ -132,7 +132,7 @@ class Desk:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self.config = replace(WikiConfig(), today={**WikiConfig().today, "timezone": "UTC"},
-                              work={"agents": "t3-code", "proposals": "github", "repositories": ("o/r",)})
+                              work={**WikiConfig().work, "agents": "t3-code", "repositories": ("o/r",)})
         self.wiki: Any = today()
         self.threads: Any = []
         self.pulls: Any = []
@@ -196,19 +196,69 @@ def test_the_three_parts_come_together(desk: Desk) -> None:
     assert payload["done_today"][-1]["link"] == "https://bank.example/1"
 
 
-def test_what_waits_for_the_person_is_what_is_due_and_what_an_agent_asked(desk: Desk) -> None:
+def test_everything_that_waits_for_the_person_with_what_holds_work_first(desk: Desk) -> None:
     desk.wiki = today(
-        item("rent"), item("lease", due={"bucket": "overdue", "date": "2026-03-16", "label": "since Monday"}),
-        item("water"), item("later", due={"bucket": "week", "date": "2026-03-22"}), item("no-date", due={"bucket": "undated", "date": None}),
-        item("opens", due={"date": "2026-03-20", "opens": "2026-03-18"}), item("answered"), counts={"open": 6})
-    desk.threads = [task("garden", "", questions=[Question("Can I pay `rent` now?", "The shop closes.", ago(30))]),
+        item("rent"), item("lease", due={"bucket": "overdue", "date": "2026-03-16", "label": "since Monday"}), item("water"),
+        item("later", due={"bucket": "week", "date": "2026-03-22", "label": "Sunday"}), item("no-date", due={"bucket": "undated", "date": None, "label": ""}),
+        item("tomorrow", due={"bucket": "tomorrow", "date": "2026-03-19", "label": "tomorrow"}),
+        item("seeds", due={"bucket": "undated", "date": None, "label": ""}, blocks=["Plant", "Water it"]), item("answered"), counts={"open": 7})
+    desk.threads = [task("garden", "", questions=[Question("Can I pay `rent` now?", "The shop closes.", ago(30), "Rent")]),
                     task("kiln", title="Fire the kiln", questions=[Question("Pay the water?", "", ago(60)), Question("Blue or green?", "", ago(10))])]
-    rows = desk.read()["needs_you"]
-    assert [(row["question"], row["project"], row["code"], row["blocks"]) for row in rows] == [
-        ("Pay the water?", "garden", "water", "Fire the kiln"), ("Can I pay `rent` now?", "garden", "rent", "Garden"),
-        ("Blue or green?", "garden", None, "Fire the kiln"), ("Pay the lease?", None, "lease", None)]
-    assert rows[-1] == {"question": "Pay the lease?", "why": "It ends today.", "link": "https://wiki.example/lease", "since": "2026-03-10", "project": None,
-                        "blocks": None, "code": "lease", "due": "since Monday", "open": "https://shop.example/lease"}
+    payload = desk.read()
+    rows = payload["needs_you"]
+    assert [(row["question"], row["project"], row["code"], row["blocks"], row["blocking"]) for row in rows] == [
+        ("Pay the water?", "garden", "water", "Fire the kiln", True), ("Can I pay `rent` now?", "garden", "rent", "Garden", True),
+        ("Blue or green?", "garden", None, "Fire the kiln", True), ("Pay the seeds?", None, "seeds", "Plant, Water it", True),
+        ("Pay the lease?", None, "lease", None, False), ("Pay the tomorrow?", None, "tomorrow", None, False),
+        ("Pay the later?", None, "later", None, False), ("Pay the no-date?", None, "no-date", None, False)]
+    assert payload["needs_you_counts"] == {"blocking": 4, "other": 4} and payload["desk_due"] == 4
+    assert rows[1]["short"] == "Rent" and rows[1]["due_date"] == "2026-03-18" and rows[1]["open"] == "https://shop.example/rent"
+    assert rows[4] == {
+        "question": "Pay the lease?", "short": "The lease", "why": "It ends today.", "link": "https://wiki.example/lease", "since": "2026-03-10", "project": None,
+        "blocks": None, "blocking": False, "code": "lease", "due": "since Monday", "due_date": "2026-03-16", "open": "https://shop.example/lease"}
+
+
+def test_the_text_has_all_that_holds_work_and_only_the_first_of_the_others(desk: Desk) -> None:
+    desk.wiki = today(*(item(f"bill-{index}") for index in range(12)))
+    text = render_work(desk.read())
+    assert "**Waiting for you: 12**" in text and "bill-7" in text and "bill-8" not in text and "- and 4 more in the list of the day" in text
+    desk.threads = [task("garden", "", questions=[Question(f"Colour {index}?", "", ago(index)) for index in range(9)])]
+    text = render_work(desk.read())
+    assert "**Waiting for you: 21, and work is stopped for 9**" in text and "Colour 8?" in text and "bill-0" not in text and "and 12 more" in text
+    desk.wiki = ValueError()
+    assert desk.read()["desk_due"] is None
+
+
+def test_a_task_that_ended_is_told_by_the_line_of_its_agent(desk: Desk) -> None:
+    desk.threads = [
+        task("garden", "", line="The roses are in"), task("roof", "", "done", title="Front 9: the roof", line="It does not leak any more", ended_at=ago(9)),
+        task("pots", status="done", ended_at=ago(30), title="Front 2: pots", line="Six blue pots"), task("vase", status="done", ended_at=ago(31)),
+        task("shed", status="resting", title="Front 3: shed", line="The door closes"), task("kiln", title="Front 4: kiln", line="Something of before")]
+    payload = desk.read()
+    assert [(row["title"], row["full_title"]) for row in payload["projects"][0]["tasks"]] == [
+        ("Kiln", "Front 4: kiln"), ("The door closes", "Front 3: shed"), ("Six blue pots", "Front 2: pots"), ("Vase", "Vase")]
+    assert payload["projects"][0]["said"] == "The roses are in"
+    assert [row["title"] for row in payload["done_today"]] == ["It does not leak any more", "Six blue pots", "Vase"]
+
+
+@pytest.mark.parametrize(("text", "line"), [
+    ("All done.\n\nFor you: The gate opens again.", "The gate opens again"), ("Done.\n**For you:** The `gate` opens\nPR https://x.example/1, head abc", "The gate opens"),
+    ("- for you: the gate", "the gate"), ("For you: one\nFor you: two", "two"), ("> **For you**: the gate", "the gate"),
+    ("For you: the gate\n" + "More.\n" * 5, ""), ("This is for you: the gate", ""), ("For you: nothing for now.", ""), ("For you:", ""), ("For you: …", ""),
+    (f"For you: use {SECRET}", "-"), ("For you: " + "word " * 40, ("word " * 16).strip() + "…"),
+])
+def test_the_line_for_the_person(text: str, line: str) -> None:
+    found, rest = line_for_person(text, "For you:", "-")
+    assert found == line and (rest == text) == (not line) and (not line or line not in rest)
+
+
+def test_the_wiki_chooses_how_the_lines_begin(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[dict[str, Any]] = []
+    monkeypatch.setitem(work.AGENT_READERS, "t3-code", lambda strings, day: given.append(strings) or Agents([]))
+    desk.read()
+    desk.config = replace(desk.config, work={**desk.config.work, "ready_line": "For Dana:"})
+    desk.read()
+    assert [(row["ready_line"], row["needs_line"]) for row in given] == [("For you:", "I need you to:"), ("For Dana:", "I need you to:")]
 
 
 def test_what_comes_next_and_what_it_depends_on(desk: Desk) -> None:
@@ -252,7 +302,7 @@ def test_an_error_never_brings_a_piece_of_a_conversation(desk: Desk) -> None:
 
 
 def test_a_part_that_is_off_and_a_page_that_is_broken(desk: Desk) -> None:
-    desk.config = replace(desk.config, work={"agents": "off", "proposals": "off", "repositories": ()})
+    desk.config = replace(desk.config, work={**WikiConfig().work, "proposals": "off"})
     desk.wiki = today(warnings=[{"severity": "error"}, {"severity": "warning"}])
     payload = desk.read()
     assert [row["state"] for row in payload["readers"]] == ["partial", "off", "off"] and desk.asked == 0
@@ -390,18 +440,19 @@ def configured(folder: Path, body: str) -> WikiConfig:
 
 
 @pytest.mark.parametrize(("body", "expected"), [
-    ("", {"agents": "off", "proposals": "github", "repositories": ()}),
-    ("work:\n", {"agents": "off", "proposals": "github", "repositories": ()}),
-    ("work:\n  agents: off\n  proposals: off\n", {"agents": "off", "proposals": "off", "repositories": ()}),
-    ("work:\n  agents: t3-code\n  repositories: [o/r, o/r, o/z.x]\n", {"agents": "t3-code", "proposals": "github", "repositories": ("o/r", "o/z.x")}),
+    ("", {}), ("work:\n", {}), ("work:\n  agents: off\n  proposals: off\n", {"proposals": "off"}),
+    ("work:\n  agents: t3-code\n  repositories: [o/r, o/r, o/z.x]\n", {"agents": "t3-code", "repositories": ("o/r", "o/z.x")}),
+    ("work:\n  ready_line: 'For Dana: '\n  needs_line: Dana has to\n", {"ready_line": "For Dana:", "needs_line": "Dana has to"}),
 ])
 def test_the_configuration(tmp_path: Path, body: str, expected: dict[str, Any]) -> None:
-    assert configured(tmp_path, body).work == expected
+    assert configured(tmp_path, body).work == {
+        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", **expected}
 
 
 @pytest.mark.parametrize(("value", "message"), [
     ("[t3-code]", "invalid 'work' section"), ("{agent: t3-code}", "unknown work key"), ("{agents: other}", "work.agents"), ("{proposals: true}", "work.proposals"),
     ("{repositories: o/r}", "work.repositories"), ("{repositories: ['o/r\") { id }']}", "work.repositories"), ("{repositories: [r]}", "work.repositories"),
+    ("{ready_line: ':'}", "work.ready_line"), ("{needs_line: [Dana]}", "work.needs_line"), ("{ready_line: 'Dana:', needs_line: 'Dana:'}", "different"),
 ])
 def test_a_configuration_that_would_leave_something_unread_is_refused(tmp_path: Path, value: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):

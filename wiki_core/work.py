@@ -59,7 +59,7 @@ class WorkReader:
         now = now or dt.datetime.now(dt.timezone.utc)
         now = in_zone(now.replace(tzinfo=zone) if now.tzinfo is None else now, zone).replace(microsecond=0)
         day = now.replace(hour=0, minute=0, second=0)
-        strings = work_strings(config.language)
+        strings = {**work_strings(config.language), **{name: config.work[name] for name in ("ready_line", "needs_line") if config.work[name]}}
         with ThreadPoolExecutor(max_workers=1) as pool:
             proposals = pool.submit(self._read_proposals, config, strings, now, day)  # it only waits for GitHub
             # The agents go before the wiki, and not beside it: both need the processor, and the agents have a deadline.
@@ -142,6 +142,8 @@ class _Work:
         projects.sort(key=lambda row: _PROJECT_ORDER[row["state"]])
         self._share(projects)
         apart = [proposal for proposal in self.proposals if proposal.link not in linked]
+        needs_you = self.needs_you()
+        blocking = sum(row["blocking"] for row in needs_you)
         return {
             "schema": WORK_SCHEMA_VERSION,
             "read_at": self.iso(self.now),
@@ -149,7 +151,9 @@ class _Work:
             "readers": [{"id": name, "state": reading.state, "read_at": self.iso(reading.at), "reason": reading.reason}
                         for name, reading in self.readings.items()],
             "projects": projects,
-            "needs_you": self.needs_you(),
+            "needs_you": needs_you,
+            "needs_you_counts": {"blocking": blocking, "other": len(needs_you) - blocking},
+            "desk_due": sum(item["due"]["bucket"] in ("overdue", "today", "tomorrow") for item in self.waiting) if self.today else None,
             "done_today": self.done_today(projects, apart),
             "next": self.next(),
             "under_way": self.under_way(),
@@ -183,7 +187,7 @@ class _Work:
         return {
             "id": thread.id, "title": thread.title, "link": thread.link,
             "state": self.tree.project_state(thread),
-            "said": thread.said, "said_at": self.iso(thread.said_at),
+            "said": thread.line or thread.said, "said_at": self.iso(thread.said_at),
             "seen_at": self.iso(thread.seen_at),
             "last_sign_at": self.iso(self.tree.last_sign(thread)),
             "spent": thread.spent,
@@ -200,7 +204,9 @@ class _Work:
     def task(self, thread: Thread) -> dict[str, Any]:
         state, waits_for = self.tree.state(thread)
         return {
-            "id": thread.id, "title": short_title(thread.title), "full_title": thread.title, "link": thread.link,
+            # A task that ended is told by the line that its agent wrote for the person, when there is one.
+            "id": thread.id, "title": state in ("delivered", "done") and thread.line or short_title(thread.title),
+            "full_title": thread.title, "link": thread.link,
             "kind": thread.kind, "state": state,
             "since": self.iso(thread.since), "last_sign_at": self.iso(self.tree.last_sign(thread)), "ended_at": self.iso(thread.ended_at),
             "model": thread.model or None, "waiting_for": waits_for or None,
@@ -228,36 +234,37 @@ class _Work:
     # -- what waits for the person --------------------------------------------------
 
     def needs_you(self) -> list[dict[str, Any]]:
+        """Everything that waits for the person. What holds somebody's work comes first, and then what is due first."""
         rows = [
             {
-                "question": question.text, "why": question.why, "link": thread.link, "since": self.iso(question.since),
-                "project": project.id, "blocks": short_title(thread.title), "code": None, "due": None, "open": None,
+                "question": question.text, "short": question.short or None, "why": question.why, "link": thread.link,
+                "since": self.iso(question.since), "project": project.id, "blocks": short_title(thread.title), "blocking": True,
+                "code": None, "due": None, "due_date": None, "open": None,
             }
             for project in self.tree.projects for thread in self.tree.all_below(project) for question in thread.questions
         ]
         rows.sort(key=lambda row: row["since"] or "")
-        for item in self.due_items():
+        for item in self.waiting:
+            due = {"code": item["code"], "due": item["due"]["label"] or None, "due_date": item["due"]["date"],
+                   "open": (item["resolve"] or {}).get("url")}
             asked = {normalized(item["question"]), normalized(item["title"])}
             code = re.compile(rf"(?<![\w-]){re.escape(item['code'])}(?![\w-])")
-            same = next((row for row in rows if normalized(row["question"]) in asked or code.search(row["question"])), None)
+            same = next((row for row in rows if row["project"] and (normalized(row["question"]) in asked or code.search(row["question"]))), None)
             if same:  # the agent already asked what the list asks: one question, with the code to answer it there too
-                same.update(code=item["code"], due=item["due"]["label"])
+                same.update(due)
                 continue
             rows.append({
-                "question": item["question"], "why": item["why"], "link": item["page"]["url"], "since": item["since"],
-                "project": None, "blocks": None, "code": item["code"], "due": item["due"]["label"],
-                "open": (item["resolve"] or {}).get("url"),
+                "question": item["question"], "short": item["title"] if item["title"] != item["question"] else None, "why": item["why"],
+                "link": item["page"]["url"], "since": item["since"], "project": None, "blocks": ", ".join(item["blocks"]) or None,
+                "blocking": bool(item["blocks"]), **due,
             })
-        return rows
+        # The list of the day already has its order among the ones of the same day.
+        return sorted(rows, key=lambda row: (not row["blocking"], row["project"] is None, row["due_date"] or "9999"))
 
-    def due_items(self) -> list[dict[str, Any]]:
-        """What the list of the day has for today or for before, and nobody put aside."""
-        if not self.today:
-            return []
-        waiting = self.today["items"][:self.today["counts"]["open"]]
-        today = self.today["today"]
-        return [item for item in waiting if item["due"]["bucket"] in ("overdue", "today")
-                and not (item["due"]["opens"] and item["due"]["opens"] >= today and item["due"]["date"] > today)]
+    @property
+    def waiting(self) -> list[dict[str, Any]]:
+        """What waits for the person in the list of the day, and nobody put aside."""
+        return self.today["items"][:self.today["counts"]["open"]] if self.today else []
 
     # -- what is ready, and what comes next -------------------------------------------
 
@@ -269,7 +276,7 @@ class _Work:
                     rows.append({"title": task["title"], "link": task["link"], "at": task["ended_at"], "project": project["id"], "kind": "task"})
             rows += [{"title": row["title"], "link": row["link"], "at": row["at"], "project": project["id"], "kind": "proposal"}
                      for row in project["proposals"] if row["state"] == "merged"]
-        rows += [{"title": thread.title, "link": thread.link, "at": self.iso(thread.ended_at), "project": None, "kind": "conversation"}
+        rows += [{"title": thread.line or thread.title, "link": thread.link, "at": self.iso(thread.ended_at), "project": None, "kind": "conversation"}
                  for thread in self.tree.projects if thread.status == "done"]
         rows += [{"title": proposal.title, "link": proposal.link, "at": self.iso(proposal.at), "project": None, "kind": "proposal"}
                  for proposal in apart if proposal.state == "merged"]
