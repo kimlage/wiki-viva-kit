@@ -213,7 +213,8 @@ class Wiki:
                 return 1
 
     def check(self, *args: str) -> dict:
-        report = check.run_check(audit, changed_only="--changed" in args, public_export="--public-export" in args)
+        report = check.run_check(audit, changed_only="--changed" in args, public_export="--public-export" in args,
+                                 command=wiki_check.COMMAND)
         self.text = check.render_text(report)
         return check.report_to_dict(report)
 
@@ -242,7 +243,6 @@ def clean(tmp_path_factory) -> Path:
 
 @pytest.fixture
 def wiki(clean, tmp_path, monkeypatch) -> Wiki:
-    monkeypatch.delenv("WIKI_COMMAND", raising=False)
     root = tmp_path / "wiki"
     shutil.copytree(clean, root)
     for command in COMMANDS:
@@ -776,7 +776,7 @@ def test_the_first_line_says_which_installed_program_answered(wiki, monkeypatch,
     installed.symlink_to(ROOT / "wiki_launcher.py")
     home.symlink_to(wiki.path.parent, target_is_directory=True)
     for command in installed, home / "bin/wiki":
-        monkeypatch.setenv("WIKI_COMMAND", str(command))
+        monkeypatch.setattr(wiki_check, "COMMAND", str(command))
         assert wiki.check()["command"] == str(command)
         assert wiki.text.splitlines()[0].endswith(f" wiki/change, kit {__version__}, {words} ~/bin/wiki.")
 

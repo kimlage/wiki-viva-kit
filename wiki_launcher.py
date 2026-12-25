@@ -10,6 +10,7 @@ So it is small, it changes little and it uses only the standard library.
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import runpy
@@ -208,6 +209,20 @@ def show_help(wiki: Path, kit: Path, name: str) -> None:
         print(f"wiki {command:<27} {about[1] if about else ''}".rstrip())
 
 
+def tell(script: Path, wiki: Path) -> None:
+    """Say to the code of the kit which wiki it works on and which program answers, and to nothing that it starts.
+
+    `wiki contribution` checks a proposal in a folder of its own, and there the wiki is that folder.
+    """
+    said = {"WIKI_INSTALLED_CONTENT_ROOT": str(wiki), "WIKI_COMMAND": os.path.abspath(sys.argv[0])}
+    os.environ.update(said)
+    sys.path.insert(0, str(script.parent))
+    # This file of the kit reads the two when it is imported. The commands import it by one name or by the other.
+    sys.modules["scripts._common"] = importlib.import_module("_common")
+    for name in said:
+        del os.environ[name]
+
+
 def answer(words: list[str]) -> tuple[Path, list[str], str] | None:
     """Do what this file does by itself, or say which command of the kit to run, with its words and the kit it is in."""
     given = None
@@ -222,9 +237,7 @@ def answer(words: list[str]) -> tuple[Path, list[str], str] | None:
         script = commands(kit).get(command)
         if script is None:
             stop(f"there is no command '{command}' in {name}. `wiki help` lists them")
-        # With the first, the code of the kit works on this wiki and on no other. The second says who answered.
-        os.environ["WIKI_INSTALLED_CONTENT_ROOT"] = str(wiki)
-        os.environ["WIKI_COMMAND"] = os.path.abspath(sys.argv[0])
+        tell(script, wiki)
         return script, rest, name
     if len(rest) > (command == "use"):
         stop(f"`wiki {command}` does not take '{rest[-1]}'")
@@ -251,7 +264,6 @@ def main() -> None:
     script, words, name = chosen
     # From here on it is as `python3 scripts/wiki_<name>.py`, in this same process.
     sys.argv = [str(script), *words]
-    sys.path.insert(0, str(script.parent))
     try:
         runpy.run_path(str(script), run_name="__main__")
     except ModuleNotFoundError as error:

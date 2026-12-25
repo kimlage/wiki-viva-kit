@@ -140,7 +140,9 @@ A command never chooses between two wikis. It works on the first of these:
 2. The folder in `WIKI_INSTALLED_CONTENT_ROOT`. Whoever starts an installed copy of this
    code, as the command `wiki` does, puts it in the environment. It needs a
    `wiki.config.yaml`, also when `--root` is written: without one, no command that follows
-   this list starts.
+   this list starts. `wiki` says it only to the command that it runs. A program that this
+   command starts, such as a check of a proposal in another folder, does not have it and
+   follows this list from the start.
 3. The wiki that the file of the command is in, as in `python3 scripts/wiki_check.py`.
 4. When that file is not in a wiki, the wiki of the current folder: the nearest folder
    with a `wiki.config.yaml`, there or above it, inside the same Git repository.

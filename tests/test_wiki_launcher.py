@@ -20,18 +20,22 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import wiki_launcher  # noqa: E402
+import test_action_contribution as contribution  # noqa: E402
 
 NEWEST = "v1.10.0"
 # A kit with the few files that a version needs. The words of `where` say what the command found when it started.
 WHERE = '''"""Say what this command works on."""
-import json, os, sys
+import json, os, subprocess, sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _common import COMMAND
+from scripts._common import ROOT
 import wiki_core
 
+names = "import os; print([name for name in os.environ if name.startswith('WIKI_')])"
 print(json.dumps({"version": wiki_core.__version__, "kit": str(Path(__file__).parents[1]), "words": sys.argv[1:],
-                  "wiki": os.environ["WIKI_INSTALLED_CONTENT_ROOT"], "command": os.environ["WIKI_COMMAND"]}))
+                  "wiki": str(ROOT), "command": COMMAND,
+                  "left to others": subprocess.check_output([sys.executable, "-c", names], text=True).strip()}))
 '''
 HOOK = '''"""Take one option."""
 import argparse
@@ -41,6 +45,7 @@ parser.add_argument("--mode")
 parser.parse_args()
 '''
 SMALL_KIT = {
+    "scripts/_common.py": (ROOT / "scripts/_common.py").read_text(encoding="utf-8"),
     "scripts/wiki_where.py": WHERE,
     "scripts/wiki_session_hook.py": HOOK,
     "scripts/wiki_other_hook.py": HOOK,
@@ -164,7 +169,7 @@ def test_each_wiki_runs_the_version_that_it_names(tmp_path, kit, computer, garde
                         + lock(version, commits[version]))
         folder = computer.versions / f"{version}-{commits[version]}"
         assert computer.where(folder=wiki) == {"version": version[1:], "kit": str(folder), "words": [], "wiki": str(wiki),
-                                               "command": str(ROOT / "wiki_launcher.py")}
+                                               "command": str(ROOT / "wiki_launcher.py"), "left to others": "[]"}
         assert computer.run("path", folder=wiki).stdout == f"{folder}\n"
         assert computer.run("version", folder=wiki).stdout.split() == ["wiki", str(wiki), "version", version, "kit", str(folder)]
 
@@ -363,6 +368,31 @@ def test_the_code_of_a_command_is_not_changed_but_for_the_hook(kit, computer, ga
     for command in "help", "path", "version":
         assert f"`wiki {command}` does not take 'x'" in why_it_stopped(run(command, "x"))
     assert run().stdout == run("--help").stdout == run("-h").stdout == run("help").stdout != ""
+
+
+@pytest.mark.parametrize(("link", "answer"), [("", "prepared"), ("[More](no-such-page.md)\n", "refused")])
+def test_a_proposal_is_checked_in_its_own_folder_and_not_in_the_wiki(tmp_path, computer, link, answer):
+    wiki = tmp_path / "garden"
+    wiki.mkdir()
+    page, request = contribution.fixture(wiki)
+    write(wiki, {".gitignore": "__pycache__/\ndata/derived/\n", "scripts/_common.py": SMALL_KIT["scripts/_common.py"], "scripts/wiki_audit.py":
+                 f"from _common import ROOT\nassert 'no-such-page' not in (ROOT / '{page.relative_to(wiki).as_posix()}').read_text()\n"})
+    contribution.git(wiki, "add", ".")
+    contribution.git(wiki, "commit", "-qm", "A check that reads the action")
+    change = request["files"][0]
+    change["base_commit"], change["text"] = contribution.git(wiki, "rev-parse", "HEAD"), change["text"] + link
+    change["sha256"] = contribution.sha(change["text"])
+    write(tmp_path, {"request.json": json.dumps(request), "review.json": json.dumps(contribution.review(request))})
+    done = computer.run("contribution", "prepare", "--request", tmp_path / "request.json", "--review", tmp_path / "review.json",
+                        "--apply", folder=wiki, WIKI_KIT=str(ROOT), GIT_CONFIG_GLOBAL=os.devnull)
+    result = json.loads(done.stdout)
+    assert result["status"] == answer, result
+    assert (done.returncode, result.get("error", "")[:21]) == ((0, "") if answer == "prepared" else (1, "proposal_gate_failed:"))
+
+
+def test_a_command_that_starts_itself_again_keeps_its_wiki(computer, garden):
+    done = computer.run("pre-push", folder=garden, WIKI_KIT=str(ROOT))
+    assert (done.returncode, done.stdout) == (0, ""), done.stderr
 
 
 @pytest.mark.parametrize(("library", "how"), [

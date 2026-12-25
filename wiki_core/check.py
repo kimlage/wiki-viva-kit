@@ -15,7 +15,6 @@ names each key that leaves something off.
 from __future__ import annotations
 
 import datetime as dt
-import os
 import re
 import time
 import traceback
@@ -438,13 +437,14 @@ def selected_checks(names: Iterable[object]) -> tuple[tuple[Check, ...], list[st
     return chosen, [name for name in wanted if name not in known and name not in GROUPS]
 
 
-def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: bool = False) -> Report:
+def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: bool = False,
+              command: str | None = None) -> Report:
     """Check the wiki at ``audit.ROOT`` as its ``wiki.config.yaml`` asks."""
     started = time.monotonic()
     # Two folders of one wiki answer the same way, so the answer says which one it read. It also says which program
     # answered, when that is the installed one, because other programs are called `wiki` too.
     report = Report(audit.ROOT, _branch(audit), audit.CODE_ROOT, changed_only=changed_only)
-    if command := os.environ.get("WIKI_COMMAND"):
+    if command:
         report.command = Path(command)
     # A text is read, interpreted and scanned once; nothing is remembered after the run.
     with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),

@@ -313,7 +313,8 @@ def main() -> int:
         except (OSError, UnicodeError, ValueError):
             print('pre-push blocked: invalid Git pre-push input', file=sys.stderr)
             return 1
-        result = _run_group([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], '--_worker'],
+        # The worker is another process, so it is told the folder again. A `--root` that was written comes after it.
+        result = _run_group([sys.executable, str(Path(__file__).resolve()), '--root', str(args.root), *sys.argv[1:], '--_worker'],
                             payload, args.timeout)
         if result is None:
             print('pre-push blocked: time budget exceeded or worker unavailable', file=sys.stderr)
