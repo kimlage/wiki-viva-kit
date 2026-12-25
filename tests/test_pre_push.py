@@ -540,3 +540,50 @@ def test_sigterm_cleans_up_consumer_command_group(tmp_path):
             proc.wait(timeout=3)
         proc.stdout.close()
         proc.stderr.close()
+
+
+def test_the_block_names_the_file_the_line_and_the_kind_and_never_the_value(tmp_path):
+    """Issue #565: the person can tell which line of which file stopped the push."""
+    root = repo(tmp_path)
+    base = git(root, 'rev-parse', 'HEAD')
+    secret = 'sk-proj-' + 'm' * 48
+    head = commit(root, 'first\nsecond\ntoken=' + secret + '\n')
+    result = hook(root, base, head)
+    assert result.returncode != 0
+    assert 'secret detected in pushed history: page.md, line 3 (openai_api_key)' in result.stderr
+    assert secret not in result.stderr and secret[8:20] not in result.stderr
+
+
+def test_a_value_that_the_remote_main_has_in_that_file_does_not_block(tmp_path):
+    """Issue #565: an old value of a test on the server does not stop every change of its file. A new one still does."""
+    root = repo(tmp_path)
+    remote = tmp_path / 'remote.git'
+    subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
+    git(root, 'remote', 'add', 'origin', str(remote))
+    old = 'sk-proj-' + 'n' * 48
+    commit(root, 'token=' + old + '\nfirst\n')
+    git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
+    install(root)
+
+    def push(ref):
+        return subprocess.run(['git', 'push', 'origin', f'HEAD:refs/heads/{ref}'], cwd=root,
+                              capture_output=True, text=True, timeout=12)
+
+    commit(root, 'token=' + old + '\nfirst, with a comment\n')
+    done = push('topic')  # a new branch: the base is the live main of the server
+    assert done.returncode == 0, done.stderr
+    commit(root, 'token=' + old + '\nfirst, with another comment\n')
+    done = push('topic')  # the same branch again: the base is what Git says the server has of it
+    assert done.returncode == 0, done.stderr
+    new = 'sk-proj-' + 'p' * 48
+    commit(root, 'token=' + old + '\nfirst\ntoken=' + new + '\n')
+    refused = push('topic')
+    assert refused.returncode != 0 and 'page.md, line 3 (openai_api_key)' in refused.stderr
+    assert old not in refused.stderr and new not in refused.stderr
+    git(root, 'reset', '-q', '--hard', 'HEAD^')
+    # The same value in another file is a new finding.
+    (root / 'other.md').write_text('token=' + old + '\n')
+    git(root, 'add', 'other.md')
+    git(root, 'commit', '-qm', 'copy')
+    refused = push('topic')
+    assert refused.returncode != 0 and 'other.md, line 1 (openai_api_key)' in refused.stderr

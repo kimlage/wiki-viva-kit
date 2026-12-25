@@ -78,12 +78,57 @@ def oid(root: Path, deadline: float, value: str) -> str:
     return git(root, deadline, 'rev-parse', '--verify', value + '^{commit}').decode('ascii').strip()
 
 
-def scan_objects(root: Path, deadline: float, new: str, old: str | None) -> None:
+def _lines(text: str) -> list[str]:
+    return text.split('\n')
+
+
+def _findings(text: str) -> list[tuple[str, int, str]]:
+    """Each finding by its kind, its line and the text of that line, which stays in memory and is never shown."""
+    lines = _lines(text)
+    return [(found.kind, found.line, lines[found.line - 1] if 0 < found.line <= len(lines) else '')
+            for found in scan_secrets(text)]
+
+
+def _known(root: Path, deadline: float, bases: tuple[str, ...], path: str) -> set[tuple[str, str]]:
+    """What the server already has in this file: the kind and the line of each finding of it in a base."""
+    known: set[tuple[str, str]] = set()
+    for base in bases:
+        try:
+            content = git(root, deadline, 'cat-file', 'blob', f'{base}:{path}')
+        except Blocked:
+            continue  # The file is not in that base: nothing of it is known there.
+        known |= {(kind, line) for kind, _, line in _findings(content.decode('utf-8', errors='replace'))}
+    return known
+
+
+def _where(path: str | None, findings: list[tuple[str, int, str]]) -> str:
+    """The file, the lines and the kinds, and never the value."""
+    shown = ', '.join(f'line {number} ({kind})' for kind, number, _ in findings[:3])
+    more = f' and {len(findings) - 3} more' if len(findings) > 3 else ''
+    place = path if path and not scan_secrets(path) else 'a file of the push'
+    return f'secret detected in pushed history: {place}, {shown}{more}'
+
+
+def scan_objects(root: Path, deadline: float, new: str, old: str | None,
+                 bases: tuple[str, ...] = ()) -> None:
+    """Block what the push adds that looks like a credential.
+
+    A finding that a base already has, in the same file and with the same line, is
+    on the server already and does not block: this is an old value of a test, as in
+    twenty files of the kit (kit issue #565). A base is a commit that the server has
+    now, as Git or the live server said, never a remote-tracking ref, which may be
+    stale.
+    """
     args = ['rev-list', '--objects', new]
     if old:
         args.append('^' + old)
     objects = git(root, deadline, *args).splitlines()
     names = sorted({line.split(b' ', 1)[0] for line in objects})
+    paths = {}
+    for line in objects:
+        name, space, path = line.partition(b' ')
+        if space and path:
+            paths.setdefault(name, os.fsdecode(path))
     if not names:
         return
     records = git(root, deadline, 'cat-file', '--batch-check=%(objectname) %(objecttype) %(objectsize)',
@@ -121,10 +166,18 @@ def scan_objects(root: Path, deadline: float, new: str, old: str | None) -> None
                 if not separator or not mode or not space or not name or len(remaining) < object_bytes:
                     raise Blocked('object read incomplete')
                 if scan_secrets(name.decode('utf-8', errors='replace')):
-                    raise Blocked('secret detected in pushed history')
+                    raise Blocked('secret detected in pushed history: the name of a file or folder')
                 content = remaining[object_bytes:]
+        elif kind == b'blob':
+            findings = _findings(content.decode('utf-8', errors='replace'))
+            path = paths.get(expected)
+            if findings and path and bases:
+                known = _known(root, deadline, bases, path)
+                findings = [found for found in findings if (found[0], found[2]) not in known]
+            if findings:
+                raise Blocked(_where(path, findings))
         elif scan_secrets(content.decode('utf-8', errors='replace')):
-            raise Blocked('secret detected in pushed history')
+            raise Blocked(f'secret detected in pushed history: the message of {kind.decode()} {expected.decode()[:12]}')
         if time.monotonic() >= deadline:
             raise Blocked('time budget exceeded')
 
@@ -292,7 +345,7 @@ def check(root: Path, updates: str, deadline: float, push_url: str | None, insta
             # Empty tree versus tip checks the entire initial tree.
             empty = git(root, deadline, 'hash-object', '-t', 'tree', '--stdin', data=b'').decode().strip()
             git(root, deadline, 'diff', '--check', '--no-ext-diff', empty, new, '--')
-        scan_objects(root, deadline, raw_new, old)
+        scan_objects(root, deadline, raw_new, old, tuple(dict.fromkeys(b for b in (old, remote_main) if b)))
     if changes:
         commands = [command for _, new, _ in changes for command in quick_commands(root, new, deadline)]
         if commands:

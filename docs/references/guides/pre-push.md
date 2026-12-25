@@ -62,6 +62,11 @@ more than 50 MB of candidate objects blocks instead of silently skipping the
 scan. Results do not replace CI, review, server-side protection, or the full
 privacy audit. It does not print matching content.
 
+A block names the file, the line and the kind of each finding, and never the value. A
+finding that the server already has, in the same file and on the same line, does not
+block: the server's tip of the pushed ref, as Git gives it, and the live `main` above
+are the bases. A new finding, also the same value in another file, still blocks.
+
 An optional consumer-owned `wiki.config.yaml` may declare additional quick
 checks as argument arrays, without a shell:
 
