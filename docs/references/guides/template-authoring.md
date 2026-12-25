@@ -151,11 +151,11 @@ override of which *fields* count as which lens.
 
 ## 3. Source types carry a recipe
 
-A `source_config` page adds one more thing: a **recipe** — the executable
-ingestion manual, as data (schema `wiki_source_recipe.v1`), in a fenced
-` ```yaml ` block. It tells an agent how to ingest the source on demand, with
-**no credentials ever** (structural metadata only — the validator rejects any
-`token`/`secret`/`key` field).
+The page with the rules of a source, which its `config_ref` names, adds one more
+thing: a **recipe** — the executable ingestion manual, as data (schema
+`wiki_source_recipe.v1`), in a fenced ` ```yaml ` block. It tells an agent how to
+ingest the source on demand, with **no credentials ever** (structural metadata only —
+the validator rejects any `token`/`secret`/`key` field).
 
 ```yaml
 recipe:

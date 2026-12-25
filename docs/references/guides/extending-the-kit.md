@@ -120,11 +120,12 @@ commands, data fields or semantic IDs. See
 
 ## Add a canonical source
 
-A source is a real page plus an optional configuration sidecar. Do not create a
+A source is a real page, which also holds its rules. Do not create a
 frontend-only source card.
 
 1. Create the source page with the registered source page type/template.
-2. Link `config_ref` when extraction/search/business rules are source-specific.
+2. When extraction/search/business rules are source-specific, write them in this page
+   and make `config_ref` its own path.
 3. Register channel, refresh policy, target pages and required perspectives.
 4. Add an adapter reference/config — never credentials — when the source needs
    a new transport.

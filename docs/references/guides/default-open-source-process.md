@@ -120,7 +120,7 @@ erDiagram
     CONTEXT ||--|| HUB : owns
     HUB ||--o{ PAGE : organizes
     PAGE ||--o{ PAGE : links
-    SOURCE ||--|| SOURCE_CONFIG : governed_by
+    SOURCE }o--|| RULES : "in its page, or in the one config_ref names"
     SOURCE ||--o{ MANIFEST : compiles_to
     SOURCE ||--o{ CHUNK : extracts_to
     CHUNK ||--|| LLM_RESULT : read_by_agent
@@ -275,16 +275,16 @@ template is resolved from the configured template and page-type registries. Impo
 | `last_ingested_at` | Last completed integration date. |
 | `refresh_policy` | Recurring, event-driven, on-demand or archival. |
 | `refresh_cadence_days` | Suggested cadence for source registry refresh. |
-| `config_ref` | Optional link to source-specific rules. |
+| `config_ref` | The page with the rules of the source: its own path, or the one of another page. |
 | `source_refs` | Upstream provenance when this source derives from another source. |
 
 The source-registry page resolved by `WikiPaths.source_registry_page` lists
 sources, state, last update and next suggested refresh.
 
-### Source config
+### Rules of a source
 
-A `source_config` page keeps ingestion/search/business rules out of the content
-page. It is the correct place for:
+The source page holds its own rules and its recipe, and its `config_ref` names the
+page itself. They say:
 
 - How to fetch or refresh the source.
 - What to extract.
@@ -293,8 +293,9 @@ page. It is the correct place for:
 - Required and optional perspectives for the deep read.
 - Privacy boundaries.
 
-The `source_config` template is resolved from the configured
-template and page-type registries, and the source onboarding procedure is
+Sources that follow the same rules may name the one that has them. A separate
+`source_config` page is still accepted; its template is resolved from the configured
+template and page-type registries. The source onboarding procedure is
 summarized in [.skills/wiki-viva/reference/sources.md](../../../.skills/wiki-viva/reference/sources.md).
 
 ### Typed relation pages
@@ -481,7 +482,8 @@ grant access or remove dependency propagation.
 
 ### 2. Register or identify the source
 
-For repeatable sources, create a source page and optional source config first.
+For repeatable sources, create first a page for the source, with its rules, and
+point its `config_ref` at the page itself.
 For one-off files, the ingestion command can still generate a deterministic
 manifest, but durable operation benefits from a source page because it gives the
 source a home, a refresh policy and an ingestion log.

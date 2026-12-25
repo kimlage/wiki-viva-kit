@@ -174,13 +174,13 @@ Rules:
   without a link (`wiki audit`, warning level).
 - **A person mention becomes a link** to that person's page (contacts/perspective).
 
-## Single purpose and rules on a separate page
+## Single purpose and where the rules live
 
 - Each page has **one purpose**. Heavy ingestion, search, and business rules do
-  NOT go inline on the content page: they go to a separate config page, linked
-  from frontmatter via `config_ref:`. That keeps the content page lean and the
-  config versioned and linkable on its own.
-- Example: a source page points `config_ref:` at its rules page; the
+  NOT go inline on a person, meeting, card or event page: they go to the page of the
+  source they come from, linked from frontmatter via `config_ref:`.
+- The page of a source holds its own rules, and its `config_ref:` names the page
+  itself. A separate `source_config` page is still accepted. The
   [source registry](../../../../memories/system/source-registry.md) indexes the
   sources with state and last update.
 
