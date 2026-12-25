@@ -29,12 +29,13 @@ def configured(prepared_repo, *, version='v5'):
     return root, binding, args
 
 
-def test_selected_required_perspective_is_bound_and_recorded(prepared_repo):
-    root, binding, args = configured(prepared_repo)
+@pytest.mark.parametrize(('version', 'command'), [('v5', 'python3 scripts/wiki_coordination.py'), ('v6', 'wiki coordination')])
+def test_selected_required_perspective_is_bound_and_recorded(prepared_repo, version, command):
+    root, binding, args = configured(prepared_repo, version=version)
     request = prepare(root, binding, **args, source_context='system')
     data = request['request']
     assert data['perspectives_required'] == ['lens', *AQAL_REFS]
-    assert 'wiki_coordination.py --context-id' in data['prompt']
+    assert f'\n{command} --context-id' in data['prompt']
     assert '--source-stage record' in data['prompt']
     assert '--policy-context CONTEXT_ID' not in data['prompt']
     assert 'Preserve exceptions.' in next(row['text'] for row in data['block_context_package']['inputs']

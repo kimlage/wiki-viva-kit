@@ -45,7 +45,8 @@ check does not prove the protected source was read or incorporated.
    [protected independent Git](../../docs/references/guides/protected-independent-git.md).
 4. Read each chunk and context body, then produce one result per chunk using the
    keys and cache identities in the request. Approved folder requests require
-   the [v5 prompt](../../wiki_core/llm/prompts/context_deep_read.v5.md); a
+   the [v6 prompt](../../wiki_core/llm/prompts/context_deep_read.v6.md), or v5
+   in a wiki with a copy of the kit; a
    consumer pinned to an older prompt must update its approved configuration
    and re-emit the request. Preserve older captures and results.
 5. Submit the result objects through `--source-stage record` with the same

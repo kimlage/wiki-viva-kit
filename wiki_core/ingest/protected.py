@@ -48,7 +48,7 @@ class ProtectedResultBudgetError(ValueError):
     """Selected results exceed the aggregate review limit."""
 
 
-FOLDER_PROMPT_VERSION = 'v5'
+FOLDER_PROMPT_VERSION = 'v6'
 _STAGE_CACHE = ContextVar('wiki_protected_source_stage_cache', default=None)
 
 

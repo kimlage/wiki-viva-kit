@@ -87,7 +87,7 @@ def test_approved_default_prompt_gives_source_bound_recording_example(prepared_r
     root, binding, args = folder_args(prepared_repo)
     prepared = prepare(root, binding, **args, source_context='system')
     request = prepared['request']
-    assert request['prompt_version'] == 'v5'
+    assert request['prompt_version'] == 'v6'
     assert request['block_context_package']['authority_format'] == 'folder'
     assert request['source_authorization']['use'] == 'interpretation'
     prompt = request['prompt']
@@ -137,7 +137,7 @@ def test_approved_prompt_disappearing_after_version_gate_never_falls_back(prepar
     root, binding, args = folder_args(prepared_repo)
     prompts = tmp_path / 'race-prompts'
     prompts.mkdir()
-    for version in ('v1', 'v5'):
+    for version in ('v1', 'v6'):
         shutil.copy(context_pass.PROMPTS_DIR / f'context_deep_read.{version}.md', prompts)
     monkeypatch.setattr(context_pass, 'PROMPTS_DIR', prompts)
     original_check = context_pass.require_approved_prompt_version
@@ -148,14 +148,14 @@ def test_approved_prompt_disappearing_after_version_gate_never_falls_back(prepar
         original_check(version, folder=folder)
         checks += 1
         if checks == 2:
-            (prompts / 'context_deep_read.v5.md').unlink()
+            (prompts / 'context_deep_read.v6.md').unlink()
 
     # The pipeline imports its own reference; patch both so disappearance
     # occurs immediately after the builder's separate approval check.
     import wiki_core.ingest.protected as protected
     monkeypatch.setattr(context_pass, 'require_approved_prompt_version', remove_after_build_gate)
     monkeypatch.setattr(protected, 'require_approved_prompt_version', remove_after_build_gate)
-    with pytest.raises(context_pass.ContextRequestBlocked, match='v5'):
+    with pytest.raises(context_pass.ContextRequestBlocked, match='v6'):
         prepare(root, binding, **args, source_context='system')
     assert checks == 2
     assert not (root / 'data/derived').exists()
