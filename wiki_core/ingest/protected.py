@@ -281,7 +281,7 @@ def _request_identity(request):
     return hashlib.sha256(canonical_request_text(envelope).encode()).hexdigest()
 
 
-def _validate_source_context(extracted, projected):
+def _validate_source_context(extracted, projected, source_page=None):
     if extracted.text.startswith('---\n') or extracted.text.startswith('---\r\n'):
         from wiki_core.context_selection import _metadata
         from wiki_core.ingest.explicit_context import declared_reference_matches
@@ -298,10 +298,12 @@ def _validate_source_context(extracted, projected):
                 raise ValueError('source perspectives require explicit qualification')
             aqal = {item for ids in DEFAULT_QUADRANT_MAP.values() for item in ids}
             declared = [item for item in source_meta['perspectives_required'] if item not in aqal]
-            # A page that is its own configuration declares the rules themselves; the
-            # projection adds to them what the root and the channel ask for.
+            # When the selected source page is its own configuration, it declares the
+            # rules themselves, and the projection adds to them what the root and the
+            # channel ask for. The approved path decides: the captured text could take
+            # the page_id of another page.
             rules = projected.get('source_config') or {}
-            applied = rules if source_meta.get('page_id') and source_meta['page_id'] == rules.get('page_id') else projected
+            applied = rules if source_page is not None and source_page == rules.get('path') else projected
             qualified = [item for item in applied['perspectives_required'] if item not in aqal]
             if declared != qualified:
                 raise ValueError('source perspectives require explicit qualification')
@@ -626,7 +628,7 @@ def prepare(root, binding, *, context_id, approved_revision, entry_folder, entry
     _check_repository_associations(projected, repository_context)
     source, source_digest, manifest, extracted, chunks = _capture(root, policy, context_id,
         source_ref, source_context, config, actor, csv_delimiter=csv_delimiter)
-    _validate_source_context(extracted, projected)
+    _validate_source_context(extracted, projected, selection.get('source_page'))
     packet, projected, selection, required, optional, selected_perspectives = _selected_packet(
         root, policy, config, context_id, actor, approved_revision, entry_folder, entry_index,
         context_max_bytes, str(manifest['source_id']), context_selection, perspective_refs, source_ref, repository_selection,
@@ -891,7 +893,7 @@ def _open_bound(root, binding, *, context_id, approved_revision, entry_folder, e
     _source_path, observed_hash, manifest, extracted, chunks = _capture(root, policy, context_id,
         source_ref, request.get('source_context'), config, actor, expected_digest=digest,
         csv_delimiter=csv_delimiter)
-    _validate_source_context(extracted, projected)
+    _validate_source_context(extracted, projected, selection.get('source_page'))
     if observed_hash != digest or manifest.get('source_id') != source_id:
         raise ValueError('request source changed')
     prompt = str(config.llm.get('prompt_versions', {}).get('context_deep_read', FOLDER_PROMPT_VERSION))

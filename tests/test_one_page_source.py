@@ -52,42 +52,69 @@ def test_guarded_selection_uses_the_source_as_its_own_configuration(selected_rep
         "Source target target.md not selected."]
 
 
-def test_protected_ingestion_reads_the_page_that_holds_its_own_rules(prepared_repo) -> None:
+def lenses(root: Path) -> dict[str, str]:
+    """The lenses of the source and of its channel, which asks for one more than the source does."""
+    refs = write_aqal(root)
+    for name in ("source-lens", "channel-lens"):
+        refs[name] = f"memories/lenses/{name}.md"
+        write(root, refs[name], f"---\npage_id: {name}\npage_type: perspective\n---\n# Lens\n")
+    write(root, "memories/channel.md", "---\npage_id: channel-a\npage_type: input_channel\n"
+          "perspectives_required: [channel-lens]\n---\n# Channel\n")
+    return refs
+
+
+def protected_request(root: Path, sha: str, refs: dict[str, str], source_ref: str, **pages: str) -> dict:
     from wiki_core.coordination_context import CoordinationBinding
     from wiki_core.ingest.protected import prepare
 
+    return prepare(
+        root, CoordinationBinding((".",), "refs/remotes/origin/main", "wiki.config.yaml"),
+        context_id=".", approved_revision=sha, entry_folder=".", entry_index="index.md",
+        source_ref=source_ref, source_context="synthetic", perspective_refs=refs,
+        context_selection={"input_channel": "memories/channel.md", "omit_root_entity": True, **pages})["request"]
+
+
+REFUSED = "source perspectives require explicit qualification"
+
+
+def test_protected_ingestion_reads_the_page_that_holds_its_own_rules(prepared_repo) -> None:
     root, _ = prepared_repo
-    ref = "memories/sources/synthetic.md"
-    lenses = write_aqal(root)
-    for name in ("source-lens", "channel-lens"):
-        lenses[name] = f"memories/lenses/{name}.md"
-        write(root, lenses[name], f"---\npage_id: {name}\npage_type: perspective\n---\n# Lens\n")
-    write(root, "memories/channel.md", "---\npage_id: channel-a\npage_type: input_channel\n"
-          "perspectives_required: [channel-lens]\n---\n# Channel\n")
-    write(root, ref, f"---\npage_id: source-a\npage_type: source\nconfig_ref: {ref}\ninput_channel_ref: channel-a\n"
-          "perspectives_required: [source-lens]\n---\n# Source A\n")
+    ref, refs = "memories/sources/synthetic.md", lenses(root)
+    text = (f"---\npage_id: source-a\npage_type: source\nconfig_ref: {ref}\ninput_channel_ref: channel-a\n"
+            "perspectives_required: [source-lens]\n---\n# Source A\n")
+    write(root, ref, text)
     sha = approve(root, "one page")
+    write(root, "copy.md", text.replace("source-lens", "channel-lens"))
     for source_ref in ("source.txt", ref):
-        request = prepare(
-            root, CoordinationBinding((".",), "refs/remotes/origin/main", "wiki.config.yaml"),
-            context_id=".", approved_revision=sha, entry_folder=".", entry_index="index.md",
-            source_ref=source_ref, source_context="synthetic", perspective_refs=lenses,
-            context_selection={"source_page": ref, "input_channel": "memories/channel.md",
-                               "omit_root_entity": True})["request"]
+        request = protected_request(root, sha, refs, source_ref, source_page=ref)
         assert request["perspectives_required"] == [*AQAL, "channel-lens", "source-lens"]
+    with pytest.raises(ValueError, match=REFUSED):  # A copy with other lenses is not the approved page.
+        protected_request(root, sha, refs, "copy.md", source_page=ref)
 
 
-def test_a_changed_copy_of_the_page_does_not_bring_its_own_rules() -> None:
-    from types import SimpleNamespace
-    from wiki_core.ingest.protected import _validate_source_context
-
-    rules = {"path": "source-page.md", "page_id": "source-a", "perspectives_required": ["source-lens"]}
-    projected = {"source_config": rules, "input_channel": {"path": "channel.md", "page_id": "channel-a"},
-                 "perspectives_required": [*AQAL, "channel-lens", "source-lens"]}
-    text = ONE_PAGE.format(ref="source-page.md")
-    _validate_source_context(SimpleNamespace(text=text), projected)
-    with pytest.raises(ValueError, match="source perspectives require explicit qualification"):
-        _validate_source_context(SimpleNamespace(text=text.replace("source-lens", "channel-lens")), projected)
+@pytest.mark.parametrize(("source_id", "captured", "skipped"), [
+    ("the-same-id", "memories/sources/synthetic.md", ""),
+    ("source-a", "copy.md", ""),
+    ("source-a", "copy.md", "perspectives_skip_with_reason: [source-lens]\n"),
+], ids=["two approved pages with one page_id", "a copy with the page_id of the configuration",
+        "a copy that asks for a lens that the configuration skips"])
+def test_the_page_id_of_the_captured_text_does_not_choose_the_rules(prepared_repo, source_id, captured, skipped) -> None:
+    root, _ = prepared_repo
+    ref, config, refs = "memories/sources/synthetic.md", "memories/config.md", lenses(root)
+    asks = "perspectives_required: [source-lens]\n"
+    source = "---\npage_id: {id}\npage_type: source\nconfig_ref: " + config + "\n{asks}---\n# Source\n"
+    write(root, ref, source.format(id=source_id, asks=asks if captured == ref else ""))
+    write(root, config, f"---\npage_id: the-same-id\npage_type: source_config\n{asks}{skipped}---\n# Rules\n")
+    sha = approve(root, "two pages")
+    if captured != ref:
+        write(root, captured, source.format(id="the-same-id", asks=asks))
+    if skipped:
+        del refs["source-lens"]  # Nobody applies it, so the request may not name it.
+    pages = {"source_page": ref, "source_config": config}
+    applied = protected_request(root, sha, refs, "source.txt", **pages)["perspectives_required"]
+    assert applied == [*AQAL, "channel-lens"] + ([] if skipped else ["source-lens"])
+    with pytest.raises(ValueError, match=REFUSED):
+        protected_request(root, sha, refs, captured, **pages)
 
 
 def test_input_stage_follows_the_rules_in_the_page_of_the_source(tmp_path: Path) -> None:
