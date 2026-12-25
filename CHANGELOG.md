@@ -36,6 +36,8 @@
   cannot be read (#508).
 - The closure report counts candidates under Spanish headings, and no longer counts `- (none)`
   and its Portuguese and Spanish forms as a candidate (#299).
+- On Python 3.10, instants with a fraction of one, two, four or five digits, or with a comma,
+  are read instead of refused (#152).
 
 ## 9.4.0
 
