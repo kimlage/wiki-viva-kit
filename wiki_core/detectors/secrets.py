@@ -370,6 +370,19 @@ _CODE_PLACEHOLDERS = {
     "changeme", "secret", "tbd", "todo", "pending", "unknown", "required", "optional",
     "enabled", "disabled", "true", "false", "change_me", "replace_me", "totp", "hotp", "yubikey",
 }
+# Issue #532. Words that only name a setting when digits follow them: a hash, an
+# encoding or a standard (`SHA1`, `Base32`, `RFC6238`), as the placeholders above
+# with a number (`changeme123`). They let through a code that is one of these
+# words and digits, which no service issues.
+_CODE_SETTING_STEMS = _CODE_PLACEHOLDERS | {"sha", "md", "base", "rfc", "crc", "utf", "string", "email", "sms"}
+# A description of the code (`6-digit`), not the code. It lets through a code that
+# is a number, `-` and one of these words.
+_CODE_DESCRIPTION_RE = re.compile(r"\d+-(?:digits?|chars?|characters?|letters?|numbers?)")
+# The words of the names of these fields. A value that holds one is the name of a
+# field or of a variable (`inviteCodeV2`, `invite-code-v2`, `YourCodeHere`). It lets
+# through a code that holds one of these words, as `CODE4829`.
+_CODE_NAME_WORDS = ("invit", "verif", "confirm", "pairing", "code", "token")
+_LOWERCASE_RUN_RE = re.compile(r"[a-z]{3}")
 
 
 def _code_like(value: str, *, prose: bool = False) -> bool:
@@ -395,10 +408,38 @@ def _code_like(value: str, *, prose: bool = False) -> bool:
     if ("_" in value and value[0].isalpha()
             and (all(c.isupper() for c in letters) or all(c.islower() for c in letters))):
         return False
+    if (lowered.rstrip("0123456789") in _CODE_SETTING_STEMS or _CODE_DESCRIPTION_RE.fullmatch(lowered)
+            or any(word in lowered for word in _CODE_NAME_WORDS)):
+        return False
     has_digit = any(c.isdigit() for c in value)
     if prose or has_digit:
         return has_digit
-    return bool(letters) and not all(c.islower() for c in letters)
+    # Issue #532: without a digit, mixed case counts only without a lowercase run of
+    # three letters, as random codes (`QkZtWm`). A word or camelCase (`String`,
+    # `generateOtp`) does not; a random code with such a run (`AbcdEf`) is let through.
+    return (bool(letters) and not all(c.islower() for c in letters)
+            and (all(c.isupper() for c in letters) or not _LOWERCASE_RUN_RE.search(value)))
+
+
+def _code_in_code(text: str, end: int) -> bool:
+    """Issue #532: a value directly followed by `(` or by `.` and a name is a call or an attribute, not a code.
+
+    It lets through a code that is written right before `(` or `.x`.
+    """
+    after = text[end:end + 2]
+    return after[:1] == "(" or (after[:1] == "." and len(after) == 2 and (after[1].isalpha() or after[1] == "_"))
+
+
+# Issue #532: a lowercase kebab slug in the path of a link names a page of a guide
+# (`/verify/install-v2-guide`). It lets through such a slug unless one of its parts
+# has 8 or more characters with both letters and digits, as `k7x9q2m4`.
+_SLUG_RE = re.compile(r"[a-z]+(?:-[a-z0-9]+)+")
+
+
+def _guide_slug(value: str) -> bool:
+    return bool(_SLUG_RE.fullmatch(value)) and not any(
+        len(part) >= 8 and any(c.isdigit() for c in part) and any(c.isalpha() for c in part)
+        for part in value.split("-"))
 
 
 def _hash_config_value(value: str) -> bool:
@@ -445,18 +486,18 @@ def _scan_access_codes(text: str, lowered: str | None) -> list[Finding]:
                                 detector=_DETECTOR))
 
     for match in _ACCESS_CODE_ASSIGNMENT_RE.finditer(text) if _may_assign_access_code(text, lowered) else ():
-        if _code_like(match.group("value")):
+        if _code_like(match.group("value")) and not _code_in_code(text, match.end("value")):
             add("access_code", "alto", match.start("value"), match.group("value"))
     # Prose is followed by ordinary capitalized words ("access code DocuSign"):
     # only a value with a digit counts there.
     for match in _ACCESS_CODE_PROSE_RE.finditer(text) if _may_tell_access_code(text, lowered) else ():
         value = match.group("value")
-        if _code_like(value, prose=True):
+        if _code_like(value, prose=True) and not _code_in_code(text, match.end("value")):
             add("access_code", "alto", match.start("value"), value)
     for match in _ACCESS_CODE_URL_RE.finditer(text):
         group = "path" if match.group("path") else "query"
         value = match.group(group)
-        if _code_like(value):
+        if _code_like(value) and not (group == "path" and _guide_slug(value)):
             add("individualized_access_link", "alto", match.start(group), value)
     may_configure_hash = lowered is None or "signer" in lowered or "salt" in lowered
     for match in _HASH_CONFIG_FIELD_RE.finditer(text) if may_configure_hash else ():
