@@ -345,7 +345,7 @@ def test_a_repository_with_a_copy_of_the_kit_runs_its_copy(tmp_path, kit, comput
         assert f"wiki: this is the kit in {kit}, because of WIKI_KIT" in done.stderr
         if copy:  # What is left behind when the copy is taken out is not a copy.
             (wiki / "wiki_core/__init__.py").unlink()
-            (wiki / "wiki_core/__pycache__").mkdir()
+            (wiki / "wiki_core/__pycache__").mkdir(exist_ok=True)
             assert "wiki.lock has to have" in why_it_stopped(computer.run("where", folder=wiki))
     assert "wiki_core/__init__.py" in why_it_stopped(computer.run("where", folder=wiki, WIKI_KIT=str(tmp_path / "home")))
 
