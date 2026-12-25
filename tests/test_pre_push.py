@@ -554,6 +554,21 @@ def test_the_block_names_the_file_the_line_and_the_kind_and_never_the_value(tmp_
     assert secret not in result.stderr and secret[8:20] not in result.stderr
 
 
+@pytest.mark.parametrize(('text', 'told'), [
+    ('-----BEGIN ' + 'PRIVATE KEY-----\n{0}\n-----END ' + 'PRIVATE KEY-----\n', 'line 1 (pem_private_key)'),
+    ('{{\n  "client_id": "example",\n  "client_' + 'secret": "{0}"\n}}\n', 'line 1 (google_oauth_credentials)'),
+    ('Authorization: Bearer\n  {0}\n', 'line 1 (bearer_token)'),
+])
+def test_a_new_credential_with_the_first_line_of_an_old_one_blocks(tmp_path, text, told):
+    """The line of these findings has nothing of the value, which is in the ones below."""
+    root = repo(tmp_path)
+    commit(root, text.format('q7Zk' * 8) + 'first\n')
+    base = git(root, 'rev-parse', 'HEAD')
+    head = commit(root, text.format('w3Xn' * 8) + 'first\n')
+    result = hook(root, base, head)
+    assert result.returncode != 0 and f'page.md, {told}' in result.stderr
+
+
 def test_a_value_that_the_remote_main_has_in_that_file_does_not_block(tmp_path):
     """Issue #565: an old value of a test on the server does not stop every change of its file. A new one still does."""
     root = repo(tmp_path)

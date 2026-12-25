@@ -82,14 +82,24 @@ def _lines(text: str) -> list[str]:
     return text.split('\n')
 
 
-def _findings(text: str) -> list[tuple[str, int, str]]:
-    """Each finding by its kind, its line and the text of that line, which stays in memory and is never shown."""
-    lines = _lines(text)
-    return [(found.kind, found.line, lines[found.line - 1] if 0 < found.line <= len(lines) else '')
-            for found in scan_secrets(text)]
+def _findings(text: str) -> list[tuple[str, int, str | None]]:
+    """Each finding by its kind, its line and the text of that line, which stays in memory and is never shown.
+
+    There is no text when the credential goes on in other lines, such as a private key or a file of Google: its first
+    line is the same in every one of them, and tells nothing about the value.
+    """
+    lines, found = _lines(text), [(found.kind, found.line) for found in scan_secrets(text)]
+    alone = {number: [other.kind for other in scan_secrets(lines[number - 1])] for _, number in found if 0 < number <= len(lines)}
+
+    def whole(kind: str, number: int) -> bool:
+        if kind == 'pem_private_key' and '-----END ' not in lines[number - 1].rpartition('-----BEGIN ')[2]:
+            return False
+        return alone[number].count(kind) == found.count((kind, number))
+
+    return [(kind, number, lines[number - 1] if number in alone and whole(kind, number) else None) for kind, number in found]
 
 
-def _known(root: Path, deadline: float, bases: tuple[str, ...], path: str) -> set[tuple[str, str]]:
+def _known(root: Path, deadline: float, bases: tuple[str, ...], path: str) -> set[tuple[str, str | None]]:
     """What the server already has in this file: the kind and the line of each finding of it in a base."""
     known: set[tuple[str, str]] = set()
     for base in bases:
@@ -97,11 +107,11 @@ def _known(root: Path, deadline: float, bases: tuple[str, ...], path: str) -> se
             content = git(root, deadline, 'cat-file', 'blob', f'{base}:{path}')
         except Blocked:
             continue  # The file is not in that base: nothing of it is known there.
-        known |= {(kind, line) for kind, _, line in _findings(content.decode('utf-8', errors='replace'))}
+        known |= {(kind, line) for kind, _, line in _findings(content.decode('utf-8', errors='replace')) if line is not None}
     return known
 
 
-def _where(path: str | None, findings: list[tuple[str, int, str]]) -> str:
+def _where(path: str | None, findings: list[tuple[str, int, str | None]]) -> str:
     """The file, the lines and the kinds, and never the value."""
     shown = ', '.join(f'line {number} ({kind})' for kind, number, _ in findings[:3])
     more = f' and {len(findings) - 3} more' if len(findings) > 3 else ''
@@ -115,7 +125,8 @@ def scan_objects(root: Path, deadline: float, new: str, old: str | None,
 
     A finding that a base already has, in the same file and with the same line, is
     on the server already and does not block: this is an old value of a test, as in
-    twenty files of the kit (kit issue #565). A base is a commit that the server has
+    twenty files of the kit (kit issue #565). A credential of many lines always
+    blocks. A base is a commit that the server has
     now, as Git or the live server said, never a remote-tracking ref, which may be
     stale.
     """

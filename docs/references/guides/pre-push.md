@@ -66,6 +66,7 @@ A block names the file, the line and the kind of each finding, and never the val
 finding that the server already has, in the same file and on the same line, does not
 block: the server's tip of the pushed ref, as Git gives it, and the live `main` above
 are the bases. A new finding, also the same value in another file, still blocks.
+A credential of many lines, such as a private key, always blocks.
 
 An optional consumer-owned `wiki.config.yaml` may declare additional quick
 checks as argument arrays, without a shell:
