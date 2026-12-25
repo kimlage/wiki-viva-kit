@@ -38,6 +38,8 @@
   and its Portuguese and Spanish forms as a candidate (#299).
 - On Python 3.10, instants with a fraction of one, two, four or five digits, or with a comma,
   are read instead of refused (#152).
+- A copy of the kit in one wiki, run with `--root` for another wiki, no longer gives that wiki
+  its own role file as the coordinator role of the kit.
 
 ## 9.4.0
 
