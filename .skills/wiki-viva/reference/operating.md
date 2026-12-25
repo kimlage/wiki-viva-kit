@@ -45,6 +45,17 @@ without `--write`: with it, the command stops and writes nothing.
 
 ## 2. Ingest a source
 
+In any wiki, start with the local commands, from the wiki root:
+
+```sh
+wiki ingest --folder FOLDER --source path/to/source.md --context CONTEXT
+wiki llm-context-pass --record-result result.json --folder FOLDER --source path/to/source.md --context CONTEXT
+wiki consolidate --source SOURCE_ID --request REQUEST_PATH --emit-event --source-ref SOURCE_PAGE_ID --candidate PAGE
+```
+
+The host-bound stages below are only for a wiki whose `wiki.config.yaml` has a
+`context_access` block with the read lists; elsewhere they refuse.
+
 For a new approved folder-policy request, use the existing host-bound
 `prepare` source stage via `wiki coordination`.
 Select the authorized context, current approved revision, physical entry and
@@ -63,7 +74,8 @@ available without those flags, but does not apply approved folder policy.
 
 Read the complete prepared request, selected context, v6 prompt (or v5, where the
 configuration names it) and source chunks. Produce result objects bound to each
-chunk and submit them using
+chunk. In any wiki, record them with `wiki llm-context-pass --record-result`, as
+above; where `context_access` gives the read lists, submit them using
 `wiki coordination --source-stage record` with the same selectors, limits
 and authorization. The agent performs the reading; the scripts do not call a
 model. Missing coverage, unsupported formats and denied inputs remain explicit
@@ -77,7 +89,8 @@ artifacts and cannot establish that the protected request was read.
 
 ## 4. Consolidate and integrate
 
-Use the host-bound `consolidate` source stage with the same selections, a
+In any wiki, use `wiki consolidate`, as above. Where `context_access` gives the read
+lists, use the host-bound `consolidate` source stage with the same selections, a
 permitted source page, canonical event path and explicit candidates. Repository
 evidence needs the separate host-pinned publication grant for a derived event.
 The stage produces event and packet proposal material; it does not review or

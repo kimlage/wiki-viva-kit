@@ -8,6 +8,25 @@ description: Convert a new source into deterministic manifest, extracted text/ch
 Where the command `wiki` is not installed, see
 [Start every session](../wiki-viva/SKILL.md#start-every-session).
 
+## Start with the local commands
+
+These work in any wiki. From the wiki root, with the folder of the context:
+
+```sh
+wiki ingest --folder FOLDER --source path/to/source.md --context CONTEXT
+wiki llm-context-pass --record-result result.json --folder FOLDER --source path/to/source.md --context CONTEXT
+wiki consolidate --source SOURCE_ID --request REQUEST_PATH --emit-event --source-ref SOURCE_PAGE_ID --candidate PAGE
+wiki llm-context-pass --folder FOLDER --source path/to/source.md --context CONTEXT --check
+```
+
+The first prepares the request, the agent reads it and the second records one result
+per chunk, the third writes the event and the last says what is still pending. The
+[bounded ingestion guide](../../docs/references/guides/bounded-ingestion.md#working-tree-folder-entry)
+has the details.
+
+The protected stages of `wiki coordination --source-stage` are only for a wiki whose
+`wiki.config.yaml` has a `context_access` block with the read lists; elsewhere they refuse.
+
 ## Workflow
 
 1. Follow the [memory router](../wiki-memory-router/SKILL.md) for your role.
@@ -15,7 +34,7 @@ Where the command `wiki` is not installed, see
    template and perspective inputs. A packet-bound executor uses those bodies
    and exact slices; it does not read the global index/input-stage catalog or
    other fronts automatically. Missing required context is a structured blocker.
-2. For an approved folder-policy source, use
+2. Where `context_access` gives the read lists, for an approved folder-policy source, use
    `wiki coordination --source-stage prepare` with the source, context selection,
    approved revision and any authorized integrator. Folder and index may be selected explicitly or
    resolved from cwd within the wiki; the approved `index.md` takes precedence
@@ -37,9 +56,8 @@ Where the command `wiki` is not installed, see
    with the same bound request, authorized source page, canonical event target
    and explicitly selected candidates. Git-derived events need a separate
    host publication grant. A failed write can leave partial effects to inspect.
-6. The standalone manifest/text/index tools and `wiki ingest` without approved
-   flags remain separate working-tree compatibility paths for authorized callers; they do
-   not apply folder policy. The old approved-v1 ingestion and recording flags
+6. The standalone manifest/text/index tools and the local commands above work
+   in the working tree for authorized callers; they do not apply folder policy. The old approved-v1 ingestion and recording flags
    are refused for new operations. Generic shared-cache checks do not inspect
    protected artifacts.
 7. INTEGRATE — ingesting = integrating, the work does not end at the recorded
