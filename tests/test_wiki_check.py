@@ -539,10 +539,10 @@ def _sample(node: ast.expr) -> str | None:
 
 SOURCES = ("scripts/wiki_audit.py", "wiki_core/page_types.py", "wiki_core/action_queue.py", "wiki_core/context_hubs.py",
            "wiki_core/information_relations.py", "wiki_core/action_transition.py", "wiki_core/source_lifecycle.py",
-           "wiki_core/context_selection.py", "wiki_core/context_policy.py",
+           "wiki_core/context_selection.py", "wiki_core/context_policy.py", "wiki_core/short_pages.py",
            "scripts/wiki_check_methodology_coverage.py")
 # Functions that answer the sentence, and what the caller writes before it.
-ANSWERS = {"field_type_error": "", "template_coverage_error": "", "_lifecycle_contract_error": "",
+ANSWERS = {"field_type_error": "", "template_coverage_error": "", "_lifecycle_contract_error": "", "short_text_problem": "",
            "_missing_target": "claims references ", "_receipt_entry_error": "action_state_history[0]: "}
 # Functions whose errors are said of the page that has what they refuse.
 REFUSALS = {"projection_input_edges", "information_requirements", "normalize_query", "reject_secrets", "safe_path"}
@@ -736,7 +736,7 @@ def _without_main_branch(wiki: Wiki) -> None:
 
 def test_the_end_says_what_was_not_checked(wiki):
     off = NOTES["en"]["off"].format(keys="`audit.wiki_text_storage` (storage)")
-    assert wiki.check()["not_checked"] == [*(runs_here(NOTES["en"][name]) for name in ("truth", "age", "use")), off]
+    assert wiki.check()["not_checked"] == [*(runs_here(NOTES["en"][name]) for name in ("truth", "use")), off]
     assert "Not checked:\n- " in wiki.text
 
 

@@ -160,6 +160,12 @@
 - Judge the recipe and the lenses of a source in the page that holds them, found through
   `page_type` and `config_ref`. `wiki_audit.py` found the recipe through the name of the
   folder, so it never read the ones of a wiki whose folders have other names.
+- Let a wiki keep a short text in the place of each of the four generated pages, with the
+  command that shows the contents now. The command does not write over it, and the checks
+  accept it. A wiki that keeps the contents in Git changes nothing. See
+  [The four generated pages](docs/references/guides/generated-pages.md).
+- Say at the end of `wiki_check.py` how many pages are past their review date, and the
+  command that lists them. It refuses nothing, and `--json` has the number in `past_review`.
 
 ### Upgrading
 

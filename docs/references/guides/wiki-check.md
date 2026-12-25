@@ -27,9 +27,11 @@ the program, as in `answered by ~/.local/bin/wiki`, because other programs are c
 too. `--json` has the same in `root`, `branch`, `kit`, `kit_version` and `command`, with the
 folders written in full.
 
-The end says how many pages were read, how long it took and what was not
-checked. The command fails when there is a problem, and also when a check stopped
-before the end: then there may be more problems than the ones listed.
+The end says how many pages are past their review date, if there are any, with the
+command that lists them. That refuses nothing. It also says how many pages were read, how
+long it took and what was not checked. The command fails when there is a problem, and
+also when a check stopped before the end: then there may be more problems than the ones
+listed.
 
 Called from inside another wiki, the command answers about neither of the two: it stops
 with the exit code 125. The page of the commands says
@@ -57,7 +59,7 @@ older pages. They stop, and the command fails; the others work.
 | --- | --- |
 | `--changed` | The checks that judge a page by itself look only at what the change touches. The ones that need the whole wiki, such as links, references and repeated text, still see every page. After a change of the configuration or of the page types, or when nothing says what changed, every page is judged. |
 | `--public-export` | For what is about to be published: personal data is a problem in any page. An ordinary change of a private wiki does not need it. |
-| `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. `old_entries` lists the [old entries](#old-entries-stay-as-they-were-written) that cite what is gone. |
+| `--json` | The same answer for another tool. `detail` has the exact message of the command that found the problem, and `code` does not change with the language. `old_entries` lists the [old entries](#old-entries-stay-as-they-were-written) that cite what is gone, and `past_review` has the number of pages past their review date, or `null` when nobody could count them. |
 
 In a wiki with 500 pages or more, the checks that take longest run in one or two copies
 of the process while the others go on, if the computer has processors for that. The
@@ -197,8 +199,10 @@ way; without any main branch it takes every entry for a new one and says so.
 
 - If what is written is true. No page is compared with its source, and no address
   outside the wiki is opened.
-- What only deserves a warning, such as the pages past their review date.
-  `wiki audit` lists them.
+- What only deserves a warning. `wiki audit` lists it. Of the pages past their review date,
+  the end of the answer has the number.
+- If the contents of a generated page are the ones of now, where the wiki keeps a
+  [short text](generated-pages.md) in it.
 - Who uses what changed, and the record of those reviews, unless `impact` is in
   the list. It asked for a review of what did not change.
 - If the lists of what waits for the owner can be read, and if an answer of the owner

@@ -343,7 +343,10 @@ The page resolved by `WikiPaths.operation_page` is a generated dashboard. The
 page resolved by `WikiPaths.operational_pass_page` is a broader
 source/action/context compilation. Neither should be hand-edited. They are
 recompiled by `wiki operation-compile`
-and `wiki operational-pass`.
+and `wiki operational-pass`. A wiki may keep a
+[short text](generated-pages.md) in these two pages, in the source registry and in the
+input stage. Wherever this guide writes one of them with `--write`, such a wiki runs the
+command without it, to see the contents.
 
 ### System log
 

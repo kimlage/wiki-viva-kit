@@ -238,6 +238,8 @@ RULES = _rules(
     ("generated_missing", "generate", r"generated page is missing; run `(?P<command>.+)`"),
     ("generated_missing", "page_create", r"missing operation cockpit"),
     ("generated_old", "generate", r"generated page is out of date; run `(?P<command>.+)`"),
+    ("short_text_command", "short_text_command", r"short text does not name the command `(?P<command>.+)`"),
+    ("short_text_leftover", "short_text_leftover", r"short text still has `projection_inputs`, which the command wrote"),
     ("stored_outside", "store",
      r"wiki content must be text; .+|externally catalogued source must remain outside wiki content"),
     ("log", "log", r"[^:]+ changed without updating (?P<path>.+)"),
@@ -352,6 +354,8 @@ WHAT: dict[str, dict[str, str]] = {
         "too_many": "{count} page(s) in `{value}`, and the limit is {limit}",
         "generated_missing": "this page is generated and does not exist",
         "generated_old": "this page is generated and does not have the latest content",
+        "short_text_command": "this short text does not say which command shows the contents of the page",
+        "short_text_leftover": "this page has the mark of a short text and still has what the command wrote",
         "stored_outside": "this file is not text and cannot be kept inside the wiki",
         "log": "the wiki changed and `{path}` does not tell it",
         "budget": "{value} pages are past their review date, and the limit is {limit}",
@@ -454,6 +458,8 @@ WHAT: dict[str, dict[str, str]] = {
         "too_many": "{count} página(s) en `{value}`, y el límite es {limit}",
         "generated_missing": "esta página se genera y no existe",
         "generated_old": "esta página se genera y no tiene el contenido más reciente",
+        "short_text_command": "este texto corto no dice qué comando muestra el contenido de la página",
+        "short_text_leftover": "esta página tiene la marca de texto corto y todavía tiene lo que escribió el comando",
         "stored_outside": "este archivo no es texto y no se puede guardar dentro de la wiki",
         "log": "la wiki cambió y `{path}` no lo cuenta",
         "budget": "{value} páginas pasaron la fecha de revisión, y el límite es {limit}",
@@ -556,6 +562,8 @@ WHAT: dict[str, dict[str, str]] = {
         "too_many": "{count} página(s) em `{value}`, e o limite é {limit}",
         "generated_missing": "esta página é gerada e não existe",
         "generated_old": "esta página é gerada e não tem o conteúdo mais recente",
+        "short_text_command": "este texto curto não diz que comando mostra o conteúdo da página",
+        "short_text_leftover": "esta página tem a marca de texto curto e ainda tem o que o comando escreveu",
         "stored_outside": "este arquivo não é texto e não pode ficar dentro da wiki",
         "log": "a wiki mudou e `{path}` não conta isso",
         "budget": "{value} páginas passaram da data de revisão, e o limite é {limit}",
@@ -638,6 +646,8 @@ HOW: dict[str, dict[str, str]] = {
         "role_pair": "fill in `roles` in one and `responsibilities` in the other",
         "quality": "correct pages until the count is within the limit of `wiki.config.yaml`",
         "generate": "do not edit it by hand; run `{command}`",
+        "short_text_command": "write `{command}` in the text",
+        "short_text_leftover": "leave only the short text, and take `projection_inputs` out of the header",
         "store": "keep the original outside the wiki and cite its link",
         "log": "add a line to it with what changed",
         "stale": "review the oldest pages, or correct their `stale_after_days`",
@@ -723,6 +733,8 @@ HOW: dict[str, dict[str, str]] = {
         "role_pair": "complete `roles` en una y `responsibilities` en la otra",
         "quality": "corrija páginas hasta quedar dentro del límite de `wiki.config.yaml`",
         "generate": "no la edite a mano; ejecute `{command}`",
+        "short_text_command": "escriba `{command}` en el texto",
+        "short_text_leftover": "deje solo el texto corto, y quite `projection_inputs` del encabezado",
         "store": "guarde el original fuera de la wiki y cite su enlace",
         "log": "agregue una línea con lo que cambió",
         "stale": "revise las páginas más antiguas, o corrija su `stale_after_days`",
@@ -810,6 +822,8 @@ HOW: dict[str, dict[str, str]] = {
         "role_pair": "preencha `roles` em uma e `responsibilities` na outra",
         "quality": "corrija páginas até ficar dentro do limite de `wiki.config.yaml`",
         "generate": "não edite à mão; rode `{command}`",
+        "short_text_command": "escreva `{command}` no texto",
+        "short_text_leftover": "deixe só o texto curto, e tire `projection_inputs` do cabeçalho",
         "store": "guarde o original fora da wiki e cite o link dele",
         "log": "acrescente nela uma linha com o que mudou",
         "stale": "revise as páginas mais antigas, ou corrija o `stale_after_days` delas",
@@ -860,6 +874,8 @@ NOTES: dict[str, dict[str, str]] = {
                        "files. They are not problems: an old entry stays as it was written. "
                        "`wiki check --json` lists them in `old_entries`.",
         "read": "{pages} pages read in {seconds} s.",
+        "past_review": "{count} page(s) are past their review date; "
+                       "`wiki audit --only frontmatter,stale_coverage` lists them.",
         "not_checked": "Not checked:",
         "not_run": "These checks did not run: {names}.",
         "actions_first": "an action that it lists has a problem",
@@ -867,7 +883,6 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "this copy does not have the main branch, so nobody can say what changed",
         "no_configuration": "without it nothing else can be checked",
         "truth": "if what is written is true, and if the addresses outside the wiki still open",
-        "age": "which pages are past their review date (`wiki audit` lists them)",
         "use": "who uses what changed, and the record of those reviews "
                "(`wiki audit --only impact --check`)",
         "others": "what is not in `check.run` of `wiki.config.yaml`: {names}",
@@ -887,6 +902,8 @@ NOTES: dict[str, dict[str, str]] = {
                        "con los archivos. No son problemas: una entrada antigua queda como se escribió. "
                        "`wiki check --json` las lista en `old_entries`.",
         "read": "{pages} páginas leídas en {seconds} s.",
+        "past_review": "{count} página(s) pasaron la fecha de revisión; "
+                       "`wiki audit --only frontmatter,stale_coverage` las lista.",
         "not_checked": "No se comprobó:",
         "not_run": "Estas comprobaciones no se ejecutaron: {names}.",
         "actions_first": "una acción que lista tiene un problema",
@@ -894,7 +911,6 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "esta copia no tiene la rama principal, así que nadie puede decir qué cambió",
         "no_configuration": "sin ella no se puede comprobar nada más",
         "truth": "si lo escrito es verdad, y si las direcciones de fuera de la wiki todavía abren",
-        "age": "qué páginas pasaron la fecha de revisión (`wiki audit` las lista)",
         "use": "quién usa lo que cambió, y el registro de esas revisiones "
                "(`wiki audit --only impact --check`)",
         "others": "lo que no está en `check.run` de `wiki.config.yaml`: {names}",
@@ -914,6 +930,8 @@ NOTES: dict[str, dict[str, str]] = {
                        "com os arquivos. Não são problemas: uma entrada antiga fica como foi escrita. "
                        "`wiki check --json` lista em `old_entries`.",
         "read": "{pages} páginas lidas em {seconds} s.",
+        "past_review": "{count} página(s) passaram da data de revisão; "
+                       "`wiki audit --only frontmatter,stale_coverage` lista quais são.",
         "not_checked": "Não foi conferido:",
         "not_run": "Estas verificações não rodaram: {names}.",
         "actions_first": "uma ação que ela lista tem um problema",
@@ -921,7 +939,6 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "esta cópia não tem a branch principal, então ninguém consegue dizer o que mudou",
         "no_configuration": "sem ela não dá para conferir mais nada",
         "truth": "se o que está escrito é verdade, e se os endereços de fora da wiki ainda abrem",
-        "age": "quais páginas passaram da data de revisão (`wiki audit` lista)",
         "use": "quem usa o que mudou, e o registro dessas revisões "
                "(`wiki audit --only impact --check`)",
         "others": "o que não está em `check.run` do `wiki.config.yaml`: {names}",
@@ -944,7 +961,7 @@ _HOLE = re.compile(r"(?P<joined>(?<=[^\W\d_])|(?<=`))\{(?P<name>\w+)\}\Z")
 # The line that decides the problem, when the message does not name a field.
 _FIELD = {
     "type_unknown": "page_type", "type_folder": "page_type", "page_id_repeated": "page_id", "page_id_invalid": "page_id",
-    "requirement": "information_requirements", "projection": "projection_inputs",
+    "requirement": "information_requirements", "projection": "projection_inputs", "short_text_leftover": "projection_inputs",
     "dates_invalid": "updated_at", "future_date": "updated_at", "section_missing": "page_type",
     "exemption_reason": "quality_exempt", "action_needs": "action_state", "action_state": "action_state",
     "action_no_receipt": "action_state", "action_receipt": "action_state_history",

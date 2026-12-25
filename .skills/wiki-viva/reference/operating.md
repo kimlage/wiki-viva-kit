@@ -35,9 +35,13 @@ scoped executor does not need to open it or expand beyond its selected packet.
 
 ```sh
 wiki input-stage --check
-wiki input-stage --write
+wiki input-stage --write    # not where the page is a short text
 wiki input-stage --ready
 ```
+
+A wiki may keep a [short text](../../../docs/references/guides/generated-pages.md) in a
+generated page, with the command that shows the contents. Read them with that command,
+without `--write`: with it, the command stops and writes nothing.
 
 ## 2. Ingest a source
 
@@ -112,7 +116,9 @@ the git-approvals page in the meta-wiki (routed from the `AGENTS.md` of your wik
 
 ## 6. Recompile the cockpit
 
-Never hand-edit the cockpit — recompile it from real Git/memory state:
+Never hand-edit the cockpit — recompile it from real Git/memory state. A page that the
+wiki keeps as a [short text](../../../docs/references/guides/generated-pages.md) is not written:
+leave its command out of these.
 
 ```sh
 wiki operation-compile --write    # regenerate the cockpit page

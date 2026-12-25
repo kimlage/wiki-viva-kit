@@ -1,0 +1,182 @@
+"""A wiki may keep its four generated pages in Git, or a short text with the command that shows the contents now."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+
+import pytest
+import yaml
+
+import scripts.wiki_audit as audit
+from scripts import wiki_input_stage, wiki_operation_compile, wiki_operational_pass, wiki_source_registry
+from test_wiki_check import TOLD, Wiki, clean, wiki  # noqa: F401
+from wiki_core.config import load_config
+from wiki_core.short_pages import MARK
+from wiki_core.web.normal_proposal import C2_IDS, _render_c2
+
+# The page, its command, the program and the check that compares it.
+PAGES = {
+    "input-stage": ("memories/system/input-stage.md", wiki_input_stage, "input_stage"),
+    "source-registry": ("memories/system/source-registry.md", wiki_source_registry, "source_registry"),
+    "operation-compile": ("memories/operations.md", wiki_operation_compile, "operation_page"),
+    "operational-pass": ("memories/system/operational-pass.md", wiki_operational_pass, "operational_pass"),
+}
+EXEMPT = {"stale_exempt": True, "stale_exempt_reason": "This page only has the command that shows its contents."}
+CATALOG, SCORES = "data/derived/wiki/input-stage/input-catalog.json", "data/derived/wiki/score-events.jsonl"
+TEXT = "The contents are not kept here.\nRun `wiki {command}`."
+
+
+def shorten(wiki: Wiki, command: str, text: str = TEXT, **fields: object) -> str:  # noqa: F811
+    """Put the short text of a page in the place of its contents, with the header that the page had."""
+    path = PAGES[command][0]
+    header = yaml.safe_load(wiki.read(path).split("---\n")[1])
+    for name in ("projection_inputs", "collection"):
+        header.pop(name, None)
+    header = yaml.safe_dump({**header, "updated_at": "2026-01-10", **EXEMPT, **fields}, sort_keys=False)
+    garden = "garden/index.md" if command == "operation-compile" else "../garden/index.md"
+    wiki.write(path, f"---\n{header}---\n\n# {command}\n\n{MARK}\n{text.format(command=command)}\n\n"
+                     f"The [garden]({garden}) has more.\n")
+    return path
+
+
+@pytest.fixture
+def short(wiki) -> Wiki:  # noqa: F811
+    for command in PAGES:
+        shorten(wiki, command)
+    wiki.add("memories/system/log.md", TOLD)
+    return wiki
+
+
+@pytest.mark.parametrize("command", PAGES)
+def test_the_command_does_not_write_over_the_short_text(short, command, capsys):
+    path, program, _check = PAGES[command]
+    # What is only on this computer does not change either.
+    kept = {name: short.read(name) for name in (path, CATALOG, SCORES)}
+    assert short.old(program, "--write") == 1
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err.startswith(f"{path}: nothing was written.") and MARK in printed.err
+    assert f"`python3 scripts/wiki_{command.replace('-', '_')}.py` shows the contents" in printed.err
+    assert {name: short.read(name) for name in kept} == kept
+
+
+@pytest.mark.parametrize("command", PAGES)
+def test_without_write_the_command_shows_the_contents_of_today(short, command, capsys):
+    assert short.old(PAGES[command][1]) == 0
+    shown = capsys.readouterr().out
+    assert MARK not in shown and "projection_inputs:" in shown
+    # And not of the day when somebody wrote the short text.
+    assert str(yaml.safe_load(shown.split("---\n")[1])["updated_at"]) == dt.date.today().isoformat()
+
+
+def test_the_other_ways_to_write_the_same_page_refuse_it_too(short, capsys):
+    path = PAGES["operational-pass"][0]
+    before = short.read(path)
+    for words in (["--write", "--format", "json"], ["--output", path], ["--write", "--context", "garden"]):
+        assert short.old(wiki_operational_pass, *words) == 1
+    assert short.old(wiki_input_stage, "--write", "--if-changed") == 1
+    assert short.read(path) == before
+    capsys.readouterr()
+    assert short.old(wiki_operational_pass, "--output", "data/derived/pass.md") == 0
+    assert capsys.readouterr().out == "data/derived/pass.md\n"
+
+
+def test_the_checks_accept_the_short_texts(short, capsys):
+    for path, program, _check in PAGES.values():
+        assert short.old(program, "--check") == 0
+        assert capsys.readouterr().out == f"{path}: a short text, so there are no contents to compare.\n"
+    # The local catalog may be from before the short text, and nobody can write it again.
+    catalog = json.loads(short.read(CATALOG))
+    short.write(CATALOG, json.dumps({**catalog, "sources": []}))
+    assert short.old(wiki_input_stage, "--check") == 0
+    report = short.check()
+    assert (report["errors"], report["ok"]) == ([], True), short.text
+    capsys.readouterr()
+    assert short.old(audit, "--check", "--only", "operation_page") == 0
+    assert "operations.md" not in capsys.readouterr().out
+
+
+def test_a_change_in_the_wiki_does_not_make_a_short_text_old(short):
+    short.write("memories/sources/seeds.md", short.read("memories/sources/almanac.md").replace("almanac", "seeds"))
+    short.add("memories/garden/index.md", "- [Seeds](../sources/seeds.md)\n")
+    assert [found["check"] for found in short.check()["errors"] if found["code"] == "generated_old"] == []
+
+
+def test_a_wiki_may_keep_some_of_the_pages(wiki, capsys):  # noqa: F811
+    wiki.add("memories/system/log.md", TOLD)
+    shorten(wiki, "source-registry")
+    wiki.swap("memories/sources/almanac.md", "title: Source almanac", "title: Seed almanac")
+    old = {found["path"] for found in wiki.check()["errors"] if found["code"] == "generated_old"}
+    kept = {path for command, (path, _program, _check) in PAGES.items() if command != "source-registry"}
+    assert old and old <= kept
+    for command, (_path, program, _check) in PAGES.items():
+        assert wiki.old(program, "--write") == (command == "source-registry")
+    assert [found for found in wiki.check()["errors"] if found["code"] == "generated_old"] == []
+
+
+@pytest.mark.parametrize("command", PAGES)
+@pytest.mark.parametrize(("text", "fields", "code", "said"), [
+    ("Ask the gardener.", {}, "short_text_command", "write `python3 scripts/wiki_{name}.py` in the text"),
+    (TEXT, {"projection_inputs": []}, "short_text_leftover", "take `projection_inputs` out of the header")])
+def test_a_mark_alone_is_not_a_short_text(wiki, command, text, fields, code, said):  # noqa: F811
+    path = shorten(wiki, command, text, **fields)
+    assert wiki.old(PAGES[command][1], "--check") == 1
+    [found] = [found for found in wiki.check()["errors"] if (found["path"], found["check"]) == (path, PAGES[command][2])]
+    assert found["code"] == code and said.format(name=command.replace("-", "_")) in found["how"]
+
+
+@pytest.mark.parametrize("text", [
+    "`python3 scripts/wiki_{name}.py` ([file](../../scripts/wiki_{name}.py))", "wiki {command} --help"])
+def test_the_command_may_have_its_name_or_its_path(wiki, text):  # noqa: F811
+    for command, (_path, program, _check) in PAGES.items():
+        shorten(wiki, command, text.replace("{name}", command.replace("-", "_")))
+        assert wiki.old(program, "--check") == 0
+
+
+def test_a_proposal_of_the_cockpit_leaves_the_short_text_as_it_is(wiki):  # noqa: F811
+    config, moment = load_config(wiki.path), "2026-01-12T05:00:00Z"
+    path = shorten(wiki, "operational-pass")
+    before = wiki.read(path)
+    written = _render_c2(wiki.path, config, list(C2_IDS), moment)
+    assert set(written) == {"memories/system/input-stage.md", CATALOG, "memories/operations.md"}
+    shorten(wiki, "input-stage")
+    shorten(wiki, "operation-compile")
+    assert _render_c2(wiki.path, config, list(C2_IDS), moment) == {}
+    assert wiki.read(path) == before
+
+
+# --- The pages past their review date, at the end of the answer ------------------------------------------------------
+
+
+def _listed(wiki: Wiki, capsys) -> int:  # noqa: F811
+    capsys.readouterr()
+    assert wiki.old(audit, "--only", "frontmatter,stale_coverage") == 0
+    return sum(line.endswith(": stale page") for line in capsys.readouterr().out.splitlines())
+
+
+@pytest.mark.parametrize(("language", "words"), [
+    ("en", "3 page(s) are past their review date; `{lists}` lists them."),
+    ("es", "3 página(s) pasaron la fecha de revisión; `{lists}` las lista."),
+    ("pt", "3 página(s) passaram da data de revisão; `{lists}` lista quais são.")])
+def test_the_end_counts_the_pages_past_their_review_date(short, capsys, language, words):
+    short.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [wiki]")
+    for name in ("garden/beds", "garden/people/ana", "sources/almanac"):
+        short.swap(f"memories/{name}.md", "stale_after_days: 9999", "stale_after_days: 1")
+    report = short.check()
+    assert (report["past_review"], report["ok"]) == (3, True), short.text
+    lists = "python3 scripts/wiki_audit.py --only frontmatter,stale_coverage"
+    assert words.format(lists=lists) in short.text.splitlines()
+    assert _listed(short, capsys) == 3
+    # The change does not touch them, and the count is of the whole wiki.
+    assert short.check("--changed")["past_review"] == 3
+
+
+def test_the_end_says_nothing_when_no_page_is_past_its_review_date(short, capsys):
+    assert short.check()["past_review"] == 0 == _listed(short, capsys)
+    assert "review date" not in short.text
+
+
+def test_a_wiki_that_cannot_be_read_has_no_count(short):
+    short.write("wiki.config.yaml", "check: [\n")
+    assert short.check()["past_review"] is None
+    assert "review date" not in short.text

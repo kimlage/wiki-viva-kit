@@ -24,7 +24,7 @@ command does the same, from the root of a wiki that has a copy of the kit:
 
 ```text
 wiki check                 python3 scripts/wiki_check.py
-wiki input-stage --write   python3 scripts/wiki_input_stage.py --write
+wiki input-stage --ready   python3 scripts/wiki_input_stage.py --ready
 ```
 
 For a local folder entry, read the applicable physical instruction chain and the

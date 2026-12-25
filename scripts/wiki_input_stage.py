@@ -29,11 +29,16 @@ from wiki_core.input_stage import (
 )
 from wiki_core.page_reads import read_page_bytes
 from wiki_core.paths import WikiPaths
+from wiki_core.short_pages import checked, not_written, short_text, short_text_problem
 
 
 def _check_input_stage(root, config, reads=None):
     """Run the same freshness comparison on the supplied reader."""
     paths = WikiPaths(root, config)
+    if (text := short_text(paths.input_stage_page, reads)) is not None:
+        # The local catalog is not compared either: the only command that writes it refuses this page.
+        problem = short_text_problem(paths.rel(paths.input_stage_page), text, 'input-stage')
+        return {'complete': problem is None, 'errors': [problem] if problem else []}
     generated_at = existing_generated_at(paths, reads)
     catalog = compile_input_stage(root, config, generated_at=generated_at, reads=reads)
     render_input_stage_markdown(catalog, config)
@@ -244,6 +249,10 @@ def main() -> int:
     config = load_config(ROOT)
     paths = WikiPaths(ROOT, config)
 
+    if args.write and short_text(paths.input_stage_page) is not None:
+        print(not_written(paths.rel(paths.input_stage_page), "input-stage"), file=sys.stderr)
+        return 1
+
     if args.write:
         page_before = paths.input_stage_page.read_bytes() if paths.input_stage_page.exists() else None
         cache_before = paths.input_stage_catalog.read_bytes() if paths.input_stage_catalog.exists() else None
@@ -265,7 +274,8 @@ def main() -> int:
             for error in result['errors']:
                 print(f'ERROR: {error}', file=sys.stderr)
             return 1
-        print('input stage deterministic content equal to a recompile at HEAD.')
+        print(checked(paths.rel(paths.input_stage_page), paths.input_stage_page,
+                      'input stage deterministic content equal to a recompile at HEAD.'))
         return 0
 
     generated_at = existing_generated_at(paths)

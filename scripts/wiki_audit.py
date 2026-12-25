@@ -73,6 +73,7 @@ from wiki_core.page_types import (
 )
 from wiki_core.paths import WikiPaths, local_path_regex, top_level_roots
 from wiki_core.process_safety import ProcessSafetyError
+from wiki_core.short_pages import short_text
 from wiki_core.source_config import config_ref_path
 from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
@@ -3098,6 +3099,8 @@ def audit_operation_page(errors: list[str], warnings: list[str], config: WikiCon
         errors.append(f"{rel}: page_type must be `dashboard`")
     if str(values.get("purpose", "")).strip() == "":
         errors.append(f"{rel}: missing purpose")
+    if short_text(_guard_audit_path(path)) is not None:
+        return  # The command shows the cockpit of now, and the date is only the one of the text.
     try:
         updated_at = dt.date.fromisoformat(str(values.get("updated_at")))
         stale_after = int(str(values.get("stale_after_days", "0")))

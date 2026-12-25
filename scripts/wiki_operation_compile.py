@@ -52,6 +52,7 @@ from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.score import compute_karma, load_events, record_event, resolve_events_path
+from wiki_core.short_pages import checked, not_written, short_text, short_text_problem
 
 # Context hubs are the pages that carry living context per area. Their
 # freshness drives the "Context vitality" table.
@@ -855,9 +856,11 @@ def build_page(root: Path, config: WikiConfig, *, generated_at: dt.datetime | No
 
 def page_problem(root: Path, config: WikiConfig) -> str | None:
     """Why the committed cockpit is not the one of these pages, or ``None`` when it is."""
-    page = build_page(root, config)
     paths = WikiPaths(root, config)
     target = paths.operation_page
+    if (text := short_text(target)) is not None:
+        return short_text_problem(paths.rel(target), text, "operation-compile")
+    page = build_page(root, config)
     if not target.exists():
         return f"{paths.rel(target)}: missing"
     if stable_cockpit_view(page) != stable_cockpit_view(read_page_text(target)):
@@ -885,8 +888,11 @@ def main() -> int:
         if problem:
             print(problem, file=sys.stderr)
             return 1
-        print(f"{rel_target}: cockpit deterministic content equal to a recompile at HEAD.")
+        print(checked(rel_target, target, f"{rel_target}: cockpit deterministic content equal to a recompile at HEAD."))
         return 0
+    if args.write and short_text(target) is not None:
+        print(not_written(rel_target, "operation-compile"), file=sys.stderr)
+        return 1
     page = build_page(ROOT, config)
     if args.write:
         target.parent.mkdir(parents=True, exist_ok=True)
