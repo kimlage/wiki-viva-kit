@@ -1,8 +1,8 @@
 """Files that the kit ships and that a wiki may replace with its own: the page types and the page templates.
 
 A wiki that runs the kit from another folder and wants the ones of the kit keeps no copy of them, because nobody
-updates a copy. A file that the wiki does have is the only one read: the two are never merged. Every other file of the
-program has no place in that wiki, and ``left_from_a_copy`` finds the ones that are there.
+updates a copy. A file that the wiki does have is the only one read: the two are never merged. Of the other files of the
+program, that wiki needs the ones that the program reads only in it, and ``left_from_a_copy`` finds the rest.
 """
 
 from __future__ import annotations
@@ -18,7 +18,10 @@ TEMPLATES = "docs/references/templates/"
 PROGRAM_FILES = "wiki.program-files.txt"  # What a version takes from the repository of the kit.
 CORE = "wiki_core/__init__.py"  # A repository with this file has a copy of the kit, and runs it.
 # Any repository may have its own file in these places, and it is not the one of the program.
-IN_ANY_REPOSITORY = ("LICENSE", "pyproject.toml", "scripts/README.md")
+IN_ANY_REPOSITORY = ("pyproject.toml", "scripts/README.md")
+# The program looks for these only in the wiki, and never in the kit: the packs that `wiki pack` installs, the license
+# that proves the one of a pack, and the skills that `wiki coordination` or the policy of a context names. A copy is in use.
+ONLY_IN_THE_WIKI = ("packs/", ".skills/", "LICENSE")
 
 
 def ships(name: str) -> bool:
@@ -60,21 +63,21 @@ def of_the_program(name: str, listed: Iterable[str]) -> bool:
 
 def may_be_its_own(name: str) -> bool:
     """Whether a wiki may have, in the path of a file of the program, another one with that name."""
-    return ships(name) or name in IN_ANY_REPOSITORY
+    return ships(name) or name in IN_ANY_REPOSITORY or name.startswith(ONLY_IN_THE_WIKI)
 
 
 def left_from_a_copy(root: Path, names: Iterable[str]) -> Iterator[tuple[str, bool]]:
     """The files that a wiki without a copy of the kit has in the path of a file of the program that runs.
 
-    With each one comes whether it is there only because it is the same as the one of the kit. A wiki that runs its own
-    copy has none, and neither has the repository of the kit.
+    With each one comes whether it is there only because it is the same as the one of the kit. What the program reads
+    only in the wiki is not one. A wiki that runs its own copy has none, and neither has the repository of the kit.
     """
     listed = KIT_ROOT / PROGRAM_FILES
     if KIT_ROOT.samefile(root) or (root / CORE).is_file() or not listed.is_file():
         return
     lines = [line for line in listed.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
     for name in names:
-        if of_the_program(name, lines) and (KIT_ROOT / name).is_file():
+        if of_the_program(name, lines) and not name.startswith(ONLY_IN_THE_WIKI) and (KIT_ROOT / name).is_file():
             own = may_be_its_own(name)
             if not own or (root / name).read_bytes() == (KIT_ROOT / name).read_bytes():
                 yield name, own
