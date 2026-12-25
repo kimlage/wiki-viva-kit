@@ -1,18 +1,18 @@
 # Today
 
-`scripts/wiki_today.py` answers the question an owner asks almost every day:
+`wiki today` answers the question an owner asks almost every day:
 what do I have for today? It reads the pages, puts what is due first and prints
 a short list to paste in a conversation. The owner answers with the code of an
 item. It needs no index and no model, and it writes nothing.
 
 ```bash
-python3 scripts/wiki_today.py               # the short list
-python3 scripts/wiki_today.py --all         # everything open, by date, and the work in progress
-python3 scripts/wiki_today.py --item CODE   # one item in full, by its code or the page_id of its action
-python3 scripts/wiki_today.py --json        # the wiki_today.v1 payload
-python3 scripts/wiki_today.py --check       # reading errors, and what is still to prepare
-python3 scripts/wiki_today.py --answers     # what the owner answered and waits for an agent
-python3 scripts/wiki_today.py --only-answers A..B   # whether nothing but answers changed between two commits
+wiki today               # the short list
+wiki today --all         # everything open, by date, and the work in progress
+wiki today --item CODE   # one item in full, by its code or the page_id of its action
+wiki today --json        # the wiki_today.v1 payload
+wiki today --check       # reading errors, and what is still to prepare
+wiki today --answers     # what the owner answered and waits for an agent
+wiki today --only-answers A..B   # whether nothing but answers changed between two commits
 ```
 
 Each one but `--only-answers`, which takes only `--root`, accepts `--ref origin/main`,
@@ -264,8 +264,8 @@ looks for secrets there.
 
 ```bash
 git fetch
-python3 scripts/wiki_today.py --answers --ref origin/main
-python3 scripts/wiki_today.py --only-answers A..B
+wiki today --answers --ref origin/main
+wiki today --only-answers A..B
 ```
 
 `--answers` lists each answer with what the card says now about that choice, and
@@ -353,9 +353,7 @@ The sync brings the commands, the desk and the guides. Each wiki adds its own pa
 1. the `today` section of `wiki.config.yaml`, with the list pages in `lists`;
 2. the fields of the `action` type in `wiki.page-types.yaml`, before using them:
    `due_at: date_or_instant`, `snoozed_until: date`, `waiting_on: string` and
-   `resolve_ref: string`, and the same fields in its action template;
-3. a line for `wiki_today.py` and one for `wiki_desk.py` in the page that lists
-   its commands, `paths.command_reference_page`. The audit fails without them.
+   `resolve_ref: string`, and the same fields in its action template.
 
 Then run `--check`. With `--ref`, here and in the desk, the configuration is also
 the one of that revision: the `today` section counts only after it is there, and

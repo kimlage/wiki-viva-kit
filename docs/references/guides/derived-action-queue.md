@@ -1,6 +1,6 @@
 # Derived action queue and consumer migration
 
-The canonical action pages are the queue. `python3 -m scripts.wiki_action_queue`
+The canonical action pages are the queue. `wiki action-queue`
 lists active actions from all configured action collections; `--json` emits the
 same inventory for a reader. No shared generated queue is written or committed.
 The cockpit action board already reads action pages. A static pending index may
@@ -16,7 +16,7 @@ actions retain body-based attention and next-step extraction, and legacy actions
 state and body heuristics. The impact graph reflects those inputs; a terminal
 action's body can still supply its title when no title is declared.
 
-`python3 -m scripts.wiki_action_queue --check --base origin/main` validates
+`wiki action-queue --check --base origin/main` validates
 canonical state, required lifecycle support, unique IDs and action inventory,
 then compares changed actions with the Git merge base using the canonical
 transition-receipt diagnostics. If a pending page exists, the check accepts
@@ -39,7 +39,7 @@ counts, lists, free text, or a second section. A marker alone is insufficient.
 
 <!-- wiki-viva:derived-action-queue -->
 The active queue is derived from action pages.
-Run `python3 -m scripts.wiki_action_queue` or open the action board.
+Run `wiki action-queue` or open the action board.
 ```
 
 ## Preserving historical consolidation provenance

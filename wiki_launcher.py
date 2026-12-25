@@ -100,7 +100,7 @@ def find_kit(wiki: Path) -> tuple[Path, str]:
         print(f"wiki: this is the kit in {kit}, because of WIKI_KIT, and not the one of the wiki", file=sys.stderr)
         return kit, f"the kit in WIKI_KIT ({number(kit)})"
     if has_copy(wiki):
-        return wiki, f"the copy in this repository ({number(wiki)})"
+        return wiki, f"the copy of the kit in this repository ({number(wiki)})"
     version, commit = read_lock(wiki)
     return find_version(version, commit), version
 
@@ -226,7 +226,7 @@ def tell(script: Path, wiki: Path) -> None:
     # This file of the kit reads the two when it is imported. The commands import it by one name or by the other.
     sys.modules["scripts._common"] = importlib.import_module("_common")
     for name in said:
-        del os.environ[name]
+        os.environ.pop(name, None)  # That file may have taken it out already.
 
 
 def answer(words: list[str]) -> tuple[Path, list[str], str] | None:
@@ -247,7 +247,10 @@ def answer(words: list[str]) -> tuple[Path, list[str], str] | None:
         script = commands(kit).get(command)
         if script is None:
             stop(f"there is no command '{command}' in {name}. `wiki help` lists them")
-        tell(script, wiki)
+        try:
+            tell(script, wiki)
+        except (Exception, SystemExit) as error:  # Also an exit, whose code would be taken for the one of the command.
+            stop(f"{name} could not start: {type(error).__name__}: {error}")
         return script, rest, name
     if len(rest) > (command == "use"):
         stop(f"`wiki {command}` does not take '{rest[-1]}'")
@@ -272,7 +275,7 @@ def main() -> None:
     if chosen is None:
         return
     script, words, name = chosen
-    # From here on it is as `python3 scripts/wiki_<name>.py`, in this same process.
+    # From here on it is as when Python runs the file of the command, in this same process.
     sys.argv = [str(script), *words]
     try:
         runpy.run_path(str(script), run_name="__main__")

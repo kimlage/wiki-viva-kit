@@ -2,26 +2,26 @@
 
 The [repository reader](../../../wiki_core/repository_reader.py) reads regular
 UTF-8 Git blobs from one commit, independently of a cockpit snapshot. Use it
-for an explicitly scoped local lookup. Use the [context policy CLI](../../../scripts/wiki_context.py)
+for an explicitly scoped local lookup. Use `wiki context`
 when preparing a packet for an approved folder context. Both are read-only;
 preparing content does not prove that an agent read it or authorize execution.
 
 | Route | Content selection | Authority and limits |
 | --- | --- | --- |
-| [wiki_read.py](../../../scripts/wiki_read.py) | Required revision, mode and exact allowed paths; section, field or explicit whole document | The local caller supplies scope. The raw reader does not enforce context policy. |
-| [wiki_repo_read.py](../../../scripts/wiki_repo_read.py) | Explicit local repository root, configured identity, commit and path | Reads the selected Git revision under the caller's actual permissions; identity and receipt do not grant access. |
-| [wiki_context.py](../../../scripts/wiki_context.py) | Approved context, explicit evidence paths and byte budget | Current trusted policy authorizes each selection; inherited mandatory bodies accompany evidence. |
-| [wiki_coordination.py](../../../scripts/wiki_coordination.py) with explicit context and approval | Explicit task and selected evidence at approved history | Approved policy and current connection checks apply; see [protected coordination](context-coordination-protected.md). |
-| [wiki_coordination.py](../../../scripts/wiki_coordination.py) with a profile | No task bodies | Constant migration response; profile identity supplies no context authority. |
+| `wiki read` | Required revision, mode and exact allowed paths; section, field or explicit whole document | The local caller supplies scope. The raw reader does not enforce context policy. |
+| `wiki repo-read` | Explicit local repository root, configured identity, commit and path | Reads the selected Git revision under the caller's actual permissions; identity and receipt do not grant access. |
+| `wiki context` | Approved context, explicit evidence paths and byte budget | Current trusted policy authorizes each selection; inherited mandatory bodies accompany evidence. |
+| `wiki coordination` with explicit context and approval | Explicit task and selected evidence at approved history | Approved policy and current connection checks apply; see [protected coordination](context-coordination-protected.md). |
+| `wiki coordination` with a profile | No task bodies | Constant migration response; profile identity supplies no context authority. |
 
 ## Local reads and stable sections
 
 From an authorized checkout:
 
 ```sh
-python3 scripts/wiki_read.py --revision HEAD --mode read \
+wiki read --revision HEAD --mode read \
   --allow-path AGENTS.md --ref AGENTS.md --whole-body
-python3 scripts/wiki_read.py --revision HEAD --mode catalog \
+wiki read --revision HEAD --mode catalog \
   --allow-path memories/index.md
 ```
 
@@ -91,9 +91,9 @@ read:
 For a repository and request you are authorized to use, replace the placeholders:
 
 ```sh
-python3 scripts/wiki_context.py --repo REPO --approved-revision APPROVED_SHA \
+wiki context --repo REPO --approved-revision APPROVED_SHA \
   resolve CONTEXT_FOLDER
-python3 scripts/wiki_context.py --repo REPO --approved-revision APPROVED_SHA \
+wiki context --repo REPO --approved-revision APPROVED_SHA \
   pack CONTEXT_FOLDER --folder ENTRY_FOLDER --index INDEX_PATH \
   --content-revision CONTENT_SHA --request REQUEST.json
 ```
@@ -111,9 +111,9 @@ not qualify the context or read its instruction bodies. `pack` checks the
 physical entry, policy and explicit selection and includes the qualified
 instructions and index. The [packet schema](../schemas/wiki-task-context-v1.schema.json)
 and [result schema](../schemas/wiki-task-result-v1.schema.json) retain their
-versioned contracts. The [synthetic v1 manifests](../../../examples/context-hierarchy/README.md)
+versioned contracts. The [synthetic v1 manifests](https://github.com/kimlage/wiki-viva-kit/blob/main/examples/context-hierarchy/README.md)
 and [manifest schema](../schemas/wiki-context-v1.schema.json) describe the
-older contract, not a valid `--manifest` argument for new `wiki_context.py`
+older contract, not a valid `--manifest` argument for new `wiki context`
 packets. Historical v1 receipts keep their original identities and revision;
 where the original manifest cannot be established they require requalification,
 not an assumed mapping to a folder.
@@ -274,7 +274,7 @@ read or directory/glob import mechanism.
 
 ## Bounded reads of an owned log
 
-The local folder-bound `wiki_context.py pack --owned-range` route accepts one
+The local folder-bound `wiki context pack --owned-range` route accepts one
 explicit evidence item for an existing file owned by the acting context. Its
 `ref` must equal the task `output`; it cannot be a context instruction or index.
 The request supplies the usual producer, reason, use and classification plus:
@@ -294,7 +294,7 @@ instructions and indexes are separate, full inputs. V1 clients and the web
 route cannot consume this contract. Queries, additional readers, cross-owner
 evidence, composite preflight and generated requirements are not supported.
 
-Use `--owned-range` with `wiki_context_flow.py preflight` for the same packet
+Use `--owned-range` with `wiki context-flow preflight` for the same packet
 and result. Both commands require the existing folder coordination host binding
 in the environment, including its trusted ref and allowed context; a flag,
 packet or selected SHA is not a grant. The preflight reconstructs the packet,
@@ -311,10 +311,10 @@ For an already authorized local host, an operator can prepare and check the
 proposal with the existing files containing the full request, packet and result:
 
 ```sh
-python3 scripts/wiki_context.py --repo /path/to/wiki --approved-revision "$APPROVED_SHA" \
+wiki context --repo /path/to/wiki --approved-revision "$APPROVED_SHA" \
   pack CONTEXT --content-revision "$CONTENT_SHA" --folder CONTEXT \
   --owned-range --request /path/to/request.json > /path/to/packet.json
-python3 scripts/wiki_context_flow.py --repo /path/to/wiki --approved-revision "$APPROVED_SHA" \
+wiki context-flow --repo /path/to/wiki --approved-revision "$APPROVED_SHA" \
   preflight --context CONTEXT --base "$APPROVED_SHA" --head "$PROPOSAL_SHA" \
   --branch wiki/example --packet /path/to/packet.json --result /path/to/result.json --owned-range
 ```
@@ -329,7 +329,7 @@ files according to the sensitivity of their contents.
 For a task packet, select the canonical context and complete request:
 
 ```sh
-python3 scripts/wiki_coordination.py --context-id CONTEXT_ID \
+wiki coordination --context-id CONTEXT_ID \
   --approved-revision APPROVED_SHA --revision CONTENT_SHA --packet-request REQUEST.json
 ```
 
@@ -343,7 +343,7 @@ The host-bound folder source stages prepare, record and consolidate with the
 same approved physical context; they do not perform a model call, review or
 incorporation. The separately authorized working-tree folder route is not an
 approved-policy packet, and neither route silently falls back to the other.
-The existing [wiki_ingest.py](../../../scripts/wiki_ingest.py) approved-v1
+The existing `wiki ingest` approved-v1
 flags are refused for new operations; local working-tree compatibility remains
 separate. The [bounded ingestion guide](bounded-ingestion.md) documents the
 available routes, their byte limits, partial coverage and blockers.

@@ -54,6 +54,7 @@ from wiki_core._experience_pack_validation import (
     resolve_pack,
     validate_manifest,
 )
+from wiki_core.command_names import runs_here
 
 
 def _receipt(
@@ -123,7 +124,7 @@ def _plan_response(receipt: dict[str, Any], *, dry_run: bool) -> dict[str, Any]:
         "review_checklist": [
             "inspect declared capabilities, privacy and asset permissions",
             "review the conceptual diff and pinned lock entry",
-            "run wiki_pack.py validate and both wiki audit boundaries",
+            runs_here("run `wiki pack validate` and both wiki audit boundaries"),
             "open a human-gated PR from the checked-out wiki branch",
         ],
         "next_step": "review diff and open a human-gated PR",

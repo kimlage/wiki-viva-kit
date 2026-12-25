@@ -14,8 +14,8 @@ events to `archive/events/`), with:
 Safe by default: dry-run lists what would be moved; use --apply to move.
 
 Examples:
-  python3 scripts/wiki_archive.py             # dry-run
-  python3 scripts/wiki_archive.py --apply
+  wiki archive             # dry-run
+  wiki archive --apply
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT
 
 from wiki_core.traversal import wiki_markdown_files
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config  # noqa: E402
 from wiki_core.gate import write_state  # noqa: E402
 from wiki_core.paths import WikiPaths  # noqa: E402
@@ -214,7 +215,7 @@ def archive_one(path: Path, *, apply: bool) -> dict[str, object]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--apply", action="store_true", help="actually move (default: dry-run)")
     args = parser.parse_args(argv)

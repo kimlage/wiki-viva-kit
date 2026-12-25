@@ -17,7 +17,7 @@ input to [impact evaluation](../../../wiki_core/information_impact.py) and
 - An operational prerequisite declares information required for the intended
   use, separately from workflow prerequisites such as action state.
 - A generated projection declares the fields it consumes and produces. The
-  [operation compiler](../../../scripts/wiki_operation_compile.py) emits these
+  operation compiler, `wiki operation-compile`, emits these
   declarations; projecting a state does not consume all the action's sources.
 - A review record documents a judgment, not a new observation of every linked
   source. Historical support preserves its temporal scope and evidence.

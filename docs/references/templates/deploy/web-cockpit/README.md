@@ -9,7 +9,7 @@ Use `vercel.static.json` for a read-only Vercel or static-host deploy. Generate
 implementation-owned inputs first:
 
 ```sh
-python3 scripts/wiki_web_deploy_bundle.py \
+wiki web-deploy-bundle \
   --out data/derived/wiki/web-cockpit-deploy \
   --target vercel_static \
   --mode static \
@@ -31,7 +31,7 @@ and consumer configuration unchanged:
 ```sh
 npm --prefix apps/wiki-cockpit ci
 npm --prefix apps/wiki-cockpit run build
-python3 scripts/wiki_vercel_preview.py --demo --out tmp/vercel-preview
+wiki vercel-preview --demo --out tmp/vercel-preview
 ```
 
 The output is `tmp/vercel-preview/.vercel/output`; its separate
@@ -71,7 +71,7 @@ private-data adapter. This command deliberately has no private-data option.
 Downstream compatibility follows the existing sync manifest: C1 copies the
 optional script/core/runtime byte-for-byte; C2 keeps generating the public demo.
 Consumers that audit their own command catalog need an explicit C3 catalog entry
-for `wiki_vercel_preview.py`. Their memory, configuration, authentication and
+for `wiki vercel-preview`. Their memory, configuration, authentication and
 deployment policies remain consumer-owned. Commit the regenerated demo before
 using this command, because the package verifies its fixture against Git HEAD.
 No schema migration or change to the default cockpit route is required.

@@ -33,6 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_revision_today, build_today
@@ -186,7 +187,8 @@ class Handler(BaseHTTPRequestHandler):
     def answers(self) -> dict[str, Any]:
         """What the page has to know: whether it may answer, and where each answer is."""
         answers = self.server.answers
-        facts = {"schema_version": ANSWERS_SCHEMA, "repo_id": self.server.repo_id}
+        facts = {"schema_version": ANSWERS_SCHEMA, "repo_id": self.server.repo_id,
+                 "how_to_read": runs_here("wiki today --answers --ref origin/main")}
         if isinstance(answers, GitProblem):
             return {**facts, "read_only": {"code": answers.code, "message": str(answers)}, "session": False,
                     "commit": None, "list": None, "waiting": 0, "problem": None, "answers": []}
@@ -205,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(403, "wrong_code", "this code is wrong, old or already used: open the desk again")
             return {"session": key}
         if not answers.sessions.valid(self.headers.get(SESSION_HEADER, "")):
-            raise Refused(401, "no_session", "open the desk with wiki_desk.py --open to answer")
+            raise Refused(401, "no_session", runs_here("open the desk with `wiki desk --open` to answer"))
         if address == "/answers":
             answers.add(request)
         elif address == "/answers/undo":
@@ -311,7 +313,7 @@ def open_desk(repo_id: str, port: int) -> str:
         reply = connection.getresponse()
         found = json.loads(reply.read()) if reply.status != 404 else {"read_only": {"message": "answers are off in this wiki"}}
     except (OSError, ValueError, http.client.HTTPException) as error:
-        raise DeskError(f"no desk answers on port {port}: start it with wiki_desk.py --ref origin/main") from error
+        raise DeskError(f"no desk answers on port {port}: start it with {runs_here('`wiki desk --ref origin/main`')}") from error
     finally:
         connection.close()
     address = f"http://127.0.0.1:{port}/"
@@ -329,7 +331,7 @@ def open_desk(repo_id: str, port: int) -> str:
         last = time.monotonic() + OPEN_SECONDS
         while sessions.waits() and time.monotonic() < last:
             time.sleep(0.2)
-    return f"Opened {address}. This browser can answer for 90 days, or until wiki_desk.py --forget."
+    return f"Opened {address}. This browser can answer for 90 days, or until {runs_here('`wiki desk --forget`')}."
 
 
 def _port(text: str) -> int:

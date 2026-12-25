@@ -6,12 +6,12 @@ Acts as a "Score Keeper": APPEND-ONLY to score-events.jsonl under the configured
 derived root (default data/derived/wiki/), never editing history.
 
 Examples:
-  python3 scripts/wiki_score.py --add --event ingestar_fonte_valida \\
+  wiki score --add --event ingestar_fonte_valida \\
       --actor owner --context system
-  python3 scripts/wiki_score.py --add --event criar_insight_aceito \\
+  wiki score --add --event criar_insight_aceito \\
       --actor owner --context finance --quality 1.0 --impact 3 --rare
-  python3 scripts/wiki_score.py --summary
-  python3 scripts/wiki_score.py --dashboard
+  wiki score --summary
+  wiki score --dashboard
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT
 
+from wiki_core.command_names import runs_here
 from wiki_core import load_config
 from wiki_core.paths import WikiPaths
 from wiki_core.score import (
@@ -136,7 +137,7 @@ def _dashboard(events_path: Path, language: str = "en") -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--add", action="store_true", help="record an event (append-only)")
     parser.add_argument("--summary", action="store_true", help="karma by dimension, vitality, badges, level")

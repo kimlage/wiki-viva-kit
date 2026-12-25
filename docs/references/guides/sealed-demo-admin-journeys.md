@@ -45,7 +45,7 @@ read back the affected cockpit after adoption.
 
 Consumers with local source icons must move only their extra declarations to
 `assets/consumer-assets.v1.json` under the
-[cockpit app](../../../apps/wiki-cockpit/README.md), with this schema:
+[cockpit app](https://github.com/kimlage/wiki-viva-kit/blob/main/apps/wiki-cockpit/README.md), with this schema:
 
 ```json
 {"schema_version":"wiki_cockpit_consumer_assets.v1","assets":[]}
@@ -58,7 +58,7 @@ provenance and per-item budget. A brand-use notice uses
 `LicenseRef-Brand-Asset` and must contain both that identifier and
 `Brand asset use notice`; software licenses are not substituted for trademarks.
 
-The [asset gate](../../../apps/wiki-cockpit/scripts/asset-gate-lib.mjs) combines
+The [asset gate](https://github.com/kimlage/wiki-viva-kit/blob/main/apps/wiki-cockpit/scripts/asset-gate-lib.mjs) combines
 the kit's base inventory and these declarations while preserving the kit's
 policy and global ceilings. Consumer declarations may add only local source
 icons; they cannot override policy, dependency identity or shared paths.

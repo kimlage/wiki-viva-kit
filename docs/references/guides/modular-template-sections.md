@@ -94,14 +94,14 @@ end-to-end test `tests/test_template_sections.py` in the kit source checkout exe
 including the risk section and a renamed evidence heading.
 
 ```sh
-python3 scripts/wiki_template_sections.py --root . --page-type decision
-python3 scripts/wiki_template_sections.py --root . --page-type decision \
+wiki template-sections --root . --page-type decision
+wiki template-sections --root . --page-type decision \
   --page memories/decisions/example.md --mode structure
-python3 scripts/wiki_template_sections.py --root . --page-type decision \
+wiki template-sections --root . --page-type decision \
   --page memories/decisions/example.md --mode filled
 ```
 
-The [CLI](../../../scripts/wiki_template_sections.py) prints JSON and returns
+`wiki template-sections` prints JSON and returns
 nonzero for invalid definitions/pages. Its page argument is repository relative;
 it is a read-only preview of a trusted working tree, not a committed-revision
 reader, approval gate or ACL check. Config/registry loading uses the existing
@@ -128,9 +128,9 @@ filenames, refuses existing files, symlinks and nested Git repositories, and doe
 not create or modify an index. For example:
 
 ```sh
-python3 scripts/wiki_new.py --type context_instructions --title "Context name" --context example \
+wiki new --type context_instructions --title "Context name" --context example \
   --output path/to/context/AGENTS.md
-python3 scripts/wiki_template_sections.py --root . --page-type context_instructions \
+wiki template-sections --root . --page-type context_instructions \
   --page path/to/context/AGENTS.md --mode filled
 ```
 

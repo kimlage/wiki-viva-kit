@@ -44,7 +44,7 @@ intake form, score loop, scene layout/overlay or identity landmark needs code
 in `wiki_core/template_blocks.py`, never just YAML. The `vocabulary:` section
 in `wiki.templates.yaml` documents it for authors; `validate_blocks()` flags
 anything outside it (WARN-first, surfaced by the `templates_registry` check in
-[scripts/wiki_audit.py](../../../scripts/wiki_audit.py)).
+`wiki audit`).
 
 ## 2. Scope modes
 
@@ -90,8 +90,8 @@ For an anchor with an active quadrant block and the four marker pairs from the
 context or project template, run:
 
 ```sh
-python3 scripts/wiki_integral_map.py --anchor memories/example/index.md
-python3 scripts/wiki_integral_map.py --anchor memories/example/index.md --check
+wiki integral-map --anchor memories/example/index.md
+wiki integral-map --anchor memories/example/index.md --check
 ```
 
 The command replaces only the marker contents with links from that anchor's
@@ -301,7 +301,7 @@ short-circuiting.
    `template_block` page) using only the fixed vocabulary.
 2. Attach it: `types.<t>.blocks` for every instance of a type, or frontmatter
    `blocks:`/`packages:` on one anchor page.
-3. Validate: `python3 scripts/wiki_audit.py --check` (the
+3. Validate: `wiki audit --check` (the
    `templates_registry` check runs `validate_blocks`) and run the synthetic
    block/template tests.
 4. Inspect: open the anchor in the cockpit and use the **Blocks** surface — the

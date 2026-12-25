@@ -29,6 +29,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig
 from wiki_core.paths import WikiPaths
 from wiki_core.web.content import build_page_content
@@ -235,7 +236,7 @@ def _section_conventions(root: Path, config: WikiConfig, materialize: str, inges
     files = [
         ("AGENTS.md", "the canonical operating brief for agents in this repo"),
         ("wiki.config.yaml", f"contexts, approval gate (branch prefix `{prefix}`, draft PR), visibility"),
-        ("wiki.page-types.yaml", "the frontmatter contract; create typed pages via scripts/wiki_new.py, never blank files"),
+        ("wiki.page-types.yaml", runs_here("the frontmatter contract; create typed pages via `wiki new`, never blank files")),
     ]
     present = [(rel, note) for rel, note in files if (root / rel).is_file()]
     for rel, note in present:
@@ -427,14 +428,14 @@ def _section_create(create: dict[str, Any], config: WikiConfig) -> str:
         + (f" (home lens: {create['home_facet']})" if create.get("home_facet") else "")
         + ". Never hand-write the frontmatter — scaffold it, then fill the body."
     )
-    argv = ["python3", "scripts/wiki_new.py", "--type", page_type]
+    argv = ["wiki", "new", "--type", page_type]
     if title:
         argv += ["--title", title]
     if context:
         argv += ["--context", context]
     cmd = " ".join(_shell_quote(a) if " " in a else a for a in argv)
     lines.append("")
-    lines.append(_fence(cmd, "bash"))
+    lines.append(_fence(runs_here(cmd), "bash"))
     pinned = create.get("pinned") or []
     if pinned:
         lines.append("")
@@ -471,18 +472,18 @@ def _section_contract(config: WikiConfig, theme: str, resume: dict[str, Any] | N
         branch_line = f"- Continue on the EXISTING `{resume['branch']}` branch; do not create a new branch."
     else:
         branch_line = f"- Work on a `{prefix}/{theme}` branch (create it; never commit to the default branch)."
-    return (
+    return runs_here(
         "## 5 · Output contract — ships with every brief (pinned)\n\n"
         f"{branch_line}\n"
         "- Identify the sender and intended recipient of each handoff, including on return. "
         "A sender's description of their own role does not reassign the recipient. "
         "Only explicit direction from the scope coordinator or owner changes that assignment; "
         "resolve unclear identities from existing context before treating it as a role change.\n"
-        "- Edit files directly; create typed pages ONLY via `scripts/wiki_new.py`, never from blank files.\n"
+        "- Edit files directly; create typed pages ONLY via `wiki new`, never from blank files.\n"
         "- Summarize your changes in a short paragraph suitable for a draft-PR body.\n"
         "- **NEVER** push to the default branch, mark a PR ready, or merge through this brief. "
         "Promotion follows the repository's independent-review policy.\n"
-        "- The deterministic gates (`wiki_audit --check`, `wiki_consolidate --check`, `pytest tests/`) "
+        "- The deterministic gates (`wiki audit --check`, `wiki consolidate --check`, `pytest tests/`) "
         "must pass before the draft leaves review."
     )
 

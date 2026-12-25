@@ -15,7 +15,7 @@ installation, creates an automation, notifies anyone, executes a command/model,
 or stores state. Cost and process termination remain unmeasured/unknown.
 
 ```sh
-python3 scripts/wiki_context_schedule.py --repo /path/to/isolated/repo \
+wiki context-schedule --repo /path/to/isolated/repo \
   --approved-revision APPROVED_SHA --request /path/to/request.json
 ```
 

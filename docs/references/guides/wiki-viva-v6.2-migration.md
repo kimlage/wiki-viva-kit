@@ -25,30 +25,30 @@ memory without a human-reviewed PR.
 | Phase | Goal | Exit criteria |
 | --- | --- | --- |
 | 1. Freeze a branch | Keep the migration reviewable | Work happens on a `wiki/<topic>` branch and existing unrelated edits are isolated. |
-| 2. Inventory legacy pages | Know what must be migrated | [wiki_migration_inventory.py](../../../scripts/wiki_migration_inventory.py) lists pages missing frontmatter. |
+| 2. Inventory legacy pages | Know what must be migrated | `wiki migration-inventory` lists pages missing frontmatter. |
 | 3. Add minimum frontmatter | Bring pages under the v6.2 contract | Every memory page has `page_id`, `page_type`, `context`, `visibility`, `updated_at`, `stale_after_days` and gate metadata. |
 | 4. Register page types | Avoid undeclared shapes | [wiki.page-types.yaml](../../../wiki.page-types.yaml) declares every used `page_type`. |
-| 5. Connect the graph | Make memory navigable | [wiki_page_graph.py](../../../scripts/wiki_page_graph.py) reports zero errors, and outbound-link warnings are triaged with body links or frontmatter refs such as `moc_parent` and `related_pages`. |
-| 6. Close local artifacts | Keep clones and GitHub readable | Publish non-versioned artifacts via [wiki_drive_publish.py](../../../scripts/wiki_drive_publish.py) within the authorized file and destination scope, preserving privacy and secrets, or use authorized stable external links. Dry-run is local and does not verify Drive; existing links remain subject to their own access and retention. See the [publisher's limits](../../../scripts/README.md#task-entry-points). |
+| 5. Connect the graph | Make memory navigable | `wiki page-graph` reports zero errors, and outbound-link warnings are triaged with body links or frontmatter refs such as `moc_parent` and `related_pages`. |
+| 6. Close local artifacts | Keep clones and GitHub readable | Publish non-versioned artifacts via `wiki drive-publish` within the authorized file and destination scope, preserving privacy and secrets, or use authorized stable external links. Dry-run is local and does not verify Drive; existing links remain subject to their own access and retention. See the [publisher's limits](../../../scripts/README.md#task-entry-points). |
 | 7. Close ingestion impact | Make ingestion mean integration | Events with `affected_pages.must_update` also close `impact_closure`. |
-| 8. Validate and PR | Let the owner review the migration | `wiki_check.py`, `wiki_page_graph.py --check --impact --base <reviewed-base-sha>`, `wiki_pr_summary.py` and `git diff --check` pass. |
+| 8. Validate and PR | Let the owner review the migration | `wiki check`, `wiki page-graph --check --impact --base <reviewed-base-sha>`, `wiki pr-summary` and `git diff --check` pass. |
 
 ## Inventory command
 
 Run this first:
 
 ```sh
-python3 scripts/wiki_migration_inventory.py
+wiki migration-inventory
 ```
 
 To include suggested frontmatter blocks:
 
 ```sh
-python3 scripts/wiki_migration_inventory.py --show-frontmatter
+wiki migration-inventory --show-frontmatter
 ```
 
 The suggestions are conservative. They infer context from the configured memory
-root and contexts in [wiki.config.yaml](../../../wiki.config.yaml), then infer a
+root and contexts in the `wiki.config.yaml` of your wiki, then infer a
 page type from semantic directory names, operational date-like filenames, or a
 `context_note` fallback. Treat the output as a draft for review, not as an
 automatic migration.
@@ -85,10 +85,10 @@ inside frontmatter churn.
 
 ```sh
 BASE_SHA="<reviewed-base-commit-sha>"
-python3 scripts/wiki_migration_inventory.py
-python3 scripts/wiki_check.py
-python3 scripts/wiki_page_graph.py --check --impact --base "$BASE_SHA"
-python3 scripts/wiki_pr_summary.py
+wiki migration-inventory
+wiki check
+wiki page-graph --check --impact --base "$BASE_SHA"
+wiki pr-summary
 git diff --check
 ```
 
@@ -99,5 +99,5 @@ propagate through backlinks resolved from the exact base graph. It never falls
 back to an inferred upstream, `origin/main` or local `main`.
 
 If a repo has localized paths, do not rename files just to match the kit's
-English defaults. Pin the localized layout in [wiki.config.yaml](../../../wiki.config.yaml)
+English defaults. Pin the localized layout in the `wiki.config.yaml` of your wiki
 and let the tools read `paths.*`.

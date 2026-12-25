@@ -18,8 +18,8 @@ Safe by default:
     retained request stops apply before any deletion or index pruning.
 
 Examples:
-  python3 scripts/wiki_gc.py            # list orphans
-  python3 scripts/wiki_gc.py --apply    # remove orphans and prune the index
+  wiki gc            # list orphans
+  wiki gc --apply    # remove orphans and prune the index
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ try:  # importing _common bootstraps sys.path so wiki_core resolves
 except ModuleNotFoundError:
     from _common import ROOT  # direct run: scripts/ on sys.path
 
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.index.sqlite import prune_index
 from wiki_core.paths import WikiPaths
@@ -149,7 +150,7 @@ def retained_request_source_ids(paths: WikiPaths, *, wiki_root: Path) -> set[str
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--apply", action="store_true", help="remove the orphans (default: list only)")
     args = parser.parse_args(argv)

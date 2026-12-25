@@ -117,6 +117,10 @@ class Desk:
         """Start again, able to record or with the reason why not."""
         self.up(desk_answers.GitProblem(reason, reason) if reason else self.answers)
 
+    def off(self) -> None:
+        """The answers were turned off in the wiki, and the service started again without them."""
+        self.server.answers = None
+
     def first(self) -> None:
         """The desk starts as in a new computer, and its copy takes long to come."""
         self.down()

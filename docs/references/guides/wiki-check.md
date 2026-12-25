@@ -1,11 +1,11 @@
 # One check for the whole wiki
 
 ```sh
-python3 scripts/wiki_check.py            # the whole wiki
-python3 scripts/wiki_check.py --changed  # what changed since the main branch
+wiki check            # the whole wiki
+wiki check --changed  # what changed since the main branch
 ```
 
-[wiki_check.py](../../../scripts/wiki_check.py) runs in one go what used to take
+`wiki check` runs in one go what used to take
 a dozen commands. It opens each page once, writes nothing and prints one line for
 each problem, together by file, in the `language` of `wiki.config.yaml`. Only the words
 of the YAML reader and of the operating system stay in English, and the whole answer
@@ -94,7 +94,7 @@ end of the answer names the ones that leave something off:
 | `audit.impact_check` | All of `impact`, unless `audit.information_impact` is `use_scoped` |
 
 `orphans` needs no other key: it runs when it is in the list, also with
-`audit.orphan_check` and `audit.reachability_check` off, as `wiki_page_graph.py
+`audit.orphan_check` and `audit.reachability_check` off, as `wiki page-graph
 --check` does.
 
 | Group | Name | What it looks for |
@@ -115,7 +115,7 @@ end of the answer names the ones that leave something off:
 | `wiki` | `log` | A change that the log of the wiki does not tell |
 | `wiki` | `freshness` | More old pages than `audit.freshness_budget` accepts. With `freshness_scope: impact` the age of a page is part of `impact`. |
 | `wiki` | `input_stage`, `operation_page`, `operational_pass`, `source_registry` | A generated page that is not the current one |
-| `kit` | `commands` | A command that the command reference does not list |
+| `kit` | `commands` | A command of the wiki itself that its command reference does not list, or one listed there that does not exist |
 | `kit` | `prompts` | An instruction for the model that changed without its checksum |
 | `kit` | `methodology` | A page that the method requires, or a template that neither the wiki nor the kit has |
 | none | `impact` | Who uses what changed and was not reviewed. Only runs when its name is in the list. |
@@ -131,7 +131,7 @@ of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` an
 - `related_pages`, `source_refs`, `moc_parent`, `consolidated_into`, `collection_refs`,
   `participants`, `previous_refs`, `proposal_ids`, and in an action also `blocked_by`,
   `owner_ref` and the evidence, always have to name a page of the memory.
-  `wiki_audit.py` accepts more in a wiki without impact freshness: also a file or
+  `wiki audit` accepts more in a wiki without impact freshness: also a file or
   folder of the repository, an address and a local cache.
 - In the folders of the ontology, such as `claims`, `sources` or `decisions`, the
   fields `owner`, `roles`, `responsibilities`, `related_holons`, `claims`, `decisions`,
@@ -156,7 +156,7 @@ line, or the field of the header, and what is cited:
 
 ```text
 No problem found.
-3 citation(s) in old entries of the log or of the ingestion events no longer match the files. They are not problems: an old entry stays as it was written. `python3 scripts/wiki_check.py --json` lists them in `old_entries`.
+3 citation(s) in old entries of the log or of the ingestion events no longer match the files. They are not problems: an old entry stays as it was written. `wiki check --json` lists them in `old_entries`.
 ```
 
 - An old entry is a line that the page already had, word for word, in the commit where
@@ -189,7 +189,7 @@ the text that the page had there. When Git cannot bring that text, the check sto
 and says which page it could not read. The next checks would need the same, so they do not
 run, and the end of the answer names them. Use a complete clone.
 
-`wiki_audit.py` counts the old entries in a warning, and `--list-stale-gaps` lists them.
+`wiki audit` counts the old entries in a warning, and `--list-stale-gaps` lists them.
 In a copy without the common commit, and in such a partial clone, it stops in the same
 way; without any main branch it takes every entry for a new one and says so.
 
@@ -198,15 +198,15 @@ way; without any main branch it takes every entry for a new one and says so.
 - If what is written is true. No page is compared with its source, and no address
   outside the wiki is opened.
 - What only deserves a warning, such as the pages past their review date.
-  `wiki_audit.py` lists them.
+  `wiki audit` lists them.
 - Who uses what changed, and the record of those reviews, unless `impact` is in
   the list. It asked for a review of what did not change.
 - If the lists of what waits for the owner can be read, and if an answer of the owner
-  is gone. `python3 scripts/wiki_today.py --check` says it, and which line is wrong.
+  is gone. `wiki today --check` says it, and which line is wrong.
   The [Today guide](today.md) has the format.
-- What works on one item at a time or on the kit itself: `wiki_pack.py validate`,
-  `wiki_okf_check.py`, `wiki_build_demo.py --check`, `wiki_integral_map.py --check`,
-  `wiki_web_snapshot.py --check-contract` and the results of a deep read that are
+- What works on one item at a time or on the kit itself: `wiki pack validate`,
+  `wiki okf-check`, `wiki_build_demo.py --check`, `wiki integral-map --check`,
+  `wiki web-snapshot --check-contract` and the results of a deep read that are
   kept in a protected cache.
 
 ## The older commands
@@ -216,24 +216,24 @@ the mistake in a synthetic wiki, and both have to refuse it.
 
 | Older command | Name here |
 | --- | --- |
-| `wiki_audit.py --check` | Every name except `input_stage`, `operational_pass`, `source_registry`, `quality` and `methodology` |
-| `wiki_audit.py --public-export --check` | The same, with `--public-export` |
-| `wiki_action_queue.py --check` | `actions` |
-| `wiki_consolidate.py --check`, `wiki_ingestion_closure_report.py --check` | `events` |
-| `wiki_page_graph.py --check` | `orphans` and `references` |
-| `wiki_semantic_inventory.py --check` | `references`, and `events` for an event that does not cite the page of its source |
-| `wiki_quality_report.py --check` | `quality` |
-| `wiki_input_stage.py --check` | `input_stage` |
-| `wiki_operation_compile.py --check` | `operation_page` |
-| `wiki_operational_pass.py --check` | `operational_pass` |
-| `wiki_source_registry.py --check` | `source_registry` |
-| `wiki_check_methodology_coverage.py --check` | `methodology` |
+| `wiki audit --check` | Every name except `input_stage`, `operational_pass`, `source_registry`, `quality` and `methodology` |
+| `wiki audit --public-export --check` | The same, with `--public-export` |
+| `wiki action-queue --check` | `actions` |
+| `wiki consolidate --check`, `wiki ingestion-closure-report --check` | `events` |
+| `wiki page-graph --check` | `orphans` and `references` |
+| `wiki semantic-inventory --check` | `references`, and `events` for an event that does not cite the page of its source |
+| `wiki quality-report --check` | `quality` |
+| `wiki input-stage --check` | `input_stage` |
+| `wiki operation-compile --check` | `operation_page` |
+| `wiki operational-pass --check` | `operational_pass` |
+| `wiki source-registry --check` | `source_registry` |
+| `wiki check-methodology-coverage --check` | `methodology` |
 
 Three differences are on purpose:
 
-- `wiki_page_graph.py` also calls orphans the instruction files of a folder
+- `wiki page-graph` also calls orphans the instruction files of a folder
   (`AGENTS.md`, `CLAUDE.md`). They are not pages, and here they are not a problem.
-- `wiki_semantic_inventory.py` also compares the wiki with the snapshot of the
+- `wiki semantic-inventory` also compares the wiki with the snapshot of the
   cockpit. That is a test of the kit, and it stays there. So only that command says
   when the cockpit does not show a declaration as the page has it, such as an event
   outside the folder of the events; a date of the event that is not a date, as in
@@ -241,6 +241,6 @@ Three differences are on purpose:
   page in `previous_ref` and only others in `previous_refs`; and a relation that a
   collection and its member both declare. Where `wiki.page-types.yaml` gives the folder of
   the page or the type of the field, `fields` may find the first three too.
-- `wiki_semantic_inventory.py` has nothing to compare the wiki with, so it also refuses the
+- `wiki semantic-inventory` has nothing to compare the wiki with, so it also refuses the
   header of an old event that names a page that is gone. Here it is an
   [old entry](#old-entries-stay-as-they-were-written).

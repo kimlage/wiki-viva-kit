@@ -16,9 +16,9 @@ Two concerns:
   offers to fill these interactively; this is a read-only audit.
 
 Usage:
-    python3 scripts/wiki_migrate_templates.py            # dry-run source plan
-    python3 scripts/wiki_migrate_templates.py --pinned   # + template gaps
-    python3 scripts/wiki_migrate_templates.py --apply     # write source changes
+    wiki migrate-templates            # dry-run source plan
+    wiki migrate-templates --pinned   # + template gaps
+    wiki migrate-templates --apply     # write source changes
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ except ModuleNotFoundError:
     from _common import ROOT
 
 from wiki_core.traversal import wiki_markdown_files
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.frontmatter import parse_frontmatter_flat
 from wiki_core.source_migration import apply_change, plan_source_migration
@@ -85,7 +86,7 @@ def _report_pinned_gaps(root, config) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=runs_here(__doc__), formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apply", action="store_true", help="write source changes (default: dry-run)")
     parser.add_argument(
         "--operational-recipes",

@@ -20,7 +20,7 @@ related_pages: [memories/system/wiki/index.md]
 
 Commands provide deterministic orchestration with different effect scopes.
 Local lookup and inspection do not imply permission to refresh a source or
-publish an artifact externally. Run `python3 scripts/<command> --help` for
+publish an artifact externally. Run `wiki <name> --help` for
 exact options; only use preview/apply modes actually exposed by that command.
 
 The installed command `wiki`, or `wiki-viva`, runs each of them in the version of the kit
