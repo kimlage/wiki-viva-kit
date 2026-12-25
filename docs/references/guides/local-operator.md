@@ -2,7 +2,7 @@
 
 The wiki's Git reader, context packages and finite ingestion commands work
 without a web server, frontend, scheduler or external agent process. Start the
-[local operator](../../../scripts/wiki_web_server.py) only when an HTTP client
+local operator, `wiki web-server`, only when an HTTP client
 needs it. The [board](native-action-board.md) projects canonical Markdown actions;
 its presence does not prove that an executor or schedule is running.
 
@@ -34,7 +34,7 @@ or another effect automatically.
 
 External agent adapters default to disabled. An installation can explicitly
 choose its available adapter through `codex.enabled` or `claude.enabled` in
-[wiki.config.yaml](../../../wiki.config.yaml). This controls availability;
+the `wiki.config.yaml` of your wiki. This controls availability;
 account authentication, target permission and task authorization still require
 the adapter's actual checks.
 

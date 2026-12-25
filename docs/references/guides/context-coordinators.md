@@ -49,7 +49,7 @@ Task bodies come exclusively from the [protected coordination route](context-coo
 
 - `GET /api/coordination`: caller-trust operator index with primary coordinator by canonical action ID and revision, and separate owner/executor fields.
 - `GET /api/coordination/profiles/<id>` and CLI `--profile` without an event: constant `coordination_context_required` migration response, without bodies or a snapshot.
-- [wiki_coordination.py](../../../scripts/wiki_coordination.py) with `--context-id`, `--approved-revision`, `--revision` and `--packet-request`: explicit protected task packet. Read the complete packet's mandatory rules and selected evidence, not a truncated sample.
+- `wiki coordination` with `--context-id`, `--approved-revision`, `--revision` and `--packet-request`: explicit protected task packet. Read the complete packet's mandatory rules and selected evidence, not a truncated sample.
 - Dialogue CLI: `--profile`, `--action-id`, exact configured `--action-path`, `--event-file` and `--expected-sha256`; see the protected coordination guide for migration examples.
 
 Argument errors and expected input failures in these context CLIs avoid echoing
@@ -194,7 +194,7 @@ Each canonical action has one writer per round: at most one open proposal per
 action and destination. A new result for the same action is added as a commit
 to the open proposal or waits for its merge; the coordinator does not dispatch a
 second executor to an action that already has an open proposal. The
-[PR summary](../../../scripts/wiki_pr_summary.py) warns when another observed
+PR summary, `wiki pr-summary`, warns when another observed
 proposal branch changes the same action file; it reads local remote-tracking
 branches, so fetch first.
 
@@ -331,7 +331,7 @@ creates its worktree in a temporary location from the current `origin/main`,
 declares itself with `git worktree lock --reason "owner=<thread reference>"`,
 and after pushing removes the worktree at the end of its turn; the PR keeps the
 work. An ended thread holds no folder. The read-only
-[integration check](../../../scripts/wiki_integration_check.py) lists each
+`wiki integration-check` lists each
 non-main worktree of an open proposal:
 
 - `warn:worktree_owner_undeclared`: clean and unlocked. This is declaration
@@ -394,7 +394,7 @@ gates. A received run ID or effect reference is not a new execution or a claim
 that its proposed documents have been integrated. Keep that pending work
 explicit in the comment and reuse the existing action.
 
-A trusted local agent adapter can invoke [wiki_coordination.py](../../../scripts/wiki_coordination.py)
+A trusted local agent adapter can invoke `wiki coordination`
 with `--profile research --action-id action-review-evidence
 --action-path memories/actions/review-evidence.md --event-file event.json
 --expected-sha256 REVISION`. It validates the route and records the selected
@@ -520,14 +520,14 @@ and reader/service adoption in the project application already in use.
 
 ## Optional session hooks
 
-The repository may opt in to `scripts/wiki_session_hook.py`. It consumes one
+The repository may opt in to `wiki session-hook`. It consumes one
 provider event as JSON on stdin. It returns observations as JSON to the host;
 it does not post, merge, clean, persist a queue or
 change action state. `SessionStart` injects a short, incomplete local observation:
 tracked Git changes and at most one GitHub query limited to 25 open PRs, counting
 drafts and PRs with completed failed checks, with a short query timeout.
 Untracked files and further PRs are not inventoried; if the
-query fails the PR state is unknown. Run `wiki_integration_check.py` for the
+query fails the PR state is unknown. Run `wiki integration-check` for the
 full read-only verification. `Stop` uses local Git only in both modes; it does not query GitHub.
 It defaults to `--mode observe` and warns only. In `--mode enforce`, verified
 uncommitted changes or a local branch without an upstream may cause one

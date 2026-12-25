@@ -5,8 +5,9 @@ PR/review/gates → main → result readback → wiki reconciliation → post-me
 cleanup → settle the accepted scope**. Follow the existing [closeout contract](../../../docs/references/guides/context-coordinators.md#thread-continuity-and-closeout).
 Follow the [branch and PR lifecycle](../../../docs/references/guides/context-coordinators.md#post-merge-cleanup): commit and push WIP, keep paused work in draft PRs, and remove branches and worktrees when their PRs merge or close. Reuse still-valid review and test evidence for unchanged deliveries.
 The commands have their own effect and retry boundaries; the
-model steps — the deep read and the integration it feeds — are yours. The full per-CLI catalog is the
-command-reference page in the meta-wiki (linked from [AGENTS.md](../../../AGENTS.md)).
+model steps — the deep read and the integration it feeds — are yours. The
+[command reference of the kit](https://github.com/kimlage/wiki-viva-kit/blob/main/memories/system/wiki/command-reference.md)
+has every command. The page that `paths.command_reference_page` names has the ones that only your wiki has.
 
 ```mermaid
 flowchart LR
@@ -33,15 +34,15 @@ external systems. An authorized coordinator may use it for global routing; a
 scoped executor does not need to open it or expand beyond its selected packet.
 
 ```sh
-python3 scripts/wiki_input_stage.py --check
-python3 scripts/wiki_input_stage.py --write
-python3 scripts/wiki_input_stage.py --ready
+wiki input-stage --check
+wiki input-stage --write
+wiki input-stage --ready
 ```
 
 ## 2. Ingest a source
 
 For a new approved folder-policy request, use the existing host-bound
-`prepare` source stage via [wiki_coordination.py](../../../scripts/wiki_coordination.py).
+`prepare` source stage via `wiki coordination`.
 Select the authorized context, current approved revision, physical entry and
 index, source and explicit context inputs. When the executor cannot own the
 derived artifacts, select an already authorized ancestor integrator. Exact
@@ -50,7 +51,7 @@ An independently authorized Git file can be included as evidence only through
 the host-pinned [repository selection](../../../docs/references/guides/protected-independent-git.md).
 
 The old `--approved-revision` and `--policy-context` flags on
-[wiki_ingest.py](../../../scripts/wiki_ingest.py) are refused for new v1
+`wiki ingest` are refused for new v1
 operations. The separately authorized working-tree folder route remains
 available without those flags, but does not apply approved folder policy.
 
@@ -58,12 +59,12 @@ available without those flags, but does not apply approved folder policy.
 
 Read the complete prepared request, selected context, v5 prompt and source
 chunks. Produce result objects bound to each chunk and submit them using
-`wiki_coordination.py --source-stage record` with the same selectors, limits
+`wiki coordination --source-stage record` with the same selectors, limits
 and authorization. The agent performs the reading; the scripts do not call a
 model. Missing coverage, unsupported formats and denied inputs remain explicit
 blockers or limitations. See [wiki-llm-context-agent](../../wiki-llm-context-agent/SKILL.md).
 
-The old approved-v1 flags on [wiki_llm_context_pass.py](../../../scripts/wiki_llm_context_pass.py)
+The old approved-v1 flags on `wiki llm-context-pass`
 are refused for new recording and checks. The compatibility route has its own
 local cache and selectors; do not use its result as an approved folder result.
 Generic audit, cache and batch-export commands do not inspect protected
@@ -86,7 +87,7 @@ because a request, result, event or packet exists.
 
 ## 5. Review the applicable proposal
 
-The [wiki_gate.py](../../../scripts/wiki_gate.py) list and rebase commands scan
+The `wiki gate` list and rebase commands scan
 flat Markdown proposals in the configured ingestion directory. Protected source
 events live in its events directory; they are not listed by `--list` and are
 not automatically advanced as flat proposals. Review and incorporate the event
@@ -100,24 +101,24 @@ human reviewer beyond the repository's independent-review policy. Do not assume
 that an arbitrary current state can transition directly to `approved`.
 
 ```sh
-python3 scripts/wiki_gate.py --list
+wiki gate --list
 ```
 
 The [state machine](../../../wiki_core/gate/state_machine.py) defines valid
-transitions. The existing [wiki_archive.py](../../../scripts/wiki_archive.py)
+transitions. The existing `wiki archive`
 handles eligible resolved proposals and associated events; inspect its dry run
 and the applicable policy before any archive operation. The approval cycle is
-the git-approvals page in the meta-wiki (routed from [AGENTS.md](../../../AGENTS.md)).
+the git-approvals page in the meta-wiki (routed from the `AGENTS.md` of your wiki).
 
 ## 6. Recompile the cockpit
 
 Never hand-edit the cockpit — recompile it from real Git/memory state:
 
 ```sh
-python3 scripts/wiki_operation_compile.py --write    # regenerate the cockpit page
-python3 scripts/wiki_input_stage.py --write          # regenerate root/channel/source stage
-python3 scripts/wiki_operational_pass.py --write     # regenerate source/action/context pass
-python3 scripts/wiki_check.py                        # fails if one of them is not the current one
+wiki operation-compile --write    # regenerate the cockpit page
+wiki input-stage --write          # regenerate root/channel/source stage
+wiki operational-pass --write     # regenerate source/action/context pass
+wiki check                        # fails if one of them is not the current one
 ```
 
 ## 7. Run the gates and open the PR
@@ -131,13 +132,13 @@ remains blocked; omitting it is not a pass and a candidate policy cannot authori
 own review.
 
 ```sh
-python3 scripts/wiki_check.py        # the page, the line, what is wrong and how to fix it
-python3 scripts/wiki_pr_summary.py   # paste into the PR
+wiki check        # the page, the line, what is wrong and how to fix it
+wiki pr-summary   # paste into the PR
 git diff --check
 ```
 
 Canonical memory changes go on a `wiki/<theme>` branch; the PR review follows
-[AGENTS.md](../../../AGENTS.md). Select additional local tests for the actual
+the `AGENTS.md` of your wiki. Select additional local tests for the actual
 change as specified there; normal public CI runs the full suites. Consumers
 retain their own review policy.
 Generic checks do not inspect protected source caches; inspect the bound
@@ -151,19 +152,19 @@ Gate semantics and privacy: [gates-and-privacy.md](gates-and-privacy.md).
 
 - **Karma / vitality** (append-only by-product):
   ```sh
-  python3 scripts/wiki_score.py --add --event ingestar_fonte_valida --actor owner --context system
-  python3 scripts/wiki_score.py --summary
+  wiki score --add --event ingestar_fonte_valida --actor owner --context system
+  wiki score --summary
   ```
 - **Information → Insight cycle**: gather signals about a theme and emit an
-  insight proposal with [wiki_insight_job.py](../../../scripts/wiki_insight_job.py).
+  insight proposal with `wiki insight-job`.
 - **Raw via Drive**: keep raw sources (statements, invoices) outside Git and
   retrieve authorized existing sources with [wiki-raw-drive](../../wiki-raw-drive/SKILL.md).
-  Publish authorized artifacts through [wiki_drive_publish.py](../../../scripts/wiki_drive_publish.py)
+  Publish authorized artifacts through `wiki drive-publish`
   within the authorized file and destination scope, preserving privacy and secret
   safeguards. Its dry-run is local and does not verify Drive. Reconcile name or
   destination conflicts and uncertain upload results before repeating an effect;
   see the [publisher's concurrency and recovery limits](../../../scripts/README.md#task-entry-points).
   Existing links remain available subject to their own access and retention.
 - **Atualização do kit**: revise primeiro o B0 e então sincronize C1/C2/C3 com
-  [wiki_sync_from_kit.py](../../../scripts/wiki_sync_from_kit.py); a PR do
+  `wiki sync-from-kit`; a PR do
   consumidor é a fronteira reversível de revisão e promoção.

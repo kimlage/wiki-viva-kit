@@ -43,7 +43,7 @@ The trusted host may install grants in process or set
 and optional `max_bytes` and `event_target`. The existing environment settings
 still fix the allowed contexts, trusted ref and folder mode. The local CLI
 reads the host binding at startup; flags and stage JSON cannot add grants.
-`wiki_coordination.py --show-host-binding` reports the selected IDs, actors and
+`wiki coordination --show-host-binding` reports the selected IDs, actors and
 whether publication is configured, without printing roots or identities. The
 operator must protect the startup environment. The CLI is an interface for a
 trusted local operator, not a boundary against that operator. The binding controls

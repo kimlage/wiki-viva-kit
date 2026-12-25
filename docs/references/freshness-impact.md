@@ -1,6 +1,6 @@
 # Freshness of a proposed change
 
-The [auditor](../../scripts/wiki_audit.py) can gate freshness on the pages a
+`wiki audit` can gate freshness on the pages a
 change actually touches and their dependencies. A stale unrelated page remains
 visible as debt without preventing that integration. Global integrity, privacy,
 secrets, links, page shapes and impact-closure checks still run unchanged.
@@ -13,7 +13,7 @@ dates, cadence, exemptions or whether a factual dependency blocks a proposal.
 ## Upgrading
 
 This is an explicit consumer-owned C3 configuration migration through the
-[normal sync workflow](../../AGENTS.md). The default remains `global`, preserving
+[normal sync workflow](https://github.com/kimlage/wiki-viva-kit/blob/main/AGENTS.md#upgrades-and-releases). The default remains `global`, preserving
 the existing `freshness_budget` maintenance policy. Do not raise the budget or
 renew page dates as a substitute for source reconciliation.
 
@@ -30,7 +30,7 @@ historical graph. Committed, staged, unstaged, untracked and deleted memory
 pages participate, including metadata-only changes and former rename paths.
 
 ```sh
-python3 scripts/wiki_audit.py --check --freshness-base BASE_SHA \
+wiki audit --check --freshness-base BASE_SHA \
   --freshness-report /tmp/new-freshness-report.json
 ```
 
@@ -41,14 +41,13 @@ release gate. `freshness_budget` keeps its registry name for compatibility.
 
 An authored relation that leads nowhere is an error that names the page, the
 field and the reference, both in the audit and in this evidence. Only the report
-of [wiki_semantic_inventory.py](../../scripts/wiki_semantic_inventory.py), which
-a private wiki may publish, shows digests instead.
+of `wiki semantic-inventory`, which a private wiki may publish, shows digests instead.
 
 ## Dependency semantics
 
 The [scope evaluator](../../wiki_core/freshness_impact.py) reuses the authored
 relation contract from the [semantic inventory](../../wiki_core/semantic_inventory.py)
-and the [Git graph inventory](../../scripts/wiki_page_graph.py).
+and the Git graph inventory, `wiki page-graph`.
 
 1. Start with every changed memory page and every removed page.
 2. Follow factual dependencies to all transitive dependents of those changes.
@@ -116,7 +115,7 @@ that makes no new claim about the source's current facts. Read the complete
 diff and explain the classification in the PR. For example:
 
 ```sh
-python3 scripts/wiki_audit.py --check --freshness-base BASE_SHA \
+wiki audit --check --freshness-base BASE_SHA \
   --documentary-only 'memories/system/commands.md=Command spelling corrected; no source facts changed'
 ```
 
@@ -180,7 +179,7 @@ After checking the complete page, its dependency chain and the proposed delta,
 an independent reviewer may resolve an individual age finding for this proposal:
 
 ```sh
-python3 scripts/wiki_audit.py --check --freshness-base BASE_SHA \
+wiki audit --check --freshness-base BASE_SHA \
   --freshness-reviewed 'memories/history.md=historical|memories/review.md|The recorded observation remains supported by the original evidence.|No claim about current provider state.'
 ```
 

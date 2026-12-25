@@ -40,9 +40,9 @@ Run the normal gates after a merge:
 
 ```sh
 BASE_SHA="<reviewed-base-commit-sha>"
-python3 scripts/wiki_check.py
-python3 scripts/wiki_page_graph.py --check --impact --base "$BASE_SHA"
-python3 scripts/wiki_pr_summary.py
+wiki check
+wiki page-graph --check --impact --base "$BASE_SHA"
+wiki pr-summary
 git diff --check
 ```
 
@@ -53,7 +53,7 @@ of `HEAD`, fails closed on Git errors and emits one parseable JSON receipt with
 graph diagnostics. CI derives this SHA from the pull request base or the push's
 `before` commit; a local reviewer should copy the same immutable commit.
 
-[wiki_audit.py](../../../scripts/wiki_audit.py) fails when two linkable entity
+`wiki audit` fails when two linkable entity
 pages expose the same canonical name through `title:`, `aliases:` or their first
 Markdown heading. This catches the common failure mode where all Markdown links
 resolve, but navigation still splits a person or project across multiple pages.

@@ -92,7 +92,7 @@ To locate candidates locally, search the configured memory root with
 `rg -n -A 12 '^related_pages:' <memory-root>` and inspect each field, including
 longer lists and inline values, for targets outside that root. This search is a
 review aid, not a complete parser; do not publish its potentially private output.
-Run `python3 scripts/wiki_check.py` ([script](../../../../scripts/wiki_check.py)) from the consumer root
+Run `wiki check` from the consumer root
 after the reviewed edits.
 
 # Title

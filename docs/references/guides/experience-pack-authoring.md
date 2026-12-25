@@ -17,16 +17,16 @@ list -> inspect -> preview synthetic fixtures -> install --dry-run
 Use the CLI from a checked-out `wiki/*` branch:
 
 ```sh
-python3 scripts/wiki_pack.py list
-python3 scripts/wiki_pack.py inspect study-research
-python3 scripts/wiki_pack.py preview study-research
-python3 scripts/wiki_pack.py compile-fixture study-research fixtures/failure --output .wiki-viva/fixture-output/study-failure
-python3 scripts/wiki_pack.py install study-research --dry-run
-python3 scripts/wiki_pack.py install study-research --branch wiki/pack-study-research
-python3 scripts/wiki_pack.py validate study-research
-python3 scripts/wiki_pack.py validate --all
-python3 scripts/wiki_pack.py disable study-research --dry-run
-python3 scripts/wiki_pack.py remove study-research --dry-run
+wiki pack list
+wiki pack inspect study-research
+wiki pack preview study-research
+wiki pack compile-fixture study-research fixtures/failure --output .wiki-viva/fixture-output/study-failure
+wiki pack install study-research --dry-run
+wiki pack install study-research --branch wiki/pack-study-research
+wiki pack validate study-research
+wiki pack validate --all
+wiki pack disable study-research --dry-run
+wiki pack remove study-research --dry-run
 ```
 
 The CLI never checks out or creates a branch. A real mutation is refused on

@@ -14,7 +14,7 @@ description: Audit source traceability, manifests, extracted text, chunks, index
   provenance fields such as `source_refs` do not replace navigation.
 - Input-stage routing is current: root entity, input channels, source configs,
   inherited perspectives and target pages compile with
-  [scripts/wiki_input_stage.py](../../scripts/wiki_input_stage.py) `--check`.
+  `wiki input-stage --check`.
 - Markdown links point to real local targets when local.
 - No token, cookie, password, access code, credential or individualized secure link is persisted.
 - Public candidates have a redaction checklist.

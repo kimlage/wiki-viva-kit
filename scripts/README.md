@@ -1,6 +1,6 @@
 # Wiki command-line tools
 
-[`wiki_pre_push.py`](wiki_pre_push.py) provides opt-in local pre-push checks;
+`wiki pre-push` provides opt-in local pre-push checks;
 see the [installation and consumer configuration guide](../docs/references/guides/pre-push.md).
 
 The tools provide deterministic orchestration; contextual reading is delegated
@@ -16,7 +16,7 @@ Choose the existing entry point by the intended task. The labels below are
 not new commands or services. Read the checkout instructions and configured
 memory index first; retain any stronger consumer context requirement.
 
-**Drive artifacts:** [wiki_drive_publish.py](wiki_drive_publish.py) uploads the
+**Drive artifacts:** `wiki drive-publish` uploads the
 authorized files to the configured destination and saves their manifest links.
 Account access and configuration do not grant authorization for a file, action
 or destination; retain privacy and secret checks for that scope. `--dry-run`
@@ -71,12 +71,12 @@ this route without migrating existing objects or reconciling their manifests.
 
 | Task | Existing entry | Scope and next step |
 | --- | --- | --- |
-| Today | [wiki_today.py](wiki_today.py) | List what waits for the owner, with what is due first, from the action pages and the request lists of `today.lists`, in the files or, with `--ref`, in a Git revision. `--check` reports every line it could not read, `--answers` lists what the owner answered and waits for an agent, and `--only-answers A..B` tells whether a range has nothing but answers. It writes nothing; the format is in the [Today guide](../docs/references/guides/today.md). |
-| Find | [wiki_find.py](wiki_find.py) | Search the existing lexical index, or use `--path` for explicit local selections. Read origin and coverage gaps before treating results as evidence. No index or model is started. |
-| Context | Use [wiki_read.py](wiki_read.py) for a scoped Git read, [wiki_context.py](wiki_context.py) or the approved mode of [wiki_coordination.py](wiki_coordination.py) for an explicit task packet. | Choose explicit paths and revisions; follow original evidence. Local folder preparation is a separate route described in [bounded ingestion](../docs/references/guides/bounded-ingestion.md), not an approved packet. The profile packet path is retired; the operator index remains `caller_trust`. See [context operation](../docs/references/guides/context-operation.md). |
+| Today | `wiki today` | List what waits for the owner, with what is due first, from the action pages and the request lists of `today.lists`, in the files or, with `--ref`, in a Git revision. `--check` reports every line it could not read, `--answers` lists what the owner answered and waits for an agent, and `--only-answers A..B` tells whether a range has nothing but answers. It writes nothing; the format is in the [Today guide](../docs/references/guides/today.md). |
+| Find | `wiki find` | Search the existing lexical index, or use `--path` for explicit local selections. Read origin and coverage gaps before treating results as evidence. No index or model is started. |
+| Context | Use `wiki read` for a scoped Git read, `wiki context` or the approved mode of `wiki coordination` for an explicit task packet. | Choose explicit paths and revisions; follow original evidence. Local folder preparation is a separate route described in [bounded ingestion](../docs/references/guides/bounded-ingestion.md), not an approved packet. The profile packet path is retired; the operator index remains `caller_trust`. See [context operation](../docs/references/guides/context-operation.md). |
 | Source | Use the existing source workspace, `GET /api/sources` for identity/location and `GET /api/sources/{source_id}/operations` for receipts, described in [source access](../docs/references/guides/source-access-and-ingestion.md). | Inspect retained identity, location and receipts first. [Refresh preview/run](../docs/references/guides/source-refresh-cadence.md) may contact external systems and requires the existing account and authorized scope; an unavailable original is an explicit gap. |
 | Action | Open the same [board card](../docs/references/guides/native-action-board.md). Use its existing transition/dialogue writer for allowed local changes; reconcile retained agent results through [contributions](../docs/references/guides/agent-contributions.md). | Keep the same action and origin run/effect references; revalidate its current revision before writing. A received-result comment has its own event identity, does not consume the contribution effect, and does not incorporate its factual proposal. Other documents, rules or required generators use the existing normal multipage proposal with review and gates. |
-| Desk | [wiki_desk.py](wiki_desk.py) | Open the list of the day as a local page on `127.0.0.1`, from the files or from a Git revision, or write it to one HTML file. It writes nothing, and a tapped answer is copied to the clipboard. With `today.answers` on in the approved branch, the service also takes answers of the owner and puts them there: `--open` starts a session in the browser and `--forget` ends them all. An agent never uses it to answer. See the [Desk guide](../docs/references/guides/desk.md). |
+| Desk | `wiki desk` | Open the list of the day as a local page on `127.0.0.1`, from the files or from a Git revision, or write it to one HTML file. It writes nothing, and a tapped answer is copied to the clipboard. With `today.answers` on in the approved branch, the service also takes answers of the owner and puts them there: `--open` starts a session in the browser and `--forget` ends them all. An agent never uses it to answer. See the [Desk guide](../docs/references/guides/desk.md). |
 
 A lookup reports candidates, not current truth or absence. Claims about current
 state need relevant source verification; absence and totals need explicit
@@ -133,7 +133,7 @@ before it starts is 125. In a hook, an agent takes 2 for an order to go on, so
 
 ## Which wiki a command works on
 
-This is for a command that is called by its path, as in `python3 scripts/wiki_check.py`.
+This is for a command that is called by the path of its file, and not by its name.
 
 A command never chooses between two wikis. It works on the first of these:
 
@@ -145,7 +145,7 @@ A command never chooses between two wikis. It works on the first of these:
    this list starts. `wiki` says it only to the command that it runs. A program that this
    command starts, such as a check of a proposal in another folder, does not have it and
    follows this list from the start.
-3. The wiki that the file of the command is in, as in `python3 scripts/wiki_check.py`.
+3. The wiki that the file of the command is in.
 4. When that file is not in a wiki, the wiki of the current folder: the nearest folder
    with a `wiki.config.yaml`, there or above it, inside the same Git repository.
 
@@ -153,12 +153,12 @@ In the third case, a current folder that is in another wiki stops the command, a
 message names both folders. Run the command of the wiki you want from its folder, or use
 `--root` if the command has it. Two folders are one wiki when `repo_id` is the same in
 their `wiki.config.yaml`, as in two worktrees; then the folder of the command is the one
-that is read, and [wiki_check.py](wiki_check.py) says it in its first line. So give each
+that is read, and `wiki check` says it in its first line. So give each
 wiki its own `repo_id`: without one, a wiki is only the same as itself.
 
 The commands that take a repository in the call or from the current folder, such as
-[wiki_context.py](wiki_context.py), [wiki_repo_read.py](wiki_repo_read.py) and
-[wiki_sync_from_kit.py](wiki_sync_from_kit.py), say so in `--help` and do not follow this
+`wiki context`, `wiki repo-read` and
+`wiki sync-from-kit`, say so in `--help` and do not follow this
 list. The one that builds the demo of the kit always works on the kit.
 
 ## Exit codes
@@ -174,10 +174,10 @@ A hook or a script that calls a command must not take 125 for an answer about th
 
 ## Primary lifecycle
 
-For direct local lookup, use [wiki_find.py](wiki_find.py):
+For direct local lookup, use `wiki find`:
 
 ```sh
-python3 scripts/wiki_find.py "release review" --context system --limit 10
+wiki find "release review" --context system --limit 10
 ```
 
 It reads the existing FTS index and reports provenance for each hit. It
@@ -191,7 +191,7 @@ SQLite sidecars or silently ignoring uncheckpointed data. Its journal mode is
 never changed by lookup.
 
 For a task with explicit local selections, repeat `--path` for each folder or
-file, for example `python3 scripts/wiki_find.py "release review" --path memories/project`.
+file, for example `wiki find "release review" --path memories/project`.
 This reads selected UTF-8 Markdown/text files directly, using case-insensitive
 substring AND matching; it does not open the global catalog or SQLite index.
 Nested Git repositories and symbolic links are excluded; an explicitly selected
@@ -203,25 +203,25 @@ bounded. The full selected set and sizes are checked before reading bodies;
 reading stops at the hit limit and reports the number of unread files. Errors
 in their contents cannot be detected without reading them. Select an independent
 repository through its own explicit read flow.
-Use [wiki_build_index.py](wiki_build_index.py) explicitly when a rebuild is
-needed. The `--context` option on [wiki_llm_context_pass.py](wiki_llm_context_pass.py)
+Use `wiki build-index` explicitly when a rebuild is
+needed. The `--context` option on `wiki llm-context-pass`
 describes a delegated reading request; it does not filter that command's query.
 
 ```text
-wiki_ingest.py -> wiki_llm_context_pass.py -> wiki_consolidate.py
-  -> wiki_operation_compile.py / wiki_input_stage.py
-  -> wiki_semantic_inventory.py / wiki_web_snapshot.py -> wiki_audit.py
+wiki ingest -> wiki llm-context-pass -> wiki consolidate
+  -> wiki operation-compile / wiki input-stage
+  -> wiki semantic-inventory / wiki web-snapshot -> wiki audit
 ```
 
 ## Revision-bound context
 
-[wiki_read.py](wiki_read.py) requires `--revision`, `--mode` and exact
+`wiki read` requires `--revision`, `--mode` and exact
 `--allow-path` values; reads require `--section`, `--field` or explicit
-`--whole-body`. [wiki_context.py](wiki_context.py) resolves a physical context
+`--whole-body`. `wiki context` resolves a physical context
 or builds a bounded packet under the approved `wiki.config.yaml` access policy
 with `--approved-revision` and a separate `--content-revision`. A `resolve`
 result does not qualify the context. The caller supplies the trust boundary; selecting a
-revision does not grant access. [wiki_coordination.py](wiki_coordination.py)
+revision does not grant access. `wiki coordination`
 has separate approved packet flags (`--context-id`, `--approved-revision`,
 `--revision`, `--packet-request`) while profile reads return a migration response without content.
 The protected local API additionally requires a host binding and an authenticated
@@ -234,11 +234,11 @@ existing collection contract, with explicit read/enumeration/match limits; see
 
 ## Bounded canonical ingestion
 
-[wiki_ingest.py](wiki_ingest.py) and [wiki_llm_context_pass.py](wiki_llm_context_pass.py)
+`wiki ingest` and `wiki llm-context-pass`
 retain the working-tree compatibility route. Their approved-v1 flags are refused
 for new operations, including recording and checks; existing artifacts are
 preserved. For an approved folder-policy source use the existing
-[wiki_coordination.py](wiki_coordination.py) `--source-stage` interface or the
+`wiki coordination --source-stage` interface or the
 in-process host-bound stages. Those stages use v5, include context with the
 source chunks and check the full canonical request budget before persistence.
 Approved failures do not fall back to compatibility. See [bounded ingestion](../docs/references/guides/bounded-ingestion.md)
@@ -250,7 +250,7 @@ the distinct recording and consolidation selectors, explicit independent Git
 reads and partial coverage. The two routes cannot be combined; an approved-route
 failure never silently falls back to local preparation.
 
-[wiki_context_flow.py](wiki_context_flow.py) reads canonical requirements for
+`wiki context-flow` reads canonical requirements for
 impact by selected content/revision and independently preflights proposals.
 Its `revalidate --context OWNER --consumer PATH` reports current dynamic-set and
 selected-byte equivalence under approved authority, separately from fact freshness.
@@ -258,9 +258,9 @@ See [context impact and integration](../docs/references/guides/context-impact-in
 requirements stay on the canonical page; no additional graph/queue, approval or
 merge is performed automatically.
 
-[wiki_template_sections.py](wiki_template_sections.py) previews an opt-in modular
+`wiki template-sections` previews an opt-in modular
 section contract on a trusted working tree; it does not prove approval or access.
-[wiki_context_schedule.py](wiki_context_schedule.py) currently blocks folder-policy
+`wiki context-schedule` currently blocks folder-policy
 requests before opening them because trusted binding and requalification are not
 yet connected. It installs nothing and never admits an effect. See
 [modular sections](../docs/references/guides/modular-template-sections.md) and
@@ -268,14 +268,14 @@ yet connected. It installs nothing and never admits an effect. See
 
 ## Source identity and index reconciliation
 
-[Ingestion](wiki_ingest.py) identifies new captures by normalized origin and
+`wiki ingest` identifies new captures by normalized origin and
 content digest. Repository-relative locations survive a checkout move;
 external file locations and exact URLs remain distinct. A URL is a locator,
 not proof of account identity. Legacy captures keep their original identifiers.
-Explicit-source checks and [cache inspection](wiki_cache_inspect.py) discover
+Explicit-source checks and `wiki cache-inspect` discover
 them only when the retained manifest proves the same location and digest.
 
-Incremental indexing and [rebuild](wiki_build_index.py) select the latest
+Incremental indexing and its rebuild, `wiki build-index`, select the latest
 complete, timestamped observation of each proven origin. Ties and observations
 without ordering evidence remain ambiguous. Observation time is neither a
 provider revision nor factual freshness. Incomplete retries cannot overwrite a
@@ -283,7 +283,7 @@ complete capture of the same bytes. The ingestion result exposes index gaps;
 missing prior artifacts are preserved in the incremental index and reported,
 while an explicit rebuild retains its existing orphan-removal policy.
 
-[wiki_gc.py](wiki_gc.py) lists orphaned derived artifacts by default; `--apply`
+`wiki gc` lists orphaned derived artifacts by default; `--apply`
 removes the selected files and then prunes the index. It refuses deletion when
 no live source is found and retains sources referenced by recognized local
 folder requests. An unreadable retained request stops apply before removal and
@@ -295,12 +295,12 @@ removals leaves its state unconfirmed. Inspect files and index before retrying.
 
 ## Downstream kit sync
 
-[wiki_sync_from_kit.py](wiki_sync_from_kit.py) is the supported orchestrator:
+`wiki sync-from-kit` is the supported orchestrator:
 
 ```sh
-python3 scripts/wiki_sync_from_kit.py \
+wiki sync-from-kit \
   --kit /path/to/wiki-viva-kit --consumer /path/to/consumer --dry-run
-python3 scripts/wiki_sync_from_kit.py \
+wiki sync-from-kit \
   --kit /path/to/wiki-viva-kit --consumer /path/to/consumer \
   --c3-command "python3 scripts/consumer_migration.py"
 ```
@@ -317,7 +317,7 @@ removed. Frozen `upgrade-package.yaml` is historical documentation only.
 
 ## Synthetic hosting preview
 
-[wiki_vercel_preview.py](wiki_vercel_preview.py) prepares an opt-in, read-only
+`wiki vercel-preview` prepares an opt-in, read-only
 Vercel function bundle from the committed public demo. It accepts no consumer
 memory or private-data override and never deploys or changes authentication.
 Build the cockpit first, then run `--demo --out tmp/vercel-preview` with a new
@@ -326,7 +326,7 @@ for the routing contract and separate provider-protection checks.
 
 ## Check the whole wiki
 
-[wiki_check.py](wiki_check.py) asks the checks of the audit and of the other
+`wiki check` asks the checks of the audit and of the other
 `--check` commands in one run, with each page opened once, and prints one line for
 each problem: the page, the line, what is wrong and how to fix it. `--changed`
 judges page by page only what changed, and `--json` answers another tool. What runs
@@ -336,7 +336,7 @@ covers and what stays out.
 
 ## Audit messages
 
-[wiki_audit.py](wiki_audit.py) names the page and, when it can, the line. An
+`wiki audit` names the page and, when it can, the line. An
 invalid YAML header is an error in every Markdown file of the repository, except
 source captures and tests: until it is fixed the page has no identity and no
 relations. The message gives the line and the reason of the YAML reader without
@@ -375,21 +375,21 @@ quality_exempt_reason: "Both forms must carry the legal notice in full."
 
 ## Privacy
 
-Private consumer PII is valid. Use `wiki_audit.py --public-export --check` at
+Private consumer PII is valid. Use `wiki audit --public-export --check` at
 public boundaries. Access secrets are blocked everywhere.
 
 The [standalone action board](../docs/references/guides/native-action-board.md)
-is served by `wiki_web_server.py --frontend`; it does not require a native host.
+is served by `wiki web-server --frontend`; it does not require a native host.
 The retired Hermes installer is retained in Git history only.
 
-[wiki_coordination.py](wiki_coordination.py) reads the caller-trust operator index, records exact-path dialogue and prepares explicit approved context packets without dispatching agents. See [context coordinators](../docs/references/guides/context-coordinators.md).
+`wiki coordination` reads the caller-trust operator index, records exact-path dialogue and prepares explicit approved context packets without dispatching agents. See [context coordinators](../docs/references/guides/context-coordinators.md).
 
-[wiki_contribution.py](wiki_contribution.py) prepares and reconciles independently
+`wiki contribution` prepares and reconciles independently
 reviewed action-body proposals with optional local agents. See the
 [provider-neutral contribution contract](../docs/references/guides/agent-contributions.md)
 for Git policy gates, conflict handling and adoption coverage.
 
-[wiki_page_graph.py](wiki_page_graph.py) reports authored dependencies and
+`wiki page-graph` reports authored dependencies and
 exact-base impact. See [scoped freshness](../docs/references/freshness-impact.md)
 for reasoned documentary-only edits and conservative source review.
 
@@ -420,9 +420,9 @@ reader/context/ingestion CLIs do not require a resident process or scheduler.
 
 ### Integration observation
 
-[wiki_integration_check.py](wiki_integration_check.py) observes proposal
+`wiki integration-check` observes proposal
 readiness and Git lifecycle hygiene without mutation:
-`python3 scripts/wiki_integration_check.py --root /path/to/repo [--pr N] [--json]`.
+`wiki integration-check --root /path/to/repo [--pr N] [--json]`.
 See [integration observation](../docs/references/guides/agent-contributions.md#read-only-integration-observation)
 for the supported GitHub adapter, exact-head handoff and local-gate limitations.
 
@@ -439,7 +439,7 @@ exits 0 only when every commit is unchanged; see the
 
 ### Optional session hook
 
-[wiki_session_hook.py](wiki_session_hook.py) adapts provider lifecycle JSON to
+`wiki session-hook` adapts provider lifecycle JSON to
 integration observations and bounded executor handoffs. It is opt-in; see the
 [session hook guide](../docs/references/guides/context-coordinators.md#optional-session-hooks)
 for arguments, STOP authority, limitations and provider configuration.

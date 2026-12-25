@@ -26,7 +26,7 @@ audit:
 ```
 
 Roots are explicit, unique repository-relative content directories. The check
-runs in `wiki_audit.py --check`, including the existing `drive_artifact_links`
+runs in `wiki audit --check`, including the existing `drive_artifact_links`
 selection. It rejects binary/source-container content in those directories by
 bytes rather than extension, even when tracked, untracked or ignored by Git.
 Application code and its resources outside those content roots are unaffected;
@@ -88,5 +88,5 @@ independent review, GitHub/CI and merge service are doubles. It proves neither
 live account access nor an autonomous runtime. Ingestion previews remain
 read-only and never authorize a source read or create an executor.
 
-The [withdrawal record](../releases/hermes-integration-withdrawal-2026-10-22.md)
+The [withdrawal record](https://github.com/kimlage/wiki-viva-kit/blob/main/docs/references/releases/hermes-integration-withdrawal-2026-10-22.md)
 identifies the preserved code cut and the separate installed-plugin boundary.

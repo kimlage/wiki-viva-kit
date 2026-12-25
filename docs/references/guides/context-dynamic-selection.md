@@ -7,7 +7,7 @@ selectors and their existing callers remain unchanged.
 
 A trusted coordinator may add up to eight `queries` to the task accepted by
 [protected coordination](context-coordination-protected.md), or by
-[the context CLI](../../../scripts/wiki_context.py). Each query names an existing
+`wiki context`. Each query names an existing
 collection contract and a literal descendant scope. For example, a synthetic
 owner with a `source_catalog` page identified by `page_id: cost-collection` at
 `finance/costs/index.md` may request:
@@ -118,13 +118,13 @@ that same declaration after synthetic/real approved incorporation; it writes
 nothing. Older parsers/schemas reject the extra query fields rather than
 silently treating only the hub as the dependency.
 
-Use [the finite flow CLI](../../../scripts/wiki_context_flow.py) for current
+Use `wiki context-flow` for current
 revalidation or immediate one-hop review candidates:
 
 ```sh
-python3 scripts/wiki_context_flow.py --repo REPO --approved-revision APPROVED_SHA \
+wiki context-flow --repo REPO --approved-revision APPROVED_SHA \
   revalidate --context OWNER --consumer CONSUMER.md
-python3 scripts/wiki_context_flow.py --repo REPO --approved-revision APPROVED_SHA \
+wiki context-flow --repo REPO --approved-revision APPROVED_SHA \
   impact --context OWNER --consumer CONSUMER.md --before BEFORE_SHA --after AFTER_SHA
 ```
 
@@ -170,7 +170,7 @@ A trusted global integration operator can bind one context to a clean, exact
 proposal for in-process revalidation; no supplied receipt file is accepted:
 
 ```sh
-python3 scripts/wiki_audit.py --check --freshness-base APPROVED_SHA \
+wiki audit --check --freshness-base APPROVED_SHA \
   --query-context CONTEXT --query-policy-revision APPROVED_SHA --query-head PROPOSAL_SHA
 ```
 

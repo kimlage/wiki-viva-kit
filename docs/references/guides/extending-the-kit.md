@@ -188,7 +188,7 @@ all the others that it uses. A type without a template, or with one that neither
 wiki nor the kit has, is always an error of the audit. See
 [where a type and its template are read from](template-authoring.md#where-a-type-and-its-template-are-read-from).
 
-If a type cannot be created honestly through `wiki_new.py`, mark it
+If a type cannot be created honestly through `wiki new`, mark it
 `creatable: false`. Generated/system types and ingestion events are never
 offered as human-seeded content.
 

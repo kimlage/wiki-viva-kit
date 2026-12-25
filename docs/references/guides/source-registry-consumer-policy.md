@@ -5,7 +5,7 @@ IDs it renders. Collection members do not move source nodes or their ingestion
 events. IDs are unique, non-empty and serialized as strings.
 
 Consumers may already declare a nested-source selection in their own
-[wiki.config.yaml](../../../wiki.config.yaml):
+`wiki.config.yaml`:
 
 ```yaml
 source_registry:
@@ -36,7 +36,7 @@ A downstream root's own type declarations do not redefine the synthetic demo.
 ## Upgrading
 
 Adopt the approved pin by B0/C1/C2/C3 and regenerate the source registry using
-[wiki_source_registry.py](../../../scripts/wiki_source_registry.py). Existing
+`wiki source-registry`. Existing
 consumer configuration is authoritative; no source-page metadata or custom
 page types need to be rewritten. If a declared `nested_sources` selection should
 include local sources, add their exact repository-relative paths to that same

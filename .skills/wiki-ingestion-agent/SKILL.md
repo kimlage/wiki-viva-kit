@@ -12,9 +12,9 @@ description: Convert a new source into deterministic manifest, extracted text/ch
    template and perspective inputs. A packet-bound executor uses those bodies
    and exact slices; it does not read the global index/input-stage catalog or
    other fronts automatically. Missing required context is a structured blocker.
-2. For an approved folder-policy source, use [wiki_coordination.py](../../scripts/wiki_coordination.py)
-   `--source-stage prepare` with the source, context selection, approved revision
-   and any authorized integrator. Folder and index may be selected explicitly or
+2. For an approved folder-policy source, use
+   `wiki coordination --source-stage prepare` with the source, context selection,
+   approved revision and any authorized integrator. Folder and index may be selected explicitly or
    resolved from cwd within the wiki; the approved `index.md` takes precedence
    over `README.md`. Without an explicit context ID, an existing host binding
    must authorize the discovered context. Cwd grants no access and must not cross
@@ -34,9 +34,8 @@ description: Convert a new source into deterministic manifest, extracted text/ch
    with the same bound request, authorized source page, canonical event target
    and explicitly selected candidates. Git-derived events need a separate
    host publication grant. A failed write can leave partial effects to inspect.
-6. The standalone manifest/text/index tools and
-   [wiki_ingest.py](../../scripts/wiki_ingest.py) without approved flags remain
-   separate working-tree compatibility paths for authorized callers; they do
+6. The standalone manifest/text/index tools and `wiki ingest` without approved
+   flags remain separate working-tree compatibility paths for authorized callers; they do
    not apply folder policy. The old approved-v1 ingestion and recording flags
    are refused for new operations. Generic shared-cache checks do not inspect
    protected artifacts.
@@ -54,13 +53,13 @@ description: Convert a new source into deterministic manifest, extracted text/ch
    quadrant placement relative to the page's active center (`subject_ref`,
    `subject_role`, `parent_projection` for nested roots/templates, and
    `projection_overrides` for exceptions) instead of flattening everything
-   against the wiki root; run [scripts/wiki_check.py](../../scripts/wiki_check.py)
+   against the wiki root; run `wiki check`
    green within its coverage, and separately inspect the bound
    protected request, results and event. This check does not prove that the
    agent read or incorporated content. Apply the proposal to the approved
    version only through the repository's approval and PR policy.
 8. When the project requires a separate flat ingestion proposal, use its
-   existing process and [scripts/wiki_new_ingest.py](../../scripts/wiki_new_ingest.py)
+   existing process and `wiki new-ingest`
    within the authorized scope. A protected event is not itself a flat gate
    proposal, and neither a proposal nor an event proves integration.
 

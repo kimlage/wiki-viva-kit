@@ -17,7 +17,7 @@ filter. Missing or invalid states are visible for review.
 ```sh
 npm --prefix apps/wiki-cockpit ci
 npm --prefix apps/wiki-cockpit run build
-python3 scripts/wiki_web_server.py --root . \
+wiki web-server --root . \
   --frontend apps/wiki-cockpit/dist --port 8765
 ```
 
@@ -40,14 +40,14 @@ still applies.
 Serve the built cockpit using the local operator:
 
 ```sh
-python3 scripts/wiki_web_server.py --root . \
+wiki web-server --root . \
   --frontend apps/wiki-cockpit/dist --port 8765
 ```
 
 Open `http://127.0.0.1:8765/board`. The operator nonce, revision checks and
 canonical Markdown persistence apply unchanged. The cancelled Hermes extension
 is no longer distributed; its removal does not remove the action board.
-See the [withdrawal record](../releases/hermes-integration-withdrawal-2026-10-22.md).
+See the [withdrawal record](https://github.com/kimlage/wiki-viva-kit/blob/main/docs/references/releases/hermes-integration-withdrawal-2026-10-22.md).
 
 ## Reading completed work
 
@@ -72,7 +72,7 @@ Reply submission and revision checks continue to use the original protocol.
 In local operator mode, **New task** asks for title, text, context, responsible
 and next step. Contexts come from the repository configuration. Creation uses
 the registered action template and its configured output directory, through the
-same safe creation writer as `scripts/wiki_new.py`. It validates the final
+same safe creation writer as `wiki new`. It validates the final
 page and creates it without overwriting an existing destination. A repeated
 operator attempt returns its original result. A title collision is shown to the
 operator; it never silently produces a differently named task. If the response
@@ -151,7 +151,7 @@ the browser handshake detects an old running process before a mutation.
 
 Use the existing kit sync; do not copy private pages into the public kit or
 introduce another task store. From a clean consumer proposal branch, first run
-B0 (`wiki_sync_from_kit.py --dry-run`) against the approved kit commit. Review
+B0 (`wiki sync-from-kit --dry-run`) against the approved kit commit. Review
 C1 managed code changes and C2 generated artifacts; run the consumer's explicit
 C3 migration only if its own policy requires one. This increment needs no
 rewriting of existing task pages and no automatic model or bot activation.

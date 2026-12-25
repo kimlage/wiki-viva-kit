@@ -12,11 +12,20 @@ LLM client is required.
 
 ## Start every session
 
-1. Read repository [AGENTS.md](../../AGENTS.md) and [wiki.config.yaml](../../wiki.config.yaml).
+1. Read the `AGENTS.md` and the `wiki.config.yaml` of your wiki.
 2. Inspect `git status`, current branch, worktrees and relevant open PRs.
 3. Resolve the configured memory root, root entity and context hubs.
 4. Preserve user changes and avoid competing with an active worktree.
 5. Keep public-kit fixtures synthetic and private consumer data private.
+
+The skills, the guides and the pages write every command by its name. Where
+[`wiki`](../../scripts/README.md#the-installed-command) is not installed, the file of the
+command does the same, from the root of a wiki that has a copy of the kit:
+
+```text
+wiki check                 python3 scripts/wiki_check.py
+wiki input-stage --write   python3 scripts/wiki_input_stage.py --write
+```
 
 For a local folder entry, read the applicable physical instruction chain and the
 context index, within the task's authorized scope. A folder or link is not an
@@ -45,12 +54,12 @@ in `wiki.config.yaml`. Shared code must not hardcode a consumer path or context.
 
 For approved folder-policy work, use the host-bound source stages or the
 trusted-local-operator `--source-stage` interface of
-[wiki_coordination.py](../../scripts/wiki_coordination.py); select the context,
+`wiki coordination`; select the context,
 source, index, approval and any explicitly authorized integrator. Separately
-authorized working-tree preparation uses [wiki_ingest.py](../../scripts/wiki_ingest.py)
+authorized working-tree preparation uses `wiki ingest`
 with `--folder FOLDER` or a nested working directory; it is not an approved
 packet and cannot be combined with those approval flags. The older approved-v1
-`wiki_ingest.py` flags are refused for new operations; historical artifacts
+`wiki ingest` flags are refused for new operations; historical artifacts
 remain separate. Failures do not fall back between routes. See
 [bounded ingestion](../../docs/references/guides/bounded-ingestion.md) for the
 recording, consolidation, format and coverage limits.
@@ -79,7 +88,7 @@ lanes, capsules, attestations, receipts or exact matrices. Do not edit frozen
 Run B0 from the kit checkout:
 
 ```sh
-python3 scripts/wiki_sync_from_kit.py \
+wiki sync-from-kit \
   --kit . --consumer /path/to/consumer --dry-run
 ```
 
@@ -87,7 +96,7 @@ Review the add/change/remove list and the C2/C3 commands. Then create a focused
 consumer branch and apply:
 
 ```sh
-python3 scripts/wiki_sync_from_kit.py \
+wiki sync-from-kit \
   --kit . --consumer /path/to/consumer \
   --c3-command "python3 scripts/consumer_migration.py"
 ```
@@ -108,7 +117,8 @@ wiki but not in a public export; access secrets are blocked everywhere.
 ## Release the kit
 
 A release is a tag plus release notes and an **Upgrading** section. Run the
-normal project CI and use an independently reviewed PR under [AGENTS.md](../../AGENTS.md).
+normal project CI and use an independently reviewed PR under the
+[AGENTS.md of the kit](https://github.com/kimlage/wiki-viva-kit/blob/main/AGENTS.md).
 Never push or publish when the
 operator has not authorized publication.
 
@@ -125,15 +135,15 @@ The [guide of the check](../../docs/references/guides/wiki-check.md) says what e
 name covers and which older command it took the place of.
 
 ```sh
-python3 scripts/wiki_check.py                  # every check that check.run lists
-python3 scripts/wiki_check.py --public-export  # the same, for what will be published, as the kit always is
-python3 scripts/wiki_web_snapshot.py --check-contract
-python3 scripts/wiki_pack.py validate --all
+wiki check                  # every check that check.run lists
+wiki check --public-export  # the same, for what will be published, as the kit always is
+wiki web-snapshot --check-contract
+wiki pack validate --all
 python3 -m pytest tests/
 npm --prefix apps/wiki-cockpit test
 npm --prefix apps/wiki-cockpit exec -- tsc -p apps/wiki-cockpit/tsconfig.json --noEmit
 npm --prefix apps/wiki-cockpit run build
 ```
 
-Focused playbooks remain in the [.skills index](../README.md); use only the ones required by
+Focused playbooks remain in the [index of the skills](https://github.com/kimlage/wiki-viva-kit/blob/main/.skills/README.md); use only the ones required by
 the current operation.

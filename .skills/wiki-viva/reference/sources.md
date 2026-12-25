@@ -3,7 +3,7 @@
 Sources are first-class. Onboarding one is a small, repeatable process; external
 tools (meetings, Jira cards, calendar events) become linked entity pages during
 ingestion. Repo-path examples below use the kit's English defaults; in a
-localized repo the paths differ — [AGENTS.md](../../../AGENTS.md) routes to them.
+localized repo the paths differ — the `AGENTS.md` of your wiki routes to them.
 
 ## Configure a source (the process)
 
@@ -21,9 +21,9 @@ localized repo the paths differ — [AGENTS.md](../../../AGENTS.md) routes to th
    perspective fields when the source should inherit the root/input-stage model.
 3. **Attach it to an input channel.** The input-channel page declares the source
    system or document stream, its quadrants, refresh policy and target pages.
-4. **Register it.** Run `wiki_source_registry.py --write` so the source appears in
+4. **Register it.** Run `wiki source-registry --write` so the source appears in
    the registry with its state, last update and a link to its config.
-5. **Compile the input stage.** Run `wiki_input_stage.py --write` so the generated
+5. **Compile the input stage.** Run `wiki input-stage --write` so the generated
    stage lists the root entity, channel, inherited perspectives and target pages.
 6. **Ingest.** Run the pipeline (see [operating.md](operating.md)). The deep-read
    **reads the source's config rules** and applies them — the rules live in the

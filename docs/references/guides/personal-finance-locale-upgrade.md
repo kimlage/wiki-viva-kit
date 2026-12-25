@@ -30,7 +30,7 @@ Consume the approved kit through the [B0/C1/C2/C3 process](wiki-viva-v8-downstre
 On the consumer's reviewed `wiki/*` branch, inspect the zero-write plan:
 
 ```sh
-python3 scripts/wiki_pack_adopt.py personal-finance --version 0.1.1 --dry-run
+wiki pack-adopt personal-finance --version 0.1.1 --dry-run
 ```
 
 Review the existing immutable bundle and the conceptual diff, then run the
@@ -48,7 +48,7 @@ receipts and reports `unchanged` with an empty diff. It never silently reinstall
 enables a disabled pack or installs a missing pack. The underlying `upgrade`
 command retains its strict version rule.
 
-Run `wiki_pack.py validate --all`, the consumer's gates and real snapshot
+Run `wiki pack validate --all`, the consumer's gates and real snapshot
 readback before promotion. The [synthetic tests](https://github.com/kimlage/wiki-viva-kit/blob/c46568234f8d16d81f1e38140246a31d4faff9c8/tests/test_personal_finance_upgrade.py)
 prove the legacy failure, repeatable dry-run, preserved authored pages,
 custom templates and config, receipt closure, replay with no writes, and

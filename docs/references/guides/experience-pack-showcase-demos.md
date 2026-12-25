@@ -25,20 +25,20 @@ Generate only one showcase without rebuilding the default, dense or Genesis
 artifacts:
 
 ```sh
-/opt/anaconda3/bin/python scripts/wiki_build_demo.py --pack-showcase study_research_showcase
-/opt/anaconda3/bin/python scripts/wiki_build_demo.py --pack-showcase personal_finance_showcase
+wiki build-demo --pack-showcase study_research_showcase
+wiki build-demo --pack-showcase personal_finance_showcase
 ```
 
 Generate the complete committed demo tree, including both showcases:
 
 ```sh
-/opt/anaconda3/bin/python scripts/wiki_build_demo.py
+wiki build-demo
 ```
 
 Verify every committed fixture and snapshot by isolated regeneration:
 
 ```sh
-/opt/anaconda3/bin/python scripts/wiki_build_demo.py --check
+wiki build-demo --check
 ```
 
 Every showcase must prove all of these conditions:
@@ -72,7 +72,7 @@ references; they are not installed as pack content.
 - The finance data is entirely synthetic and is neither a live ledger nor
   financial advice.
 - Fixture-field adaptation remains a demo bridge, while the reusable runtime
-  now registers active-pack page types/templates for real `wiki_new.py` flows.
+  now registers active-pack page types/templates for real `wiki new` flows.
   Pack schema v1 declares field names but not domain types/requiredness, so
   semantic field validation remains a future contract revision.
 - The cockpit allowlists both scenario IDs and exposes them on `/demo`; unknown
