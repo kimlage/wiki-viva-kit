@@ -823,3 +823,14 @@ def test_unavailable_consolidation_is_not_reported_as_zero(compile_mod, config, 
     assert 'Fontes aguardando consolidacao: indisponivel' in page
     assert 'Fontes aguardando consolidacao: 0' not in page
     assert 'synthetic private detail' not in page
+
+
+def test_build_page_has_no_log_link_where_the_wiki_closed_its_log(compile_mod, minimal_repo):
+    """Issue #566: with require_log_update false, the operation page sends no reader to the log."""
+    opened = compile_mod.WikiConfig(repo_id="acme-wiki", owner_label="Alex Doe", language="en")
+    closed = compile_mod.WikiConfig(repo_id="acme-wiki", owner_label="Alex Doe", language="en",
+                                    approval={"require_log_update": False})
+    log = "memories/system/log.md"
+    assert f"- Log: [{log}]" in compile_mod.build_page(minimal_repo, opened)
+    page = compile_mod.build_page(minimal_repo, closed)
+    assert f"[{log}]" not in page and "- Wiki: [memories/index.md]" in page
