@@ -43,8 +43,11 @@ When the complete packet exceeds `max_bytes`, API and CLI return `coordination_b
 For a host-bound coordinator handoff, `task.role: coordinator` adds the full
 [coordinator role contract](../../../.skills/wiki-viva/reference/coordinator.md)
 as explicit evidence from the current approved revision. In this mode
-`content_revision` must equal `approved_revision`; the role file must exist and
-pass the ordinary ownership, connection and deny checks. This does not support a
+`content_revision` must equal `approved_revision`; the role must
+pass the ordinary ownership, connection and deny checks. When that revision has nothing
+in this path, as in a wiki without a copy of the kit, the role is the one of the kit that
+runs, and its `origin` says `kit` and the version. A copy of the kit in the wiki takes it
+only from the approved revision. This does not support a
 coordinator packet pinned to historical content. The packet records the added
 evidence, not an authenticated role: an executor request could select the same
 evidence. The host must independently bind the actual role and its request to

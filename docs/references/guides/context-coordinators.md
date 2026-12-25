@@ -69,7 +69,8 @@ tests, integration and infrastructure. Before any dispatch, the coordinator
 checks current owner direction and pauses; an old queued message does not lift
 a later pause. A protected packet may request `task.role: coordinator` to
 include the complete role contract from the current approved revision, subject
-to ordinary policy and deny checks. A denied or missing contract fails closed.
+to ordinary policy and deny checks. A wiki without a copy of the kit that has no role of its
+own gets the one of the kit in use. A denied contract, or one missing from the copy, fails closed.
 Role selection and packet composition are not runtime authentication or a
 pause barrier: the host must bind the actual role and revalidate current owner
 state at execution. The local generic brief composer and editing job runner

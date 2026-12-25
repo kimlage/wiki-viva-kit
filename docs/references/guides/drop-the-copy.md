@@ -171,13 +171,12 @@ Give the same options to `--texts`, or a page may keep a link to a file that goe
 copy. To have one of them in the wiki, bring it back after the commit, in another one, with
 `git checkout <commit before the second change> -- <file>`. `wiki check` accepts `packs/`,
 `.skills/` and `LICENSE`, because some commands read them only in the wiki: `wiki pack` needs
-`packs/registry.yaml` and the packs, and `wiki coordination` the role of a coordinator, in
-`.skills/wiki-viva/reference/coordinator.md`. `LICENSE` is only for a pack without its own.
+`packs/registry.yaml` and the packs, and the policy of a context may name a skill. `LICENSE`
+is only for a pack without its own. `wiki coordination` takes the role of a coordinator from
+the kit in use when the wiki has no `.skills/wiki-viva/reference/coordinator.md`.
 
 `wiki check` looks at the links of `.skills/` as in any other page, and refuses one to a file
-that is gone. The role of a coordinator has one, to the guide of the coordinators. Put in its
-place the address on GitHub, in the version in use:
-`https://github.com/kimlage/wiki-viva-kit/blob/v9.3.0/docs/references/guides/context-coordinators.md`.
+that is gone. Put in its place the address on GitHub, in the version in use.
 
 After the removal, in another commit of this same change, write in `wiki.config.yaml` the
 version of the text that asks for a deep read, also when another version or none is there:

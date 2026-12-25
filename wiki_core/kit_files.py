@@ -20,7 +20,8 @@ CORE = "wiki_core/__init__.py"  # A repository with this file has a copy of the 
 # Any repository may have its own file in these places, and it is not the one of the program.
 IN_ANY_REPOSITORY = ("pyproject.toml", "scripts/README.md")
 # The program looks for these only in the wiki, and never in the kit: the packs that `wiki pack` installs, the license of a
-# pack that does not have its own, and the skills that `wiki coordination` or the policy of a context names. A copy is in use.
+# pack that does not have its own, and the skills that the policy of a context names. A copy is in use. The exception is the
+# role of a coordinator, which `wiki coordination` takes from the kit when the wiki has none.
 ONLY_IN_THE_WIKI = ("packs/", ".skills/", "LICENSE")
 
 

@@ -161,3 +161,76 @@ def test_integrator_receives_approved_agents_and_override_has_precedence(case):
     packet = prepare_packet(root, binding, request)['packet']
     mandatory = [item for item in packet['inputs'] if item['kind'] == 'mandatory']
     assert [item['ref'] for item in mandatory] == ['AGENTS.override.md']
+
+
+# A wiki without the role reads the one of the kit that runs --------------------------------------
+
+KIT, ROLE = Path(__file__).resolve().parents[1], '.skills/wiki-viva/reference/coordinator.md'
+
+
+def approve(root: Path, message: str) -> str:
+    git(root, 'commit', '-qm', message)
+    head = git(root, 'rev-parse', 'HEAD')
+    git(root, 'update-ref', 'refs/remotes/origin/main', head)
+    return head
+
+
+def role_in(root: Path, approved: str):
+    packet = prepare_packet(root, CoordinationBinding(('.',), 'refs/remotes/origin/main'),
+                            payload(approved, 'Open coordination'))['packet']
+    return packet, next(item for item in packet['inputs'] if item['ref'] == ROLE)
+
+
+def test_a_wiki_without_the_role_gets_the_one_of_the_kit_and_its_own_comes_first(case):
+    import wiki_core
+    from wiki_core.context_policy import load_policy
+    from wiki_core.context_packet import guarded_context_read
+    from wiki_core.repository_reader import RepositoryReader
+    root, base, target = case
+    git(root, 'rm', '-rq', '.skills')
+    alone = approve(root, 'synthetic removal of the copy')
+    # A file that nobody approved is not the role, also when the wiki has none.
+    target.parent.mkdir(parents=True)
+    target.write_text('synthetic unapproved worktree text\n', encoding='utf-8')
+    packet, role = role_in(root, alone)
+    assert role['text'] == (KIT / ROLE).read_text(encoding='utf-8')
+    assert role['origin'] == {'kind': 'kit', 'version': wiki_core.__version__, 'path': ROLE}
+    assert role['revision'] == alone and {'ref': ROLE, 'section': None, 'field': None, 'revision': alone} in packet['declared_read_set']
+
+    # Who checks the packet afterwards reads the same text, and only for this file and as a whole.
+    policy = load_policy(root, alone, CoordinationBinding(('.',), 'refs/remotes/origin/main').manifest)
+    reader = RepositoryReader(root, alone)
+    assert guarded_context_read(reader, policy, ROLE)['content_digest'] == role['sha256']
+    for ref, selectors in ((ROLE, {'section': 'coordinator'}), ('.skills/wiki-viva/SKILL.md', {})):
+        with pytest.raises(ValueError):
+            guarded_context_read(reader, policy, ref, **selectors)
+
+    target.write_text('# Synthetic role of this wiki\n', encoding='utf-8')
+    git(root, 'add', ROLE)
+    _packet, role = role_in(root, approve(root, 'synthetic role of its own'))
+    assert (role['text'], role['origin']['kind']) == ('# Synthetic role of this wiki\n', 'git')
+
+
+@pytest.mark.parametrize('place', [ROLE, '.skills/wiki-viva', '.skills'])
+def test_what_the_wiki_has_in_the_place_of_the_role_is_never_passed_over(case, place):
+    root, _base, _target = case
+    git(root, 'rm', '-rq', '.skills')
+    (root / place).parent.mkdir(parents=True, exist_ok=True)
+    (root / place).symlink_to('synthetic-nowhere')
+    git(root, 'add', place)
+    with pytest.raises(ProtectedCoordinationError):
+        role_in(root, approve(root, 'synthetic link in the place of the role'))
+
+
+def test_the_copy_of_the_kit_does_not_take_the_role_from_anywhere_else(case, monkeypatch):
+    """The program is in the wiki: a file that its approved revision does not have is not approved."""
+    from wiki_core import kit_files
+    root, _base, target = case
+    text = target.read_text(encoding='utf-8')
+    git(root, 'rm', '-rq', '.skills')
+    alone = approve(root, 'synthetic removal of the role')
+    target.parent.mkdir(parents=True)
+    target.write_text(text, encoding='utf-8')
+    monkeypatch.setattr(kit_files, 'KIT_ROOT', root)
+    with pytest.raises(ProtectedCoordinationError):
+        role_in(root, alone)

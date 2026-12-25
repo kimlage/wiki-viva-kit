@@ -41,6 +41,9 @@
   with a copy of the kit and without it. A command of the kit still imports nothing from the
   wiki. See
   [A script of the wiki that imports the kit](docs/references/guides/drop-the-copy.md#a-script-of-the-wiki-that-imports-the-kit).
+- Give the coordinator the role of the kit in use, in a wiki without a copy that has none in
+  `.skills/wiki-viva/reference/coordinator.md`. `wiki coordination` refused the packet. A role
+  of the wiki still comes first, and a wiki with a copy goes on as before.
 
 ## 9.3.0
 
