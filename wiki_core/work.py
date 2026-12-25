@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from wiki_core.config import WikiConfig, load_config
+from wiki_core.project_looks import look_of
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_revision_today, build_today, owner_zone
 from wiki_core.today_dates import in_zone, normalized
@@ -187,12 +188,21 @@ class _Work:
     def proposal(self, proposal: Proposal) -> dict[str, Any]:
         return {"title": proposal.title, "link": proposal.link, "state": proposal.state, "at": self.iso(proposal.at)}
 
+    def look(self, thread: Thread) -> dict[str, Any]:
+        return look_of(self.config.work["projects"], thread.id, thread.title)
+
+    def name(self, thread: Thread) -> str:
+        """A project has the name that the wiki gives it. Anything else has a title of its own."""
+        return self.look(thread).get("name") or thread.title if thread in self.tree.projects else short_title(thread.title)
+
     def project(self, thread: Thread) -> dict[str, Any]:
         tasks = [(self.task(task), task) for task in self.tree.below.get(thread.id, ()) if task.status != "idle"]
         rows = [row for row, _task in sorted(tasks, key=lambda pair: (_ORDER[pair[0]["state"]], _newest(pair[1])))]
         proposals = sorted(thread.proposals, key=lambda one: one.at or self.now, reverse=True)
+        look = self.look(thread)
         return {
-            "id": thread.id, "title": thread.title, "link": thread.link,
+            "id": thread.id, "title": self.name(thread), "short": look.get("short"), "link": thread.link,
+            "color": look.get("color"), "figure": look.get("figure"), "place": self.config.work["projects"].index(look) + 1 if look else None,
             "state": self.tree.project_state(thread),
             "said": thread.line or thread.said, "said_at": self.iso(thread.said_at),
             "seen_at": self.iso(thread.seen_at),
@@ -247,7 +257,7 @@ class _Work:
         rows = [
             {
                 "question": question.text, "short": question.short or None, "why": question.why, "link": thread.link,
-                "since": self.iso(question.since), "project": project.id, "blocks": short_title(thread.title), "blocking": True,
+                "since": self.iso(question.since), "project": project.id, "blocks": self.name(thread), "blocking": True,
                 "code": None, "due": None, "due_date": None, "open": None,
             }
             for question, thread, project in asked
