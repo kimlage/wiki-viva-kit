@@ -97,8 +97,8 @@ from one version to another without a notice.
 | `wiki use [version]` | Writes the version in `wiki.lock`. Without one, it is the newest that is published. It refuses a repository with a copy of the kit. |
 | `wiki path` | Shows the folder of the kit in use, with its guides, skills and code, and downloads it if it is not there. |
 | `wiki version` | Shows the wiki, the version and the folder of the kit. |
-| `wiki help` | Lists the commands. |
-| `wiki --root <folder> …` | Works on the wiki in that folder, for a hook or a service. |
+| `wiki help` | Shows these forms and the commands of the version of this wiki. |
+| `wiki --root <folder> …` | Works on the wiki in that folder, for a hook or a service. `--root=<folder>` is the same. |
 | `WIKI_KIT=<folder> wiki …` | Tries a change of the kit in a wiki, with the kit in that folder. It says so each time. |
 
 **Which wiki:** the one in `--root`, or the nearest folder with a `wiki.config.yaml`, the

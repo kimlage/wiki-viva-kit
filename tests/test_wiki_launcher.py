@@ -335,12 +335,20 @@ def test_the_wiki_is_the_one_of_the_current_folder_or_of_the_root(tmp_path, comp
         assert (found["wiki"], found["command"]) == (str(garden), str(ROOT / "wiki_launcher.py"))
     for folder, root in (tmp_path, garden), (pond, "../garden"), (repository, garden):
         assert computer.where("--root", root, folder=folder, **left)["wiki"] == str(garden)
+        assert computer.where(f"--root={root}", folder=folder, **left)["wiki"] == str(garden)
     for folder in tmp_path, repository, repository / "src":
         assert "no wiki.config.yaml in the current folder" in why_it_stopped(computer.run("where", folder=folder, **left))
     for root in "missing", garden / "memories", garden / "wiki.config.yaml":
         assert f"no wiki.config.yaml in '{root}'" in why_it_stopped(computer.run("--root", root, "where", folder=garden))
-    for words in ["--root"], ["--root", ""], ["--root", "", "where"]:
+    for words in ["--root"], ["--root", ""], ["--root", "", "where"], ["--root="], ["--root=", "where"]:
         assert "`--root` needs the folder" in why_it_stopped(computer.run(*words, folder=garden))
+
+
+def test_the_help_shows_the_forms_of_the_command_before_it_needs_a_wiki(tmp_path, computer, garden):
+    for folder, reason in (tmp_path, "no wiki.config.yaml in the current folder"), (garden, "no wiki.lock"):
+        for words in [], ["help"], ["--help"]:
+            done = computer.run(*words, folder=folder)
+            assert (done.returncode, done.stdout) == (125, wiki_launcher.FORMS + "\n") and reason in done.stderr
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows keeps the folder that a process is in")
@@ -352,7 +360,7 @@ def test_the_current_folder_was_deleted(tmp_path, computer, garden):
         return subprocess.run(["/bin/sh", "-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", str(gone),
                                *computer.call(*words)], env=computer.environment({}), capture_output=True, text=True)
 
-    for words in ["where"], ["help"], ["use"]:
+    for words in ["where"], ["use"]:
         assert "No such file or directory" in why_it_stopped(run(*words))
     assert run("--root", garden, "use", "v1.2.0").returncode == 0
     assert json.loads(run("--root", garden, "where").stdout)["wiki"] == str(garden)

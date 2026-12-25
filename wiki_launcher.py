@@ -30,6 +30,7 @@ NOT_STARTED = 125
 # Git waits for ever for a server that says nothing, unless it is told to give up. While a safe connection is being made
 # this limit is not used, and Git waits for five minutes. So the first question to the server has a limit of its own.
 SECONDS_IN_SILENCE, SECONDS_TO_ANSWER = 30, 60
+HELP = "help", "-h", "--help"
 DRIVE = {"google", "google_auth_oauthlib", "googleapiclient", "keyring"}
 FORMS = """\
 wiki use [version]          write in wiki.lock the version that this wiki runs, or the newest one
@@ -208,7 +209,7 @@ def commands(kit: Path) -> dict[str, Path]:
 
 
 def show_help(wiki: Path, kit: Path, name: str) -> None:
-    print(f"The wiki is {wiki}, and it runs {name}.\n\n{FORMS}")
+    print(f"The wiki is {wiki}, and it runs {name}. The commands are:\n")
     for command, script in commands(kit).items():
         about = re.search(r'^"""(.*?)(?:"""|$)', script.read_text(encoding="utf-8"), re.MULTILINE)
         print(f"wiki {command:<27} {about[1] if about else ''}".rstrip())
@@ -233,11 +234,15 @@ def answer(words: list[str]) -> tuple[Path, list[str], str] | None:
     given = None
     if words[:1] == ["--root"]:
         given, words = "".join(words[1:2]), words[2:]
-        if not given:
-            stop("`--root` needs the folder of a wiki after it")
+    elif words and words[0].startswith("--root="):
+        given, words = words[0].removeprefix("--root="), words[1:]
+    if given == "":
+        stop("`--root` needs the folder of a wiki after it")
     command, *rest = words or ["help"]
+    if command in HELP and not rest:
+        print(FORMS, flush=True)  # Before anything can stop, because it is also for a person who has no wiki yet.
     wiki = find_wiki(given)
-    if command not in ("use", "path", "version", "help", "-h", "--help"):
+    if command not in ("use", "path", "version", *HELP):
         kit, name = find_kit(wiki)
         script = commands(kit).get(command)
         if script is None:
