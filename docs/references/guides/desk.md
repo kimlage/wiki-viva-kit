@@ -76,6 +76,10 @@ back at the next reading. Nothing is fetched: `origin/main` is as new as
 the last `git fetch` of this computer. With answers on, the service downloads the
 branch into its own copy and reads that.
 
+`/work.json` has the payload of [`wiki work`](work.md), what is happening now, with the same
+list and the same protections. The page does not show it yet. The service reads the `work`
+section of the configuration when it starts, and with `--data` this address does not exist.
+
 The service reads the wiki again for every request. The page asks again when you
 come back to it, every ten minutes and when the day turns. A question that is
 open stays open, with what you have written in it. If its item left the list
@@ -270,8 +274,8 @@ is no wiki to ask, and the address does not exist.
 ## Who can open it
 
 The service listens on `127.0.0.1` only, and there is no option to change that.
-With answers off it answers GET for the page, its five files, `/today.json` and
-`/refresh.json`, and nothing else.
+With answers off it answers GET for the page, its five files, `/today.json`,
+`/refresh.json` and `/work.json`, and nothing else.
 It refuses another name in the `Host` header and a request that comes from
 another site, so a page on the internet cannot read the list through your
 browser. It keeps no record of what was opened. Other programs of the same
