@@ -108,6 +108,18 @@
   [the installed command](scripts/README.md#the-installed-command).
 - Say in the first line of `wiki_check.py` which installed program answered, and in `--json`
   in the new field `command`. Other programs are called `wiki` too.
+- Write the commands by their name in the generated pages, the skills and the guides:
+  `wiki check`, and not `python3 scripts/wiki_check.py`. A message on the screen, or an
+  example in `--help`, has the name when the installed command started what wrote it, and
+  the path when it did not. A guide or a skill that cites a file that only the kit has now
+  has the address of this file on GitHub.
+- Ask, in the check `commands`, only for the commands of the wiki itself in its page of
+  commands. They are the ones that are not in `kit.lock`, nor in the kit that runs when it
+  is in another folder, compared by path. A command of the kit may still be listed there.
+- Let a skill name `AGENTS.md` without a link, because it is the one of the wiki that uses
+  the skill.
+- Say, when the copy of the kit in a repository cannot start, that it is the copy, instead
+  of ending with only the error of Python.
 - Say that the local Google Workspace helper is missing, in `wiki_drive_publish.py`, instead
   of ending with the name of a library that nobody can install.
 - Read a revision with `--ref` also with a Git from before 2.45.
@@ -152,8 +164,7 @@ revision. Exclusions do not reauthorize historical evidence.
 To use the list of the day, add the `today` section to your `wiki.config.yaml`
 and the new action fields to your `wiki.page-types.yaml` and action template,
 which the sync does not change; see [Today](docs/references/guides/today.md#adopting-it).
-Every wiki that syncs lists `wiki_today.py` and `wiki_desk.py` in its page of
-commands, because the audit fails on a command that is not there.
+No wiki has to list them, nor any other command of the kit, in its page of commands.
 
 A command called by its path from inside another wiki now stops with 125: call the one
 of the wiki you want from its folder, or use `--root` where the command has it. Give each
@@ -166,6 +177,13 @@ to a folder has to copy `scripts/_common.py` with it, and give the folder a
 
 Nothing changes in a wiki with a copy of the kit until somebody installs the command
 `wiki`. `python3 scripts/wiki_check.py` and the others work as before.
+
+The generated pages of a wiki with a copy have the commands by their name after the sync,
+so `input_stage`, `source_registry`, `operation_page` and `operational_pass` fail until
+somebody writes these pages again, in this order: `wiki_input_stage.py`,
+`wiki_source_registry.py`, `wiki_operation_compile.py` and `wiki_operational_pass.py`, each
+with `--write`. A page that points to the action queue with the command by its path is still
+accepted.
 
 In a copy that has the main branch and not the commit where the change left it,
 `log_changed` and `repeated_text` of `wiki_audit.py --check` now stop, where they used

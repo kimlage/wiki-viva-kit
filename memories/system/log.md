@@ -14,6 +14,14 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-25] Write the commands by their name
+
+The [operations](../operations.md), the [input stage](input-stage.md), the
+[source registry](source-registry.md) and the [operational pass](operational-pass.md)
+have the commands by their name, as the generators now write them. The
+[command reference](wiki/command-reference.md) says how to ask for the options of a
+command. This change does not renew source dates.
+
 ## [2026-12-24] List the installed command
 
 The [command reference](wiki/command-reference.md) has the command `wiki`, which runs the
