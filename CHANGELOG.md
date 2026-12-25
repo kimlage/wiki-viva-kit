@@ -24,6 +24,10 @@
 - Call `wiki session-hook` in the examples for Codex and Claude Code, so that they serve a
   wiki without a copy of the kit. See
   [Optional session hooks](docs/references/guides/context-coordinators.md#optional-session-hooks).
+- Check a contribution in a wiki without a copy of the kit. `wiki contribution` looked for
+  its checks in the wiki, and refused every proposal there. Now the kit that runs checks the
+  proposal. In a wiki with a copy, the copy goes on doing it
+  ([issue 574](https://github.com/kimlage/wiki-viva-kit/issues/574)).
 
 ## 9.3.0
 

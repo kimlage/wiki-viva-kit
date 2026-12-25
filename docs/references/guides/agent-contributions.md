@@ -97,6 +97,9 @@ HTTP authorization applies to this API; it is not an unauthenticated bot route.
 
 Preparation starts from the approved Git base, creates an isolated proposal,
 and invokes the real auditor, input-stage check, PR summary and diff check.
+In a wiki with a copy of the kit, the first three are the ones of that copy, as
+it is in the proposal. In any other they are the ones of the kit that runs
+`wiki contribution`, and they work on the proposal, not on the checkout.
 Consumer-owned `approval.contribution_gates` can add argv arrays of normal
 project gates. Model work and auditing hold no application checkout lock.
 Ref installation then revalidates HEAD, policy and source bytes under the
@@ -149,8 +152,9 @@ successful gate receipts. An uncommitted policy change cannot enable it.
 In `local_gates` mode, real integration reruns the existing mandatory gates,
 documentary-support gates when applicable, and configured `contribution_gates`
 in a temporary detached clone of the exact reviewed `proposal_commit`. The clone
-uses retained local Git objects. Policy and gate code come from that commit's
-approved parent, never uncommitted application files. Diff hygiene compares the
+uses retained local Git objects. Policy, and the gates of a copy of the kit, come
+from that commit's approved parent, never uncommitted application files. Without
+a copy, the gates of the kit are the ones of the kit that runs. Diff hygiene compares the
 commit with its parent. A failure, unavailable command, changed HEAD, changed
 tracked file/index or unexpected untracked output refuses promotion; normal
 ignored caches remain allowed. The application checkout stays untouched.

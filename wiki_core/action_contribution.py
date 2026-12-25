@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 from contextlib import ExitStack
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from wiki_core.action_transition import (
     action_transition_diagnostics, _SUPPORT_FIELDS, contribution_log_text, append_contribution_log,
 )
 from wiki_core.config import WikiConfig, load_config
+from wiki_core.kit_files import CORE, KIT_ROOT
 from wiki_core.paths import WikiPaths
 
 SCHEMA = "wiki_action_contribution.v1"
@@ -261,21 +263,36 @@ def _gate_input_fingerprint(root: Path) -> str:
     return digest.hexdigest()
 
 
+def _kit_scripts(root: Path) -> tuple[str, dict[str, str] | None]:
+    """Where the commands of the kit are for the proposal in this folder, and the environment that they need.
+
+    A proposal with a copy of the kit is checked by its copy. Any other is checked by the kit that runs this, which has to
+    be told that the wiki is this folder, and not the one where the person called it.
+    """
+    if (root / CORE).is_file():
+        return "scripts", None
+    said = {"WIKI_INSTALLED_CONTENT_ROOT": str(root)}
+    if command := getattr(sys.modules.get("scripts._common"), "COMMAND", None):
+        said["WIKI_COMMAND"] = command  # With it, the messages name the commands as this person can call them.
+    return (KIT_ROOT / "scripts").as_posix(), {**os.environ, **said}
+
+
 def _gates(root: Path, config: WikiConfig, *, full_checks: bool = False,
            committed_head: str | None = None, effect_runner=None,
            freshness_base: str | None = None, freshness_reviews: dict | None = None) -> list[dict]:
     from wiki_core.web import installed_binding
     if installed_binding.enabled():
         raise ContributionError("installed_contribution_gates_unavailable")
+    scripts, kit_environment = _kit_scripts(root)
     commands = [
-        [sys.executable, "scripts/wiki_audit.py", "--check",
+        [sys.executable, scripts + "/wiki_audit.py", "--check",
          *_freshness_review_args(freshness_base, freshness_reviews)],
-        [sys.executable, "scripts/wiki_input_stage.py", "--check"],
-        [sys.executable, "scripts/wiki_pr_summary.py"],
+        [sys.executable, scripts + "/wiki_input_stage.py", "--check"],
+        [sys.executable, scripts + "/wiki_pr_summary.py"],
         ["git", "diff", "--check", *([committed_head + "^", committed_head] if committed_head else [])],
     ]
     if full_checks:
-        commands.extend([[sys.executable, "scripts/" + name + ".py", "--check"] for name in
+        commands.extend([[sys.executable, scripts + "/" + name + ".py", "--check"] for name in
                          ("wiki_source_registry", "wiki_operation_compile", "wiki_operational_pass")])
     extra = config.approval.get("contribution_gates", [])
     if not isinstance(extra, list) or any(not isinstance(c, list) or not c or
@@ -287,9 +304,10 @@ def _gates(root: Path, config: WikiConfig, *, full_checks: bool = False,
         raise ContributionError("gate_candidate_index_unqualified")
     baseline = _gate_input_fingerprint(root)
     results = []
-    for command in [*commands, *extra]:
+    # What the policy adds finds the wiki by itself, in the folder where it runs.
+    for command, environment in [*((c, kit_environment) for c in commands), *((c, None) for c in extra)]:
         try:
-            call = lambda: subprocess.run(command, cwd=root, capture_output=True, timeout=600)
+            call = lambda: subprocess.run(command, cwd=root, env=environment, capture_output=True, timeout=600)
             p = effect_runner(call) if effect_runner else call()
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise ContributionError("gate_unavailable") from exc
@@ -328,8 +346,8 @@ def _local_integration_gates(root: Path, commit: str, *, effect_runner=None,
 
     This local clone reads retained Git objects, without fetching from GitHub or
     switching the application's checkout. `_entry` already restricts the commit
-    delta to the action/log, so policy and gate code come from its
-    approved parent. Ignored caches may change; authored files and HEAD may not.
+    delta to the action/log, so policy and the gate code of a copy come from
+    its approved parent. Ignored caches may change; authored files and HEAD may not.
     """
     with tempfile.TemporaryDirectory(prefix="wiki-contribution-validation-") as temporary:
         scratch = Path(temporary) / "proposal"

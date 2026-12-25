@@ -143,8 +143,9 @@ A command never chooses between two wikis. It works on the first of these:
    code, as the command `wiki` does, puts it in the environment. It needs a
    `wiki.config.yaml`, also when `--root` is written: without one, no command that follows
    this list starts. `wiki` says it only to the command that it runs. A program that this
-   command starts, such as a check of a proposal in another folder, does not have it and
-   follows this list from the start.
+   command starts does not have it and follows this list from the start. Only
+   `wiki contribution` says a folder again, the one of the proposal, to the checks of the kit
+   that it starts for a proposal without a copy.
 3. The wiki that the file of the command is in.
 4. When that file is not in a wiki, the wiki of the current folder: the nearest folder
    with a `wiki.config.yaml`, there or above it, inside the same Git repository.
