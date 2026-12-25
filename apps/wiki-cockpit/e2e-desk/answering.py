@@ -33,8 +33,12 @@ WORDS = {
 }
 
 
+def owner_now() -> dt.datetime:
+    return dt.datetime.now(ZoneInfo("America/Bogota"))  # the zone of the invented wiki
+
+
 def owner_today() -> dt.date:
-    return dt.datetime.now(ZoneInfo("America/Bogota")).date()  # the zone of the invented wiki
+    return owner_now().date()
 
 
 def requests(language: str) -> str:
@@ -140,8 +144,12 @@ class Desk:
         self.days = days
 
     def still(self) -> None:
-        """All the answers are given in the same minute."""
-        now = self.answers._now()
+        """All the answers are given in the same minute.
+
+        The service learns the zone of the wiki when it first reads it, which may be later than
+        this: its own clock would still be the one of the machine, which may be in another day.
+        """
+        now = owner_now().replace(second=0, microsecond=0, tzinfo=None)
         self.answers._now = lambda: now
 
     def page(self) -> str:
