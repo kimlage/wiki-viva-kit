@@ -38,9 +38,10 @@ consumer's root [.skills/README.md](README.md), [AGENTS.md](../AGENTS.md),
 routers and non-`wiki-*` skills are reviewed C3 routing policy; the root index
 is named literally because [.skills/*/**](wiki-viva/SKILL.md) intentionally
 matches only nested skill packages. A changed C3 skill surface is reviewed as a
-consumer-owned PR change. Core upgrades use the idempotent
-`wiki_sync_from_kit.py` B0/apply flow and `kit.lock`, not the retired
-lane/capsule runner.
+consumer-owned PR change. In a wiki with a copy of the kit, core upgrades use the
+idempotent `wiki_sync_from_kit.py` B0/apply flow and `kit.lock`, not the retired
+lane/capsule runner. A wiki without a copy changes the version with `wiki use`, and
+reads the `wiki-*` skills in the folder that `wiki path` shows.
 
 The portable skills assume hierarchical navigation by default: root MOC ->
 context/domain hub -> entity/subdomain hub -> relation/evidence pages ->

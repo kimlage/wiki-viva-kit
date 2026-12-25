@@ -44,6 +44,9 @@
 - Give the coordinator the role of the kit in use, in a wiki without a copy that has none in
   `.skills/wiki-viva/reference/coordinator.md`. `wiki coordination` refused the packet. A role
   of the wiki still comes first, and a wiki with a copy goes on as before.
+- Say in the skill Wiki Viva how each kind of wiki updates the kit. It only had the sync, also
+  for an agent of a wiki without a copy, where the way is `wiki use` and `wiki check` and no
+  file of the kit goes into the repository.
 
 ## 9.3.0
 
