@@ -34,6 +34,9 @@
   its own `scripts/wiki_action.py`:** take it out. The sync stops at it, and in a wiki without
   a copy `wiki check` names it. See
   [From the command line](docs/references/guides/native-action-board.md#from-the-command-line).
+- Let a script say the wiki to the functions of `wiki_core.drive_links`, with `root=`. In a
+  wiki with a copy the call without it goes on as before. In an installed kit that call stops,
+  because every link would come out as not published.
 
 ## 9.3.0
 
