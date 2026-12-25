@@ -204,3 +204,23 @@ def test_the_template_of_a_source_has_no_comment_after_a_value() -> None:
 def test_a_header_with_a_date_that_does_not_exist_still_has_its_rules(tmp_path: Path) -> None:
     write(tmp_path, "memories/sources/a.md", ONE_PAGE.format(ref="memories/sources/a.md\nupdated_at: 2026-02-30"))
     assert find_source_config(tmp_path, WikiConfig(contexts=("x",)), "memories/sources/a.md")["page_id"] == "source-a"
+
+
+def test_the_input_stage_warns_when_the_named_source_has_its_rules_in_another_page(tmp_path: Path) -> None:
+    from tests.test_input_stage import _fixture_repo
+    from wiki_core.input_stage import compile_input_stage, render_input_stage_markdown
+
+    config = _fixture_repo(tmp_path)
+    ref, rules = "memories/sources/team-handbook.md", "memories/sources/config/team-handbook.md"
+    talk = "memories/sources/talk.md"
+    write(tmp_path, talk, f"---\npage_id: talk\npage_type: source\ntitle: Talk\nconfig_ref: {ref}\n---\n# Talk\n")
+    write(tmp_path, rules, (tmp_path / rules).read_text().replace(
+        "  - source-team-handbook\n", "  - source-team-handbook\n  - talk\n", 1))
+    expected = f"{talk}: config_ref names {ref}, which has its rules in {rules}"
+    catalog = compile_input_stage(tmp_path, config, generated_at="2026-06-25")
+    assert expected in catalog["warnings"]
+    assert "which has its rules in" in render_input_stage_markdown(catalog, config)
+
+    write(tmp_path, talk, (tmp_path / talk).read_text().replace(f"config_ref: {ref}", f"config_ref: {rules}"))
+    warnings = compile_input_stage(tmp_path, config, generated_at="2026-06-25")["warnings"]
+    assert not [warning for warning in warnings if "config_ref names" in warning]

@@ -500,6 +500,12 @@ def compile_input_stage(
             }
         )
 
+    # A config_ref is followed once: the page that it names answers with its own fields.
+    rules_of = {row["source_path"]: (row["source_config"] or {}).get("path") for row in source_rows}
+    for source_path, named in rules_of.items():
+        if named != source_path and rules_of.get(named) not in (None, named):
+            warnings.append(f"{source_path}: config_ref names {named}, which has its rules in {rules_of[named]}")
+
     channel_source_keys: set[str] = set()
     for source in source_rows:
         channel = source.get("input_channel") or {}
