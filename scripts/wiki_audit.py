@@ -72,6 +72,7 @@ from wiki_core.page_types import (
 )
 from wiki_core.paths import WikiPaths, local_path_regex, top_level_roots
 from wiki_core.process_safety import ProcessSafetyError
+from wiki_core.source_config import config_ref_path
 from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
     source_lifecycle_transition_diagnostics,
@@ -3421,8 +3422,8 @@ def _source_rule_pages(pages: dict[str, dict[str, object]]) -> set[str]:
     names, which is its own when one page holds both. The folder says nothing: a
     wiki may keep them anywhere.
     """
-    named = {str(values.get("config_ref") or "").strip() for values in pages.values()
-             if values.get("page_type") == "source"}
+    named = {path.relative_to(ROOT).as_posix() for rel, values in pages.items() if values.get("page_type") == "source"
+             and (path := config_ref_path(ROOT, _guard_audit_path(ROOT / rel)))}
     return {rel for rel, values in pages.items() if values.get("page_type") == "source_config"
             or values.get("page_type") == "source" and rel in named}
 

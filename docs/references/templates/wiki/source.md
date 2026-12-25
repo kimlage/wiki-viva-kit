@@ -20,9 +20,12 @@ gate: github_pr
 sensitive_data_policy: private_sensitive_allowed
 owner: {{owner_id}}
 # --- Source identity read by the cockpit's source read model (wiki_core/web/sources.py) ---
-platform: ""            # slack | gmail | whatsapp | web | repo | manual … (feeds the recipe too)
-source_locator: ""      # the stable address on that platform (workspace/channel, label, url, repo)
-config_ref: ""          # the path of this page, which holds the rules and the `recipe:` block below
+# slack | gmail | whatsapp | web | repo | manual … (feeds the recipe too)
+platform: ""
+# The stable address on that platform (workspace/channel, label, url, repo).
+source_locator: ""
+# The path of this page, which holds the rules and the `recipe:` block below.
+config_ref: ""
 # What the rules of this page add to the ones of the root and of the channel.
 input_channel_ref: ""
 process_refs: []
@@ -43,34 +46,48 @@ perspectives_skip_with_reason: []
 # evidence and survives clean clones. Per-stream derived cursors are preferred;
 # for exactly one selected stream, this receipt is the safe clean-clone fallback.
 sync:
-  last_run_at: ""       # ISO datetime of the last sync attempt (empty until the first run)
-  last_status: never    # never | ok | partial | failed | needs_auth | parser_error | secret_blocked | running | queued
-  last_event_ref: ""    # link to the ingestion_event that recorded the last run
+  # ISO datetime of the last sync attempt (empty until the first run).
+  last_run_at: ""
+  # never | ok | partial | failed | needs_auth | parser_error | secret_blocked | running | queued
+  last_status: never
+  # Link to the ingestion_event that recorded the last run.
+  last_event_ref: ""
 # Canonical v8 projection used by the cockpit. The audit rejects unknown values
 # here before snapshot publication; flattened source_<field> inputs remain
 # readable only for compatibility with early v8 pages.
 source_lifecycle:
   state: configured
   freshness_state: never_synced
-  last_attempt_state: never  # never | ok | failed | needs_auth | parser_error | secret_blocked
-  pipeline_stage: configured # configured | manifested | extracted | indexed | deep_read | proposal_ready | integrating | gate_pending | complete
+  # never | ok | failed | needs_auth | parser_error | secret_blocked
+  last_attempt_state: never
+  # configured | manifested | extracted | indexed | deep_read | proposal_ready | integrating | gate_pending | complete
+  pipeline_stage: configured
   pipeline_stage_timestamps: {}
-  adoption_state: pending    # pending | accepted | reviewed_no_change
-  blocked_reason: ""         # required and secret-safe when state=blocked
-  emitted_page_ids: []       # required non-empty closure when adoption_state=accepted
+  # pending | accepted | reviewed_no_change
+  adoption_state: pending
+  # Required and secret-safe when state=blocked.
+  blocked_reason: ""
+  # Required non-empty closure when adoption_state=accepted.
+  emitted_page_ids: []
   emitted_action_ids: []
   proposal_ids: []
-  accepted_ref: ""           # required for accepted/reviewed_no_change
-  reviewed_no_change_receipt: "" # required for reviewed_no_change
+  # Required for accepted/reviewed_no_change.
+  accepted_ref: ""
+  # Required for reviewed_no_change.
+  reviewed_no_change_receipt: ""
   secret_safe_log_refs: []
-stewards: []            # [{id: person-..., role: owner|curator}] -- who owns/curates this source
+# [{id: person-..., role: owner|curator}] -- who owns/curates this source.
+stewards: []
 # Legacy ingestion hints, still read by wiki_source_registry.py / the audit gate.
 # source_type feeds the registry's Type column; the recipe's schedule supersedes refresh_policy.
 source_type: reference
-ingestion_state: unread   # unread | partial | ingested | stale
+# unread | partial | ingested | stale
+ingestion_state: unread
 last_ingested_at: ""
-refresh_policy: event_driven   # recurring | event_driven | on_demand | archival
-refresh_cadence_days: 45       # used with last_ingested_at/updated_at to suggest next refresh
+# recurring | event_driven | on_demand | archival
+refresh_policy: event_driven
+# Used with last_ingested_at/updated_at to suggest next refresh.
+refresh_cadence_days: 45
 # next_refresh_at: YYYY-MM-DD  # optional explicit override when a known event drives the next read
 # refresh_trigger: "what should cause the next read"
 related_holons: []

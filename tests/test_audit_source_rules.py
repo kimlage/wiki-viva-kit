@@ -81,3 +81,14 @@ def test_a_source_that_is_nobody_s_configuration_stays_as_it_was(judge) -> None:
         config: page("two-config", "source_config", body=RECIPE.format(platform="manual")),
         "memories/sources/lost.md": page("lost", ref="memories/sources/config/gone.md"),
     }) == ([], [])
+
+
+@pytest.mark.parametrize("written", ["./{}", '"{}"   # the page with the rules', "{}   # the page with the rules"])
+def test_the_reference_is_read_as_the_kit_reads_it(judge, tmp_path: Path, written: str) -> None:
+    from wiki_core.source_config import find_source_config
+
+    one = "memories/sources/one.md"
+    errors, warnings = judge({one: page("one", ref=written.format(one), rules=LENS,
+                                        body=RECIPE.format(platform="carrier-pigeon"))})
+    assert find_source_config(tmp_path, WikiConfig(contexts=("greenhouse",)), one)["path"] == one
+    assert (len(errors), len(warnings)) == (1, 1)

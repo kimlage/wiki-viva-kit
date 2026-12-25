@@ -6,6 +6,7 @@ from typing import Any
 from wiki_core.traversal import require_wiki_boundaries, wiki_markdown_files
 from wiki_core.config import WikiConfig
 from wiki_core.frontmatter import list_values as _list_values
+from wiki_core.frontmatter import parse_frontmatter as parse_yaml_frontmatter
 from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
 from wiki_core.frontmatter import split_frontmatter
 from wiki_core.paths import WikiPaths
@@ -48,6 +49,20 @@ def _repo_path(root: Path, source: str, reads=None) -> Path | None:
     except ValueError:
         return None
     return path
+
+
+def config_ref_path(root: Path, source: Path) -> Path | None:
+    """The page that the ``config_ref`` of a source page names, or None without a usable one.
+
+    YAML reads the value, because the flat parser keeps the comment that may follow
+    it on its line. A header that YAML cannot read still has its flat value.
+    """
+    try:
+        values = parse_yaml_frontmatter(source)[0]
+    except ValueError:  # Such as a date that does not exist, in another field.
+        values = {}
+    ref = str((values or parse_frontmatter(source)).get("config_ref") or "").strip()
+    return _repo_path(root, ref) if ref else None
 
 
 def _read_config_page(path: Path, paths: WikiPaths, reads=None) -> dict[str, Any] | None:
@@ -97,16 +112,15 @@ def find_source_config(root: Path, config: WikiConfig, source: str, *, reads=Non
         typed_ref = (typed_values or {}).get('config_ref')
         if typed_ref is not None and not isinstance(typed_ref, str):
             raise RuntimeError('explicit source configuration invalid')
+        typed_ref = (typed_ref or '').strip()
     source_keys = {key for key in (str(values.get("page_id") or ""), paths.rel(source_path)) if key}
 
-    config_ref = (str(values.get("config_ref") or "").strip() if reads is None
-                  else (typed_ref or '').strip())
-    if config_ref:
-        config_path = _repo_path(root, config_ref, reads)
-        if config_path is not None:
-            direct = _read_config_page(config_path, paths, reads)
-            if direct is not None:
-                return direct
+    config_path = (config_ref_path(root, source_path) if reads is None
+                   else _repo_path(root, typed_ref, reads) if typed_ref else None)
+    if config_path is not None:
+        direct = _read_config_page(config_path, paths, reads)
+        if direct is not None:
+            return direct
         if reads is not None:
             # The guarded caller cannot call an explicit unavailable or invalid
             # input complete merely because a different fallback exists.

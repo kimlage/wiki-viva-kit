@@ -122,3 +122,58 @@ def test_input_stage_follows_the_rules_in_the_page_of_the_source(tmp_path: Path)
     (tmp_path / ref).write_text((tmp_path / ref).read_text().replace("  - perspective-project\n", ""))
     report = evaluate_information_impact(authored_graph(tmp_path, config), base, {ref}, today=today)
     assert stage.relative_to(tmp_path).as_posix() in {row["path"] for row in report["included"]}
+
+
+# What the template put after the empty value, in the line that the author fills.
+COMMENT = "          # the page that carries this source's `recipe:` block"
+
+
+@pytest.mark.parametrize("comment", ["", COMMENT], ids=["template", "older template"])
+@pytest.mark.parametrize("quote", ['"', ""], ids=["quoted", "plain"])
+def test_a_new_source_is_configured_when_only_its_values_are_filled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comment: str, quote: str,
+) -> None:
+    from scripts import wiki_new
+    from tests.test_wiki_new import _authoring_repo
+    from wiki_core.config import load_config
+    from wiki_core.input_stage import compile_input_stage, render_input_stage_markdown
+
+    root = _authoring_repo(tmp_path)
+    (root / "wiki.config.yaml").write_text((root / "wiki.config.yaml").read_text() + (
+        "root_entity:\n  perspective_bundle:\n    required: []\n    optional: []\n"))
+    write(root, "memories/system/channel.md", "---\npage_id: channel-a\npage_type: input_channel\n---\n# Channel\n")
+    ref = "memories/sources/greenhouse-notes.md"
+    monkeypatch.setattr(wiki_new, "ROOT", root)
+    monkeypatch.setattr("sys.argv", ["wiki_new.py", "--type", "source", "--title", "Greenhouse notes",
+                                     "--context", "system", "--output", ref])
+    assert wiki_new.main() == 0
+
+    text = (root / ref).read_text(encoding="utf-8")
+    for field, empty, value in (("config_ref", '""', f"{quote}{ref}{quote}{comment}"),
+                                ("input_channel_ref", '""', f"{quote}channel-a{quote}"),
+                                ("perspectives_required", "[]", "\n  - source-lens")):
+        assert text.count(f"\n{field}: {empty}") == 1
+        text = text.replace(f"\n{field}: {empty}", f"\n{field}: {value}".replace(": \n", ":\n"))
+    write(root, ref, text)
+
+    config = load_config(root)
+    catalog = compile_input_stage(root, config, generated_at="2026-06-25")
+    assert not [warning for warning in catalog["warnings"] if warning.startswith(ref)]
+    [source] = catalog["sources"]
+    assert (source["input_status"], source["source_config"]["path"]) == ("configured", ref)
+    assert source["resolved_perspectives"]["required"][-1] == "source-lens"
+    rows = [line for line in render_input_stage_markdown(catalog, config).splitlines()
+            if line.startswith("| [Greenhouse notes]")]
+    assert rows and all("| `configured` |" in row for row in rows)
+
+
+def test_the_template_of_a_source_has_no_comment_after_a_value() -> None:
+    template = Path(__file__).resolve().parents[1] / "docs/references/templates/wiki/source.md"
+    header = template.read_text(encoding="utf-8").split("\n---\n")[1]
+    assert "\nconfig_ref:" in header
+    assert [line for line in header.splitlines() if not line.lstrip().startswith("#") and "#" in line] == []
+
+
+def test_a_header_with_a_date_that_does_not_exist_still_has_its_rules(tmp_path: Path) -> None:
+    write(tmp_path, "memories/sources/a.md", ONE_PAGE.format(ref="memories/sources/a.md\nupdated_at: 2026-02-30"))
+    assert find_source_config(tmp_path, WikiConfig(contexts=("x",)), "memories/sources/a.md")["page_id"] == "source-a"
