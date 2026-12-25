@@ -381,6 +381,30 @@ def _receipt_associates(frontmatter: dict, number: int, repository: str) -> bool
     return False
 
 
+def _evidence_references(frontmatter: dict) -> list:
+    references = frontmatter.get("evidence_refs") or []
+    return references if isinstance(references, list) else [references]
+
+
+def _cited_text(frontmatter: dict, body: str) -> str:
+    """The text of an action where a proposal may be cited."""
+    return "\n".join((str(frontmatter.get("next_action") or ""),
+                      *(str(ref) for ref in _evidence_references(frontmatter)), body))
+
+
+def _numbers_in_action(frontmatter: dict, body: str) -> set[str]:
+    """Every whole number in the text and in the receipts of an action.
+
+    An association always needs the number of the proposal in one of them, so a
+    proposal whose number is absent has no observation and needs no reading.
+    """
+    history = frontmatter.get("action_state_history") or []
+    reasons = [entry["reason"] for entry in (history if isinstance(history, list) else [])
+               if isinstance(entry, dict) and isinstance(entry.get("reason"), str)]
+    return set(re.findall(r"(?<![0-9])[0-9]+(?![A-Za-z0-9_])",
+                          "\n".join((_cited_text(frontmatter, body), *reasons))))
+
+
 def _action_observation(frontmatter: dict, body: str, pr: dict, repository: str) -> dict | None:
     if frontmatter.get("page_type") != "action":
         return None
@@ -394,11 +418,8 @@ def _action_observation(frontmatter: dict, body: str, pr: dict, repository: str)
     number = pr.get("number")
     if not isinstance(number, int):
         return None
-    references = frontmatter.get("evidence_refs") or []
-    if not isinstance(references, list):
-        references = [references]
-    cited = "\n".join((str(frontmatter.get("next_action") or ""),
-                        *(str(ref) for ref in references), body))
+    references = _evidence_references(frontmatter)
+    cited = _cited_text(frontmatter, body)
     numeric_reference = any(str(ref).strip() == str(number) for ref in references)
     numeric_next = str(frontmatter.get("next_action") or "").strip() == str(number)
     numeric_body = body.strip() == str(number)
@@ -469,7 +490,10 @@ def _action_findings(root: Path, base: str, prs: list[dict], repository: str) ->
             if not name.endswith(".md") or paths.collection_root(root / name, "actions_dirname") is None:
                 continue
             fm, body = parse_frontmatter(_blob(root, base, name))
+            numbers = _numbers_in_action(fm, body)
             for pr in considered:
+                if str(pr.get("number")) not in numbers:
+                    continue
                 observation = _action_observation(fm, body, pr, repository)
                 if observation is not None:
                     findings.append(observation)
@@ -625,7 +649,15 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
         remote_lines = _git(root, "ls-remote", "--heads", "origin").splitlines()
         remote = {line.split("\t", 1)[1].removeprefix("refs/heads/"): line.split("\t", 1)[0] for line in remote_lines if "\t" in line}
         base = remote.get(default, "")
-        default_policy = policy(root, base) if SHA.fullmatch(base) else None
+        # Many proposals share one destination: read each destination commit once.
+        policies: dict[str, dict[str, Any] | None] = {}
+        def policy_at(sha: str) -> dict[str, Any] | None:
+            if not SHA.fullmatch(sha):
+                return None
+            if sha not in policies:
+                policies[sha] = policy(root, sha)
+            return policies[sha]
+        default_policy = policy_at(base)
         if default_policy is not None and default_policy.get("gate", "github_pr") != "github_pr":
             return {"ok": False, "status": "waiting:policy_adapter"}
         if number is None:
@@ -641,7 +673,7 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
         closure_policies = []
         for pr in prs:
             target_base = remote.get(str(pr.get("baseRefName") or ""), "")
-            approval = policy(root, target_base) if SHA.fullmatch(target_base) else None
+            approval = policy_at(target_base)
             # A deleted historical target falls back to the current default
             # branch; an existing but unreadable target remains unknown.
             closure_policies.append(approval if SHA.fullmatch(target_base) else default_policy)

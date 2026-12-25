@@ -753,6 +753,33 @@ def test_closure_cutoff_uses_target_branch_policy(monkeypatch, tmp_path):
     assert check.inspect(tmp_path, 1)['proposals'][0]['status'] == 'waiting:destination_policy'
 
 
+def test_policy_is_read_once_per_destination_commit(monkeypatch, tmp_path):
+    other = 'c' * 40
+    merged = [candidate() | {'number': n, 'state': 'MERGED', 'headRefName': f'wiki/{n}'} for n in range(2, 7)]
+    merged += [candidate() | {'number': n, 'state': 'MERGED', 'headRefName': f'wiki/{n}', 'baseRefName': 'develop'}
+               for n in range(7, 12)]
+    monkeypatch.setattr(check, '_repository', lambda root: 'github.com/owner/repo')
+    monkeypatch.setattr(check, '_gh', lambda root, *args: merged)
+    def git(root, *args):
+        if '--symref' in args:
+            return f'ref: refs/heads/main\tHEAD\n{BASE}\tHEAD'
+        if '--heads' in args:
+            return f'{BASE}\trefs/heads/main\n{other}\trefs/heads/develop'
+        return f'main\t{BASE}'
+    monkeypatch.setattr(check, '_git', git)
+    monkeypatch.setattr(check, '_worktrees', lambda root: [])
+    monkeypatch.setattr(check, '_action_findings', lambda *args: ([], True))
+    reads = []
+    def policy(root, sha):
+        reads.append(sha)
+        # An unreadable policy is an answer too: it must not be asked again.
+        return None if sha == other else {'gate': 'github_pr'}
+    monkeypatch.setattr(check, 'policy', policy)
+    result = check.inspect(tmp_path)
+    assert result['ok'] and len(result['proposals']) == len(merged)
+    assert sorted(reads) == sorted([BASE, other])
+
+
 def test_action_findings_read_canonical_git_blobs(monkeypatch, tmp_path):
     pr = candidate() | {'state': 'MERGED', 'mergedAt': '2026-11-14T12:00:00Z'}
     blobs = {
@@ -764,6 +791,41 @@ def test_action_findings_read_canonical_git_blobs(monkeypatch, tmp_path):
     findings, available = check._action_findings(tmp_path, BASE, [pr], 'github.com/owner/repo')
     assert available and findings[0]['status'] == 'fix:action_stale'
     assert findings[0]['action_id'] == 'action-demo'
+
+
+def test_action_findings_read_only_the_proposals_an_action_mentions(monkeypatch, tmp_path):
+    reason = 'Integrated: https://github.com/owner/repo/pull/205'
+    receipt = {'page_id': 'action-receipt', 'reason': reason, 'reason_recorded': True, 'at': '2026-11-13T01:00:00Z'}
+    receipt['receipt_id'] = check._receipt_id(receipt)
+    head = 'page_type: action\naction_state: open\nupdated_at: 2026-11-13\n'
+    history = check.yaml.safe_dump({'action_state_history': [receipt]})
+    pages = {
+        'next': f'---\npage_id: action-next\n{head}next_action: "PR #201"\n---\nBody\n',
+        'reference': f'---\npage_id: action-reference\n{head}evidence_refs: [202]\n---\nBody\n',
+        'single': f'---\npage_id: action-single\n{head}evidence_refs: "https://github.com/owner/repo/pull/203"\n---\nBody\n',
+        'body': f'---\npage_id: action-body\n{head}---\nSee PR 204, 2060 things and commit 206ab.\n',
+        'receipt': f'---\npage_id: action-receipt\n{head}{history}---\nBody\n',
+        'none': f'---\npage_id: action-none\n{head}---\nNo proposal yet.\n',
+    }
+    blobs = {f'memories/example/actions/{name}.md': text for name, text in pages.items()}
+    prs = [candidate() | {'number': n, 'state': 'MERGED', 'mergedAt': '2026-11-15T12:00:00Z'} for n in range(150, 260)]
+    repository = 'github.com/owner/repo'
+    everything = []
+    for name in blobs:
+        fm, body = check.parse_frontmatter(blobs[name])
+        everything += [found for pr in prs if (found := check._action_observation(fm, body, pr, repository))]
+    read = []
+    observe = check._action_observation
+    monkeypatch.setattr(check, '_action_observation', lambda fm, body, pr, repo:
+                        read.append((fm['page_id'], pr['number'])) or observe(fm, body, pr, repo))
+    monkeypatch.setattr(check, '_blob', lambda root, rev, path: blobs.get(path, 'repo_id: synthetic\ncontexts: example\n'))
+    monkeypatch.setattr(check, '_git', lambda root, *args: '\x00'.join(blobs))
+    findings, available = check._action_findings(tmp_path, BASE, prs, repository)
+    # Nothing is lost, and a number the action does not write is never looked up.
+    assert available and findings == everything
+    assert [(f['action_id'], f['pr']) for f in findings] == read == [
+        ('action-next', 201), ('action-reference', 202), ('action-single', 203),
+        ('action-body', 204), ('action-receipt', 205)]
 
 
 def test_last_receipt_alone_and_timezone_date_ambiguity():
