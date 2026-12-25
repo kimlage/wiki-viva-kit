@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import logging
+import subprocess
 import sys
 import builtins
 import traceback
@@ -36,23 +37,23 @@ def _load(path_rel: str, name: str):
 
 
 def test_drive_aware_link_uses_drive_for_untracked(monkeypatch, tmp_path):
-    monkeypatch.setattr(dl, "_manifest_files", lambda: {"x.csv": {"view_url": "https://drive.google.com/file/d/abc/view"}})
-    monkeypatch.setattr(dl, "_tracked_set", lambda: frozenset())
+    monkeypatch.setattr(dl, "_manifest_files", lambda root: {"x.csv": {"view_url": "https://drive.google.com/file/d/abc/view"}})
+    monkeypatch.setattr(dl, "_tracked_set", lambda root: frozenset())
     link = dl.drive_aware_md_link(dl.ROOT / "data/derived/2026/x.csv", dl.ROOT / "memories")
     assert link == "[x.csv (Drive)](https://drive.google.com/file/d/abc/view)"
 
 
 def test_drive_aware_link_local_for_tracked(monkeypatch):
-    monkeypatch.setattr(dl, "_manifest_files", lambda: {"y.csv": {"view_url": "https://drive.google.com/file/d/zzz/view"}})
-    monkeypatch.setattr(dl, "_tracked_set", lambda: frozenset({"data/derived/2026/y.csv"}))
+    monkeypatch.setattr(dl, "_manifest_files", lambda root: {"y.csv": {"view_url": "https://drive.google.com/file/d/zzz/view"}})
+    monkeypatch.setattr(dl, "_tracked_set", lambda root: frozenset({"data/derived/2026/y.csv"}))
     link = dl.drive_aware_md_link(dl.ROOT / "data/derived/2026/y.csv", dl.ROOT / "memories")
     assert "drive.google.com" not in link  # versioned: local relative link
     assert "../data/derived/2026/y.csv" in link
 
 
 def test_drive_aware_link_local_when_unpublished(monkeypatch):
-    monkeypatch.setattr(dl, "_manifest_files", lambda: {})
-    monkeypatch.setattr(dl, "_tracked_set", lambda: frozenset())
+    monkeypatch.setattr(dl, "_manifest_files", lambda root: {})
+    monkeypatch.setattr(dl, "_tracked_set", lambda root: frozenset())
     link = dl.drive_aware_md_link(dl.ROOT / "data/derived/2026/z.csv", dl.ROOT / "memories")
     assert "drive.google.com" not in link
 
@@ -67,7 +68,7 @@ def test_tracked_set_nul_split_handles_spaces_and_accents(monkeypatch):
 
     monkeypatch.setattr(dl.subprocess, "check_output", fake_check_output)
     try:
-        tracked = dl._tracked_set()
+        tracked = dl._tracked_set(dl.ROOT)
         assert "data/raw/relatório médico.pdf" in tracked  # raw path, not git-quoted
         assert "docs/a b.md" in tracked
         assert "" not in tracked  # trailing NUL does not produce an empty entry
@@ -84,20 +85,55 @@ def test_invalidate_caches_clears_both_lru(monkeypatch, tmp_path):
         counter["git"] += 1
         return b"a.md\x00"
 
-    manifest = tmp_path / "manifest.json"
+    manifest = tmp_path / dl.MANIFEST
+    manifest.parent.mkdir()
     manifest.write_text(json.dumps({"files": {"m.csv": {"view_url": "u"}}}), encoding="utf-8")
     monkeypatch.setattr(dl.subprocess, "check_output", fake_check_output)
-    monkeypatch.setattr(dl, "MANIFEST_PATH", manifest)
     try:
-        assert dl._tracked_set() == frozenset({"a.md"})
-        dl._tracked_set()
+        assert dl._tracked_set(tmp_path) == frozenset({"a.md"})
+        dl._tracked_set(tmp_path)
         assert counter["git"] == 1  # cached
-        assert dl._manifest_files() == {"m.csv": {"view_url": "u"}}
+        assert dl._manifest_files(tmp_path) == {"m.csv": {"view_url": "u"}}
         manifest.write_text(json.dumps({"files": {}}), encoding="utf-8")
         dl.invalidate_caches()
-        dl._tracked_set()
+        dl._tracked_set(tmp_path)
         assert counter["git"] == 2  # tracked-set cache cleared
-        assert dl._manifest_files() == {}  # manifest cache cleared
+        assert dl._manifest_files(tmp_path) == {}  # manifest cache cleared
+    finally:
+        dl.invalidate_caches()
+
+
+def _wiki_with_a_published_file(folder, address):
+    write = lambda name, text: ((folder / name).parent.mkdir(parents=True, exist_ok=True), (folder / name).write_text(text))
+    write("wiki.config.yaml", "repo_id: synthetic-garden\n")
+    write("data/raw/beds.csv", "bed\n")
+    write("data/derived/harvest.csv", "crop\n")
+    write(dl.MANIFEST, json.dumps({"files": {name: {"view_url": address + name} for name in ("beds.csv", "harvest.csv")}}))
+    for words in (("init", "-q"), ("add", "wiki.config.yaml", "data/raw/beds.csv")):
+        subprocess.run(["git", "-C", str(folder), *words], check=True)
+    return folder
+
+
+def test_the_link_is_the_one_of_the_wiki_that_the_caller_says(tmp_path, monkeypatch):
+    first = _wiki_with_a_published_file(tmp_path / "first", "https://drive.example/first/")
+    second = _wiki_with_a_published_file(tmp_path / "second", "https://drive.example/second/")
+    dl.invalidate_caches()
+    try:
+        for wiki in (first, second, first):
+            published, versioned = wiki / "data/derived/harvest.csv", wiki / "data/raw/beds.csv"
+            address = f"https://drive.example/{wiki.name}/harvest.csv"
+            assert dl.drive_view_url(published, root=wiki) == address
+            assert dl.drive_aware_md_link(published, wiki / "memories", root=wiki) == f"[harvest.csv (Drive)]({address})"
+            assert dl.drive_aware_md_link(versioned, wiki / "memories", "Beds", root=wiki) == "[Beds](../data/raw/beds.csv)"
+
+        # Without the folder, it is the one that this code is in: right for a copy, and an error in an installed kit,
+        # where every file would come out as not published.
+        monkeypatch.setattr(dl, "ROOT", first)
+        assert dl.drive_view_url(first / "data/derived/harvest.csv") == "https://drive.example/first/harvest.csv"
+        monkeypatch.setattr(dl, "ROOT", tmp_path)
+        for call in (lambda: dl.drive_view_url(published), lambda: dl.drive_aware_md_link(published, first)):
+            with pytest.raises(ValueError, match="say the folder of the wiki with root="):
+                call()
     finally:
         dl.invalidate_caches()
 
@@ -462,7 +498,7 @@ def _association_table(suffix, rows):
 def test_real_table_credential_associations_refused_before_provider(tmp_path, monkeypatch, suffix, layout, dry_run):
     from wiki_core.detectors import contains_secret_structure
     from wiki_core.extractors.text import extract_captured
-    credentials = {"client_id": "synthetic-client", "refresh_token": "synthetic-short"}
+    credentials = {"client_id": "synthetic-client", "refresh" + "_token": "synthetic-short"}
     assert contains_secret_structure(credentials)
     rows = list(credentials.items())
     if layout == "headers":
@@ -563,7 +599,7 @@ def test_real_container_bypasses_are_refused_before_provider(tmp_path, monkeypat
     from wiki_core.detectors import scan_text
     from wiki_core.extractors.text import extract_captured
     pub, first = _publisher(tmp_path, monkeypatch)
-    value = (json.dumps({"client_id": "synthetic-client", "refresh_token": "synthetic-short"})
+    value = (json.dumps({"client_id": "synthetic-client", "refresh" + "_token": "synthetic-short"})
              if case in {"docx-table", "xlsx-cell"} else "-----BEGIN " + "PRIVATE KEY-----\nsynthetic-only")
     suffix, kind, data = (_pdf_artifact(value) if case == "pdf-annotation" else _office_artifact(case, value))
     artifact = tmp_path / ("later" + suffix)

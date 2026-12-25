@@ -14,6 +14,12 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-25] A command to list and change the actions
+
+The [command reference](wiki/command-reference.md) has `wiki action`, which lists the actions
+in any state and changes one through the writer of the action board. This change does not
+renew source dates.
+
 ## [2026-12-25] A relation field may be left out
 
 The [gates and auditing](wiki/gates-and-audit.md) page says that the audit accepts a page

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 from wiki_core.context_policy import load_policy, safe_path, PolicyError, revision
-from wiki_core.context_packet import build_packet
+from wiki_core.context_packet import COORDINATOR_ROLE, build_packet
 from wiki_core.context_integration import preflight
 from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.repo_host import RepositoryGrant
@@ -147,7 +147,7 @@ def prepare_packet(root, binding, payload):
         if expected is not None and (not isinstance(expected,str) or not re.fullmatch(r'[0-9a-f]{64}',expected)): raise ProtectedCoordinationError('coordination_invalid_request')
         evidence.append(entry); expectations.append(expected)
     if role == 'coordinator':
-        role_ref = '.skills/wiki-viva/reference/coordinator.md'
+        role_ref = COORDINATOR_ROLE
         if len(evidence) >= 128 or any(entry.get('ref') == role_ref for entry in evidence):
             raise ProtectedCoordinationError('coordination_invalid_request')
         try:

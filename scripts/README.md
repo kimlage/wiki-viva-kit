@@ -75,7 +75,7 @@ this route without migrating existing objects or reconciling their manifests.
 | Find | `wiki find` | Search the existing lexical index, or use `--path` for explicit local selections. Read origin and coverage gaps before treating results as evidence. No index or model is started. |
 | Context | Use `wiki read` for a scoped Git read, `wiki context` or the approved mode of `wiki coordination` for an explicit task packet. | Choose explicit paths and revisions; follow original evidence. Local folder preparation is a separate route described in [bounded ingestion](../docs/references/guides/bounded-ingestion.md), not an approved packet. The profile packet path is retired; the operator index remains `caller_trust`. See [context operation](../docs/references/guides/context-operation.md). |
 | Source | Use the existing source workspace, `GET /api/sources` for identity/location and `GET /api/sources/{source_id}/operations` for receipts, described in [source access](../docs/references/guides/source-access-and-ingestion.md). | Inspect retained identity, location and receipts first. [Refresh preview/run](../docs/references/guides/source-refresh-cadence.md) may contact external systems and requires the existing account and authorized scope; an unavailable original is an explicit gap. |
-| Action | Open the same [board card](../docs/references/guides/native-action-board.md). Use its existing transition/dialogue writer for allowed local changes; reconcile retained agent results through [contributions](../docs/references/guides/agent-contributions.md). | Keep the same action and origin run/effect references; revalidate its current revision before writing. A received-result comment has its own event identity, does not consume the contribution effect, and does not incorporate its factual proposal. Other documents, rules or required generators use the existing normal multipage proposal with review and gates. |
+| Action | `wiki action list` shows the actions in any state, and `wiki action transition` changes one. Or open the same [board card](../docs/references/guides/native-action-board.md), and use its existing transition/dialogue writer for allowed local changes; reconcile retained agent results through [contributions](../docs/references/guides/agent-contributions.md). | Keep the same action and origin run/effect references; revalidate its current revision before writing. A received-result comment has its own event identity, does not consume the contribution effect, and does not incorporate its factual proposal. Other documents, rules or required generators use the existing normal multipage proposal with review and gates. |
 | Desk | `wiki desk` | Open the list of the day as a local page on `127.0.0.1`, from the files or from a Git revision, or write it to one HTML file. It writes nothing, and a tapped answer is copied to the clipboard. With `today.answers` on in the approved branch, the service also takes answers of the owner and puts them there: `--open` starts a session in the browser and `--forget` ends them all. An agent never uses it to answer. See the [Desk guide](../docs/references/guides/desk.md). |
 
 A lookup reports candidates, not current truth or absence. Claims about current
@@ -116,7 +116,7 @@ a merge, the command stops:
 
 ```text
 # The Wiki Viva Kit this wiki runs. Install: https://github.com/kimlage/wiki-viva-kit#install
-version: v9.3.0
+version: v9.4.0
 commit: 0123456789abcdef0123456789abcdef01234567
 ```
 
@@ -143,8 +143,9 @@ A command never chooses between two wikis. It works on the first of these:
    code, as the command `wiki` does, puts it in the environment. It needs a
    `wiki.config.yaml`, also when `--root` is written: without one, no command that follows
    this list starts. `wiki` says it only to the command that it runs. A program that this
-   command starts, such as a check of a proposal in another folder, does not have it and
-   follows this list from the start.
+   command starts does not have it and follows this list from the start. Only
+   `wiki contribution` says a folder again, the one of the proposal, to the checks of the kit
+   that it starts for a proposal without a copy.
 3. The wiki that the file of the command is in.
 4. When that file is not in a wiki, the wiki of the current folder: the nearest folder
    with a `wiki.config.yaml`, there or above it, inside the same Git repository.

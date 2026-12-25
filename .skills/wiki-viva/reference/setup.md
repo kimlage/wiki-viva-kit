@@ -7,7 +7,22 @@ code. Names below are the English defaults; if you pin a localized layout
 
 ## 1. Bring the kit in
 
-Adopt the kit with the sync, as one reviewable PR in the consumer repo:
+A wiki runs the installed kit, or a copy of the kit inside its repository. Choose one.
+
+**Without a copy**, the repository has only what is of the wiki. Install
+[the command](https://github.com/kimlage/wiki-viva-kit#install), write `wiki.config.yaml` as in
+step 2, with `context_deep_read: v6` in `llm.prompt_versions`, and run:
+
+```sh
+wiki use      # writes the version in wiki.lock, which goes in the commit
+wiki check
+```
+
+A new version is again `wiki use` and `wiki check`. Do not copy any file of the kit into the
+repository, and do not run the sync: where there is a copy, the command runs the copy. The rest
+of this step is only for the other way, except the tests of what is of the wiki.
+
+**With a copy**, adopt the kit with the sync, as one reviewable PR in the consumer repo:
 
 ```sh
 python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
@@ -50,7 +65,7 @@ pip install -r requirements.txt   # PyYAML is the only runtime dependency
 
 A new consumer starts with its own `tests/`, never the kit's:
 
-1. Copy the [kit-lock contract](../../../docs/references/templates/consumer/kit_lock_contract.py)
+1. With a copy of the kit, copy the [kit-lock contract](../../../docs/references/templates/consumer/kit_lock_contract.py)
    once to `tests/test_kit_lock.py`. It fails when a kit-managed file differs
    from `kit.lock`, so core changes keep arriving only through the sync.
 2. Add a synthetic test for every consumer-owned script, adapter and C3
@@ -155,7 +170,7 @@ The code never hardcodes layout paths; it reads them from here via
 [wiki_core/paths.py](../../../wiki_core/paths.py). The directory and file names
 then follow your pins, while code, comments and CLIs stay English.
 
-For a downstream update, localization remains consumer-owned C3. Review the B0
+In the update of a wiki with a copy, localization remains consumer-owned C3. Review the B0
 plan first, let C1 copy only kit-owned paths, regenerate configured read models
 in C2, and apply localized routing/config changes through an explicit C3
 command. The resulting `kit.lock` records only portable kit-owned inventory;

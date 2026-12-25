@@ -10,6 +10,8 @@ from .repository_reader import RepositoryReader
 from .detectors import contains_secret_structure
 from .context_selection import select_query, digest
 
+COORDINATOR_ROLE = '.skills/wiki-viva/reference/coordinator.md'
+
 
 def _reject_secrets(value):
     try:
@@ -103,10 +105,23 @@ def guard_folder_blob(root, policy, ref):
     except (ValueError, OSError) as exc: raise PolicyError('context body unavailable') from exc
 
 
+def _role_of_the_kit(reader, ref, selectors):
+    """The coordinator role of the kit that runs, for a wiki that has nothing in this path of the revision."""
+    from wiki_core import __version__
+    from wiki_core.kit_files import KIT_ROOT
+    if (ref != COORDINATOR_ROLE or KIT_ROOT.samefile(reader.root) or any(value is not None for value in selectors.values())
+            or any(within(ref, path) or within(path, ref) for path in (*reader.paths, *reader.unsupported_paths))):
+        return None
+    raw = (KIT_ROOT / ref).read_bytes(); text = raw.decode('utf-8'); digest = hashlib.sha256(raw).hexdigest()
+    return {'path': ref, 'page_id': None, 'revision': reader.revision, 'text': text, 'body': text, 'content': raw, 'frontmatter': {},
+            'content_sha256': digest, 'content_digest': digest, 'origin': {'kind': 'kit', 'version': __version__, 'path': ref}}
+
+
 def guarded_context_read(reader, policy, ref, **selectors):
     """Recheck freshness and Git boundary; caller must authorize the ref first."""
+    if getattr(policy, 'format_version', None) == 'folder': guard_folder_blob(reader.root, policy, ref)
+    if role := _role_of_the_kit(reader, ref, selectors): return role
     if getattr(policy, 'format_version', None) == 'folder':
-        guard_folder_blob(reader.root, policy, ref)
         return reader.read(ref, before_blob=lambda path: guard_folder_blob(reader.root, policy, path), **selectors)
     return reader.read(ref, **selectors)
 
@@ -443,12 +458,7 @@ def build_packet(root, policy, context_id, content_revision, evidence, max_bytes
             from wiki_core.traversal import require_wiki_boundaries
             try: require_wiki_boundaries(Path(root), files=(Path(root) / ref,))
             except (ValueError, OSError) as exc: raise PolicyError('context body unavailable') from exc
-        if folder_mode:
-            guard_folder_blob(root, policy, ref)
-            item = reader_.read(ref, section=section, field=field, byte_range=byte_range,
-                                before_blob=lambda path: guard_folder_blob(root, policy, path))
-        else:
-            item = reader_.read(ref, section=section, field=field)
+        item = guarded_context_read(reader_, policy, ref, section=section, field=field, byte_range=byte_range)
         text = item['text']
         if not isinstance(text, str): raise PolicyError('reader returned non-text')
         _reject_secrets(text)

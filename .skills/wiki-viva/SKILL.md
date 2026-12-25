@@ -1,6 +1,6 @@
 ---
 name: wiki-viva
-description: "Set up and operate a Markdown/Git living operational wiki: configure the repo, ingest sources, run delegated deep reading, consolidate memory, compile the cockpit, sync kit updates and ship through privacy-aware PR gates."
+description: "Set up and operate a Markdown/Git living operational wiki: configure the repo, ingest sources, run delegated deep reading, consolidate memory, compile the cockpit, update the kit and ship through privacy-aware PR gates."
 ---
 
 # Wiki Viva — setup and operation
@@ -42,7 +42,8 @@ integrator; the host must independently enforce current pauses and authority.
 flowchart LR
     Configure --> Ingest --> Context["Delegated LLM context"]
     Context --> Consolidate --> Snapshot --> Review --> PR
-    Kit["Kit update"] --> B0 --> C1 --> C2 --> C3 --> Review
+    Copy["Update a copy"] --> B0 --> C1 --> C2 --> C3 --> Review
+    Lock["Update wiki.lock"] --> Use["wiki use"] --> Check["wiki check"] --> Review
 ```
 
 ### Configure
@@ -81,7 +82,28 @@ support, authority and exclusions. Use only a reasoned per-proposal documentary
 classification; another factual seed still reaches its dependencies. Do not
 create H2/hash/binding dossiers or iterate exemptions to make a gate pass.
 
-## Upgrade a downstream consumer
+## Update the kit
+
+See first which kind of wiki it is. Each one has its own way, and the two never mix.
+
+**A wiki without a copy of the kit** has `wiki.lock` and no `wiki_core/__init__.py`. On a new
+branch:
+
+```sh
+wiki use      # writes the newest version in wiki.lock; `wiki use <version>` writes another
+wiki check
+```
+
+Read "Upgrading" in the [notes of each version](https://github.com/kimlage/wiki-viva-kit/tree/main/docs/references/releases)
+between the two, correct what the check finds, and make one pull request with `wiki.lock` and
+the corrections. Never copy a file of the kit into this wiki, and never run the sync on it:
+where there is a copy, the command runs the copy. The skills, the guides and the code of the
+version in use are in the folder that `wiki path` shows, and nobody changes them there.
+
+**A wiki with a copy of the kit** has `wiki_core/__init__.py`, and follows the sync below. It can
+[take the copy out](../../docs/references/guides/drop-the-copy.md) and become one of the others.
+
+### The sync, only for a wiki with a copy
 
 The certification state machine is retired. Do not create release subjects,
 lanes, capsules, attestations, receipts or exact matrices. Do not edit frozen
@@ -131,7 +153,7 @@ In the kit, run all of these. A consumer runs the `wiki_*` gates, without
 published, and it refuses the personal data that a private page may keep. A
 password or an access key is refused with it and without it. The kit suites
 (`pytest tests/` here, cockpit `test` and `test:gates`) are not synced and run in
-the kit CI at the revision pinned in `kit.lock`. See the
+the kit CI at the revision pinned in `kit.lock` or `wiki.lock`. See the
 [minimum consumer-owned tests](reference/setup.md#minimum-consumer-owned-tests).
 The [guide of the check](../../docs/references/guides/wiki-check.md) says what each
 name covers and which older command it took the place of.

@@ -51,7 +51,7 @@ LEFT = {
     "wiki_core/action_queue.py": 1,  # The text that a page of a wiki may still have.
     # For a wiki with a copy of the kit, whose sync or whose own program runs the command, installed or not.
     GUIDE.format("wiki-viva-v8-downstream-upgrade"): 6, GUIDE.format("personal-finance-locale-upgrade"): 2,
-    GUIDE.format("source-registry-consumer-policy"): 1, GUIDE.format("derived-action-queue"): 2,
+    GUIDE.format("source-registry-consumer-policy"): 1,
     GUIDE.format("drop-the-copy"): 4,  # What it changes in the pages, and what the copy runs in between and on the way back.
     # What starts by itself: a service, an icon and a container. The page of the desk may have an old service.
     GUIDE.format("local-operator"): 1, GUIDE.format("desk"): 1,

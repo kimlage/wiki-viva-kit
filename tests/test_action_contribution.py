@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -33,6 +34,9 @@ def fixture(root):
     (root / "wiki.config.yaml").write_text("repo_id: synthetic\ncontexts: example\napproval:\n  gate: github_pr\n")
     (root / ".gitignore").write_text("data/derived/\n")
     (root / "scripts").mkdir()
+    # With this file, the wiki has a copy of the kit, and the copy is what checks its proposals.
+    (root / "wiki_core").mkdir()
+    (root / "wiki_core/__init__.py").write_text("")
     # These executable gate fixtures prove invocation and failure propagation,
     # not production auditor acceptance. The installed CLI smoke uses real kit.
     for name in ("wiki_audit", "wiki_input_stage", "wiki_pr_summary"):
@@ -96,6 +100,49 @@ def test_gates_allow_unchanged_proposal_already_modified_before_validation(tmp_p
     results = port._gates(tmp_path, load_config(tmp_path))
     assert all(result['exit_code'] == 0 for result in results)
     assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize("has_copy", [True, False])
+def test_the_copy_of_the_proposal_checks_it_and_without_one_the_kit_that_runs(tmp_path, monkeypatch, has_copy):
+    """Both have to answer the same: about the proposal, and not about the folder where the person called it."""
+    kit, wiki = tmp_path / "kit", tmp_path / "wiki"
+    wiki.mkdir()
+    page, request = fixture(wiki)
+    if not has_copy:
+        git(wiki, "rm", "-rq", "scripts", "wiki_core")
+        git(wiki, "commit", "-m", "synthetic removal of the copy")
+    # Each side writes who it is, and where it was told that the wiki is.
+    for code in (kit, wiki) if has_copy else (kit,):
+        (code / "scripts").mkdir(parents=True, exist_ok=True)
+        for name in ("wiki_audit", "wiki_input_stage", "wiki_pr_summary"):
+            (code / f"scripts/{name}.py").write_text(
+                "import os, sys\nfrom pathlib import Path\n"
+                "said = os.environ.get('WIKI_INSTALLED_CONTENT_ROOT')\n"
+                "assert said is None or os.path.samefile(said, os.getcwd())\n"
+                f"text = (Path(said or Path(__file__).parents[1]) / {page.relative_to(wiki).as_posix()!r}).read_text()\n"
+                f"print({'copy' if code is wiki else 'kit'!r}, os.environ.get('WIKI_COMMAND'))\n"
+                "sys.exit('no-such-page' in text)\n")
+    if has_copy:
+        git(wiki, "commit", "-am", "synthetic gates that read the page")
+    monkeypatch.setattr(port, "KIT_ROOT", kit)
+    monkeypatch.setitem(sys.modules, "scripts._common", SimpleNamespace(COMMAND="/synthetic/bin/wiki"))
+    monkeypatch.delenv("WIKI_COMMAND", raising=False)
+    item = request["files"][0]
+    item["base_commit"] = git(wiki, "rev-parse", "HEAD")
+
+    broken = json.loads(json.dumps(request))
+    broken["files"][0]["text"] += "[More](no-such-page.md)\n"
+    broken["files"][0]["sha256"] = sha(broken["files"][0]["text"])
+    refused = call(wiki, "prepare", broken, review=review(broken))
+    assert (refused["status"], [gate["exit_code"] for gate in refused["gate_receipts"]]) == ("refused", [1])
+    who = "copy None\n" if has_copy else "kit /synthetic/bin/wiki\n"
+    assert refused["gate_receipts"][0]["diagnostic_tail"] == who
+
+    prepared = call(wiki, "prepare", request, review=review(request))
+    assert (prepared["status"], [gate["exit_code"] for gate in prepared["gate_receipts"]]) == ("prepared", [0] * 4)
+    assert [gate["output_sha256"] for gate in prepared["gate_receipts"][:3]] == [sha(who)] * 3
+    assert git(wiki, "show", prepared["proposal_commit"] + ":" + item["path"]).endswith("Reviewed historical evidence.")
+    assert "Original evidence." in page.read_text()
 
 
 @pytest.mark.parametrize('policy,mode,prepared', [('enabled', 'require', True), ('blocked', 'reject', False)])

@@ -172,6 +172,7 @@ Gate semantics and privacy: [gates-and-privacy.md](gates-and-privacy.md).
   destination conflicts and uncertain upload results before repeating an effect;
   see the [publisher's concurrency and recovery limits](../../../scripts/README.md#task-entry-points).
   Existing links remain available subject to their own access and retention.
-- **Atualização do kit**: revise primeiro o B0 e então sincronize C1/C2/C3 com
-  `wiki_sync_from_kit.py`; a PR do
-  consumidor é a fronteira reversível de revisão e promoção.
+- **Update of the kit**: `wiki use` and `wiki check` in a wiki without a copy of the kit, where
+  no file of the kit goes into the repository. In a wiki with a copy, review the B0 plan and run
+  the sync. [Update the kit](../SKILL.md#update-the-kit) has both. The PR of the wiki is the
+  reversible boundary of review and promotion.

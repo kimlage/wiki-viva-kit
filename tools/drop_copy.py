@@ -133,11 +133,12 @@ class Wiki:
     source: str
     also: set[str]  # The ones that a person named, to go away too or to stay.
     keep: set[str]
+    as_written: set[str]  # Pages that tell what was done on a day: the calls in them were the ones of that day.
     memory: str
     published: Published
 
     @classmethod
-    def read(cls, root: Path, published: Published, also: set[str], keep: set[str]) -> Wiki:
+    def read(cls, root: Path, published: Published, also: set[str], keep: set[str], as_written: set[str]) -> Wiki:
         files = {}
         for entry in git(root, "ls-files", "--stage", "-z").split("\0")[:-1]:
             about, _, path = entry.partition("\t")
@@ -158,7 +159,10 @@ class Wiki:
             stop(f"these files are of the copy, because {OLD_LOCK} lists them, and --keep is only for one that it does not list. "
                  "The guide says how to bring one of them back after the removal", held)
         memory = str(load_config(root).paths["memory_root"]).rstrip("/") + "/"
-        return cls(root, files, listed, source, also, keep, memory, published)
+        wiki = cls(root, files, listed, source, also, keep, as_written, memory, published)
+        if others := sorted(as_written - {path for path in wiki.left if path.endswith(".md")}):
+            stop("--as-written is for pages that stay in the wiki, and these are not", others)
+        return wiki
 
     def every_wiki_has(self, path: str) -> bool:
         """Whether this is a path where each wiki has its own file."""
@@ -310,6 +314,8 @@ def swaps_of(wiki: Wiki, version: Version, page: str, text: str) -> list[Swap]:
 
     for match in PIECE.finditer(text, header.end() if header else 0):
         line = text.rfind("\n", 0, match.start()) + 1
+        if page in wiki.as_written and not match["path"]:  # A call, which stays.
+            continue
         if match["block"] or match["code"]:
             for inside in CALL.finditer(text, match.start(), match.end()):
                 call(inside, line)
@@ -337,8 +343,9 @@ def _link(wiki: Wiki, version: Version, page: str, match: re.Match[str]) -> Swap
 
     if path == OLD_LOCK:  # Its words stay: what a page says of the old list may not be true of the new file.
         return to(posixpath.relpath(NEW_LOCK, posixpath.dirname(page) or "."), "lock")
-    # A name has no place for a title nor for a part of the file. The address has.
-    if (name := version.command(path)) and not match["image"] and not match["anchor"] and match["close"].strip() in ("", ">"):
+    # A name has no place for a title nor for a part of the file. The address has, and it keeps the words of a record.
+    named = page not in wiki.as_written and not match["image"] and not match["anchor"] and match["close"].strip() in ("", ">")
+    if named and (name := version.command(path)):
         shown = label.strip("` ")  # Many links show only the path or the name of the file.
         after = f"`{name}`" if posixpath.basename(shown) == posixpath.basename(path) else f"{label} (`{name}`)"
         return Swap(match.start(), match[0], after, "name")
@@ -460,7 +467,7 @@ class Plan:
     changed: dict[str, tuple[str, str, list[Swap]]]  # For each page, its text before and after, and what changed.
     holding: list[Left]  # What would lead nowhere without the copy, or send an agent to a file that is not there.
     listed: list[Left]  # What a person has to look at, and does not stop the removal.
-    records: Counter[str]  # The links and calls in the log and in the ingestion events, which nobody rewrites.
+    records: Counter[str]  # The links and calls that nobody rewrites: in the log, in the events, in the pages `as_written`.
 
     @classmethod
     def make(cls, wiki: Wiki, version: Version) -> Plan:
@@ -490,7 +497,12 @@ class Plan:
                     plan.changed[path] = text, _proved(text, swaps), swaps
                     text = plan.changed[path][1]
                 for left in left_in_a_page(wiki, path, text):
-                    (plan.holding if left.kind in ("link", "field") else plan.listed).append(left)
+                    if left.kind in ("link", "field"):
+                        plan.holding.append(left)
+                    elif path in wiki.as_written:
+                        plan.records[path] += 1
+                    else:
+                        plan.listed.append(left)
         plan.listed += [Left(path, 1, "file", "in the path of a file of the kit") for path in wiki.left
                         if path in version.files and not may_be_its_own(path)]
         return plan
@@ -576,7 +588,8 @@ def result(plan: Plan, action: str, base: str, tree: str | None) -> str:
             ("Links to another file of the kit, now its address in a fixed commit", kinds["address"]),
             (f"Links to `{OLD_LOCK}`, now to `{NEW_LOCK}`", kinds["lock"]),
             ("Calls by the path of a file, now by name", kinds["call"]),
-            ("Links and calls in the log and in the ingestion events, which stay as they were written", plan.records.total()),
+            ("Links and calls in the log and in the ingestion events, and calls in the pages of `--as-written`, which stay as "
+             "they were written", plan.records.total()),
         ]
     else:
         rows += [
@@ -630,6 +643,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="another file that goes away with the copy, such as a hook that only calls it")
     parser.add_argument("--keep", action="extend", nargs="+", default=[], metavar="FILE",
                         help=f"a file that stays because the wiki uses it: the same as one of the kit, and not in {OLD_LOCK}")
+    parser.add_argument("--as-written", action="extend", nargs="+", default=[], metavar="PAGE",
+                        help="a page that tells what was done on a day: only the links that would lead nowhere change in it")
     parser.add_argument("--write", action="store_true", help="do it. Without this, the plan is only shown")
     args = parser.parse_args(argv)
     root = args.wiki.resolve()
@@ -647,7 +662,7 @@ def main(argv: list[str] | None = None) -> int:
     version = Version.read(asked)
     if args.remove and commit != version.commit:
         stop(f"{NEW_LOCK} has a commit that is not the one of {version.name} in the kit")
-    wiki = Wiki.read(root, Published.read(), set(args.also), set(args.keep))
+    wiki = Wiki.read(root, Published.read(), set(args.also), set(args.keep), set(args.as_written))
     wiki.stop_if_changed()
     plan = Plan.make(wiki, version)
 
@@ -667,7 +682,7 @@ def main(argv: list[str] | None = None) -> int:
     show_left("These are only listed, and the removal goes on with them. Look at each one before it", plan.listed)
     holding, listed = plan.count()
     if args.remove and (plan.changed or holding):
-        stop(f"{len(plan.changed)} page(s) still have what --texts changes, and {holding} line(s) above hold the removal")
+        stop(f"{len(plan.changed)} page(s) still have what --texts changes with these options, and {holding} line(s) above hold the removal")
     done = None
     if args.write:
         done = write_texts(plan) if args.texts else remove(plan)

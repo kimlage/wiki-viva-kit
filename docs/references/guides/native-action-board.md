@@ -35,6 +35,25 @@ pretends an optimistic movement has been persisted. Saving edits the current
 workspace, not approved `main`: the consumer's normal review/promotion policy
 still applies.
 
+## From the command line
+
+`wiki action` uses the same writer, for a person or an agent that works on the files:
+
+```sh
+wiki action list --state open --state blocked
+wiki action transition action-prune in_progress --reason "The saw came back"
+wiki action transition action-prune blocked --reason "It rained" \
+  --blocker-reason "The ground is wet" --next-action "Prune when it is dry"
+```
+
+The action is named by its `page_id` or by the path of its page. Name the state that it
+already has to change only the next step or the text. `--body-file` takes a file with the
+new text of the page: all that comes after the header, with the title. The change and its
+receipt stay in the file of the page, for the commit and the review of the wiki. A change
+that the state does not allow is refused with exit code 1, and the page stays as it was.
+`wiki action list` shows the actions in any state; `wiki action-queue` has only the active
+ones, and `--check` compares them with the approved branch.
+
 ## Standalone browser
 
 Serve the built cockpit using the local operator:

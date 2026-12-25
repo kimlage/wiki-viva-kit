@@ -30,6 +30,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | Command | Purpose |
 | --- | --- |
 | [wiki_launcher.py](../../../wiki_launcher.py) | The installed command itself, with the forms `wiki use`, `wiki path`, `wiki version` and `wiki help` |
+| [wiki_action.py](../../../scripts/wiki_action.py) | List the actions in any state, and change the state or the text of one |
 | [wiki_action_adopt.py](../../../scripts/wiki_action_adopt.py) | Adopt a downstream action baseline |
 | [wiki_action_queue.py](../../../scripts/wiki_action_queue.py) | Read and validate the derived action queue |
 | [wiki_archive.py](../../../scripts/wiki_archive.py) | Archive resolved proposals/events |

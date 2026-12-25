@@ -50,6 +50,18 @@ block of code between fences, or when the wiki has another file with that name, 
 page may mean another one. The tool does not see a `cd` in any other place: look at the calls
 that come after one.
 
+**Look in the plan for a page that tells what was done on a day**, such as the commands that
+passed in a review of November: `wiki check` may not have existed on that day. Name each one
+with `--as-written`, in the plan and with `--write`. In these pages the calls stay as they
+are, and only the links that would lead nowhere change, with the same words. In the folder of
+the wiki a pattern names many:
+
+```sh
+python3 ~/wiki-viva-kit/tools/drop_copy.py --wiki . --texts --as-written memories/reviews/2026-11-*.md
+```
+
+The log and the ingestion events need no name: the tool knows them.
+
 Commit it alone, so that whoever reviews can run the tool on the same commit and compare the
 Git tree. What the tool finds and does not change comes out in two lists, with the file and
 the line, and the plan ends with how many lines they have.
@@ -82,8 +94,8 @@ for. Look at each one before the second change:
 - **What is not a page**: a script, a hook or a setting that calls or imports the kit, or
   that has the path of one of its files. In `wiki.config.yaml`, a command in
   `approval.contribution_gates` or `pre_push.quick_commands` is now
-  `[wiki, quality-report, --check]`. A script of the wiki that imports `wiki_core` needs
-  another way to do its work before the copy goes away.
+  `[wiki, quality-report, --check]`. A script of the wiki that imports the kit goes on with
+  [the change below](#a-script-of-the-wiki-that-imports-the-kit).
 - **A path without a link**, only in what an agent follows today.
 - **A link or a call in a page of `data/raw`**, because a source stays as it came.
 - **A symbolic link** to a file or a folder that goes away.
@@ -111,7 +123,7 @@ copy is still there and would run, so `WIKI_KIT` names the clone, on the version
 `wiki.lock`:
 
 ```sh
-git -C ~/wiki-viva-kit switch --detach v9.3.0
+git -C ~/wiki-viva-kit switch --detach v9.4.0
 cd ~/wikis/garden
 export WIKI_KIT=~/wiki-viva-kit
 wiki input-stage --write
@@ -165,19 +177,20 @@ has what `--texts` changes. The second list does not stop it.
 | `--also <file> …` | Another file that goes away, such as a hook that only calls the copy. A page of the memory goes away in the first change, by hand |
 | `--keep <file> …` | A file that is the same as one of the kit, that `kit.lock` does not list and that the wiki uses, such as an icon |
 
-Give the same options to `--texts`, or a page may keep a link to a file that goes away.
+Give the same options to `--texts`, or a page may keep a link to a file that goes away. Give
+here the ones that `--texts` had: without `--as-written`, a page with the calls of that day
+stops the removal.
 
 `--keep` refuses a file that `kit.lock` lists, because the list is what says that it is of the
 copy. To have one of them in the wiki, bring it back after the commit, in another one, with
 `git checkout <commit before the second change> -- <file>`. `wiki check` accepts `packs/`,
 `.skills/` and `LICENSE`, because some commands read them only in the wiki: `wiki pack` needs
-`packs/registry.yaml` and the packs, and `wiki coordination` the role of a coordinator, in
-`.skills/wiki-viva/reference/coordinator.md`. `LICENSE` is only for a pack without its own.
+`packs/registry.yaml` and the packs, and the policy of a context may name a skill. `LICENSE`
+is only for a pack without its own. `wiki coordination` takes the role of a coordinator from
+the kit in use when the wiki has no `.skills/wiki-viva/reference/coordinator.md`.
 
 `wiki check` looks at the links of `.skills/` as in any other page, and refuses one to a file
-that is gone. The role of a coordinator has one, to the guide of the coordinators. Put in its
-place the address on GitHub, in the version in use:
-`https://github.com/kimlage/wiki-viva-kit/blob/v9.3.0/docs/references/guides/context-coordinators.md`.
+that is gone. Put in its place the address on GitHub, in the version in use.
 
 After the removal, in another commit of this same change, write in `wiki.config.yaml` the
 version of the text that asks for a deep read, also when another version or none is there:
@@ -202,6 +215,29 @@ The table at the end of each change has only counts and hashes, so it can go to 
 request. In the second one, `git ls-files '*.md' | wc -l` before the removal, less the pages
 in the table, is what it says afterwards. `wiki check` says a higher number of pages, because
 it also reads the ones of the main branch, to compare.
+
+## A script of the wiki that imports the kit
+
+It has the code of the kit from `PYTHONPATH`, and the folder of the wiki from
+`scripts/_common.py`, which also lets it import the code of the wiki:
+
+```python
+from scripts._common import ROOT  # First: it finds the wiki, and puts its folder at the end of the path of Python.
+from garden.costs import total  # A module of the wiki.
+from wiki_core.drive_links import drive_aware_md_link
+
+link = drive_aware_md_link(ROOT / "data/derived/harvest.csv", ROOT / "memories", root=ROOT)
+```
+
+Run it in the folder of the wiki, with a Python that has the libraries that it uses:
+
+```sh
+PYTHONPATH="$(wiki path)" python3 scripts/harvest.py
+```
+
+The same call serves a wiki with the copy, where `wiki path` is the wiki, so the script can
+change before the copy goes away. The functions of `wiki_core.drive_links` need `root=`
+without the copy, and stop when nobody says it.
 
 ## Afterwards
 
