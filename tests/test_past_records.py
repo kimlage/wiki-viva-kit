@@ -78,6 +78,21 @@ def test_with_the_scope_of_the_change_a_record_is_no_debt_and_still_blocks_who_u
     assert blocked.startswith(f"{EVENTS}/sowing.md: stale in freshness impact (required_dependency")
 
 
+@pytest.mark.parametrize(("field", "value"), [("updated_at", "some day"), ("stale_after_days", "a while")])
+def test_with_the_scope_of_the_change_a_record_whose_age_nobody_can_read_is_still_told(wiki, field, value):  # noqa: F811
+    event = f"{EVENTS}/sowing.md"
+    text = "".join(f"{field}: {value}\n" if line.startswith(f"{field}:") else line
+                   for line in RECORDS[event].splitlines(keepends=True))
+    wiki.write({event: text, "memories/garden/water.md": page("concept", "page_id: water", window="stale_after_days: 99999")},
+               "audit:\n  freshness_scope: impact\n  freshness_base: main\n")
+    git(wiki.path, "switch", "-qc", "wiki/change")
+    (wiki.path / "memories/garden/water.md").write_text((wiki.path / "memories/garden/water.md").read_text() + "\nMore water.\n")
+    _code, lines = wiki.audit("frontmatter,stale_coverage,freshness_budget")
+    assert [line for line in lines if event in line] == [
+        f"WARN: {event}: invalid updated_at or stale_after_days",
+        f"WARN: {event}: unknown outside freshness impact (reported, nonblocking)"]
+
+
 def test_a_log_is_a_record_only_in_the_memory_and_when_the_wiki_writes_in_another_one(tmp_path):
     paths, log = WikiPaths(tmp_path, WikiConfig()), {"page_type": "system_log"}
     assert is_past_record(paths.log_page.with_name("log-2025.md"), log, paths)

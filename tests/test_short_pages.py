@@ -90,6 +90,9 @@ def test_the_contents_do_not_say_to_write_a_page_that_the_command_does_not_write
     assert "`--write`" in end()  # A wiki that has no page yet, or keeps the contents in it.
     page.write_text(f"# Operational pass\n\n{MARK}\nRun `wiki operational-pass`.\n", encoding="utf-8")
     assert end().endswith(again) and "--" not in end()
+    # In another file, the contents are kept: `--output` writes them there.
+    elsewhere = build_operational_pass_page(tmp_path, config, updated_at="2026-01-10", target_path=Path("data/derived/pass.md"))
+    assert again not in elsewhere and "`--write`" in elsewhere.splitlines()[-1]
 
 
 def test_the_other_ways_to_write_the_same_page_refuse_it_too(short, capsys):

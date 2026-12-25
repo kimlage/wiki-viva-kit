@@ -5,9 +5,12 @@ a link at every time.
 """
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 
 from test_audit_names_the_problem import git, page, wiki  # noqa: F401 (fixture)
+from wiki_core.today_answers import Answered, write_answer
 
 ESCALATE = "audit:\n  mention_links_on_changed: error\n"
 PEOPLE = {
@@ -42,6 +45,8 @@ def named(wiki):  # noqa: F811
     "Lina Synthetic came. [She][lina] went.\n\n[lina]: ../people/lina.md",
     f"Lina Synthetic came. [She]({WEB}) went.",
     f"Lina Synthetic came. [She]({WEB}?plain=1#notes) went.",
+    f"Lina Synthetic came: <{WEB}>.",
+    "Lina Synthetic came. <!-- Later. --> [She](../people/lina.md) went.",
 ])
 def test_one_link_to_the_page_is_enough(named, body):
     assert named(body) == []
@@ -52,6 +57,10 @@ def test_one_link_to_the_page_is_enough(named, body):
     "Lina Synthetic came. [Otto](../people/otto.md) went.",
     "Lina Synthetic came. Write `[Lina](../people/lina.md)`.",  # a link written as code is not one
     "Lina Synthetic came.\n\n```\n[Lina](../people/lina.md)\n```",
+    "Lina Synthetic came.\n\n    [Lina](../people/lina.md)",
+    "Lina Synthetic came. Write `[Lina](../people/lina.md)\nin a line`.",
+    "Lina Synthetic came. <!-- [Lina](../people/lina.md) -->",  # nobody sees it on the page
+    "Lina Synthetic came.\n\n<!--\nBefore:\n\n[Lina](../people/lina.md)\n-->\n\nShe went.",
     f"Lina Synthetic came. [She]({WEB.replace('/wiki/', '/other/')}) went.",  # the same path of another wiki
 ])
 def test_a_page_that_never_links_to_the_page_it_names_is_still_told(named, body):
@@ -61,6 +70,13 @@ def test_a_page_that_never_links_to_the_page_it_names_is_still_told(named, body)
 def test_only_the_names_without_any_link_are_told(named):
     assert named("Lina Synthetic, Lina of the kiln and Otto Synthetic came. [Lina](../people/lina.md) went.") == [
         "Otto Synthetic (memories/people/otto.md)"]
+
+
+@pytest.mark.parametrize("words", ["Ask [Lina](../people/lina.md).", f"See {WEB}"])
+def test_a_link_in_an_answer_of_the_owner_is_not_a_link_of_the_page(named, words):
+    """The desk writes the first one as plain text and the second one as a link. Neither is of who writes the page."""
+    answer = write_answer(Answered(at=dt.datetime(2026, 1, 10, 9), text=words), "en")
+    assert named(f"- Ask Lina Synthetic.\n  - {answer}") == ["Lina Synthetic (memories/people/lina.md)"]
 
 
 def test_the_address_where_the_wiki_is_published_is_the_page_too(named):

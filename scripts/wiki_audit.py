@@ -62,8 +62,9 @@ from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_out
 from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
-from wiki_core.information_relations import SECRET_REFERENCE, _body_links, body_link_cache, missing_reference_messages
+from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
 from wiki_core.kit_files import KIT_ROOT, PAGE_TYPES
+from wiki_core.markdown_link_roles import parse_role_markdown
 from wiki_core.page_reads import NotUtf8Error, read_page_bytes, read_page_text
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
@@ -2523,12 +2524,13 @@ def audit_duplicate_entity_names(errors: list[str], config: WikiConfig) -> None:
 
 
 def _pages_linked_in(rel: str, text: str, target_of: Callable[[str, str], str | None]) -> set[str | None]:
-    """Every page of the wiki that the body of a page links to, by its path or by its full address."""
-    # Code stays as a word: a link may have some in its text, and a link written as code is not one.
-    body = "\n".join(INLINE_CODE_RE.sub("code", line) for _lineno, line in body_lines_without_frontmatter(text))
-    hrefs = [match.group(1).strip("<>") for match in MARKDOWN_LINK_RE.finditer(body)]
-    hrefs += [link.href for link in _body_links(body)[1]]  # the ones whose address is written elsewhere
-    return {target_of(href, rel) for href in hrefs}
+    """Every page of the wiki that the body of a page links to, by its path or by its full address.
+
+    Only what the reader of the page sees as a link is one: not what is in a comment or in code.
+    """
+    tokens, _roles = parse_role_markdown(canonical_parse_frontmatter(text)[1])
+    return {target_of(str(child.attrGet("href")), rel)
+            for token in tokens for child in token.children or () if child.type == "link_open"}
 
 
 def audit_entity_mention_links(
@@ -2557,8 +2559,7 @@ def audit_entity_mention_links(
     for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
-        whole = _audit_read_text(ROOT / rel, errors="replace")
-        text = _without_answers(whole)
+        text = _without_answers(_audit_read_text(ROOT / rel, errors="replace"))
         found: dict[str, str] = {}
         for _lineno, line in body_lines_without_frontmatter(text):
             stripped = INLINE_CODE_RE.sub("", MARKDOWN_LINK_RE.sub("", line))
@@ -2569,7 +2570,7 @@ def audit_entity_mention_links(
                 found.setdefault(display, target_rel)
         if found:
             addresses = addresses or page_addresses(ROOT, config)
-            linked = _pages_linked_in(rel, whole, addresses.target)
+            linked = _pages_linked_in(rel, text, addresses.target)
             found = {name: target for name, target in found.items() if target not in linked}
         if found:
             items = ", ".join(f"{name} ({target})" for name, target in sorted(found.items()))

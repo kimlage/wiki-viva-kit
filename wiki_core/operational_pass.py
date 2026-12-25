@@ -647,7 +647,7 @@ def build_operational_pass_page(
         _resume_line(s["source_registry"], paths.source_registry_page, paths, page_dir, s),
         _resume_line(s["pending_actions"], paths.pending_actions_file, paths, page_dir, s),
         "",
-        s["generated_by" if short_text(paths.operational_pass_page) is None else "shown_by"],
+        s["generated_by" if short_text(target) is None else "shown_by"],
         "",
     ]
     return "\n".join(lines)
