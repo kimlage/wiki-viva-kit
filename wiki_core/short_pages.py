@@ -16,6 +16,8 @@ from wiki_core.command_names import runs_here
 from wiki_core.page_reads import read_page_text
 
 MARK = "<!-- wiki-viva:shown-by-command -->"
+# How the comment starts that the four commands write after links: see ``wiki_core/markdown_link_roles.py``.
+_WRITTEN_LINK = "<!-- wiki-link-role.v"
 
 
 def short_text(path: Path, reads=None) -> str | None:
@@ -31,8 +33,10 @@ def short_text_problem(rel: str, text: str, command: str) -> str | None:
     if not re.search(rf"\bwiki {command}\b(?!-)|\bwiki_{command.replace('-', '_')}\b", text):
         call = runs_here(f"wiki {command}")
         return f"{rel}: short text does not name the command `{call}`"
-    if re.search(r"^projection_inputs:", text, re.MULTILINE):
+    if re.search(r"^[\"']?projection_inputs[\"']?\s*:", text, re.MULTILINE):
         return f"{rel}: short text still has `projection_inputs`, which the command wrote"
+    if _WRITTEN_LINK in text:
+        return f"{rel}: short text still has links with a `wiki-link-role` comment, which the command wrote"
     return None
 
 

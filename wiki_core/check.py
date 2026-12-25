@@ -465,6 +465,8 @@ def run_check(audit: ModuleType, *, changed_only: bool = False, public_export: b
     with (audit.one_run(), page_reading_cache(), frontmatter_parsing_cache(), body_link_cache(),
           detector_scan_cache(), nested_git_boundary_cache()):
         read_apart = _run(audit, report, public_export)
+        if report.past_review is None:
+            report.not_checked.append(NOTES[report.language]["not_counted"])
         report.pages = len(pages_read() | read_apart)
     report.seconds = time.monotonic() - started
     return report

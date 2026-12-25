@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
+from pathlib import Path
 
 import pytest
 import yaml
 
 import scripts.wiki_audit as audit
 from scripts import wiki_input_stage, wiki_operation_compile, wiki_operational_pass, wiki_source_registry
-from test_wiki_check import TOLD, Wiki, clean, wiki  # noqa: F401
+from test_wiki_check import TOLD, Wiki, clean, git, wiki  # noqa: F401
+from wiki_core.check_messages import NOTES
 from wiki_core.config import load_config
 from wiki_core.short_pages import MARK
 from wiki_core.web.normal_proposal import C2_IDS, _render_c2
@@ -21,6 +24,8 @@ PAGES = {
     "operation-compile": ("memories/operations.md", wiki_operation_compile, "operation_page"),
     "operational-pass": ("memories/system/operational-pass.md", wiki_operational_pass, "operational_pass"),
 }
+KIT = Path(__file__).resolve().parents[1]
+GUIDE = KIT / "docs/references/guides/generated-pages.md"
 EXEMPT = {"stale_exempt": True, "stale_exempt_reason": "This page only has the command that shows its contents."}
 CATALOG, SCORES = "data/derived/wiki/input-stage/input-catalog.json", "data/derived/wiki/score-events.jsonl"
 TEXT = "The contents are not kept here.\nRun `wiki {command}`."
@@ -125,6 +130,44 @@ def test_a_mark_alone_is_not_a_short_text(wiki, command, text, fields, code, sai
     assert found["code"] == code and said.format(name=command.replace("-", "_")) in found["how"]
 
 
+@pytest.mark.parametrize("command", PAGES)
+def test_the_contents_of_before_with_a_mark_are_not_a_short_text(wiki, command):  # noqa: F811
+    path, program, check = PAGES[command]
+    contents = wiki.read(path).split("---\n", 2)[2]  # Without the header, which has its own rule.
+    shorten(wiki, command)
+    assert wiki.old(program, "--check") == 0
+    wiki.add(path, contents)
+    assert wiki.old(program, "--check") == 1
+    [found] = [found for found in wiki.check()["errors"] if (found["path"], found["check"]) == (path, check)]
+    assert found["code"] == "short_text_contents"
+    lines = wiki.read(path).splitlines()
+    assert "wiki-link-role" in lines[found["line"] - 1] and "wiki-link-role" not in "".join(lines[:found["line"] - 1])
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_name_of_a_field_in_quotes_is_the_same_field(wiki, quote):  # noqa: F811
+    path = shorten(wiki, "source-registry", projection_inputs=[])
+    wiki.swap(path, "projection_inputs:", f"{quote}projection_inputs{quote}:")
+    assert wiki.old(wiki_source_registry, "--check") == 1
+
+
+def test_the_example_of_the_guide_is_a_short_text(wiki):  # noqa: F811
+    path, program, _check = PAGES["source-registry"]
+    [example] = re.findall(r"^```markdown\n(.*?)^```$", GUIDE.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE)
+    wiki.write(path, example)
+    assert MARK in example and wiki.old(program, "--check") == 0
+
+
+def test_whoever_reads_to_write_one_of_these_pages_finds_the_short_text():
+    """In the skills, in the guides and in the pages about the wiki. The plans and the old releases stay as they were."""
+    writes = re.compile(r"\bwiki[ _](?:operation.compile|source.registry|input.stage|operational.pass)\b[^\n]*--write")
+    folders = (".skills", "docs/references/guides", "memories/system/wiki")
+    texts = {path: path.read_text(encoding="utf-8") for folder in folders for path in (KIT / folder).rglob("*.md")}
+    asked = {path for path, text in texts.items() if writes.search(text)}
+    assert GUIDE.parent / "wiki-viva-v8-downstream-upgrade.md" in asked
+    assert sorted(str(path.relative_to(KIT)) for path in asked if "generated-pages.md" not in texts[path]) == []
+
+
 @pytest.mark.parametrize("text", [
     "`python3 scripts/wiki_{name}.py` ([file](../../scripts/wiki_{name}.py))", "wiki {command} --help"])
 def test_the_command_may_have_its_name_or_its_path(wiki, text):  # noqa: F811
@@ -167,8 +210,18 @@ def test_the_end_counts_the_pages_past_their_review_date(short, capsys, language
     lists = "python3 scripts/wiki_audit.py --only frontmatter,stale_coverage"
     assert words.format(lists=lists) in short.text.splitlines()
     assert _listed(short, capsys) == 3
-    # The change does not touch them, and the count is of the whole wiki.
-    assert short.check("--changed")["past_review"] == 3
+
+
+def test_the_count_is_of_the_whole_wiki_also_when_only_the_change_is_judged(short):
+    # One page for each of the two parts of the audit that look at the age.
+    for name in ("garden/index", "garden/people/ana"):
+        short.swap(f"memories/{name}.md", "stale_after_days: 9999", "stale_after_days: 1")
+    short.commit()
+    git(short.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    short.add("memories/garden/beds.md", "\nThe south bed has room for two more rows.\n")
+    report = short.check("--changed")
+    assert NOTES["en"]["unchanged"] in report["not_checked"]
+    assert report["past_review"] == 2
 
 
 def test_the_end_says_nothing_when_no_page_is_past_its_review_date(short, capsys):
@@ -176,7 +229,24 @@ def test_the_end_says_nothing_when_no_page_is_past_its_review_date(short, capsys
     assert "review date" not in short.text
 
 
+@pytest.mark.parametrize(("language", "words"), [
+    ("en", "- how many pages are past their review date, because it was not possible to count them"),
+    ("es", "- cuántas páginas pasaron la fecha de revisión, porque no fue posible contarlas"),
+    ("pt", "- quantas páginas passaram da data de revisão, porque não foi possível contar")])
+def test_the_end_says_that_nobody_could_count_them(short, monkeypatch, language, words):
+    short.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [wiki]")
+    short.check()
+    assert words not in short.text.splitlines()
+
+    def fails(*_args):
+        raise OSError("synthetic failure")
+    monkeypatch.setattr(audit, "audit_stale_coverage", fails)
+    report = short.check()
+    assert (report["past_review"], report["ok"]) == (None, True), short.text
+    assert short.text.splitlines().count(words) == 1
+
+
 def test_a_wiki_that_cannot_be_read_has_no_count(short):
     short.write("wiki.config.yaml", "check: [\n")
     assert short.check()["past_review"] is None
-    assert "review date" not in short.text
+    assert f"- {NOTES['en']['not_counted']}" in short.text.splitlines()

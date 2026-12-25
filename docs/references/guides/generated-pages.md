@@ -62,7 +62,13 @@ In the browser, the [sources](../sources/index.md) say what each one is.
 
 `check.run` does not have to change. The check of the page accepts the short text, and does not
 compare it nor run the command. It refuses one without the command, and one that still has
-`projection_inputs`: the mark would hide contents that nobody updates.
+what the command wrote: the field `projection_inputs`, or a link with a `wiki-link-role`
+comment after it. The mark would hide contents that nobody updates.
+
+Also take the command of this page, with `--write`, out of the programs of the wiki that run
+it, and out of the `--c3-command` list of the
+[upgrade](wiki-viva-v8-downstream-upgrade.md#4-apply-c1-c2-and-explicit-c3). There it stops
+with an error, and what comes after it does not run.
 
 ## What changes
 

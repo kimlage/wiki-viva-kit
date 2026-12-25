@@ -240,6 +240,8 @@ RULES = _rules(
     ("generated_old", "generate", r"generated page is out of date; run `(?P<command>.+)`"),
     ("short_text_command", "short_text_command", r"short text does not name the command `(?P<command>.+)`"),
     ("short_text_leftover", "short_text_leftover", r"short text still has `projection_inputs`, which the command wrote"),
+    ("short_text_contents", "short_text_contents",
+     r"short text still has links with a `(?P<target>.+)` comment, which the command wrote"),
     ("stored_outside", "store",
      r"wiki content must be text; .+|externally catalogued source must remain outside wiki content"),
     ("log", "log", r"[^:]+ changed without updating (?P<path>.+)"),
@@ -356,6 +358,7 @@ WHAT: dict[str, dict[str, str]] = {
         "generated_old": "this page is generated and does not have the latest content",
         "short_text_command": "this short text does not say which command shows the contents of the page",
         "short_text_leftover": "this page has the mark of a short text and still has what the command wrote",
+        "short_text_contents": "this page has the mark of a short text and still has contents that the command wrote",
         "stored_outside": "this file is not text and cannot be kept inside the wiki",
         "log": "the wiki changed and `{path}` does not tell it",
         "budget": "{value} pages are past their review date, and the limit is {limit}",
@@ -460,6 +463,7 @@ WHAT: dict[str, dict[str, str]] = {
         "generated_old": "esta página se genera y no tiene el contenido más reciente",
         "short_text_command": "este texto corto no dice qué comando muestra el contenido de la página",
         "short_text_leftover": "esta página tiene la marca de texto corto y todavía tiene lo que escribió el comando",
+        "short_text_contents": "esta página tiene la marca de texto corto y todavía tiene contenido que escribió el comando",
         "stored_outside": "este archivo no es texto y no se puede guardar dentro de la wiki",
         "log": "la wiki cambió y `{path}` no lo cuenta",
         "budget": "{value} páginas pasaron la fecha de revisión, y el límite es {limit}",
@@ -564,6 +568,7 @@ WHAT: dict[str, dict[str, str]] = {
         "generated_old": "esta página é gerada e não tem o conteúdo mais recente",
         "short_text_command": "este texto curto não diz que comando mostra o conteúdo da página",
         "short_text_leftover": "esta página tem a marca de texto curto e ainda tem o que o comando escreveu",
+        "short_text_contents": "esta página tem a marca de texto curto e ainda tem conteúdo que o comando escreveu",
         "stored_outside": "este arquivo não é texto e não pode ficar dentro da wiki",
         "log": "a wiki mudou e `{path}` não conta isso",
         "budget": "{value} páginas passaram da data de revisão, e o limite é {limit}",
@@ -648,6 +653,7 @@ HOW: dict[str, dict[str, str]] = {
         "generate": "do not edit it by hand; run `{command}`",
         "short_text_command": "write `{command}` in the text",
         "short_text_leftover": "leave only the short text, and take `projection_inputs` out of the header",
+        "short_text_contents": "leave only the short text, and take out what comes with a `wiki-link-role` comment",
         "store": "keep the original outside the wiki and cite its link",
         "log": "add a line to it with what changed",
         "stale": "review the oldest pages, or correct their `stale_after_days`",
@@ -735,6 +741,7 @@ HOW: dict[str, dict[str, str]] = {
         "generate": "no la edite a mano; ejecute `{command}`",
         "short_text_command": "escriba `{command}` en el texto",
         "short_text_leftover": "deje solo el texto corto, y quite `projection_inputs` del encabezado",
+        "short_text_contents": "deje solo el texto corto, y quite lo que tiene un comentario `wiki-link-role`",
         "store": "guarde el original fuera de la wiki y cite su enlace",
         "log": "agregue una línea con lo que cambió",
         "stale": "revise las páginas más antiguas, o corrija su `stale_after_days`",
@@ -824,6 +831,7 @@ HOW: dict[str, dict[str, str]] = {
         "generate": "não edite à mão; rode `{command}`",
         "short_text_command": "escreva `{command}` no texto",
         "short_text_leftover": "deixe só o texto curto, e tire `projection_inputs` do cabeçalho",
+        "short_text_contents": "deixe só o texto curto, e tire o que tem um comentário `wiki-link-role`",
         "store": "guarde o original fora da wiki e cite o link dele",
         "log": "acrescente nela uma linha com o que mudou",
         "stale": "revise as páginas mais antigas, ou corrija o `stale_after_days` delas",
@@ -890,6 +898,7 @@ NOTES: dict[str, dict[str, str]] = {
         "no_base": "what a change does to what was already there ({names}), because this wiki has no commit in a "
                    "branch called `main` yet",
         "unchanged": "the header, the secrets and the personal data of the pages that did not change",
+        "not_counted": "how many pages are past their review date, because it was not possible to count them",
     },
     "es": {
         "where": "Wiki: {root}, rama {branch}, kit {version}.",
@@ -918,6 +927,7 @@ NOTES: dict[str, dict[str, str]] = {
         "no_base": "lo que un cambio le hace a lo que ya estaba ({names}), porque esta wiki todavía no tiene un "
                    "commit en una rama llamada `main`",
         "unchanged": "el encabezado, los secretos y los datos personales de las páginas que no cambiaron",
+        "not_counted": "cuántas páginas pasaron la fecha de revisión, porque no fue posible contarlas",
     },
     "pt": {
         "where": "Wiki: {root}, branch {branch}, kit {version}.",
@@ -946,6 +956,7 @@ NOTES: dict[str, dict[str, str]] = {
         "no_base": "o que uma mudança faz com o que já estava lá ({names}), porque esta wiki ainda não tem um "
                    "commit em uma branch chamada `main`",
         "unchanged": "o cabeçalho, os segredos e os dados pessoais das páginas que não mudaram",
+        "not_counted": "quantas páginas passaram da data de revisão, porque não foi possível contar",
     },
 }
 
