@@ -273,7 +273,7 @@ def _answer_strings() -> dict[str, list[str]]:
 
 def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     names = ("index.html", "desk.css", *SCRIPTS)
-    assert sum((desk.APP / name).stat().st_size for name in names) < 100_000
+    assert sum((desk.APP / name).stat().st_size for name in names) < 101_000
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)

@@ -39,7 +39,7 @@ exported file.
   scheme that every browser knows, and another address is copied. The policy of
   the page refuses any script it does not know.
 - A figure is chosen by the words of the item. Without a match it is abstract.
-- Together the files stay under 100 KB, and `answers.js` under 21 KB more.
+- Together the files stay under 101 KB, and `answers.js` under 21 KB more.
 
 ## Working on it
 

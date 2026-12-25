@@ -106,7 +106,28 @@ function cells(name, leaves) {
   return map;
 }
 
+const CPU = { willReadFrequently: true }; // a canvas of the graphics card may come out empty while the browser starts
 const shape = (g, points, fill, line, width) => { g.beginPath(); points.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.closePath(); g.fillStyle = fill; g.fill(); if (line) { g.strokeStyle = line; g.lineWidth = width; g.stroke(); } };
+// The top, the left and the right of one block, whose top is centred at x, y
+const faces = (x, y, a, b, h) => { const l = [x - a, y], m = [x, y + b], r = [x + a, y], down = ([x, y]) => [x, y + h]; return [[[x, y - b], r, m, l], [l, m, down(m), down(l)], [m, r, down(r), down(m)]]; };
+const inks = (color, light) => light
+  ? { l: color, m: mix(color, "#1d3650", .3), d: mix(color, "#12263a", .62), h: mix(color, "#ffffff", .7), w: "#f6fafd", n: "#22303e", v: "#8fb6d6", g: "#25a566", p: "#c6d4e2" }
+  : { l: color, m: mix(color, "#0a1a2b", .42), d: mix(color, "#07131f", .78), h: mix(color, "#ffffff", .72), w: "#d5e6f5", n: "#0b1522", v: "#7fa9c9", g: "#5fe3a1", p: "#13263a" };
+/* The blocks, from the back to the front. The one at 0,0,0 is at x, y of the canvas */
+function blocks(map, s, shades, light) {
+  const voxels = [...map.values()].sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]), X = ([x, y]) => (x - y) * s, Y = ([x, y, z]) => (x + y) * s / 2 - z * s;
+  const xs = voxels.map(X), ys = voxels.map(Y), x0 = min(...xs) - s * 2.6, y0 = min(...ys) - s * 2.1, width = max(...xs) + s * 2.6 - x0, height = max(...ys) + s * 3.1 - y0;
+  const scale = min(3, max(2, ceil(devicePixelRatio || 1))), canvas = document.createElement("canvas"), g = canvas.getContext("2d", CPU);
+  canvas.width = ceil(width * scale); canvas.height = ceil(height * scale); g.scale(scale, scale); g.translate(-x0, -y0);
+  const has = (x, y, z) => map.has(`${x},${y},${z}`), face = (points, fill) => shape(g, points, fill, light ? "#102a4433" : "#030a1257", s * .07);
+  for (const v of voxels) {
+    const [x, y, z, k] = v, [top, left, right] = faces(X(v), Y(v), s, s / 2, s), q = shades[k] || k;
+    if (!has(x, y, z + 1)) face(top, mix(q, "#ffffff", k === "p" ? (light ? .25 : .03) : light ? .3 : .22));
+    if (!has(x, y + 1, z)) face(left, q);
+    if (!has(x + 1, y, z)) face(right, light ? mix(q, "#1b3147", .24) : mix(q, "#040b14", .45));
+  }
+  return { canvas, g, x: -x0, y: -y0, width, height };
+}
 const cache = new Map();
 /* options: light, base (a disc under it), radius, ticks (a mark per check), leaves (a color per leaf) */
 function draw(name, color, s, options = {}) {
@@ -115,50 +136,49 @@ function draw(name, color, s, options = {}) {
   const map = cells(name, leaves), set = (x, y, k) => map.set(`${x},${y},-1`, [x, y, -1, k]), marks = min(ticks, 6);
   if (base) for (let x = -radius; x <= radius; x++) for (let y = -radius; y <= radius; y++) if (hypot(x, y) <= radius + .4) set(x, y, "p");
   for (let k = 0; k < marks; k++) for (let q = -2; q <= 2; q++) { const a = PI / 4 + (k - (marks - 1) / 2) * .52 + q * .085; set(round(cos(a) * radius), round(sin(a) * radius), "g"); }
-  const voxels = [...map.values()].sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]), X = ([x, y]) => (x - y) * s, Y = ([x, y, z]) => (x + y) * s / 2 - z * s;
-  const xs = voxels.map(X), ys = voxels.map(Y), x0 = min(...xs) - s * 2.6, y0 = min(...ys) - s * 2.1, width = max(...xs) + s * 2.6 - x0, height = max(...ys) + s * 3.1 - y0;
-  const scale = min(3, max(2, ceil(devicePixelRatio || 1))), canvas = document.createElement("canvas"), g = canvas.getContext("2d");
-  canvas.width = ceil(width * scale); canvas.height = ceil(height * scale); g.scale(scale, scale); g.translate(-x0, -y0);
-  const shades = light
-    ? { l: color, m: mix(color, "#1d3650", .3), d: mix(color, "#12263a", .62), h: mix(color, "#ffffff", .7), w: "#f6fafd", n: "#22303e", v: "#8fb6d6", g: "#25a566", p: "#c6d4e2" }
-    : { l: color, m: mix(color, "#0a1a2b", .42), d: mix(color, "#07131f", .78), h: mix(color, "#ffffff", .72), w: "#d5e6f5", n: "#0b1522", v: "#7fa9c9", g: "#5fe3a1", p: "#13263a" };
-  const has = (x, y, z) => map.has(`${x},${y},${z}`), face = (points, fill) => shape(g, points, fill, light ? "#102a4433" : "#030a1257", s * .07);
-  for (const v of voxels) {
-    const [x, y, z, k] = v, a = X(v), b = Y(v), q = shades[k] || k;
-    if (!has(x, y, z + 1)) face([[a, b - s / 2], [a + s, b], [a, b + s / 2], [a - s, b]], mix(q, "#ffffff", k === "p" ? (light ? .25 : .03) : light ? .3 : .22));
-    if (!has(x, y + 1, z)) face([[a - s, b], [a, b + s / 2], [a, b + s * 1.5], [a - s, b + s]], q);
-    if (!has(x + 1, y, z)) face([[a, b + s / 2], [a + s, b], [a + s, b + s], [a, b + s * 1.5]], light ? mix(q, "#1b3147", .24) : mix(q, "#040b14", .45));
-  }
+  const { canvas, width, height } = blocks(map, s, inks(color, light), light);
   const figure = { src: canvas.toDataURL(), width: round(width), height: round(height) };
   cache.set(id, figure); return figure;
 }
 
-/* The ground: a road of blocks, with an island per item, lit from the current one to the stage */
+/* The ground, for this page and for work.js: its colors, one tile of it and one stone of a road */
+const A = 13, B = 6.5, looks = light => light
+  ? { base: "#d3dfea", left: ["#8ea6bd", .32], right: ["#7d97b0", .5], top: ["#ffffff", .3], line: "#5c7a9647", dot: "#9ab0c6", island: .55, rim: .8, plain: .24, loose: .5 }
+  : { base: "#0d1d2e", left: ["#050a12", .3], right: ["#050a12", .55], top: ["#8fb8dc", .05], line: "#0309118c", dot: "#33506b", island: .15, rim: .34, plain: .1, loose: .75 };
+const noise = (a, b) => { const v = sin(a * 127.1 + b * 311.7) * 43758.5453; return v - floor(v); }, far = (x, y, s) => hypot(x - s.x, (y - s.y) * 2);
+const apart = (x, y, [a, b], [c, d]) => { const dx = c - a, dy = d - b, t = max(0, min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1))); return hypot(x - a - dx * t, (y - b - dy * t) * 1.7); };
+function sheet(canvas, width, height) {
+  const g = canvas.getContext("2d", CPU); canvas.width = width * 2; canvas.height = height * 2; canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; g.scale(2, 2);
+  return g;
+}
+function slab(g, X, Z, q, look, r) {
+  const [top, left, right] = faces(X, Z, A, B, 8), face = (points, shade, t) => shape(g, points, mix(q, shade, t), look.line, .6);
+  face(left, ...look.left); face(right, ...look.right); face(top, look.top[0], look.top[1] + r * .05);
+}
+function stone(g, x, y, fill, glow) {
+  g.shadowColor = glow || "transparent"; g.shadowBlur = glow ? 14 : 0;
+  shape(g, [[x, y - 2.4], [x + 4.6, y], [x, y + 2.4], [x - 4.6, y]], fill);
+}
+/* A road of blocks, with an island per item, lit from the current one to the stage */
 function ground(canvas, { width, height, stops, stage, wide, light }) {
-  const g = canvas.getContext("2d"); canvas.width = width * 2; canvas.height = height * 2; canvas.style.width = `${width}px`; canvas.style.height = `${height}px`; g.scale(2, 2);
-  const look = light
-    ? { base: "#d3dfea", left: ["#8ea6bd", .32], right: ["#7d97b0", .5], top: ["#ffffff", .3], line: "#5c7a9647", dot: "#9ab0c6", island: .55, rim: .8, plain: .24, loose: .5 }
-    : { base: "#0d1d2e", left: ["#050a12", .3], right: ["#050a12", .55], top: ["#8fb8dc", .05], line: "#0309118c", dot: "#33506b", island: .15, rim: .34, plain: .1, loose: .75 };
-  const road = stops.map(s => [s.x, s.y]).reverse(), first = stops[0], A = 13, B = 6.5, H = 8;
+  const g = sheet(canvas, width, height), look = looks(light);
+  const road = stops.map(s => [s.x, s.y]).reverse(), first = stops[0];
   if (stage && first) road.push(...wide ? [[first.x, first.y - 52], [first.x + 34, first.y - 69], [stage.x - stage.r * 1.12, first.y - 69], [stage.x - stage.r * .45, stage.y - stage.r * .28]] : [[stage.x - stage.r * .7, stage.y - stage.r * .1]]);
-  const away = (x, y) => min(...road.slice(1).map(([c, d], k) => { const [a, b] = road[k], dx = c - a, dy = d - b, t = max(0, min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1))); return hypot(x - a - dx * t, (y - b - dy * t) * 1.7); }));
-  const noise = (a, b) => { const v = sin(a * 127.1 + b * 311.7) * 43758.5453; return v - floor(v); }, far = (x, y, s) => hypot(x - s.x, (y - s.y) * 2);
+  const away = (x, y) => min(...road.slice(1).map((to, k) => apart(x, y, road[k], to)));
   for (let j = 0; j * B < height + 20; j++) for (let i = 0; i * 2 * A < width + 20; i++) {
     const X = i * 2 * A + (j % 2 ? A : 0), Y = j * B, r = noise(i, j), onStage = stage ? far(X, Y, stage) / stage.r : 9, stop = stops.reduce((m, s) => !m || far(X, Y, s) < far(X, Y, m) ? s : m, null), near = stop ? far(X, Y, stop) / 40 : 9, onRoad = away(X, Y) / 17;
     let lift = 0, color = look.base, tint = 0; g.globalAlpha = 1;
     if (onStage < 1) { const rim = onStage > .9; lift = rim ? 4 : 0; color = stage.color; tint = rim ? look.rim : look.plain * (2 - onStage); }
     else if (near < 1) { lift = 2; color = stop.color; tint = stop.on ? look.rim : look.island; }
     else if (onRoad >= 1) { const d = min((onStage - 1) * 1.5, (onRoad - 1) * .55, (near - 1) * .7); if (d >= 1 || r < d * 1.05) continue; lift = -4 - r * 9; g.globalAlpha = (1 - d) * look.loose; }
-    const q = mix(look.base, color, tint), Z = Y - lift, face = (points, shade, t) => shape(g, points, mix(q, shade, t), look.line, .6);
-    face([[X - A, Z], [X, Z + B], [X, Z + B + H], [X - A, Z + H]], ...look.left); face([[X, Z + B], [X + A, Z], [X + A, Z + H], [X, Z + B + H]], ...look.right); face([[X, Z - B], [X + A, Z], [X, Z + B], [X - A, Z]], look.top[0], look.top[1] + r * .05);
+    slab(g, X, Y - lift, mix(look.base, color, tint), look, r);
   }
   g.globalAlpha = 1; const current = stops.find(s => s.on); let lit = false, offset = 0;
   for (let k = 1; k < road.length; k++) {
     const [a, b] = road[k - 1], [c, d] = road[k], long = hypot(c - a, d - b); lit = lit || current && a === current.x && b === current.y;
     for (; offset < long; offset += 12) {
       const x = a + (c - a) * offset / long, y = b + (d - b) * offset / long; if (stage && far(x, y, stage) < stage.r * .8 || stops.some(s => far(x, y, s) < 30)) continue;
-      g.shadowColor = lit && !light ? current.color : "transparent"; g.shadowBlur = lit && !light ? 14 : 0;
-      shape(g, [[x, y - 2.4], [x + 4.6, y], [x, y + 2.4], [x - 4.6, y]], lit ? mix(current.color, light ? "#10202f" : "#ffffff", .25) : look.dot);
+      stone(g, x, y, lit ? mix(current.color, light ? "#10202f" : "#ffffff", .25) : look.dot, lit && !light && current.color);
     }
     offset -= long;
   }
