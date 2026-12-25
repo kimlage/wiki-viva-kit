@@ -123,6 +123,8 @@ The first use of a version on a computer downloads it from the public repository
 and compares the commit. It stays in `~/.local/share/wiki-viva/<version>-<commit>`, or in the
 folder that `WIKI_VIVA_HOME` names. Nobody can write there, so that a correction made by
 mistake does not change every wiki of the computer; `chmod -R u+w` before you delete one.
+A download that was stopped leaves a folder `.new-…` beside the versions; the next download
+takes away the ones that are older than a day.
 [wiki.program-files.txt](https://github.com/kimlage/wiki-viva-kit/blob/main/wiki.program-files.txt)
 lists what a version takes from the repository.
 

@@ -155,6 +155,29 @@ def find_version(version: str, commit: str) -> Path:
     return folder
 
 
+# A download that started this long ago is no longer running: its folder was left by `kill -9` or a computer that
+# turned off. A download that runs now is younger, so another process never loses the folder it writes in.
+LEFTOVER_SECONDS = 24 * 60 * 60
+
+
+def remove_leftovers(store: Path) -> None:
+    """Take away the folders of the downloads that were stopped more than a day ago. They are never a version."""
+    import shutil
+    import time
+
+    for leftover in store.glob(".new-*"):
+        try:
+            if leftover.is_symlink() or not leftover.is_dir() or time.time() - leftover.stat().st_mtime < LEFTOVER_SECONDS:
+                continue
+            # The download closes its files to changes as it ends, and a closed folder cannot be emptied.
+            for path in [leftover, *leftover.rglob("*")]:
+                if path.is_dir() and not path.is_symlink():
+                    path.chmod(0o755)
+            shutil.rmtree(leftover)
+        except OSError:
+            continue  # Another process took it away first, or it cannot be read. It does no harm where it is.
+
+
 def download(version: str, commit: str, folder: Path) -> None:
     """Make the folder beside its place, whole and closed to changes, and then only give it its name."""
     import compileall
@@ -162,6 +185,7 @@ def download(version: str, commit: str, folder: Path) -> None:
     import zipfile
 
     folder.parent.mkdir(parents=True, exist_ok=True)
+    remove_leftovers(folder.parent)
     with (tempfile.TemporaryDirectory(prefix="wiki-viva-") as temporary,
           tempfile.TemporaryDirectory(prefix=".new-", dir=folder.parent) as new):
         repository, package = f"--git-dir={temporary}/git", f"{temporary}/kit.zip"
