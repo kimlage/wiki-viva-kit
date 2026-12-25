@@ -260,3 +260,45 @@ def test_the_current_folder_was_deleted(tmp_path):
     # A program that is not a file has no folder of its own to compare.
     assert _read(run("-c", f"import sys\nsys.path.insert(0, {str(tmp_path / 'kit')!r})\n"
                      "from scripts._common import ROOT\nprint(ROOT)")) == tmp_path / "kit"
+
+
+# Whose code a program imports ------------------------------------------------
+
+def test_a_script_of_the_wiki_finds_the_code_of_the_wiki_and_a_command_of_the_kit_does_not(tmp_path):
+    """The same script and the same call, in a wiki with the copy of the kit and in one without it."""
+    kit, copied, alone = tmp_path / "kit", _wiki(tmp_path / "copied"), _wiki(tmp_path / "alone")
+    for code, wiki in ((copied, copied), (kit, alone)):
+        command = _where(code)
+        (code / "wiki_core").mkdir()
+        (code / "wiki_core/__init__.py").write_text("NAME = 'kit'\n", encoding="utf-8")
+        (wiki / "scripts").mkdir(exist_ok=True)
+        (wiki / "garden_costs").mkdir()
+        (wiki / "garden_costs/__init__.py").write_text("SEEDS = 12\n", encoding="utf-8")
+        script = wiki / "scripts/costs.py"
+        script.write_text("import sys\nfrom scripts._common import ROOT\nfrom garden_costs import SEEDS\n"
+                          "from wiki_core import NAME\nprint(ROOT, SEEDS, NAME, sys.path.count(str(ROOT)))\n",
+                          encoding="utf-8")
+        env = {**{k: v for k, v in os.environ.items() if k not in (SAID, "WIKI_COMMAND")}, "PYTHONPATH": str(code)}
+        done = subprocess.run([sys.executable, "scripts/costs.py"], cwd=wiki, env=env, capture_output=True, text=True)
+        assert (done.stdout, done.returncode) == (f"{wiki} 12 kit 1\n", 0), done.stderr
+        if code is wiki:
+            continue
+        # A file of the wiki with the name of one of the kit or of a library is not the one that is imported.
+        for name in "wiki_core", "json":
+            (wiki / name).mkdir()
+            (wiki / name / "__init__.py").write_text("NAME = 'wiki'\n", encoding="utf-8")
+        script.write_text(script.read_text(encoding="utf-8") + "import json\nprint(json.dumps(NAME))\n", encoding="utf-8")
+        done = subprocess.run([sys.executable, "scripts/costs.py"], cwd=wiki, env=env, capture_output=True, text=True)
+        assert (done.stdout, done.returncode) == (f'{wiki} 12 kit 1\n"kit"\n', 0), done.stderr
+        # A command of the kit, by its file or by the installed `wiki`, has no code of the wiki.
+        command.write_text("import sys\nfrom _common import ROOT\nassert str(ROOT) not in sys.path\nimport garden_costs\n",
+                           encoding="utf-8")
+        elsewhere = tmp_path / "bin/wiki"
+        elsewhere.parent.mkdir()
+        elsewhere.write_text(f"import runpy, sys\nsys.path.insert(0, {str(kit / 'scripts')!r})\n"
+                             f"runpy.run_path({str(command)!r}, run_name='__main__')\n", encoding="utf-8")
+        for program, by in ((command, {}), (elsewhere, {"WIKI_COMMAND": str(elsewhere)})):
+            env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "WIKI_COMMAND")} | by
+            done = subprocess.run([sys.executable, str(program)], cwd=wiki, env={**env, SAID: str(wiki)},
+                                  capture_output=True, text=True)
+            assert "No module named 'garden_costs'" in done.stderr, (program, done.stdout, done.stderr)

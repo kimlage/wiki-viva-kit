@@ -37,6 +37,10 @@
 - Let a script say the wiki to the functions of `wiki_core.drive_links`, with `root=`. In a
   wiki with a copy the call without it goes on as before. In an installed kit that call stops,
   because every link would come out as not published.
+- Let a script of the wiki import the code of the wiki and the one of the kit in the same way,
+  with a copy of the kit and without it. A command of the kit still imports nothing from the
+  wiki. See
+  [A script of the wiki that imports the kit](docs/references/guides/drop-the-copy.md#a-script-of-the-wiki-that-imports-the-kit).
 
 ## 9.3.0
 

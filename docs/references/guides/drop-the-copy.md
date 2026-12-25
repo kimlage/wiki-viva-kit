@@ -82,8 +82,8 @@ for. Look at each one before the second change:
 - **What is not a page**: a script, a hook or a setting that calls or imports the kit, or
   that has the path of one of its files. In `wiki.config.yaml`, a command in
   `approval.contribution_gates` or `pre_push.quick_commands` is now
-  `[wiki, quality-report, --check]`. A script of the wiki that imports `wiki_core` needs
-  another way to do its work before the copy goes away.
+  `[wiki, quality-report, --check]`. A script of the wiki that imports the kit goes on with
+  [the change below](#a-script-of-the-wiki-that-imports-the-kit).
 - **A path without a link**, only in what an agent follows today.
 - **A link or a call in a page of `data/raw`**, because a source stays as it came.
 - **A symbolic link** to a file or a folder that goes away.
@@ -202,6 +202,29 @@ The table at the end of each change has only counts and hashes, so it can go to 
 request. In the second one, `git ls-files '*.md' | wc -l` before the removal, less the pages
 in the table, is what it says afterwards. `wiki check` says a higher number of pages, because
 it also reads the ones of the main branch, to compare.
+
+## A script of the wiki that imports the kit
+
+It has the code of the kit from `PYTHONPATH`, and the folder of the wiki from
+`scripts/_common.py`, which also lets it import the code of the wiki:
+
+```python
+from scripts._common import ROOT  # First: it finds the wiki, and puts its folder at the end of the path of Python.
+from garden.costs import total  # A module of the wiki.
+from wiki_core.drive_links import drive_aware_md_link
+
+link = drive_aware_md_link(ROOT / "data/derived/harvest.csv", ROOT / "memories", root=ROOT)
+```
+
+Run it in the folder of the wiki, with a Python that has the libraries that it uses:
+
+```sh
+PYTHONPATH="$(wiki path)" python3 scripts/harvest.py
+```
+
+The same call serves a wiki with the copy, where `wiki path` is the wiki, so the script can
+change before the copy goes away. The functions of `wiki_core.drive_links` need `root=`
+without the copy, and stop when nobody says it.
 
 ## Afterwards
 

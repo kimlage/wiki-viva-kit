@@ -6,7 +6,9 @@ root, push it onto ``sys.path`` so ``import wiki_core`` works. This module is
 the single home for that boilerplate.
 
 Importing this module computes ``CODE_ROOT`` and ``ROOT`` and inserts only
-``CODE_ROOT`` into ``sys.path``. ``ROOT`` is the wiki to work on. It is the folder
+``CODE_ROOT`` into ``sys.path``, so a command of the kit never imports code of a
+wiki. A program that is not of the kit, as a script of the wiki, also gets
+``ROOT``, always last. ``ROOT`` is the wiki to work on. It is the folder
 that somebody named, or else the wiki that this code sits in, or else the wiki of
 the current folder. When these last two are different wikis, nobody said which one
 is meant, and the command stops with ``NOT_STARTED`` instead of answering for the
@@ -126,3 +128,17 @@ COMMAND = os.environ.get("WIKI_COMMAND")
 # moment this module is imported. Idempotent — never inserts a duplicate.
 if str(CODE_ROOT) not in sys.path:
     sys.path.insert(0, str(CODE_ROOT))
+
+
+def _is_a_program_of_the_kit() -> bool:
+    """Whether what runs is of the kit: by the command `wiki`, or by a file in the folder of this code."""
+    try:
+        return COMMAND is not None or CODE_ROOT in Path(sys.argv[0]).resolve().parents
+    except (IndexError, OSError, RuntimeError):  # Nobody knows what runs, and it gets nothing more.
+        return True
+
+
+# A script of a wiki finds the code of the wiki here, with the copy of the kit and without it. It is the last
+# place, so that a file of the wiki never takes the place of one of the kit or of a library.
+if not _is_a_program_of_the_kit() and str(ROOT) not in sys.path:
+    sys.path.append(str(ROOT))
