@@ -3414,6 +3414,19 @@ def audit_perspective_coverage(errors: list[str], config: WikiConfig) -> None:
                     )
 
 
+def _source_rule_pages(pages: dict[str, dict[str, object]]) -> set[str]:
+    """The pages with the rules of a source, among ``pages`` (path to header).
+
+    They are the ``source_config`` pages and each source that a ``config_ref``
+    names, which is its own when one page holds both. The folder says nothing: a
+    wiki may keep them anywhere.
+    """
+    named = {str(values.get("config_ref") or "").strip() for values in pages.values()
+             if values.get("page_type") == "source"}
+    return {rel for rel, values in pages.items() if values.get("page_type") == "source_config"
+            or values.get("page_type") == "source" and rel in named}
+
+
 def audit_source_config_perspectives(errors: list[str], config: WikiConfig) -> None:
     if not config.audit.get("perspective_coverage_check", False):
         return
@@ -3441,8 +3454,10 @@ def audit_source_config_perspectives(errors: list[str], config: WikiConfig) -> N
         "input_channel": ("perspectives_required", "perspectives_optional"),
         "source_config": ("perspectives_required", "perspectives_optional"),
     }
+    rules = _source_rule_pages(dict(catalog.values()))
     for _page_id, (rel, values) in sorted(catalog.items()):
-        fields = list(fields_by_type.get(str(values.get("page_type") or ""), ()))
+        page_type = "source_config" if rel in rules else str(values.get("page_type") or "")
+        fields = list(fields_by_type.get(page_type, ()))
         for field in ("perspective_bundle_required", "perspective_bundle_optional"):
             if field in values and field not in fields:
                 fields.append(field)
@@ -3540,7 +3555,8 @@ def audit_templates_registry(warnings: list[str], config: WikiConfig,
 def audit_source_recipes(warnings: list[str], config: WikiConfig) -> None:
     """WARN on a malformed source recipe (structure, unknown platform/pipeline,
     unselected stream without a reason) and — critically — on any credential in
-    a recipe. Sources without a recipe yet are silent (migration is assisted)."""
+    a recipe, in the page that holds it. Sources without a recipe yet are silent
+    (migration is assisted)."""
     try:
         from wiki_core.source_recipe import (
             extract_recipe_mapping,
@@ -3549,14 +3565,8 @@ def audit_source_recipes(warnings: list[str], config: WikiConfig) -> None:
         )
     except Exception:  # noqa: BLE001
         return
-    for rel in markdown_files():
-        if "/sources/config/" not in rel and not rel.endswith("source-config.md"):
-            continue
-        values, _ = parse_frontmatter(ROOT / rel)
-        if str(values.get("page_type", "")) != "source_config":
-            continue
-        text = _audit_read_text(ROOT / rel)
-        mapping = extract_recipe_mapping(text)
+    for rel in sorted(_source_rule_pages({rel: parse_frontmatter(ROOT / rel)[0] for rel in markdown_files()})):
+        mapping = extract_recipe_mapping(_audit_read_text(ROOT / rel))
         if mapping is None:
             continue
         for problem in validate_recipe(parse_recipe(mapping)):
