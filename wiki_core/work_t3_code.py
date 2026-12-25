@@ -1,0 +1,420 @@
+"""Read the conversations of T3 Code from the file where it keeps them on this computer.
+
+T3 Code (https://t3.codes) has no public way to ask for this from outside: its
+service answers only to its own windows and agents. The file is internal and may
+change with any version, so the columns are checked first, and a file that is not
+understood is said to be unread. It can have tens of gigabytes and it is in use:
+this opens it for reading only, asks through the indexes that T3 Code has, takes
+few rows and stops at a deadline.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import sqlite3
+import time
+from collections.abc import Collection, Mapping
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from wiki_core.work_agents import (
+    OPEN, Agents, Asked, Proposal, Question, Thread, Unread, brief, in_plain_words, visible,
+)
+
+SECONDS = 1.8
+PROJECTS = 20  # the main conversations that are open, the last ones to change first
+ASKED = 5  # how many requests of the person are read in each one
+USER_ROWS = 400  # most messages "from the user" are of other agents, so the ones of the person are looked for in these
+SAID_ROWS = 8
+LONG_MESSAGE = 200
+COMMAND_LETTERS = 80
+LEVELS = 4  # a task that opens a task that opens a task
+
+_P = "orchestration_v2_projection_"
+COLUMNS = {
+    f"{_P}threads": {"thread_id", "title", "updated_at", "archived_at", "deleted_at", "payload_json"},
+    f"{_P}runs": {"run_id", "thread_id", "ordinal", "status", "requested_at", "completed_at"},
+    f"{_P}subagents": {"subagent_id", "thread_id", "child_thread_id", "origin", "status", "started_at", "completed_at",
+                       "updated_at", "payload_json"},
+    f"{_P}messages": {"message_id", "thread_id", "run_id", "role", "streaming", "created_at", "updated_at", "payload_json"},
+    f"{_P}turn_items": {"turn_item_id", "thread_id", "run_id", "ordinal", "type", "status", "updated_at", "payload_json"},
+    f"{_P}provider_threads": {"thread_id", "payload_json"},
+}
+# Written as T3 Code writes them, because an index on an expression serves only the same expression.
+_ACTIVE_RUNS = "('queued', 'preparing', 'starting', 'running', 'waiting')"
+_OPEN_ITEMS = "('pending', 'running', 'waiting')"
+_REQUESTS = ("user_input_request", "approval_request", "secret_request", "link_request")
+_CITATION_RE = re.compile(r"\[[^\[\]]*\]\((t3-citation://[^\s()]*)\)")
+
+
+def _field(name: str) -> str:
+    return f"CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.{name}') END"
+
+
+def _pending(column: str) -> str:
+    return f"CASE WHEN json_valid({column}) THEN json_array_length({column}, '$.pendingBackgroundTasks') > 0 ELSE 0 END"
+
+
+def _marks(values: Collection[Any]) -> str:
+    return ", ".join("?" * len(values))
+
+
+def data_file(environ: Mapping[str, str] = os.environ) -> Path:
+    home = environ.get("T3CODE_HOME", "").strip()
+    return (Path(home).expanduser() if home else Path.home() / ".t3") / "userdata" / "statev2.sqlite"
+
+
+def moment(text: Any) -> dt.datetime | None:
+    try:
+        found = dt.datetime.fromisoformat(re.sub(r"[zZ]$", "+00:00", text))
+    except (TypeError, ValueError):
+        return None
+    return found if found.tzinfo else found.replace(tzinfo=dt.timezone.utc)
+
+
+def _written(at: dt.datetime) -> str:
+    """The moment as T3 Code writes it, so that text can be compared with text."""
+    return at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+class _Reader:
+    def __init__(self, connection: sqlite3.Connection, strings: Mapping[str, Any], day: dt.datetime, environment: str) -> None:
+        self.connection, self.strings, self.day = connection, strings, _written(day)
+        self.environment = environment
+        self.threads: dict[str, Thread] = {}
+        self.runs: dict[str, sqlite3.Row] = {}  # the run that each conversation has now
+        self.parents: dict[str, str] = {}
+
+    def rows(self, query: str, values: Collection[Any] = ()) -> list[sqlite3.Row]:
+        return self.connection.execute(query, tuple(values)).fetchall()
+
+    def check(self) -> None:
+        for table, wanted in COLUMNS.items():
+            if not wanted <= {row["name"] for row in self.rows("SELECT name FROM pragma_table_info(?)", (table,))}:
+                raise Unread("agents_version")
+
+    def link(self, thread_id: str) -> str | None:
+        return f"t3-thread://v2/{self.environment}/{thread_id}" if self.environment else None
+
+    # -- the conversations and their tasks --------------------------------------
+
+    def read_projects(self) -> None:
+        """The main conversations that are open, and the ones that the person closed today."""
+        settled, relation = _field("settledAt"), _field("lineage.relationshipToParent")
+        rows = self.rows(
+            f"SELECT thread_id, title, updated_at, {settled} AS settled, {relation} AS relation, {_field('lineage.sideChat')} AS side,"
+            f" {_field('lineage.parentThreadId')} AS parent, {_field('lineage.rootThreadId')} AS root, {_field('lastVisitedAt')} AS seen"
+            f" FROM {_P}threads WHERE deleted_at IS NULL AND archived_at IS NULL"
+            f" AND ({settled} IS NULL OR ({settled} >= ? AND {relation} IS NULL)) ORDER BY updated_at DESC", (self.day,))
+        if rows and not any(row["root"] for row in rows):
+            raise Unread("agents_version")
+        self.runs = {row["thread_id"]: row for row in self.rows(
+            f"SELECT run_id, thread_id, status, requested_at FROM {_P}runs WHERE status IN {_ACTIVE_RUNS} ORDER BY ordinal")}
+        opened = 0
+        for row in rows:
+            key = row["thread_id"]
+            if row["relation"] and not (row["relation"] == "fork" and not row["side"]):
+                self.parents[key] = row["parent"] or row["root"] or ""
+                if key in self.runs:
+                    self.threads[key] = Thread(key, row["title"], self.link(key), self.parents[key], status="working")
+                continue
+            thread = Thread(key, row["title"], self.link(key), seen_at=moment(row["seen"]))
+            if row["settled"]:
+                thread.status, thread.ended_at = "done", moment(row["settled"])
+            elif key in self.runs:
+                thread.status = "working"
+            elif opened >= PROJECTS:
+                continue
+            opened += not row["settled"]
+            self.threads[key] = thread
+        # A task whose main conversation is closed, or is not one of these, still has to be under something.
+        for thread in [thread for thread in self.threads.values() if thread.parent and thread.parent not in self.threads]:
+            self._add_parents(thread)
+
+    def _add_parents(self, thread: Thread) -> None:
+        for _level in range(LEVELS):
+            if not thread.parent or thread.parent in self.threads:
+                return
+            row = next(iter(self.rows(
+                f"SELECT title, {_field('lineage.parentThreadId')} AS parent FROM {_P}threads WHERE thread_id = ?", (thread.parent,))), None)
+            if row is None:
+                break
+            thread = self.threads[thread.parent] = Thread(thread.parent, row["title"], self.link(thread.parent), row["parent"] or "")
+        thread.parent = ""
+
+    def read_tasks(self) -> None:
+        """What each conversation asked other agents to do. One conversation may have been asked many times."""
+        above = [key for key, thread in self.threads.items() if thread.status != "done" and not thread.parent]
+        beside = [key for key, thread in self.threads.items() if thread.parent]  # at work, and maybe not asked by any row
+        for level in range(LEVELS):
+            if not above:
+                return
+            of_projects, below, steps = level == 0, [], {}
+            rows = self.rows(
+                f"SELECT subagent_id, thread_id, child_thread_id, origin, status, started_at, completed_at, updated_at,"
+                f" {_field('title')} AS title, {_field('model')} AS model,"
+                f" CASE WHEN status IN ('completed', 'failed') THEN {_field('result')} END AS result FROM {_P}subagents"
+                f" WHERE thread_id IN ({_marks(above)})" + (" AND (completed_at IS NULL OR completed_at >= ?)" if of_projects else "")
+                + " ORDER BY started_at", [*above, *([self.day] if of_projects else [])])
+            groups: dict[str, list[sqlite3.Row]] = {}
+            for row in rows:
+                groups.setdefault(row["child_thread_id"] or row["subagent_id"], []).append(row)
+            for key, group in groups.items():
+                task = self._task(key, group)
+                if task is None:
+                    continue
+                is_open = task.status in OPEN
+                steps.setdefault(task.parent, []).append(not is_open)
+                # What a conversation did with helpers of its own is a step of its work, and not one more thing that is ready.
+                if is_open or of_projects and group[-1]["origin"] != "provider_native":
+                    self.threads[key] = task
+                if is_open:
+                    below.append(key)
+            if not of_projects:
+                for parent, ended in steps.items():
+                    self.threads[parent].steps = (sum(ended), len(ended))
+            above = [*below, *(key for key in beside if of_projects and key not in below)]
+
+    def _task(self, key: str, group: list[sqlite3.Row]) -> Thread | None:
+        last, run = group[-1], self.runs.get(key)
+        still = [row for row in group if row["status"] in ("pending", "running", "waiting")]
+        if run is None and not still and last["status"] not in ("completed", "failed"):
+            return None  # somebody cancelled it or interrupted it
+        task = Thread(key, last["title"] or (self.threads[key].title if key in self.threads else ""), self.link(key), last["thread_id"])
+        task.model = str(last["model"] or "")
+        task.last_sign_at = moment(last["updated_at"])
+        if run is None and not still:
+            task.status = "done" if last["status"] == "completed" else "failed"
+            task.since, task.ended_at = moment(last["started_at"]), moment(last["completed_at"])
+            task.said, task.said_at = in_plain_words(last["result"] or "", self.strings["hidden"]), task.ended_at
+            return task
+        task.since = moment(still[0]["started_at"] if still else run["requested_at"])
+        # T3 Code gives a run to the conversations that it opens. One that a model opened by itself has none, and its row moves.
+        task.status = "working" if run is not None or last["origin"] == "provider_native" else "resting"
+        return task
+
+    # -- signs of life, and what is waited for ------------------------------------
+
+    def read_signs(self) -> None:
+        alive = [key for key, thread in self.threads.items() if thread.status not in ("done", "failed")]
+        for key in alive:
+            thread, run = self.threads[key], self.runs.get(key)
+            row = next(iter(self.rows(
+                f"SELECT updated_at FROM {_P}turn_items WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (key,))), None)
+            thread.last_sign_at = max(
+                (at for at in (thread.last_sign_at, moment(row and row["updated_at"]), moment(run and run["requested_at"])) if at),
+                default=None)
+            if run is not None and run["status"] == "queued":
+                thread.waits_for = self.strings["queue"]
+        for row in self.rows(
+                f"SELECT thread_id, run_id, type, updated_at, {_field('description')} AS description,"
+                f" CASE WHEN type IN {_REQUESTS} THEN payload_json END AS request FROM {_P}turn_items"
+                f" WHERE thread_id IN ({_marks(alive)}) AND status IN {_OPEN_ITEMS} ORDER BY updated_at", alive):
+            thread, run = self.threads[row["thread_id"]], self.runs.get(row["thread_id"])
+            if row["type"] in _REQUESTS:
+                thread.questions.append(self._question(row["type"], json.loads(row["request"]), row["updated_at"]))
+            # Items of a turn that ended may stay open for ever, so only the ones of the current turn count.
+            elif run is not None and row["run_id"] == run["run_id"] and row["type"] in ("command_execution", "dynamic_tool"):
+                thread.waits_for = self._command(row["description"])
+        for row in self.rows(
+                f"SELECT p.thread_id, json_extract(t.value, '$.description') AS description, json_extract(t.value, '$.itemId') AS item,"
+                f" json_extract(t.value, '$.taskId') AS task, json_extract(t.value, '$.awaited') AS awaited FROM {_P}provider_threads p, json_each(p.payload_json, '$.pendingBackgroundTasks') t"
+                f" WHERE {_pending('payload_json')} AND p.thread_id IN ({_marks(alive)})", alive):
+            thread = self.threads[row["thread_id"]]
+            if row["awaited"]:  # else, the agent left it running and goes on without it
+                thread.waits_for = thread.waits_for or self._command(row["description"])
+            if not thread.parent:
+                self._add_machine(thread, row)
+
+    def _command(self, description: str | None) -> str:
+        """A command by what its agent wrote about it, which may be a whole script."""
+        title = brief(description or "", self.strings["hidden"], COMMAND_LETTERS)
+        return self.strings["command_named"].format(title=title.rstrip(".")) if title else self.strings["command"]
+
+    def _add_machine(self, project: Thread, row: sqlite3.Row) -> None:
+        """A command that a main conversation left running is work, even with no agent beside it."""
+        started = self.rows(f"SELECT {_field('startedAt')} AS at FROM {_P}turn_items WHERE turn_item_id = ?", (row["item"],))
+        key = f"{project.id}#{row['task'] or row['item']}"
+        title = brief(row["description"] or "", self.strings["hidden"], COMMAND_LETTERS).rstrip(".") or self.strings["command"]
+        self.threads[key] = Thread(key, title, project.link, project.id, kind="machine", status="working",
+                                   since=moment(started[0]["at"]) if started else None)
+
+    def _question(self, kind: str, request: dict[str, Any], updated_at: str) -> Question:
+        hidden, why = self.strings["hidden"], str(request.get("reason") or request.get("prompt") or "")
+        text = str(request.get("label") or request.get("title") or "") if kind in ("secret_request", "link_request") else ""
+        if kind == "user_input_request":
+            questions = [row for row in request.get("questions") or [] if isinstance(row, dict)]
+            text = str(questions[0].get("question") or "") if questions else ""
+            more = len(questions) - 1
+            why = self.strings["more_questions_one" if more == 1 else "more_questions_many"].format(count=more) if more > 0 else ""
+        text = brief(text, hidden) or self.strings["asks_permission" if kind == "approval_request" else "asks_something"]
+        return Question(text, brief(why, hidden), moment(request.get("startedAt") or updated_at))
+
+    # -- what was said, asked and spent --------------------------------------------
+
+    def read_words(self, thread: Thread) -> None:
+        """The last thing that an agent said, in a sentence that anybody understands."""
+        rows = self.rows(
+            f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND role = 'assistant'"
+            " AND streaming = 0 ORDER BY created_at DESC, message_id DESC LIMIT ?", (thread.id, SAID_ROWS))
+        rows = [row for row in rows if (row["text"] or "").strip()]
+        row = next((row for row in rows if len(row["text"]) >= LONG_MESSAGE), rows[0] if rows else None)
+        if row is not None:
+            thread.said, thread.said_at = in_plain_words(row["text"], self.strings["hidden"]), moment(row["created_at"])
+
+    def read_asked(self, thread: Thread) -> None:
+        """The last requests of the person, and how each turn that took one of them ended."""
+        # The plus keeps SQLite from walking the whole conversation in order, to find a few rows of one type.
+        cards = [json.loads(row["questions"]) for row in self.rows(
+            f"SELECT {_field('questions')} AS questions FROM {_P}turn_items WHERE thread_id = ? AND type = 'user_input_request'"
+            " AND status = 'completed' ORDER BY +ordinal DESC LIMIT 30", (thread.id,)) if row["questions"]]
+        starts = {str(card[0].get("question"))[:60]: len(card) for card in cards if card and card[0].get("question")}
+        for row in self.rows(
+                f"SELECT run_id, created_at, {_field('text')} AS text FROM (SELECT * FROM {_P}messages WHERE thread_id = ?"
+                " AND role = 'user' ORDER BY updated_at DESC, message_id DESC LIMIT ?)"
+                f" WHERE {_field('createdBy')} = 'user' AND {_field('notification')} IS NULL LIMIT ?",
+                (thread.id, USER_ROWS, ASKED * 2)):
+            text, at = (row["text"] or "").strip(), moment(row["created_at"])
+            if at is None or re.fullmatch(r"/[\w:-]+", text) or len(thread.asked) >= ASKED:
+                continue
+            count = next((count for start, count in starts.items() if text.startswith(start)), 0)
+            if count:
+                text = self.strings["answered_one" if count == 1 else "answered_many"].format(count=count)
+            asked = Asked(brief(_uncited(text), self.strings["hidden"]) or self.strings["attachment"], at)
+            thread.asked.append(asked)
+            # The turn that took the request may end without a word, and then the next one that says something answers it.
+            first = next(iter(self.rows(
+                f"SELECT run_id FROM {_P}messages WHERE thread_id = ? AND created_at > ? AND role = 'assistant' AND streaming = 0"
+                " ORDER BY created_at, message_id LIMIT 1", (thread.id, row["created_at"]))), None)
+            asked.seen = first is not None
+            run = self.runs.get(thread.id)
+            if first is None or run is not None and run["run_id"] == first["run_id"]:  # nothing yet, or still at it
+                continue
+            for answer in self.rows(
+                    f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE run_id = ? AND role = 'assistant'"
+                    " AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (first["run_id"],)):
+                asked.answer, asked.answered_at = brief(answer["text"] or "", self.strings["hidden"]), moment(answer["created_at"])
+
+    def read_failure(self, thread: Thread) -> None:
+        """Whether the last turn of a main conversation failed, which leaves it stopped without a word."""
+        row = next(iter(self.rows(f"SELECT status FROM {_P}runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread.id,))), None)
+        if row is not None and row["status"] == "failed":
+            thread.status = "failed"
+
+    def read_proposals(self, keys: list[str]) -> None:
+        for row in self.rows(
+                "SELECT t.thread_id, json_extract(p.value, '$.url') AS url, json_extract(p.value, '$.snapshot.title') AS title,"
+                " json_extract(p.value, '$.snapshot.state') AS state, json_extract(p.value, '$.snapshot.isDraft') AS draft,"
+                " json_extract(p.value, '$.snapshot.mergedAt') AS merged, json_extract(p.value, '$.snapshot.updatedAt') AS updated"
+                f" FROM {_P}threads t, json_each(t.payload_json, '$.pullRequests') p WHERE t.thread_id IN ({_marks(keys)})"
+                " AND (json_extract(p.value, '$.snapshot.state') = 'open' OR json_extract(p.value, '$.snapshot.mergedAt') >= ?)",
+                [*keys, self.day]):
+            if str(row["url"] or "").startswith("https://"):
+                state = "merged" if row["merged"] else "draft" if row["draft"] else "open"
+                self.threads[row["thread_id"]].proposals.append(Proposal(
+                    visible(str(row["title"] or row["url"]), self.strings["hidden"]), row["url"], state, moment(row["merged"] or row["updated"])))
+
+    def read_spent(self, project: Thread, prices: _Prices) -> tuple[float, bool]:
+        """What the turns that ended today cost, and whether it has everything. It serves to compare projects, and not to pay."""
+        keys = [row["thread_id"] for row in self.rows(
+            f"SELECT thread_id FROM {_P}threads WHERE {_field('lineage.rootThreadId')} = ? AND updated_at >= ?", (project.id, self.day))]
+        spent, measured = 0.0, True
+        for row in self.rows(
+                f"SELECT {_field('turnTokenUsage')} AS used, {_field('model')} AS model FROM {_P}provider_turns"
+                f" WHERE thread_id IN ({_marks(keys)}) AND completed_at >= ?", [*keys, self.day]):
+            used, price = json.loads(row["used"] or "{}"), prices.of(row["model"])
+            if not used or not price:
+                measured = False
+                continue
+            cached, written = used.get("cachedInputTokens") or 0, used.get("cacheCreationTokens") or 0
+            new = max(0, (used.get("inputTokens") or 0) - cached - written)
+            full = price.get("input_cost_per_token") or 0
+            spent += (
+                new * full + (used.get("outputTokens") or 0) * (price.get("output_cost_per_token") or 0)
+                + cached * (price.get("cache_read_input_token_cost") or full)
+                + written * (price.get("cache_creation_input_token_cost") or full))
+            measured = measured and used.get("usageStatus") == "complete" and not used.get("hasSubagents")
+        return spent, measured
+
+
+class _Prices:
+    """The price list of T3 Code has thousands of models. Only the ones that were used are read."""
+
+    def __init__(self, file: Path) -> None:
+        self.text = file.read_text(encoding="utf-8") if file.is_file() else ""
+        self.found: dict[str, dict[str, Any]] = {}
+
+    def of(self, model: str | None) -> dict[str, Any]:
+        if model and model not in self.found:
+            start = self.text.find("{", self.text.find(f"{json.dumps(model)}:") + 1) if f"{json.dumps(model)}:" in self.text else -1
+            price = json.JSONDecoder().raw_decode(self.text, start)[0] if start >= 0 else {}
+            self.found[model] = price if "input_cost_per_token" in price else {}
+        return self.found.get(model or "", {})
+
+
+def _uncited(text: str) -> str:
+    """A passage that the person marked is a long address. What they wrote about it is inside."""
+    def said(match: re.Match[str]) -> str:
+        return f"\n{' '.join(parse_qs(urlsplit(match.group(1)).query).get('comment', []))}\n"
+
+    return _CITATION_RE.sub(said, text)
+
+
+def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | None = None, seconds: float = SECONDS) -> Agents:
+    """The conversations that are open, with what was done since ``day``. Raises :class:`Unread` when nothing can be read."""
+    file = file or data_file()
+    if not file.is_file():
+        raise Unread("agents_absent")
+    try:
+        environment = (file.parent / "environment-id").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        environment = ""
+    last = time.monotonic() + seconds
+    try:
+        with closing(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True, timeout=0.2)) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.set_progress_handler(lambda: time.monotonic() > last, 2000)
+            connection.execute("PRAGMA query_only = 1")
+            connection.execute("BEGIN")  # everything is of one moment, and it ends in a moment, because the file is in use
+            reader = _Reader(connection, strings, day, environment if re.fullmatch(r"[\w-]{1,64}", environment) else "")
+            reader.check()
+            reader.read_projects()
+            reader.read_tasks()
+            reader.read_signs()
+            missing = "agents_words"  # what the answer can go without, when the time ends first
+            try:
+                _read_words(reader)
+                missing = "agents_spent"
+                _read_spent(reader, _Prices(file.parent / "usage-model-rates.json"))
+                missing = ""
+            except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):
+                pass
+            return Agents(list(reader.threads.values()), missing)
+    except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):  # its message may have a piece of a conversation
+        raise Unread("agents_slow" if time.monotonic() > last else "agents_failed") from None
+
+
+def _read_words(reader: _Reader) -> None:
+    threads = [thread for thread in reader.threads.values() if thread.kind == "agent" and thread.status != "done"]
+    projects = [thread for thread in threads if not thread.parent]
+    reader.read_proposals([thread.id for thread in threads])
+    for thread in projects:
+        if thread.status == "idle":
+            reader.read_failure(thread)
+        reader.read_words(thread)
+        reader.read_asked(thread)
+    for thread in threads:
+        if thread.parent and thread.status in OPEN:
+            reader.read_words(thread)
+
+
+def _read_spent(reader: _Reader, prices: _Prices) -> None:
+    projects = [thread for thread in reader.threads.values() if not thread.parent]
+    spent = [reader.read_spent(project, prices) for project in projects]
+    for project, found in zip(projects, spent):  # all or none, because they are shown as parts of one total
+        project.spent = found

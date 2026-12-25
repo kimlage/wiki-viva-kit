@@ -1,0 +1,442 @@
+"""The reader of T3 Code, on a small file with invented conversations.
+
+The tables and the indexes are the ones that T3 Code 0.x writes in December 2026, read
+from a real file. Every conversation, name and command here is made up.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import wiki_core.work_t3_code as t3_code
+from wiki_core.work_agents import Thread, Tree, Unread
+from wiki_core.work_text import WORK_STRINGS
+
+STRINGS = WORK_STRINGS["en"]
+NOW = dt.datetime(2026, 3, 18, 15, 0, tzinfo=dt.timezone.utc)
+DAY = NOW.replace(hour=0)
+SECRET = "gh" + "p_" + "A1b2" * 9
+P = "orchestration_v2_projection_"
+
+
+def _j(name: str) -> str:
+    return f"CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.{name}') END"
+
+
+SCHEMA = f"""
+CREATE TABLE {P}threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, default_provider TEXT NOT NULL,
+  runtime_mode TEXT NOT NULL, interaction_mode TEXT NOT NULL, active_provider_thread_id TEXT, created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL, provider_instance_id TEXT, fork_run_ids_json TEXT);
+CREATE INDEX {P}threads_root_thread_idx ON {P}threads({_j('lineage.rootThreadId')});
+CREATE INDEX {P}threads_active_shell_idx ON {P}threads(updated_at, thread_id, project_id, {_j('lineage.relationshipToParent')},
+  {_j('lineage.parentThreadId')}, {_j('lineage.rootThreadId')}, {_j('lineage.sideChat')}, {_j('settledAt')})
+  WHERE deleted_at IS NULL AND archived_at IS NULL;
+CREATE TABLE {P}runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL, provider TEXT NOT NULL,
+  provider_thread_id TEXT, status TEXT NOT NULL, requested_at TEXT NOT NULL, completed_at TEXT, payload_json TEXT NOT NULL, provider_instance_id TEXT);
+CREATE UNIQUE INDEX {P}runs_thread_ordinal_idx ON {P}runs(thread_id, ordinal);
+CREATE INDEX {P}runs_recovery_idx ON {P}runs(status, thread_id) WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting');
+CREATE TABLE {P}subagents (subagent_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, parent_node_id TEXT NOT NULL,
+  provider TEXT NOT NULL, provider_thread_id TEXT, child_thread_id TEXT, origin TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT,
+  completed_at TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, driver TEXT, provider_instance_id TEXT, completion_delivery_state TEXT);
+CREATE INDEX {P}subagents_thread_idx ON {P}subagents(thread_id, started_at, subagent_id);
+CREATE TABLE {P}messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, node_id TEXT, role TEXT NOT NULL,
+  streaming INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, search_text TEXT, cjk_bigrams TEXT);
+CREATE INDEX {P}messages_thread_created_idx ON {P}messages(thread_id, created_at, message_id);
+CREATE INDEX {P}messages_run_idx ON {P}messages(run_id);
+CREATE INDEX {P}messages_latest_user_idx ON {P}messages(thread_id, updated_at DESC, message_id DESC) WHERE role = 'user';
+CREATE TABLE {P}turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, node_id TEXT, provider_thread_id TEXT,
+  provider_turn_id TEXT, parent_item_id TEXT, ordinal INTEGER NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL,
+  payload_json TEXT NOT NULL, inline_work_output INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX {P}turn_items_thread_ordinal_idx ON {P}turn_items(thread_id, ordinal, turn_item_id);
+CREATE INDEX {P}turn_items_active_ordinal_idx ON {P}turn_items(thread_id, ordinal, turn_item_id) WHERE status IN ('pending', 'running', 'waiting');
+CREATE INDEX {P}turn_items_thread_type_idx ON {P}turn_items(thread_id, type, status);
+CREATE TABLE {P}provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, owner_node_id TEXT, provider TEXT NOT NULL,
+  provider_session_id TEXT, status TEXT NOT NULL, first_run_ordinal INTEGER, last_run_ordinal INTEGER, updated_at TEXT NOT NULL,
+  payload_json TEXT NOT NULL, driver TEXT, provider_instance_id TEXT);
+CREATE INDEX {P}provider_threads_thread_idx ON {P}provider_threads(thread_id);
+CREATE INDEX {P}provider_threads_pending_tasks_idx ON {P}provider_threads(thread_id)
+  WHERE CASE WHEN json_valid(payload_json) THEN json_array_length(payload_json, '$.pendingBackgroundTasks') > 0 ELSE 0 END;
+CREATE TABLE {P}provider_turns (provider_turn_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, provider_thread_id TEXT NOT NULL,
+  node_id TEXT NOT NULL, run_attempt_id TEXT, ordinal INTEGER NOT NULL, status TEXT NOT NULL, started_at TEXT, completed_at TEXT, payload_json TEXT NOT NULL);
+CREATE INDEX {P}provider_turns_thread_idx ON {P}provider_turns(thread_id);
+"""
+
+
+def at(minutes_ago: float) -> str:
+    return (NOW - dt.timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+class T3:
+    """The file of an invented T3 Code. Times are in minutes before now."""
+
+    def __init__(self, folder: Path) -> None:
+        self.file = folder / "userdata" / "statev2.sqlite"
+        self.file.parent.mkdir(parents=True)
+        (self.file.parent / "environment-id").write_text("env-1\n", encoding="utf-8")
+        self.count = 0
+        self.run_sql(SCHEMA)
+
+    def run_sql(self, script: str) -> None:
+        with closing(sqlite3.connect(self.file)) as connection:
+            connection.executescript(script)
+
+    def add(self, table: str, **values: Any) -> str:
+        self.count += 1
+        values = {name: json.dumps(value) if isinstance(value, dict) else value for name, value in values.items()}
+        with closing(sqlite3.connect(self.file)) as connection, connection:
+            connection.execute(f"INSERT INTO {P}{table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
+        return next(iter(values.values()))
+
+    def thread(self, name: str, title: str = "", parent: str = "", relation: str = "subagent", updated: float = 5, **payload: Any) -> str:
+        lineage = {"rootThreadId": parent or name, "parentThreadId": parent or None, "relationshipToParent": relation if parent else None,
+                   **payload.pop("lineage", {})}
+        return self.add("threads", thread_id=name, project_id="p", title=title or name.capitalize(), default_provider="x", runtime_mode="x",
+                        interaction_mode="x", created_at=at(900), updated_at=at(updated), archived_at=payload.pop("archived", None),
+                        payload_json={"settledAt": None, "pullRequests": [], "lineage": lineage, **payload})
+
+    def run(self, thread: str, status: str = "running", ago: float = 20, ended: float | None = None) -> str:
+        return self.add("runs", run_id=f"run-{self.count}", thread_id=thread, ordinal=self.count, provider="x", status=status,
+                        requested_at=at(ago), completed_at=None if ended is None else at(ended), payload_json={})
+
+    def task(self, parent: str, child: str, title: str = "", status: str = "running", ago: float = 20, ended: float | None = None,
+             origin: str = "app_owned", moved: float | None = None, **payload: Any) -> str:
+        return self.add("subagents", subagent_id=f"sub-{self.count}", thread_id=parent, parent_node_id="n", provider="x", child_thread_id=child,
+                        origin=origin, status=status, started_at=at(ago), completed_at=None if ended is None else at(ended),
+                        updated_at=at(moved if moved is not None else ago if ended is None else ended),
+                        payload_json={"title": title or child.capitalize(), "model": "model-a", "result": None, **payload})
+
+    def item(self, thread: str, kind: str = "reasoning", status: str = "completed", ago: float = 1, run: str | None = None, **payload: Any) -> str:
+        return self.add("turn_items", turn_item_id=f"item-{self.count}", thread_id=thread, run_id=run, ordinal=self.count, type=kind, status=status,
+                        updated_at=at(ago), payload_json={"startedAt": at(ago), "type": kind, **payload})
+
+    def message(self, thread: str, text: str, ago: float, role: str = "assistant", by: str = "", run: str | None = None, **payload: Any) -> str:
+        return self.add("messages", message_id=f"message-{self.count}", thread_id=thread, run_id=run, role=role, streaming=0, created_at=at(ago),
+                        updated_at=at(ago), payload_json={"text": text, "createdBy": by or ("user" if role == "user" else "agent"), **payload})
+
+    def background(self, thread: str, *tasks: dict[str, Any]) -> None:
+        self.add("provider_threads", provider_thread_id=f"provider-{self.count}", thread_id=thread, provider="x", status="idle", updated_at=at(1),
+                 payload_json={"pendingBackgroundTasks": [{"kind": "command", "taskId": f"t{index}", **task} for index, task in enumerate(tasks)]})
+
+    def turn(self, thread: str, ago: float = 5, model: str = "model-a", **used: Any) -> None:
+        self.add("provider_turns", provider_turn_id=f"turn-{self.count}", thread_id=thread, provider_thread_id="x", node_id="n", ordinal=self.count,
+                 status="completed", completed_at=at(ago),
+                 payload_json={"model": model, "turnTokenUsage": {"usageStatus": "complete", "hasSubagents": False, **used} if used else None})
+
+    def read(self, **options: Any) -> dict[str, Thread]:
+        found = t3_code.read_agents(STRINGS, DAY, file=self.file, **{"seconds": 30, **options})
+        self.missing = found.missing
+        return {thread.id: thread for thread in found.threads}
+
+    def states(self) -> dict[str, tuple[str, str]]:
+        tree = Tree(self.read().values(), NOW, STRINGS)
+        return {name: tree.state(thread) for name, thread in tree.threads.items() if thread.parent}
+
+
+@pytest.fixture
+def t3(tmp_path: Path) -> T3:
+    made = T3(tmp_path)
+    made.thread("garden", "The garden")
+    return made
+
+
+# --- the file -------------------------------------------------------------------
+
+
+def test_the_file_is_the_one_of_this_computer(tmp_path: Path) -> None:
+    assert t3_code.data_file({}) == Path.home() / ".t3/userdata/statev2.sqlite"
+    assert t3_code.data_file({"T3CODE_HOME": str(tmp_path)}) == tmp_path / "userdata/statev2.sqlite"
+
+
+def test_no_file_an_old_file_and_a_broken_one_are_not_an_empty_day(tmp_path: Path, t3: T3) -> None:
+    for name, prepare in (("agents_absent", lambda: None), ("agents_failed", lambda: (tmp_path / "other").write_bytes(b"not a database" * 99))):
+        prepare()
+        with pytest.raises(Unread, match=f"^{name}$"):
+            t3_code.read_agents(STRINGS, DAY, file=tmp_path / "other")
+    t3.run_sql(f"ALTER TABLE {P}subagents RENAME COLUMN child_thread_id TO child")
+    with pytest.raises(Unread, match="^agents_version$"):
+        t3.read()
+
+
+def test_conversations_without_what_tells_who_opened_them_are_another_version(t3: T3) -> None:
+    t3.run_sql(f"UPDATE {P}threads SET payload_json = json_remove(payload_json, '$.lineage')")
+    with pytest.raises(Unread, match="^agents_version$"):
+        t3.read()
+
+
+def test_the_deadline_stops_the_reading(t3: T3) -> None:
+    for index in range(300):
+        t3.count += 1
+        t3.thread(f"plot-{index}")
+    began = time.monotonic()
+    with pytest.raises(Unread, match="^agents_slow$"):
+        t3.read(seconds=0)
+    assert time.monotonic() - began < 5
+
+
+def test_what_the_time_did_not_let_be_read_is_said(t3: T3, monkeypatch: pytest.MonkeyPatch) -> None:
+    t3.run("garden")
+
+    def stop(*_: object) -> None:
+        raise sqlite3.OperationalError(f"interrupted at {SECRET}")
+
+    monkeypatch.setattr(t3_code._Reader, "read_spent", stop)
+    assert t3.read()["garden"].status == "working" and t3.missing == "agents_spent"
+    monkeypatch.setattr(t3_code._Reader, "read_words", stop)
+    assert t3.read()["garden"].status == "working" and t3.missing == "agents_words"
+    monkeypatch.setattr(t3_code._Reader, "read_tasks", stop)
+    with pytest.raises(Unread) as error:
+        t3.read()
+    assert str(error.value) == "agents_failed" and error.value.__suppress_context__
+
+
+def test_nothing_is_written(t3: T3) -> None:
+    t3.run_sql("PRAGMA journal_mode = WAL")
+    t3.run("garden")
+    before = t3.file.read_bytes()
+    t3.read()
+    assert t3.file.read_bytes() == before
+    with closing(sqlite3.connect(f"{t3.file.as_uri()}?mode=ro", uri=True)) as connection, pytest.raises(sqlite3.OperationalError):
+        connection.execute(f"DELETE FROM {P}threads")
+
+
+def test_no_question_walks_a_whole_table(t3: T3, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real file has tens of gigabytes. One question without its index took 15 seconds."""
+    t3.thread("kiln", parent="garden")
+    run = t3.run("garden")
+    t3.run("kiln")
+    t3.task("garden", "kiln")
+    t3.task("kiln", "shelf")
+    t3.message("garden", "Please water the roses", 10, role="user", run=run)
+    t3.message("garden", "They are watered.", 9, run=run)
+    t3.background("garden", {"description": "Watch the pump", "itemId": "item-1"})
+    t3.turn("garden", inputTokens=1)
+    asked, rows = [], t3_code._Reader.rows
+
+    def explained(self: t3_code._Reader, query: str, values: Any = ()) -> list[sqlite3.Row]:
+        asked.append((query, [row["detail"] for row in self.connection.execute(f"EXPLAIN QUERY PLAN {query}", tuple(values))]))
+        return rows(self, query, values)
+
+    monkeypatch.setattr(t3_code._Reader, "rows", explained)
+    t3.read()
+    assert len(asked) > 15
+    for query, plan in asked:
+        for step in plan:
+            assert not step.startswith("SCAN") or "USING" in step or "pragma_table_info" in step or "VIRTUAL TABLE" in step \
+                or step.startswith("SCAN (subquery"), (query, plan)
+    cards = next(plan for query, plan in asked if "'user_input_request' AND status" in " ".join(query.split()).replace("''", "'") or "+ordinal" in query)
+    assert any("thread_type_idx" in step for step in cards), cards
+
+
+# --- projects and tasks -----------------------------------------------------------
+
+
+def test_a_project_is_a_main_conversation_that_is_open(t3: T3) -> None:
+    t3.thread("closed", settledAt=at(60 * 24 * 3))
+    t3.thread("closed-today", settledAt=at(30))
+    t3.thread("archived", archived=at(5))
+    t3.thread("branch", parent="garden", relation="fork")
+    t3.thread("aside", parent="garden", relation="fork", lineage={"sideChat": True})
+    found = t3.read()
+    assert {name: thread.status for name, thread in found.items()} == {"garden": "idle", "closed-today": "done", "branch": "idle"}
+    assert all(not thread.parent for thread in found.values())
+    assert found["garden"].link == "t3-thread://v2/env-1/garden"
+
+
+def test_a_conversation_beside_is_a_task_while_it_works(t3: T3) -> None:
+    t3.thread("aside", parent="garden", relation="fork", lineage={"sideChat": True})
+    t3.run("aside", ago=3)
+    assert t3.states() == {"aside": ("working", "")}
+
+
+def test_a_task_of_a_closed_conversation_still_has_its_project(t3: T3) -> None:
+    t3.thread("closed", "The shed", settledAt=at(60 * 24 * 3))
+    t3.thread("roof", parent="closed")
+    t3.run("roof")
+    found = t3.read()
+    assert found["roof"].parent == "closed" and (found["closed"].title, found["closed"].parent) == ("The shed", "")
+
+
+def test_many_requests_to_one_conversation_are_one_task(t3: T3) -> None:
+    t3.thread("kiln", parent="garden")
+    t3.task("garden", "kiln", "Fire the kiln", status="completed", ago=300, ended=200)
+    t3.task("garden", "kiln", "Fire it again", ago=90)
+    t3.task("garden", "kiln", "And the plates", ago=10)
+    t3.run("kiln", ago=10)
+    task = t3.read()["kiln"]
+    assert (task.title, task.status, task.since) == ("And the plates", "working", t3_code.moment(at(90)))
+
+
+def test_what_ended_today_is_there_and_the_rest_is_not(t3: T3) -> None:
+    t3.task("garden", "pots", "Paint the pots", status="completed", ago=100, ended=50, result="The pots are blue now. Merged in #12.")
+    t3.task("garden", "fence", status="failed", ago=100, ended=40)
+    t3.task("garden", "yesterday", status="completed", ago=60 * 30, ended=60 * 20)
+    t3.task("garden", "stopped", status="cancelled", ago=100, ended=40)
+    t3.task("garden", "helper", status="completed", ago=100, ended=40, origin="provider_native")
+    found = t3.read()
+    assert {name: found[name].status for name in found if name != "garden"} == {"pots": "done", "fence": "failed"}
+    assert (found["pots"].said, found["pots"].ended_at, found["pots"].model) == ("The pots are blue now.", t3_code.moment(at(50)), "model-a")
+
+
+# --- what each task is doing ---------------------------------------------------------
+
+
+def test_a_command_of_this_turn_is_waited_for_and_one_left_by_another_is_not(t3: T3) -> None:
+    for name in ("kiln", "oven"):
+        t3.thread(name, parent="garden")
+        t3.task("garden", name, ago=120)
+        run = t3.run(name, ago=120)
+        t3.item(name, "command_execution", "running", 80, run=run if name == "kiln" else "an-old-run", description="Fire the plates")
+    assert t3.states() == {"kiln": ("waiting", "a command: Fire the plates"), "oven": ("stuck", "")}
+
+
+def test_a_turn_that_ended_waits_for_its_command_or_delivered(t3: T3) -> None:
+    for name in ("kiln", "oven", "stove"):
+        t3.thread(name, parent="garden")
+        t3.task("garden", name, ago=120)
+        t3.run(name, "completed", ago=120, ended=70)
+    t3.background("kiln", {"description": "Wait for the plates to cool", "awaited": True})
+    t3.background("stove", {"description": "Keep the page open"})
+    assert t3.states() == {"kiln": ("waiting", "a command: Wait for the plates to cool"), "oven": ("delivered", ""), "stove": ("delivered", "")}
+
+
+def test_the_queue_is_waited_for(t3: T3) -> None:
+    t3.thread("kiln", parent="garden")
+    t3.task("garden", "kiln", ago=120)
+    t3.run("kiln", "queued", ago=120)
+    assert t3.states() == {"kiln": ("waiting", "its place in the queue")}
+
+
+def test_the_ones_below_give_the_signs_and_the_steps(t3: T3) -> None:
+    t3.thread("kiln", parent="garden")
+    t3.task("garden", "kiln", ago=300, origin="provider_native", moved=290)
+    t3.task("kiln", "plates", ago=60, origin="provider_native", moved=2)
+    t3.task("kiln", "cups", status="completed", ago=200, ended=100, origin="provider_native")
+    tree = Tree(t3.read().values(), NOW, STRINGS)
+    kiln = tree.threads["kiln"]
+    assert (tree.state(kiln)[0], kiln.steps, tree.last_sign(kiln), tree.working(kiln)) == ("working", (1, 2), t3_code.moment(at(2)), 2)
+
+
+def test_a_command_that_runs_without_an_agent_is_work(t3: T3) -> None:
+    item = t3.item("garden", "command_execution", ago=45)
+    t3.background("garden", {"description": "Tune the four pumps", "itemId": item, "awaited": True}, {"description": None, "itemId": None})
+    found = t3.read()
+    machines = [thread for thread in found.values() if thread.kind == "machine"]
+    assert [(one.title, one.parent, one.since) for one in machines] == [
+        ("Tune the four pumps", "garden", t3_code.moment(at(45))), ("a command", "garden", None)]
+    assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "working"
+
+
+def test_the_label_of_a_command_may_be_a_whole_script_with_a_key(t3: T3) -> None:
+    script = "Check the pumps one by one and write what each of them says in the notebook. " * 9
+    t3.background("garden", {"description": script}, {"description": f"{script} curl -H {SECRET}"})
+    titles = [thread.title for thread in t3.read().values() if thread.kind == "machine"]
+    assert titles[0] == "Check the pumps one by one and write what each of them says in the notebook"
+    assert titles[1] == STRINGS["hidden"]
+
+
+def test_a_main_conversation_whose_last_turn_failed_stopped(t3: T3) -> None:
+    t3.run("garden", "completed", ago=100, ended=90)
+    t3.run("garden", "failed", ago=50, ended=40)
+    found = t3.read()
+    assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "stuck"
+
+
+# --- questions ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("kind", "payload", "text", "why"), [
+    ("user_input_request", {"questions": [{"question": "Blue or **green** pots?"}]}, "Blue or green pots?", ""),
+    ("user_input_request", {"questions": [{"question": "Blue?"}, {"question": "Big?"}]}, "Blue?", "And 1 more question there"),
+    ("user_input_request", {"questions": [{"question": "Blue?"}] * 3}, "Blue?", "And 2 more questions there"),
+    ("user_input_request", {}, "An agent needs something from you to go on", ""),
+    ("approval_request", {"prompt": "rm old-pots.txt"}, "An agent asks for permission to go on", "rm old-pots.txt"),
+    ("secret_request", {"label": "Code of the gate", "reason": "The gate is locked"}, "Code of the gate", "The gate is locked"),
+    ("link_request", {"title": "Link the shed", "reason": "To use its computer"}, "Link the shed", "To use its computer"),
+    ("approval_request", {"prompt": f"curl {SECRET}"}, "An agent asks for permission to go on", STRINGS["hidden"]),
+])
+def test_an_open_question_waits_for_the_person(t3: T3, kind: str, payload: dict, text: str, why: str) -> None:
+    t3.thread("kiln", parent="garden")
+    t3.task("garden", "kiln")
+    t3.item("kiln", kind, "waiting", 12, run=t3.run("kiln"), **payload)
+    t3.item("garden", kind, "completed", 12, **payload)
+    found = t3.read()
+    tree = Tree(found.values(), NOW, STRINGS)
+    assert [(one.text, one.why, one.since) for one in found["kiln"].questions] == [(text, why, t3_code.moment(at(12)))]
+    assert found["garden"].questions == [] and tree.project_state(found["garden"]) == "needs_you"
+    assert tree.state(found["kiln"]) == ("waiting", "your answer")
+
+
+# --- words -----------------------------------------------------------------------------
+
+
+def test_the_requests_of_the_person_and_what_came_back(t3: T3) -> None:
+    first, second, third = t3.run("garden", "completed", 100, 80), t3.run("garden", "completed", 70, 60), t3.run("garden", ago=50)
+    t3.message("garden", "Water the roses", 100, role="user", run=first)
+    t3.message("garden", "I am looking for the hose.", 95, run=first)
+    t3.message("garden", "The roses are watered. They were dry.", 81, run=first)
+    t3.message("garden", "And the lilies", 61, role="user", run=second)  # the turn ended without a word about it
+    t3.message("garden", "A task ended.", 55, role="user", by="agent", run=third)
+    t3.message("garden", "Now the lilies.", 45, run=third)
+    t3.message("garden", "/compact", 44, role="user", run=third)
+    t3.message("garden", "A notice", 43, role="user", run=third, notification={"source": {"kind": "system"}})
+    t3.message("garden", "", 1, role="user", run=third)
+    asked = t3.read()["garden"].asked
+    assert [(one.text, one.seen, one.answer, one.answered_at) for one in asked] == [
+        ("(an attachment)", False, "", None),
+        ("And the lilies", True, "", None),
+        ("Water the roses", True, "The roses are watered. They were dry.", t3_code.moment(at(81))),
+    ]
+
+
+def test_a_passage_that_the_person_marked_is_what_they_wrote_about_it(t3: T3) -> None:
+    link = "t3-citation://v1/env-1/garden/message%3A1?text=a+long+passage&start=1&comment=Too+dark%2C+please&suffix=x"
+    t3.message("garden", f"[Assistant quote]({link}) [Assistant quote]({link.replace('Too+dark%2C+please', '')})\nThe rest is good", 5, role="user")
+    assert t3.read()["garden"].asked[0].text == "Too dark, please. The rest is good"
+
+
+def test_the_answers_to_a_card_are_counted(t3: T3) -> None:
+    t3.item("garden", "user_input_request", "completed", 20, questions=[{"question": "Blue or green pots?"}, {"question": "How many?"}])
+    t3.message("garden", "Blue or green pots?: Blue\nHow many?: Six", 19, role="user")
+    assert t3.read()["garden"].asked[0].text == "You answered 2 questions"
+
+
+def test_what_was_said_has_no_words_of_the_trade_and_no_secret(t3: T3) -> None:
+    t3.thread("kiln")
+    t3.message("garden", "## Report\n\nPR #12 merged at `main`. The roses are watered and the hose is back in the shed.\n\n- The lilies come next.\n"
+                         + "- The commit 1a2b3c4d5 has the rest.\n" * 9, 9)
+    t3.message("garden", "Working on it.", 3)
+    t3.message("kiln", f"The key of the kiln is {SECRET}. " + "The plates are ready. " * 12, 3)
+    found = t3.read()
+    assert found["garden"].said == "The roses are watered and the hose is back in the shed. The lilies come next."
+    assert (found["garden"].said_at, found["kiln"].said) == (t3_code.moment(at(9)), STRINGS["hidden"])
+
+
+def test_the_proposals_that_a_conversation_opened(t3: T3) -> None:
+    def pull(number: int, state: str, **snapshot: Any) -> dict[str, Any]:
+        return {"url": f"https://github.com/o/r/pull/{number}", "snapshot": {"title": f"P{number}", "state": state, "updatedAt": at(7), **snapshot}}
+
+    t3.thread("shed", pullRequests=[pull(1, "open"), pull(2, "open", isDraft=True), pull(3, "merged", mergedAt=at(9)),
+                                    pull(4, "merged", mergedAt=at(60 * 40)), pull(5, "closed"), {"url": "javascript:1", "snapshot": {"state": "open"}}])
+    assert [(one.title, one.state) for one in t3.read()["shed"].proposals] == [("P1", "open"), ("P2", "draft"), ("P3", "merged")]
+
+
+def test_what_each_project_spent_today(t3: T3) -> None:
+    (t3.file.parent / "usage-model-rates.json").write_text(json.dumps({"document": {
+        "model-a": {"input_cost_per_token": 10, "output_cost_per_token": 100, "cache_read_input_token_cost": 1, "cache_creation_input_token_cost": 20},
+        "model-c": {"other": 1}}}), encoding="utf-8")
+    t3.thread("kiln", parent="garden")
+    t3.thread("shed")
+    t3.turn("kiln", inputTokens=100, cachedInputTokens=60, cacheCreationTokens=10, outputTokens=2)
+    t3.turn("garden", ago=60 * 20, inputTokens=999)
+    t3.turn("shed", inputTokens=5)
+    t3.turn("shed", model="model-c", inputTokens=5)
+    found = t3.read()
+    assert found["garden"].spent == (30 * 10 + 60 + 200 + 200, True) and found["shed"].spent == (50, False)
