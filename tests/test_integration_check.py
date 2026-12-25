@@ -805,6 +805,8 @@ def test_action_findings_read_only_the_proposals_an_action_mentions(monkeypatch,
         'single': f'---\npage_id: action-single\n{head}evidence_refs: "https://github.com/owner/repo/pull/203"\n---\nBody\n',
         'body': f'---\npage_id: action-body\n{head}---\nSee PR 204, 2060 things and commit 206ab.\n',
         'receipt': f'---\npage_id: action-receipt\n{head}{history}---\nBody\n',
+        'joined': f'---\npage_id: action-joined\n{head}---\nSee PR207.\n',
+        'accent': f'---\npage_id: action-accent\n{head}---\nPR 208é a última.\n',
         'none': f'---\npage_id: action-none\n{head}---\nNo proposal yet.\n',
     }
     blobs = {f'memories/example/actions/{name}.md': text for name, text in pages.items()}
@@ -825,7 +827,7 @@ def test_action_findings_read_only_the_proposals_an_action_mentions(monkeypatch,
     assert available and findings == everything
     assert [(f['action_id'], f['pr']) for f in findings] == read == [
         ('action-next', 201), ('action-reference', 202), ('action-single', 203),
-        ('action-body', 204), ('action-receipt', 205)]
+        ('action-body', 204), ('action-receipt', 205), ('action-joined', 207), ('action-accent', 208)]
 
 
 def test_last_receipt_alone_and_timezone_date_ambiguity():
