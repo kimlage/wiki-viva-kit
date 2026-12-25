@@ -1610,8 +1610,7 @@ def test_a_reading_at_the_end_of_a_try_that_failed_gets_another_try(place: Place
 
         monkeypatch.setattr(answers.clone, "mend", slow)
         answers.start()
-        until(lambda: answers.status()["list"] is None)
-        assert answers.status()["problem"] is None
+        until(lambda: (now := answers.status())["list"] is None and now["problem"] is None)
 
 
 @pytest.mark.parametrize("waits", [True, False])
