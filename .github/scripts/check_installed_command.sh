@@ -64,3 +64,21 @@ for name in wiki wiki-viva; do
   "$name" check | tee "$place/answer"
   head -n 1 "$place/answer" | grep -qF "kit $(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$kit/wiki_core/__init__.py"), answered by ~/.local/bin/$name."
 done
+
+# The hook of Git before a push, with the PATH of a service. This file goes in a push too, so the secret is made here.
+cd "$place/garden"
+export GIT_AUTHOR_NAME=Synthetic GIT_AUTHOR_EMAIL=synthetic@example.invalid
+export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+git init --quiet --bare "$place/remote"
+wiki pre-push --install
+push() {
+  git add . && git commit --quiet --message "$1" &&
+    env -i HOME="$HOME" PATH=/usr/bin:/bin GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" git push --quiet "$place/remote" HEAD
+}
+push "A wiki"
+printf 'token=sk-%s-%048d\n' proj 0 > note.txt
+if push "A secret" 2> "$place/answer"; then
+  echo "A push with a secret went to the remote." >&2
+  exit 1
+fi
+grep -F "pre-push blocked: secret detected" "$place/answer"
