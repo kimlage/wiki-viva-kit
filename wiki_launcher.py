@@ -107,14 +107,17 @@ def find_kit(wiki: Path) -> tuple[Path, str]:
 # The versions on this computer ------------------------------------------------
 
 def git(*args: str, seconds: int | None = None, failure: str = "Git could not get the kit") -> str:
-    """What Git answers. It never asks the person, and a hook of Git does not tell it which repository to use."""
+    """What Git answers. It never asks the person, and a hook of Git does not tell it which repository to use.
+
+    It runs in `/`, because the settings of the repository of the current folder may have been written by other people.
+    """
     options = "http.lowSpeedLimit=1", f"http.lowSpeedTime={SECONDS_IN_SILENCE}", "core.autocrlf=false"
     environment = {name: value for name, value in os.environ.items()
                    if not name.startswith("GIT_") or name.startswith(("GIT_CONFIG_", "GIT_SSH", "GIT_SSL_"))}
     environment |= {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GIT_DEFAULT_HASH": "sha1"}
     try:
         done = subprocess.run(["git", *(word for option in options for word in ("-c", option)), *args], env=environment,
-                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+                              cwd="/", stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
                               timeout=seconds)
     except subprocess.TimeoutExpired:
         stop(f"{KIT} did not answer in {seconds} seconds")

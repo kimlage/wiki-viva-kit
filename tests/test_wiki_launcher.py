@@ -257,6 +257,21 @@ def test_a_hook_of_git_does_not_disturb_the_download(computer, garden, tmp_path)
     assert len([*(tmp_path / "versions").iterdir()]) == 1 and not computer.versions.exists()
 
 
+def test_the_settings_of_the_current_repository_do_not_count_in_the_download(computer, garden, tmp_path):
+    """Whoever sends a repository writes its settings, and Git can be told in them to run a program."""
+    git(garden, "config", "protocol.ext.allow", "always")
+    git(garden, "config", f"url.ext::sh -c touch% {tmp_path / 'ran'}% .insteadOf", wiki_launcher.KIT)
+    # The person has no other address for the kit, and there is no network.
+    why = why_it_stopped(computer.run("use", folder=garden, GIT_CONFIG_GLOBAL=os.devnull, no_proxy="", https_proxy="http://127.0.0.1:1"))
+    assert f"unable to access '{wiki_launcher.KIT}/'" in why and not (tmp_path / "ran").exists()
+
+
+def test_a_worktree_that_lost_its_repository_can_download(computer, garden):
+    shutil.rmtree(garden / ".git")
+    (garden / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    assert computer.run("use", "v1.2.0", folder=garden).returncode == 0
+
+
 GOOD = lock("v1.2.0", "a" * 40)
 
 
@@ -320,7 +335,6 @@ def test_the_wiki_is_the_one_of_the_current_folder_or_of_the_root(tmp_path, comp
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows keeps the folder that a process is in")
 def test_the_current_folder_was_deleted(tmp_path, computer, garden):
-    assert computer.run("use", "v1.2.0", folder=garden).returncode == 0
 
     def run(*words: object) -> subprocess.CompletedProcess[str]:
         gone = garden / "gone"
@@ -330,6 +344,7 @@ def test_the_current_folder_was_deleted(tmp_path, computer, garden):
 
     for words in ["where"], ["help"], ["use"]:
         assert "No such file or directory" in why_it_stopped(run(*words))
+    assert run("--root", garden, "use", "v1.2.0").returncode == 0
     assert json.loads(run("--root", garden, "where").stdout)["wiki"] == str(garden)
 
 
