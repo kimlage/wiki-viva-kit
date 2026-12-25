@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -111,6 +112,16 @@ class Tool:
         assert drop_copy.main(["--wiki", str(wiki or self.folder / "wiki"), *words]) == 0
         return self.capsys.readouterr().out
 
+    def lists(self, *words: str) -> dict[str, tuple[str, str, str]]:
+        """What it says of each file, in one of its two lists: whether that holds the removal, the lines and the kind."""
+        found, holds = {}, None
+        for line in self.run(*words).splitlines():
+            if line.startswith("These "):
+                holds = "holds" if line.startswith("These hold") else "listed"
+            elif row := re.match(r"  (.+?):([\d, ]+)  ([\w ]+): ", line) if holds else None:
+                found[row[1]] = holds, row[2], row[3]
+        return found
+
     def refuses(self, *words: str, wiki: Path | None = None) -> str:
         """What it says when it stops. The wiki stays as it was."""
         folder = wiki or self.folder / "wiki"
@@ -154,6 +165,8 @@ CHANGED = {
     "a command with its path in backticks": ("[`scripts/wiki_new_ingest.py`](../../scripts/wiki_new_ingest.py)",
                                              "`wiki new-ingest`"),
     "a command with other words": ("[the check](../../scripts/wiki_check.py) says it", "the check (`wiki check`) says it"),
+    "a command in a link with a title": ('[the check](../../scripts/wiki_check.py "All of it")',
+                                         '[the check]({blob}/scripts/wiki_check.py "All of it")'),
     "the old list": ("[`kit.lock`](../../kit.lock) has a digest of each file", "[`kit.lock`](../../wiki.lock) has a digest of each file"),
     "the old list with other words": ("[the version](../../kit.lock)", "[the version](../../wiki.lock)"),
     "a call in backticks": ("Run `python3 scripts/wiki_check.py --json`.", "Run `wiki check --json`."),
@@ -165,8 +178,8 @@ CHANGED = {
     "a call without Python": ("`./scripts/wiki_check.py --json` or `wiki_new_ingest.py start --dry-run`",
                               "`wiki check --json` or `wiki new-ingest start --dry-run`"),
     "a call in the text": ("Then python3 scripts/wiki_check.py, and read.", "Then wiki check, and read."),
-    "a block of code": ("```sh\ncd garden && python3 scripts/wiki_check.py | tail -5  # `all`\npython3 scripts/wiki_check.py\n```",
-                        "```sh\ncd garden && wiki check | tail -5  # `all`\nwiki check\n```"),
+    "a block of code": ("```sh\ntrue && python3 scripts/wiki_check.py | tail -5  # `all`\npython3 scripts/wiki_check.py\n```",
+                        "```sh\ntrue && wiki check | tail -5  # `all`\nwiki check\n```"),
     "a block of code in a list": ("- One:\n\n  ~~~\n  python3 scripts/wiki_check.py\n  ~~~\n", "- One:\n\n  ~~~\n  wiki check\n  ~~~\n"),
     "two in a line": ("| [a](../../LICENSE) | `python3 scripts/wiki_check.py` | [b](../../LICENSE) |",
                       "| [a]({blob}/LICENSE) | `wiki check` | [b]({blob}/LICENSE) |"),
@@ -179,18 +192,27 @@ KEPT = {
     "a file only mentioned": "The file `wiki_check.py` was - as `scripts/wiki_check.py` says - long.",
     "a file with a dash after it": "`wiki_check.py - reads all`",
     "a script of the wiki": "`python3 scripts/water.py` and `python3 scripts/wiki_checks.py`",
-    "a script of the wiki with that name": "`python3 private/scripts/wiki_check.py`",
 }
+# Each one is the only thing in a page, from its line 8 on. With each one comes the line that is said.
 BY_HAND = {
-    "an option of Python": ("`python3 -B scripts/wiki_check.py`", "call"),
-    "a module": ("`python3 -m scripts.wiki_check`", "call"),
-    "a variable": ('`python3 "$KIT/scripts/wiki_check.py"`', "call"),
-    "a call in two lines": ("Run `python3\nscripts/wiki_check.py`.", "call"),
-    "a command that only the repository of the kit has": ("`python3 scripts/wiki_sync.py`", "call"),
-    "a link in a block of code": ("```\n[a](../../LICENSE)\n```", "link"),
-    "a link by reference": ("See [the license].\n\n[the license]: ../../LICENSE", "link"),
-    "a link with a mark of what it is for": ("[a](../../LICENSE)<!-- wiki-link-role.v1 navigation sha256:00 -->", "link"),
-    "an import": ("```python\nfrom wiki_core.config import load_config\n```", "import"),
+    "an option of Python": ("`python3 -B scripts/wiki_check.py`", 8, "call"),
+    "a module": ("`python3 -m scripts.wiki_check`", 8, "call"),
+    "a variable": ('`python3 "$KIT/scripts/wiki_check.py"`', 8, "call"),
+    "a call in two lines": ("Run `python3\nscripts/wiki_check.py`.", 9, "call"),
+    "a call with uv": ("`uv run --script scripts/wiki_check.py`", 8, "call"),
+    "a file alone in a block": ("```\nscripts/wiki_check.py\n```", 9, "call"),
+    "a call after a change of folder": ("`cd ../other && python3 scripts/wiki_check.py`", 8, "call"),
+    "a call after a change of folder in a block": ("```\ncd ../other\n\npython3 scripts/wiki_check.py\n```", 11, "call"),
+    "a command that only the repository of the kit has": ("`python3 scripts/wiki_sync.py`", 8, "call"),
+    "a link in a block of code": ("```\n[a](../../LICENSE)\n```", 9, "link"),
+    "a link in a block that shows how a block opens": ("````\n```\n[a](../../LICENSE)\n````", 10, "link"),
+    "a link by reference": ("See [the license].\n\n[the license]: ../../LICENSE", 10, "link"),
+    "a link with a mark of what it is for": ("[a](../../LICENSE)<!-- wiki-link-role.v1 navigation sha256:00 -->", 8, "link"),
+    "a link with something after the path": ("[a](../../scripts/wiki_check.py?plain=1#L3)", 8, "link"),
+    "a link with a title in parentheses": ("[a](../../LICENSE (All of it))", 8, "link"),
+    "a link of HTML": ('<a href="../../LICENSE">a</a>', 8, "link"),
+    "an import": ("```python\nfrom wiki_core.config import load_config\n```", 9, "import"),
+    "an import of a command": ("```python\nimport sys, wiki_check\n```", 9, "import"),
 }
 
 
@@ -204,7 +226,7 @@ def expected(kit: Path, text: str) -> str:
 def test_links_and_calls_change_and_what_is_around_them_does_not(tool):
     """Each case is in one page, with the others around it, and taking the changes back gives the page that was there."""
     before = HEADER + "\n\n".join([*(old for old, _new in CHANGED.values()), *KEPT.values()]) + "\n"
-    wiki = tool.wiki({BEDS: before, "private/scripts/wiki_check.py": "", "memories/garden/paths.md": "# Paths\r\n",
+    wiki = tool.wiki({BEDS: before, "memories/garden/paths.md": "# Paths\r\n",
                       "memories/garden/lines.md": "\ufeff" + "Run `python3 scripts/wiki_check.py`.\r\nLast one."})
     said = tool.run("--texts", "--write")
     after = (wiki / BEDS).read_bytes().decode()
@@ -212,7 +234,7 @@ def test_links_and_calls_change_and_what_is_around_them_does_not(tool):
     assert (wiki / "memories/garden/lines.md").read_bytes().decode() == "\ufeffRun `wiki check`.\r\nLast one."
     assert git(wiki, "diff", "--cached", "--name-status").split() == [
         "M", BEDS, "M", "memories/garden/lines.md", "A", "wiki.lock"]
-    assert "To look at in other pages" not in said and "It is ready to commit" in said
+    assert "These " not in said and "It is ready to commit" in said and "\n0 line(s) found that still name the copy" in said
     # The proof does not depend on the tool: what it says of each change, taken back by hand.
     back = after
     for old, new in reversed(re.findall(r"^  \d+: (.+?)  ->  (.+)$", said.partition(BEDS)[2].partition("\n\n")[0], re.M)):
@@ -222,15 +244,49 @@ def test_links_and_calls_change_and_what_is_around_them_does_not(tool):
     assert [a for a, b in zip(back.split("\n"), before.split("\n")) if a != b] == []
 
 
-@pytest.mark.parametrize("case", BY_HAND)
-def test_what_it_cannot_change_stays_and_comes_out_with_its_line(tool, case):
-    text, kind = BY_HAND[case]
-    wiki = tool.wiki({BEDS: HEADER + text + "\n"})
-    said = tool.run("--texts", "--write")
-    assert (wiki / BEDS).read_text(encoding="utf-8") == HEADER + text + "\n"
-    line = next(number for number, words in enumerate((HEADER + text).split("\n"), 1)
-                if re.search(r"wiki_|\]\(|\]:", words) and number > 7)
-    assert re.search(rf"^  {re.escape(BEDS)}:{line}  {kind}: ", said, re.M), said
+def test_what_it_does_not_change_comes_out_with_its_line_and_only_what_leads_nowhere_holds_the_removal(tool):
+    pages = {case: f"memories/garden/{case.replace(' ', '-').lower()}.md" for case in BY_HAND}
+    before = {pages[case]: HEADER + text + "\n" for case, (text, _line, _kind) in BY_HAND.items()}
+    wiki = tool.wiki(before)
+    expected = {pages[case]: ("holds" if kind == "link" else "listed", str(line), kind) for case, (_text, line, kind) in BY_HAND.items()}
+    assert tool.lists("--texts", "--write") == expected
+    assert {page: (wiki / page).read_text(encoding="utf-8") for page in before} == before
+    commit(wiki, "The new list")
+
+    links = [page for page, (holds, _line, _kind) in expected.items() if holds == "holds"]
+    assert f"0 page(s) still have what --texts changes, and {len(links)} line(s) above hold the removal" in tool.refuses("--remove", "--write")
+    git(wiki, "rm", "-q", *links)
+    commit(wiki, "Only calls and imports")
+    said = tool.run("--remove", "--write")
+    calls = len(expected) - len(links)
+    assert f"\n{calls} line(s) found that still name the copy: 0 hold the removal, and {calls} are only listed.\n" in said
+    assert not (wiki / "scripts/wiki_check.py").exists()
+
+
+def test_a_call_stays_when_the_wiki_has_another_file_with_that_name(tool):
+    """Which one runs depends on the folder, and a page does not always say it."""
+    calls = "- `python3 scripts/wiki_check.py`\n- `python3 private/scripts/wiki_check.py`\n- `python3 scripts/wiki_new_ingest.py`\n"
+    wiki = tool.wiki({BEDS: HEADER + calls, "private/scripts/wiki_check.py": ""})
+    assert tool.lists("--texts", "--write") == {BEDS: ("listed", "8", "call")}
+    assert (wiki / BEDS).read_text(encoding="utf-8") == HEADER + calls.replace("python3 scripts/wiki_new_ingest.py", "wiki new-ingest")
+
+
+def test_what_is_not_a_page_in_utf_8_is_listed_and_a_source_is_never_changed(tool):
+    text = "[the check](../../scripts/wiki_check.py), and run `python3 scripts/wiki_check.py`.\n"
+    wiki = tool.wiki({BEDS: HEADER, "data/raw/told.md": text, "picture.bin": "\0"})
+    (wiki / "memories/garden/old.md").write_bytes("Caf\u00e9 [a](../../LICENSE)\n".encode("latin-1"))
+    (wiki / "memories/garden/wide.md").write_bytes("[a](../../LICENSE)\n".encode("utf-16"))
+    (wiki / ".claude").mkdir()
+    (wiki / ".claude/skill").symlink_to("../.skills/wiki-viva", target_is_directory=True)
+    (wiki / ".claude/ours").symlink_to("../docs/references/guides/ours.md")
+    git(wiki, "add", "-A")
+    commit(wiki, "Old files")
+    assert tool.lists("--texts", "--write") == {
+        "data/raw/told.md": ("listed", "1", "call"), "memories/garden/old.md": ("listed", "1", "not read"),
+        "memories/garden/wide.md": ("listed", "1", "not read"), ".claude/skill": ("listed", "1", "shortcut")}
+    assert git(wiki, "diff", "--cached", "--name-only") == "wiki.lock"
+    commit(wiki, "The new list")
+    assert "\n4 line(s) found" in tool.run("--remove", "--write")
 
 
 def test_records_and_answers_of_the_owner_stay_as_they_were_written(tool):
@@ -253,6 +309,7 @@ def test_what_an_agent_follows_today_and_what_is_not_a_page_are_only_listed(tool
     followed = ["AGENTS.md", "memories/garden/rules.md", "memories/garden/skills.md", ".claude/commands/check.md",
                 ".skills/ours/SKILL.md", ".github/pull_request_template.md", "docs/references/templates/wiki/ours.md"]
     code = {
+        "src/checks.py": "import wiki_check\n# See https://example.org/scripts/wiki_check.py\n",
         "src/costs.py": "import sys\nfrom wiki_core.config import load_config\n",
         "src/names.py": "from scripts import (\n    wiki_check,\n)\nimport scripts.water\n",
         ".claude/settings.json": '{"command": "\\"$ROOT/scripts/wiki_check.py\\" --json"}\n',
@@ -260,17 +317,18 @@ def test_what_an_agent_follows_today_and_what_is_not_a_page_are_only_listed(tool
         "scripts/water.py": "import _common\n",
         "scripts/wiki_newer.py": "# A command of this wiki, with the name of one that the newest version has.\n",
     }
-    wiki = tool.wiki({**dict.fromkeys(followed, call), CATALOGUE: call * 3, **code})
+    told = call + "The file `scripts/wiki_check.py` reads it.\n"
+    wiki = tool.wiki({**dict.fromkeys(followed, call), CATALOGUE: call * 3, "docs/AGENTS.md": told, **code})
     said = tool.run("--texts", "--write")
     assert git(wiki, "diff", "--cached", "--name-only") == "wiki.lock"
-    first, _, second = said.partition("To look at in what is not a page")
+    holding, _, listed = said[said.index("These hold"):].partition("These are only listed")
     for path in followed:
-        assert f"  {path}:1  call: python3 scripts/wiki_check" in first
-    assert f"  {CATALOGUE}:1  page: 3 link(s) and call(s) of the copy" in first
-    assert {line.split()[0] for line in second.partition("\n\n")[0].splitlines()[1:]} == {
-        "src/costs.py:2", "src/names.py:1", ".claude/settings.json:1", "settings.yaml:1", "settings.yaml:2", "scripts/water.py:1",
-        "scripts/wiki_newer.py:1"}
-    assert "instructions and page of the commands, other pages, code | 8, 0, 7 |" in said
+        assert f"  {path}:1  call: python3 scripts/wiki_check" in holding
+    assert f"  {CATALOGUE}:1, 2, 3  page: a file of the copy" in holding and "docs/AGENTS.md:1  call: " in holding
+    assert {line.split("  ")[1] for line in listed.partition("\n\n")[0].splitlines()[1:]} == {
+        "src/checks.py:1", "src/costs.py:2", "src/names.py:1", ".claude/settings.json:1", "settings.yaml:1", "settings.yaml:2",
+        "scripts/water.py:1", "scripts/wiki_newer.py:1", "docs/AGENTS.md:2"}
+    assert "| Lines that hold the removal, and lines that are only listed | 11, 9 |" in said
 
 
 # The two changes ------------------------------------------------------------------------------------------------------
@@ -295,7 +353,7 @@ def test_the_same_wiki_gives_the_same_tree_and_the_removal_only_deletes(tool):
     assert "There was nothing to change" in tool.run("--texts", "--write")
 
     refused = tool.refuses("--remove", "--write")  # The page of the commands still has a call of a file that goes away.
-    assert "1 line(s) above still need the copy" in refused
+    assert "1 line(s) above hold the removal" in refused
     words = "--remove", "--also", CATALOGUE, "--keep", "docs/references/guides/first.md"
     assert "notes.md" not in tool.run(*words) and git(wiki, "status", "--porcelain") == ""
     removed = [table(tool.run(*words, "--write", wiki=folder)) for folder in (wiki, other)]
@@ -320,6 +378,26 @@ def test_a_copy_that_the_list_does_not_have_is_found_by_its_content(tool):
     assert OLD_GUIDE not in tool.run("--texts")
 
 
+def test_what_a_person_names_goes_or_stays_or_is_refused_with_the_reason(tool):
+    wiki = tool.wiki({})
+    for words, why in ((("--keep", "scripts/README.md"), "kit.lock lists them"), (("--keep", "kit.lock"), "kit.lock lists them"),
+                       (("--also", OLD_GUIDE, "--keep", OLD_GUIDE), "with --also and with --keep"),
+                       (("--also", "wiki.config.yaml"), "needs these files to run the installed kit")):
+        assert why in (said := tool.refuses("--texts", "--write", *words)) and f"\n  {words[-1]}\n" in said
+    tool.run("--texts", "--write")
+    commit(wiki, "The new list")
+    assert "\n  wiki.lock\n" in tool.refuses("--remove", "--write", "--also", "wiki.lock")
+
+
+def test_a_file_of_the_list_that_every_wiki_has_its_own_is_named_before_it_goes(tool):
+    wiki = tool.wiki({})
+    assert "where every wiki has its own file" not in tool.run("--texts")
+    lock = yaml.safe_load((wiki / "kit.lock").read_text(encoding="utf-8"))
+    write(wiki, {"kit.lock": lock_of(wiki, [*lock["managed_files"], "AGENTS.md", "memories/index.md"], lock["source_sha"])})
+    git(wiki, "commit", "-qam", "An older kit gave these too")
+    assert "where every wiki has its own file. They go away too:\n  AGENTS.md\n  memories/index.md\n" in tool.run("--texts")
+
+
 def test_the_version_is_the_one_that_was_asked_or_the_newest(tool):
     wiki = tool.wiki({})
     tool.run("--texts", "--write", "--version", COPIED)
@@ -335,14 +413,16 @@ def test_the_version_is_the_one_that_was_asked_or_the_newest(tool):
 # When it stops --------------------------------------------------------------------------------------------------------
 
 def test_it_stops_before_a_change_that_nobody_could_undo(tool, tmp_path):
-    wiki = tool.wiki({BEDS: HEADER + "[the check](../../scripts/wiki_check.py)\n"})
-    (wiki / "new.md").write_text("Not in Git.\n", encoding="utf-8")
-    assert "not in a commit" in tool.refuses("--texts", "--write")
-    (wiki / "new.md").unlink()
+    wiki = tool.wiki({BEDS: HEADER + "[the check](../../scripts/wiki_check.py)\n",
+                      "wiki.config.yaml": SETTINGS + "approval:\n  default_branch: beds/all\n"})
+    (wiki / "caf\u00e9.md").write_text("Not in Git.\n", encoding="utf-8")
+    assert "not in a commit" in (said := tool.refuses("--texts", "--write")) and "\n  ?? caf\u00e9.md\n" in said
+    (wiki / "caf\u00e9.md").unlink()
+    git(wiki, "branch", "beds/all")  # The main one, by the configuration of the wiki.
     git(wiki, "branch", "plants/all")  # The main one, by what the clone knows of the repository that it came from.
     git(wiki, "update-ref", "refs/remotes/origin/plants/all", "main")
     git(wiki, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/plants/all")
-    for place in ("main", "plants/all", "HEAD~0"):
+    for place in ("main", "beds/all", "plants/all", "HEAD~0"):
         git(wiki, "switch", "-q", *(["--detach"] if place == "HEAD~0" else []), place)
         assert "Make a branch" in tool.refuses("--texts", "--write")
     git(wiki, "switch", "-q", "without-the-copy")
@@ -361,9 +441,34 @@ def test_it_stops_before_a_change_that_nobody_could_undo(tool, tmp_path):
     assert "1 page(s) still have what --texts changes" in tool.refuses("--remove", "--write")
 
 
-def test_when_git_refuses_the_change_it_says_that_the_pages_changed(tool, capsys):
+def test_a_change_that_git_was_told_not_to_see_is_not_lost(tool):
+    wiki = tool.wiki({})
+    for mark in ("assume-unchanged", "skip-worktree"):
+        git(wiki, "update-index", f"--{mark}", "scripts/wiki_check.py")
+        (wiki / "scripts/wiki_check.py").write_text('"""Check my wiki."""\n', encoding="utf-8")
+        assert git(wiki, "status", "--porcelain") == ""
+        assert "Git was told not to look" in (said := tool.refuses("--texts", "--write")) and "\n  scripts/wiki_check.py\n" in said
+        git(wiki, "update-index", f"--no-{mark}", "scripts/wiki_check.py")
+        git(wiki, "restore", "scripts/wiki_check.py")
+
+
+def test_it_stops_before_any_change_where_git_ignores_the_new_list(tool):
     wiki = tool.wiki({BEDS: HEADER + "[the check](../../scripts/wiki_check.py)\n"})
-    (wiki / ".git/index.lock").touch()  # Another Git is at work, and reading still goes well.
+    write(wiki, {".gitignore": "*.lock\n"})
+    git(wiki, "add", ".gitignore")
+    commit(wiki, "Ignore every list")
+    assert "ignored by one of your .gitignore files: wiki.lock" in tool.refuses("--texts", "--write")
+
+
+def test_when_git_refuses_the_change_it_says_that_the_pages_changed(tool, capsys, monkeypatch):
+    wiki = tool.wiki({BEDS: HEADER + "[the check](../../scripts/wiki_check.py)\n"})
+    lock_text = wiki_launcher.lock_text
+
+    def meanwhile(*words: str) -> str:
+        (wiki / ".git/index.lock").touch()  # Another Git is at work.
+        return lock_text(*words)
+
+    monkeypatch.setattr(wiki_launcher, "lock_text", meanwhile)
     with pytest.raises(SystemExit):
         tool.run("--texts", "--write")
     assert "`git restore .` puts them back" in capsys.readouterr().err
@@ -405,7 +510,7 @@ def test_the_list_of_the_program_is_read_as_git_reads_it():
 
 def test_a_wiki_that_runs_the_installed_kit_has_no_file_in_the_path_of_the_kit(tmp_path):
     same = (ROOT / "wiki.page-types.yaml").read_text(encoding="utf-8")
-    files = {"scripts/wiki_check.py": "# Of this wiki.\n", "scripts/water.py": "", "LICENSE": "Of this wiki.\n",
+    files = {"scripts/wiki_check.py": "# Of this wiki.\n", "scripts/water.py": "", "pyproject.toml": "# Of this wiki.\n",
              "wiki.page-types.yaml": same, "wiki.templates.yaml": "views: {}\n", "wiki.config.yaml": SETTINGS,
              "scripts/wiki_sync_from_kit.py": "# The program does not have it.\n"}
     write(tmp_path, files)
@@ -413,6 +518,33 @@ def test_a_wiki_that_runs_the_installed_kit_has_no_file_in_the_path_of_the_kit(t
     write(tmp_path, {kit_files.CORE: ""})
     assert dict(kit_files.left_from_a_copy(tmp_path, files)) == {}  # It runs its copy.
     assert dict(kit_files.left_from_a_copy(ROOT, ["scripts/wiki_check.py"])) == {}
+
+
+def test_after_what_the_check_says_the_wiki_still_has_its_packs(tmp_path):
+    """The program reads some files with a path of the kit only in the wiki, and there each one is in use."""
+    wiki, computer = tmp_path / "wiki", Computer(tmp_path / "home", "nowhere")
+    listed = wiki_launcher.lines_of((ROOT / kit_files.PROGRAM_FILES).read_text(encoding="utf-8"))
+    names = [name for name in git(ROOT, "ls-files", "--", *listed).splitlines() if not name.startswith("wiki_core/")]
+    for name in names:
+        (wiki / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, wiki / name)
+    registry = yaml.safe_load((wiki / "packs/registry.yaml").read_text(encoding="utf-8"))
+    del registry["packs"]["study-research"]
+    write(wiki, {"wiki.config.yaml": SETTINGS, "packs/registry.yaml": yaml.safe_dump(registry)})
+
+    def packs() -> list[str]:
+        done = computer.run("pack", "list", folder=wiki, WIKI_KIT=str(ROOT))
+        assert done.returncode == 0, done.stdout + done.stderr
+        return [pack["id"] for pack in json.loads(done.stdout)["packs"]]
+
+    assert packs() == ["personal-finance"]
+    taken = [name for name, _the_same in kit_files.left_from_a_copy(wiki, names)]
+    for name in taken:
+        (wiki / name).unlink()
+    assert packs() == ["personal-finance"]
+    assert {"LICENSE", ".skills/wiki-viva/reference/coordinator.md", "packs/registry.yaml"} <= {
+        name for name in names if (wiki / name).exists()}
+    assert {"scripts/wiki_pack.py", "wiki.page-types.yaml", "docs/references/guides/today.md"} <= set(taken)
 
 
 # There, another version, back and there again ----------------------------------------------------------------------------
@@ -435,6 +567,7 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     own["memories/index.md"] += "- [People](people/index.md)\n"
     own["wiki.config.yaml"] = example.SETTINGS.replace("[wiki, kit]", "[wiki]")
     own[commands] = own[commands].partition("- [")[0] + "`wiki help` lists the commands.\n"
+    own[".gitignore"] = "__pycache__/\n"  # Python leaves it beside the copy.
     own[BEDS] += "\nSee [the guide](../../docs/references/guides/today.md) and run `python3 scripts/wiki_check.py`.\n"
     copied = sorted({*git(published, "ls-files").splitlines()} - own.keys() - {"tools/drop_copy.py"})
     shutil.copytree(published, wiki, ignore=shutil.ignore_patterns(".git", "tools"))

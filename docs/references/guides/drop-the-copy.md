@@ -7,8 +7,8 @@ two lines, and the repository has only what is of the wiki.
 
 [tools/drop_copy.py](https://github.com/kimlage/wiki-viva-kit/blob/main/tools/drop_copy.py)
 does it in two changes, each one with its own pull request. It writes no commit, shows only
-the plan until `--write`, and never touches a wiki on its main branch or with something that
-is not in a commit.
+the plan until `--write`, and never touches a wiki on its main branch, with something that is
+not in a commit, or with a file that Git was told not to look at.
 
 ## Before
 
@@ -45,27 +45,51 @@ the pages that stay:
 The words of a link to `kit.lock` stay, because what the page says of it may not be true of
 `wiki.lock`: where that reads strange, in a page of today, write it again by hand.
 
-Commit it alone, so that whoever reviews can run the tool on the same commit and compare the
-Git tree. Then write by hand, in another commit, what it lists with the file and the line:
+A call stays as it is after a change of folder, such as `cd`, or when the wiki has another
+file with that name, because the page may mean another one.
 
-- **What an agent follows today**: `AGENTS.md`, `CLAUDE.md`, `rules.md`, `skills.md`, the
-  skills and templates of the wiki, and what is in `.claude`, `.codex`, `.agents` or
-  `.github`. Say the version in use, and not an address: “the folder that `wiki path` shows, in
+Commit it alone, so that whoever reviews can run the tool on the same commit and compare the
+Git tree. What the tool finds and does not change comes out in two lists, with the file and
+the line, and the plan ends with how many lines they have.
+
+**What holds the removal** would lead nowhere without the copy. Write it by hand, in another
+commit:
+
+- **A link, or a path in a field of the header**, in a form that the tool does not change:
+  a link by reference, in a block of code, with `?plain=1`, or with a `wiki-link-role` mark.
+- **A call or an import in what an agent follows today**: `AGENTS.md`, `CLAUDE.md`,
+  `rules.md`, `skills.md`, the skills and templates of the wiki, and what is in `.claude`,
+  `.codex`, `.agents` or `.github`. The tool changes nothing in these pages, not even a
+  link. Say the version in use, and not an address: “the folder that `wiki path` shows, in
   `docs/references/guides/today.md`”. An address would go on showing the text of today after
   the wiki changes version.
 - **The page of the commands**: `wiki help` lists the ones of the kit now. Leave in the page
   the ones of the wiki. When there are none, the page may go away in the second change, with
   `--also`.
-- **Other pages**: a call or a link in a form that the tool does not change, such as
-  `python3 -m`, a variable in the path, or a link with a `wiki-link-role` mark.
-- **What is not a page**: a script, a hook or a setting that calls or imports the kit. In
-  `wiki.config.yaml`, a command in `approval.contribution_gates` or `pre_push.quick_commands`
-  is now `[wiki, quality-report, --check]`. A script of the wiki that imports `wiki_core`
-  needs another way to do its work before the copy goes away.
 
-The log and the ingestion events stay as they were written: an
-[old entry](wiki-check.md#old-entries-stay-as-they-were-written) may cite a file that is gone.
-So do the answers of the owner.
+**What is only listed** does not stop the removal, because the tool does not know what it is
+for. Look at each one before the second change:
+
+- **A call or an import in another page**, in a form that the tool does not change: with
+  `python3 -m`, `uv run`, an option of Python or a variable in the path.
+- **What is not a page**: a script, a hook or a setting that calls or imports the kit, or
+  that has the path of one of its files. In `wiki.config.yaml`, a command in
+  `approval.contribution_gates` or `pre_push.quick_commands` is now
+  `[wiki, quality-report, --check]`. A script of the wiki that imports `wiki_core` needs
+  another way to do its work before the copy goes away.
+- **A path without a link**, only in what an agent follows today.
+- **A link or a call in a page of `data/raw`**, because a source stays as it came.
+- **A symbolic link** to a file or a folder that goes away.
+- **A page that is not in UTF-8**. Nobody looked inside it.
+
+The tool does not look for a path that any other page only mentions, nor for a call in a form
+that is not here. The log and the ingestion events stay as they were written, and only their
+number comes out: an [old entry](wiki-check.md#old-entries-stay-as-they-were-written) may cite
+a file that is gone. The answers of the owner stay too.
+
+The title of a section may have a call or a link. When it changes, the address of that section
+changes with it, and `wiki check` does not look at this part of a link: search the pages for
+the old one.
 
 At the end, generate again the pages that the kit writes, in this order, and check. The copy
 is still there and would run, so `WIKI_KIT` names the clone, on the version of `wiki.lock`:
@@ -93,16 +117,26 @@ wiki check
 ```
 
 It only deletes: what `kit.lock` lists, `kit.lock` itself, and each file that has the path
-and the content of one that the kit published, which the plan shows by name. It stops while a
-page still needs one of them. A list of code to look at does not stop it, because the tool
-does not know what that code is for: read it first.
+and the content of one that the kit published, which the plan shows by name. It also shows by
+name what `kit.lock` lists in a path where every wiki has its own file, such as `AGENTS.md` or
+a page of the memory. It refuses while something is in the first list, or while a page still
+has what `--texts` changes. The second list does not stop it.
 
 | Option | What it is for |
 | --- | --- |
 | `--also <file> …` | Another file that goes away, such as the page of the commands |
-| `--keep <file> …` | A file that is the same as one of the kit and that the wiki uses, such as an icon |
+| `--keep <file> …` | A file that is the same as one of the kit, that `kit.lock` does not list and that the wiki uses, such as an icon |
 
-Give the same options to `--texts`, or a page may keep a link to a file that goes away.
+Give the same options to `--texts`, or a page may keep a link to a file that goes away. With
+`--also` and the page of the commands, write a line in the log before the commit: `wiki check`
+asks for it when a page of the memory goes away.
+
+`--keep` refuses a file that `kit.lock` lists, because the list is what says that it is of the
+copy. To have one of them in the wiki, bring it back after the commit, with
+`git checkout <commit before the second change> -- <file>`. `wiki check` accepts `packs/`,
+`.skills/` and `LICENSE`, because some commands read them only in the wiki: `wiki pack` needs
+`packs/registry.yaml` and the packs, and `wiki coordination` the role of a coordinator, in
+`.skills/wiki-viva/reference/coordinator.md`.
 
 Folders with only a `__pycache__` may stay in the computer. Nothing reads them.
 
@@ -113,8 +147,9 @@ away, have to be the ones that it reads now.
 ## Afterwards
 
 `wiki use` changes the version. `wiki check` names a file of the kit that comes back to the
-repository. The types and templates of the wiki stay when they are not the same as the ones
-of the kit, and so do its own `LICENSE`, `pyproject.toml` and `scripts/README.md`.
+repository, if the program does not read it there. The types and templates of the wiki stay
+when they are not the same as the ones of the kit, and so do its own `pyproject.toml` and
+`scripts/README.md`.
 
 **The way back** is `git revert <commit of the second change>`. The copy runs while it is
 there, also with a `wiki.lock`, and what was written in the pages meanwhile stays. To go

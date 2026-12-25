@@ -111,11 +111,12 @@
 - Add `tools/drop_copy.py`, which takes the copy of the kit out of a wiki in two changes,
   one for the pages and one that only deletes. It follows `kit.lock` and the published
   history, shows the plan until `--write`, stops in a wiki that changed a file of the kit,
-  and lists with the line what is left to write by hand. See
+  and lists with the line what holds the removal and what is only to look at. See
   [From a copy of the kit to the installed one](docs/references/guides/drop-the-copy.md).
 - Refuse, in the new check `kit_copy` of `wiki check`, a file in the path of a file of the
-  kit in a wiki that runs the installed one. Types, templates, `LICENSE`, `pyproject.toml`
-  and `scripts/README.md` are refused only when they are the same as the ones of the kit.
+  kit in a wiki that runs the installed one. Types, templates, `pyproject.toml` and
+  `scripts/README.md` are refused only when they are the same as the ones of the kit, and
+  `packs/`, `.skills/` and `LICENSE` never, because the program reads them only in the wiki.
 - Ask for the deep read of a folder with version 6 of `context_deep_read`, which has the
   commands by their name. Versions 1 to 5 stay, because their text is a part of the record
   of the readings, and version 5 still works where `wiki.config.yaml` names it.
@@ -200,7 +201,8 @@ by their names, so add to the `AGENTS.md` of this wiki a line such as: "Where `w
 installed, `wiki check` is `python3 scripts/wiki_check.py`, and so are the other commands."
 
 A wiki that names no version of `context_deep_read` in `llm.prompt_versions` gets version 6
-in the next requests for a folder. Emit again the ones that nobody read yet.
+in the next requests for a folder. Emit again the ones whose reading was not recorded yet:
+they have version 5, and are refused with "request source changed".
 
 After the sync the generated pages of this wiki still have the paths, so `input_stage`,
 `source_registry`, `operation_page` and `operational_pass` fail until somebody writes
