@@ -65,7 +65,7 @@ def test_a_process_that_a_test_left_behind_does_not_fail_a_round(tmp_path):
         'def test_first(tmp_path):\n'
         '    writes = Path(__file__).with_name("writes.py")\n'
         '    subprocess.run(f\'"{sys.executable}" "{writes}" "{tmp_path}" &\', shell=True, check=True)\n'
-        '    while not any(tmp_path.iterdir()): time.sleep(0.01)\n')
+        '    while len(list(tmp_path.iterdir())) < 500: time.sleep(0.01)\n')  # With only a few, the removal may win by chance.
     shared = tmp_path / 'shared'
     shared.mkdir()
     try:
