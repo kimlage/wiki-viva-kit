@@ -34,6 +34,8 @@
   the one of an ended owner is removed (#531).
 - Never tell to delete the branch an active site is served from, and wait when the site setting
   cannot be read (#508).
+- The closure report counts candidates under Spanish headings, and no longer counts `- (none)`
+  and its Portuguese and Spanish forms as a candidate (#299).
 
 ## 9.4.0
 

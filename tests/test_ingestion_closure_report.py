@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from wiki_core.closure import build_ingestion_closure_report, render_markdown
 from wiki_core.config import WikiConfig
 
@@ -94,3 +96,26 @@ def test_ingestion_closure_report_tracks_events_sources_and_candidates(tmp_path:
     ]
     assert "Wiki ingestion closure report" in render_markdown(report)
     assert "Source Compression" in render_markdown(report)
+
+
+@pytest.mark.parametrize("language", ["en", "pt-BR", "es"])
+def test_candidates_are_counted_in_every_language_and_an_empty_marker_is_none(tmp_path: Path, language: str) -> None:
+    # Issue #299: Spanish headings counted 0, and "- (none)" counted 1 under each empty heading.
+    from datetime import date
+    from wiki_core.closure import _candidate_counts
+    from wiki_core.consolidate import build_event_markdown
+
+    for populated, expected in ((True, 1), (False, 0)):
+        payload = {
+            "source_id": "source-synthetic",
+            "quadrants": {key: "Synthetic observation." for key in (
+                "interior_individual", "exterior_individual", "interior_collective", "exterior_collective")},
+        }
+        if populated:
+            payload.update({"claims": [{"claim": "Synthetic claim."}],
+                            "decisions": [{"decision": "Synthetic decision."}],
+                            "actions": [{"action": "Synthetic action."}]})
+        text = build_event_markdown(payload, config=WikiConfig(language=language), context="system",
+                                    date=date(2026, 1, 1), source_ref="source-synthetic",
+                                    root=tmp_path, event_dir=tmp_path / "memories/system/ingestion/events")
+        assert _candidate_counts({}, text) == {"claims": expected, "decisions": expected, "actions": expected}
