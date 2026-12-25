@@ -143,6 +143,17 @@ def test_configured_owner_separates_people(tmp_path: Path) -> None:
     assert [(row["page_id"], row["owner"]) for row in payload["work"]] == [("action-of-lee", "Lee Moss")]
 
 
+def test_the_work_says_what_a_blocked_action_waits_for(tmp_path: Path) -> None:
+    wiki = Wiki(tmp_path, owner_refs=["person-dana"])
+    agent = {"owner_kind": "agent", "owner_ref": "agent-kiln"}
+    wiki.action("dig", action_state="open", blocker_reason="what held it before", **agent)
+    wiki.action("paint", action_state="blocked", blocker_reason="The rain has to stop", blocked_by=["action-dig"], **agent)
+    wiki.action("plant", action_state="blocked", blocker_reason="", blocked_by=["action-dig"], **agent)
+    wiki.action("prune", action_state="blocked", blocker_reason="", **agent)
+    rows = {row["page_id"]: row["depends_on"] for row in wiki.today()["work"]}
+    assert rows == {"action-dig": None, "action-paint": "The rain has to stop", "action-plant": "Dig", "action-prune": None}
+
+
 @pytest.mark.parametrize("language", ["en", "es", "pt"])
 def test_work_that_is_due_is_said_in_the_short_list(tmp_path: Path, language: str) -> None:
     wiki = Wiki(tmp_path, language, owner_refs=["person-dana"])

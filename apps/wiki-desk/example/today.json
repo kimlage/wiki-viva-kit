@@ -2054,6 +2054,7 @@
       "owner": "Catalog agent",
       "updated_at": "2026-03-18",
       "due": "2026-03-23",
+      "depends_on": null,
       "url": "https://example.org/wiki/blob/main/memories/studio/actions/catalog-photos.md",
       "context": "studio",
       "context_label": "Studio"
@@ -2066,6 +2067,7 @@
       "owner": "Writing agent",
       "updated_at": "2026-03-17",
       "due": null,
+      "depends_on": null,
       "url": "https://example.org/wiki/blob/main/memories/community/actions/volunteer-guide.md",
       "context": "community",
       "context_label": "Community"
@@ -2078,6 +2080,7 @@
       "owner": "Report agent",
       "updated_at": "2026-03-18",
       "due": null,
+      "depends_on": null,
       "url": "https://example.org/wiki/blob/main/memories/work/actions/report-template.md",
       "context": "work",
       "context_label": "Work"
@@ -2090,6 +2093,7 @@
       "owner": "Map agent",
       "updated_at": "2026-03-12",
       "due": null,
+      "depends_on": "The rain has to stop",
       "url": "https://example.org/wiki/blob/main/memories/community/actions/garden-map.md",
       "context": "community",
       "context_label": "Community"
@@ -2102,6 +2106,7 @@
       "owner": "Study agent",
       "updated_at": "2026-03-06",
       "due": null,
+      "depends_on": null,
       "url": "https://example.org/wiki/blob/main/memories/learning/actions/course-notes.md",
       "context": "learning",
       "context_label": "Learning"

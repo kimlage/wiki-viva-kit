@@ -820,9 +820,18 @@ class _Today:
             "owner": self.person(action.text("owner_ref")),
             "updated_at": str(parse_updated_date(action.values.get("updated_at")) or "") or None,
             "due": action.due.iso() if action.due else None,
+            "depends_on": self._depends_on(action),
             "url": self.addresses.page(action.path),
             **self.context(action.path),
         } for action in rows]
+
+    def _depends_on(self, action: _Action) -> str | None:
+        """What a blocked action waits for: its reason, or the titles of what blocks it."""
+        if action.state != "blocked":
+            return None
+        blocked_by = action.values.get("blocked_by")
+        names = blocked_by if isinstance(blocked_by, list) else [blocked_by] if blocked_by else []
+        return plain_text(action.text("blocker_reason")) or ", ".join(self.person(str(name)) for name in names) or None
 
     # -- sources ---------------------------------------------------------------
 
