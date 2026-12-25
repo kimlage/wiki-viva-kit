@@ -120,7 +120,7 @@ erDiagram
     CONTEXT ||--|| HUB : owns
     HUB ||--o{ PAGE : organizes
     PAGE ||--o{ PAGE : links
-    SOURCE ||--|| SOURCE_CONFIG : governed_by
+    SOURCE }o--|| RULES : "in its page, or in the one config_ref names"
     SOURCE ||--o{ MANIFEST : compiles_to
     SOURCE ||--o{ CHUNK : extracts_to
     CHUNK ||--|| LLM_RESULT : read_by_agent
@@ -482,7 +482,8 @@ grant access or remove dependency propagation.
 
 ### 2. Register or identify the source
 
-For repeatable sources, create a source page and optional source config first.
+For repeatable sources, create first a page for the source, with its rules, and
+point its `config_ref` at the page itself.
 For one-off files, the ingestion command can still generate a deterministic
 manifest, but durable operation benefits from a source page because it gives the
 source a home, a refresh policy and an ingestion log.
