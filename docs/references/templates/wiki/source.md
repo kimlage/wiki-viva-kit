@@ -27,6 +27,7 @@ source_locator: ""
 # The path of this page, which holds the rules and the `recipe:` block below.
 config_ref: ""
 # What the rules of this page add to the ones of the root and of the channel.
+# Write each item of a list on its own line, as `  - item`: the kit takes `[a, b]` for one name.
 input_channel_ref: ""
 process_refs: []
 target_pages: []
