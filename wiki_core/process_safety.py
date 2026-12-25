@@ -606,6 +606,16 @@ def run_bounded_process(
                 if pipe_error is None:
                     pipe_error = exc
 
+    # Ctrl+C or an exit wins over a failed cleanup, also when it came during the cleanup itself. Otherwise
+    # a caller that reads ProcessSafetyError as "Git failed" carries on (kit issue #549).
+    interrupt = next((error for error in (active_error, cleanup_error, pipe_error)
+                      if isinstance(error, (KeyboardInterrupt, SystemExit))), None)
+    if interrupt is not None:
+        other = next((error for error in (cleanup_error, pipe_error)
+                      if error is not None and error is not interrupt), None)
+        if other is not None and interrupt.__context__ is None:
+            interrupt.__context__ = other
+        raise interrupt
     if cleanup_error is not None:
         raise ProcessSafetyError(
             "process_group_cleanup_failed",

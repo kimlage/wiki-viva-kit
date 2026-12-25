@@ -260,3 +260,40 @@ def test_nested_bound_preserves_outer_descendant_authority(
     process_safety.terminate_process_group(process)
 
     assert environments[0][process_safety._PROCESS_MARKER_KEY] == f"{outer}:{inner}"
+
+
+@pytest.mark.parametrize("place", ["terminate_process_group", "_drain_to_eof"])
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+def test_an_interrupt_during_the_cleanup_is_not_swallowed(monkeypatch, place, interrupt):
+    """Issue #549: Ctrl+C that arrives while the child is ended stays Ctrl+C, after the cleanup."""
+    from wiki_core import process_safety as safety
+
+    real = getattr(safety, place)
+
+    def interrupted(*args, **options):
+        real(*args, **options)
+        raise interrupt
+
+    monkeypatch.setattr(safety, place, interrupted)
+    with pytest.raises(interrupt):
+        safety.run_bounded_process(["true"], cwd=".", env=dict(os.environ), timeout=5, output_limit=100)
+
+
+def test_an_interrupt_wins_over_a_cleanup_that_also_fails(monkeypatch):
+    """Issue #549: the interrupt of the main loop is raised, with the failed cleanup as its context."""
+    from wiki_core import process_safety as safety
+
+    def press_ctrl_c(*args, **options):
+        raise KeyboardInterrupt
+
+    real = safety.terminate_process_group
+
+    def cleanup_fails(process, **options):
+        real(process, **options)
+        raise OSError("synthetic cleanup failure")
+
+    monkeypatch.setattr(safety, "_wait_for_output", press_ctrl_c)
+    monkeypatch.setattr(safety, "terminate_process_group", cleanup_fails)
+    with pytest.raises(KeyboardInterrupt) as raised:
+        safety.run_bounded_process(["sleep", "5"], cwd=".", env=dict(os.environ), timeout=5, output_limit=100)
+    assert isinstance(raised.value.__context__, OSError)
