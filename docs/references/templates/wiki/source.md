@@ -93,6 +93,11 @@ refresh_cadence_days: 45
 # Optional explicit override when a known event drives the next read:
 # next_refresh_at: YYYY-MM-DD
 # refresh_trigger: "what should cause the next read"
+# Who reads it again in a round of `wiki refresh`: agent, or login when a person has to enter an account.
+# Without it, no round reads this source.
+# refresh_by: agent
+# In the place of refresh_by, for a source that is read together with another one.
+# refresh_with: source-other
 related_holons: []
 source_refs: []
 source_counts:

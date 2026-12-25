@@ -357,6 +357,9 @@ page_types:
       source_pipeline_stage: string
       source_adoption_state: string
       source_blocked_reason: string
+      # Optional, read by wiki_refresh.py: who reads it again, or the source that it is read together with.
+      refresh_by: enum:agent,login
+      refresh_with: string
   source_catalog:
     template: none
     template_none_reason: "Catalog pages are navigation or generated registries with local structure."

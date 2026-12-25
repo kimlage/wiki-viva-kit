@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Say when each source was last read, with `wiki refresh status`: who reads it, what is missing,
+  and why a source is not read this way.
+- Keep one round at a time of an agent that reads the sources again when the owner asks:
+  `wiki refresh start`, `mark`, `proposal` and `finish`. A second conversation is refused while
+  the first gives a sign, and takes the round after 30 minutes without one. What happened with each
+  source stays on this computer, also when the network or the conversation fails. The command reads
+  no source, writes nothing in the wiki and runs nothing by the clock.
+- Accept two optional fields on a page of `page_type: source`: `refresh_by`, which is `agent` or
+  `login`, and `refresh_with`, the source that it is read together with. **To do in a wiki that wants
+  a round:** write them on its sources. A page without them stays valid, and no round reads it. See
+  the [Refresh guide](docs/references/guides/refresh.md).
+
 ## 9.4.0
 
 A wiki without a copy of the kit now does what still needed the copy: it takes contributions,

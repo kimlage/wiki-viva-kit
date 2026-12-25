@@ -20,6 +20,8 @@ Use these fields on `page_type: source`, `source_catalog` and `artifact` pages:
 | `next_refresh_at` | Optional explicit override when a known event drives the next read. |
 | `refresh_trigger` | Short human cue for why/when the source should be refreshed. |
 | `refresh_priority` | Optional `high`, `medium` or `low` for operator triage. |
+| `refresh_by` | Optional, only on `page_type: source`: `agent` or `login`, who reads it in a [round of `wiki refresh`](refresh.md#what-each-source-declares). Without it, no round reads the source. |
+| `refresh_with` | Optional, only on `page_type: source`: the `page_id` of the source that it is read together with. |
 
 The source registry uses `last_ingested_at` when present, otherwise `updated_at`,
 adds `refresh_cadence_days`, and prints `Next refresh` plus `Status`. An explicit

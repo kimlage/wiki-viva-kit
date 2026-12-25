@@ -78,6 +78,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_quadrant_projection_report.py](../../../scripts/wiki_quadrant_projection_report.py) | Review quadrant projections |
 | [wiki_quality_report.py](../../../scripts/wiki_quality_report.py) | Report quality/cost telemetry |
 | [wiki_read.py](../../../scripts/wiki_read.py) | Read explicitly scoped Git content by revision, stable section or frontmatter field |
+| [wiki_refresh.py](../../../scripts/wiki_refresh.py) | Say when each source was last read and who reads it, and keep the state of a round that reads them again; it reads no source and writes nothing in the wiki |
 | [wiki_repo_read.py](../../../scripts/wiki_repo_read.py) | Read an explicitly selected file in an independent local Git repository with origin identity and revision |
 | [wiki_score.py](../../../scripts/wiki_score.py) | Record/view karma events |
 | [wiki_semantic_inventory.py](../../../scripts/wiki_semantic_inventory.py) | Verify authored semantics/read models |
