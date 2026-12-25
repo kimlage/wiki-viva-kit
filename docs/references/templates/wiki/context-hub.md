@@ -23,8 +23,10 @@ visibility: private_self
 updated_at: {{updated_at}}
 stale_after_days: {{stale_after_days}}
 moc_parent: memories/index.md
-# identity: { landmark: beacon, motif: rings, horizon_label: context }  # optional override
-blocks: [wiki.block.quadrants.v1]  # activate projections for this center
+# Optional override:
+# identity: { landmark: beacon, motif: rings, horizon_label: context }
+# activate projections for this center
+blocks: [wiki.block.quadrants.v1]
 # perspective_bundle_required: []
 # perspective_bundle_optional: []
 ---

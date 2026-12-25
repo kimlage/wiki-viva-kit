@@ -32,6 +32,7 @@ from wiki_core.freshness import is_stale_exempt
 from wiki_core.frontmatter import parse_yaml_block
 from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
+from wiki_core.short_pages import checked, not_written, short_text, short_text_problem
 from wiki_core.source_recipe import extract_recipe_mapping
 
 # Only real source pages are canonical registry members. Catalogs and artifacts
@@ -395,6 +396,8 @@ def _recorded_date(path: Path, fallback: str) -> str:
 def page_problem(paths: WikiPaths, config, *, date: str) -> str | None:
     """Why the committed registry is not the one of these sources, or ``None`` when it is."""
     target = paths.source_registry_page
+    if (text := short_text(target)) is not None:
+        return short_text_problem(paths.rel(target), text, "source-registry")
     if not target.exists():
         return f"ERROR: {paths.rel(target)} does not exist (run {runs_here('`wiki source-registry --write`')})"
     if build_registry(paths, config, _recorded_date(target, date)) != read_page_text(target):
@@ -418,9 +421,13 @@ def main() -> int:
         if problem:
             print(problem, file=sys.stderr)
             return 1
-        print(f"{paths.rel(target)}: source registry up to date.")
+        rel = paths.rel(target)
+        print(checked(rel, target, f"{rel}: source registry up to date."))
         return 0
 
+    if args.write and short_text(target) is not None:
+        print(not_written(paths.rel(target), "source-registry"), file=sys.stderr)
+        return 1
     content = build_registry(paths, config, args.date)
     if args.write:
         target.parent.mkdir(parents=True, exist_ok=True)

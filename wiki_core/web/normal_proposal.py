@@ -25,6 +25,7 @@ from wiki_core.action_transition import integrate_action_body, transition_action
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.frontmatter import parse_frontmatter
 from wiki_core.paths import WikiPaths
+from wiki_core.short_pages import short_text
 from wiki_core.source_integrity import _worktree_entry
 from wiki_core.web.admin.sessions import AdminSessionManager
 from wiki_core.web.git_workflows import CHECKOUT_LOCK, run_git_workflow
@@ -133,8 +134,11 @@ def _render_c2(root: Path, config: WikiConfig, ids: list[str], generated_at: str
     paths = WikiPaths(root, config)
     result = {}
     instant = dt.datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
+    pages = {"input_stage": paths.input_stage_page, "operational_pass": paths.operational_pass_page,
+             "operation": paths.operation_page}
     for producer in C2_IDS:
-        if producer not in ids:
+        # A page that the wiki keeps as a short text stays as it is.
+        if producer not in ids or short_text(pages[producer]) is not None:
             continue
         def generate():
             if producer == "input_stage":

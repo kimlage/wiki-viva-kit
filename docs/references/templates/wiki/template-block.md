@@ -19,12 +19,17 @@ moc_parent: memories/system/blocks/index.md
 block:
   block_id: wiki.block.example.v1
   family: example
-  kind: interpretation        # interpretation | interface | gate | skill
-  extends: ""                 # optional: a kit block_id to specialize
+  # interpretation | interface | gate | skill
+  kind: interpretation
+  # optional: a kit block_id to specialize
+  extends: ""
   scope:
-    default_mode: descendants # self | children | descendants | context
-  anchors: []                 # page types this block may anchor on
-  config: {}                  # config for this specialization
+    # self | children | descendants | context
+    default_mode: descendants
+  # page types this block may anchor on
+  anchors: []
+  # config for this specialization
+  config: {}
 ---
 ```
 

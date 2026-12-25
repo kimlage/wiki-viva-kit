@@ -175,8 +175,8 @@ relationship explicit before the first ingestion.
 ### Input stage
 
 `wiki input-stage` compiles the root
-entity, input-channel pages, canonical source pages and source-config sidecars
-into the configured `root_entity.input_stage_page`. The input stage
+entity, input-channel pages, canonical source pages and the pages with the rules
+of the sources into the configured `root_entity.input_stage_page`. The input stage
 does not fetch external tools. It only stages what has already been declared so
 the next LLM context package receives the right inherited perspectives, channel
 metadata and target pages.
@@ -343,7 +343,10 @@ The page resolved by `WikiPaths.operation_page` is a generated dashboard. The
 page resolved by `WikiPaths.operational_pass_page` is a broader
 source/action/context compilation. Neither should be hand-edited. They are
 recompiled by `wiki operation-compile`
-and `wiki operational-pass`.
+and `wiki operational-pass`. A wiki may keep a
+[short text](generated-pages.md) in these two pages, in the source registry and in the
+input stage. Wherever this guide writes one of them with `--write`, such a wiki runs the
+command without it, to see the contents.
 
 ### System log
 

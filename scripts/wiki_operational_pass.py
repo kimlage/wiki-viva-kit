@@ -23,6 +23,7 @@ from wiki_core.operational_pass import (
 )
 from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
+from wiki_core.short_pages import checked, not_written, short_text, short_text_problem
 
 
 def _recorded_date(path: Path, root: Path, fallback: str) -> str:
@@ -37,6 +38,8 @@ def page_problem(root: Path, config: WikiConfig, *, date: str, contexts: tuple[s
     """Why the committed page is not the one of these sources, or ``None`` when it is."""
     paths = WikiPaths(root, config)
     target = root / target_path if target_path is not None else paths.operational_pass_page
+    if (text := short_text(target)) is not None:
+        return short_text_problem(paths.rel(target), text, "operational-pass")
     if not target.exists():
         return f"{paths.rel(target)}: missing (run {runs_here('`wiki operational-pass --write`')})"
     expected = build_operational_pass_page(root, config, updated_at=_recorded_date(target, root, date),
@@ -62,6 +65,10 @@ def main() -> int:
     target = ROOT / target_path if target_path is not None else paths.operational_pass_page
     contexts = tuple(args.context)
 
+    if (args.write or args.output) and not args.check and short_text(target) is not None:
+        print(not_written(paths.rel(target), "operational-pass"), file=sys.stderr)
+        return 1
+
     if args.format == "json":
         as_of = dt.date.fromisoformat(args.date)
         report = build_operational_pass_report(
@@ -85,7 +92,8 @@ def main() -> int:
         if problem:
             print(problem, file=sys.stderr)
             return 1
-        print(f"{paths.rel(target)}: operational pass up to date.")
+        rel = paths.rel(target)
+        print(checked(rel, target, f"{rel}: operational pass up to date."))
         return 0
 
     page = build_operational_pass_page(

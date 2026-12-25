@@ -37,7 +37,8 @@ claims: []
 decisions: []
 actions: []
 evidence_refs: []
-# config_ref: <ingestion-rules page for this person/source>   # optional, single purpose
+# Optional, single purpose:
+# config_ref: <ingestion-rules page for this person/source>
 ---
 ```
 

@@ -194,16 +194,23 @@ def test_a_new_source_is_configured_when_only_its_values_are_filled(
     assert rows and all("| `configured` |" in row for row in rows)
 
 
-def test_the_template_of_a_source_has_no_comment_after_a_value() -> None:
-    template = Path(__file__).resolve().parents[1] / "docs/references/templates/wiki/source.md"
-    header = template.read_text(encoding="utf-8").split("\n---\n")[1]
-    assert "\nconfig_ref:" in header
-    assert [line for line in header.splitlines() if not line.lstrip().startswith("#") and "#" in line] == []
-
-
 def test_a_header_with_a_date_that_does_not_exist_still_has_its_rules(tmp_path: Path) -> None:
     write(tmp_path, "memories/sources/a.md", ONE_PAGE.format(ref="memories/sources/a.md\nupdated_at: 2026-02-30"))
     assert find_source_config(tmp_path, WikiConfig(contexts=("x",)), "memories/sources/a.md")["page_id"] == "source-a"
+
+
+def test_a_config_ref_that_names_a_folder_has_no_rules(tmp_path: Path) -> None:
+    from wiki_core.audit_r1_inventory import SelectedReads
+
+    config, source, folder = WikiConfig(contexts=("x",)), "memories/sources/a.md", "memories/sources/a-folder.md"
+    write(tmp_path, source, ONE_PAGE.format(ref=folder))
+    (tmp_path / folder).mkdir()
+    assert find_source_config(tmp_path, config, source) is None
+    # The one that reads only what was selected says that it cannot use the page.
+    reads = SelectedReads(tmp_path, {"files": {source}, "directories": {"memories", "memories/sources", folder}},
+                          {source: (tmp_path / source).read_bytes()})
+    with pytest.raises(RuntimeError, match="explicit source configuration unavailable"):
+        find_source_config(tmp_path, config, source, reads=reads)
 
 
 def test_the_input_stage_warns_when_the_named_source_has_its_rules_in_another_page(tmp_path: Path) -> None:

@@ -67,7 +67,7 @@ def config_ref_path(root: Path, source: Path) -> Path | None:
 
 def _read_config_page(path: Path, paths: WikiPaths, reads=None) -> dict[str, Any] | None:
     """The rules of a page that a ``config_ref`` names: a configuration page, or a source that holds them."""
-    if not (path.exists() if reads is None else reads.exists(path)):
+    if not (path.is_file() if reads is None else reads.is_file(path)):
         return None
     values = parse_frontmatter(path if reads is None else reads.read_text(path, errors='replace'))
     if values.get("page_type") not in CONFIG_PAGE_TYPES:

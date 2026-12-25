@@ -16,8 +16,10 @@ Where the command `wiki` is not installed, see
    entity, input channels, source pages or source configs changed.
 4. Review the top "Short-term memory" section first: review-now items, primary actions and latest updates are the resume surface.
 5. Review decisions, actions, stale contexts, source queues, sources needing attention, input-stage warnings and problems/uncertainties.
-6. Run the relevant compilers with `--write` when the compiled pages are correct.
-7. Confirm the pages resolved by `WikiPaths.operation_page`,
-   `WikiPaths.input_stage_page` and `WikiPaths.operational_pass_page` have the
+6. Run the relevant compilers with `--write` when the compiled pages are correct. A wiki may
+   keep a [short text](../../docs/references/guides/generated-pages.md) in one of these pages:
+   leave it as it is, and only read what its command shows.
+7. For the pages that have the contents, confirm the ones resolved by `WikiPaths.operation_page`,
+   `WikiPaths.input_stage_page` and `WikiPaths.operational_pass_page`, with the
    intended `stale_after_days`.
 8. Record relevant memory changes in the configured `WikiPaths.log_page`.
