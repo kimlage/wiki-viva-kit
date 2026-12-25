@@ -101,15 +101,31 @@ def _inventory(documents: dict[str, str], *, allow_legacy: bool = False,
     return actions, errors
 
 
+def _documents(root: Path, paths: WikiPaths) -> dict[str, str]:
+    return {p.relative_to(root).as_posix(): read_page_text(p)
+            for p in paths.action_files() if p != paths.pending_actions_file}
+
+
+def _row(page_id: str, path: str, fm: dict) -> dict:
+    return {'page_id': page_id, 'path': path, 'title': str(fm.get('title') or page_id),
+            'state': fm.get('action_state'), 'next_action': str(fm.get('next_action') or '')}
+
+
+def read_actions(root: Path, *, config: WikiConfig | None = None) -> tuple[list[dict], list[str]]:
+    """The actions in any state, by path, with the rows of the queue, and what is wrong in the ones with a problem."""
+    root = root.resolve()
+    actions, errors = _inventory(_documents(root, WikiPaths(root, config or load_config(root))), allow_legacy=True)
+    rows = [_row(page_id, path, fm) for page_id, (path, fm, _text) in actions.items()]
+    return sorted(rows, key=lambda row: row['path'].split('/')), errors
+
+
 def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None = None,
                allow_legacy: bool = False) -> tuple[list[dict], list[str]]:
     """Read all configured action collections; optionally audit against a Git base."""
     root = root.resolve()
     paths = WikiPaths(root, config or load_config(root))
-    docs = {p.relative_to(root).as_posix(): read_page_text(p)
-            for p in paths.action_files() if p != paths.pending_actions_file}
     parsed: dict[str, tuple[dict, str]] = {}
-    current, errors = _inventory(docs, allow_legacy=allow_legacy, parsed=parsed)
+    current, errors = _inventory(_documents(root, paths), allow_legacy=allow_legacy, parsed=parsed)
     if base is not None:
         errors.extend(pointer_errors(root, paths))
         try:
@@ -136,9 +152,8 @@ def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None
             path, _fm, text = current[page_id]
             if text != old_text:
                 errors.extend(f'{path}: {item.code}' for item in action_transition_diagnostics(old_text, text))
-    rows = [{'page_id': key, 'path': path, 'title': str(fm.get('title') or key),
-             'state': fm.get('action_state'), 'next_action': str(fm.get('next_action') or '')}
-            for key, (path, fm, _text) in current.items() if fm.get('action_state') in NON_TERMINAL_ACTION_STATES]
+    rows = [_row(page_id, path, fm)
+            for page_id, (path, fm, _text) in current.items() if fm.get('action_state') in NON_TERMINAL_ACTION_STATES]
     order = {'in_progress': 0, 'open': 1, 'blocked': 2, 'waiting_human': 3}
     rows.sort(key=lambda row: (order[row['state']], row['title'].casefold(), row['page_id']))
     return rows, errors

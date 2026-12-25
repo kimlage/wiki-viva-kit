@@ -28,6 +28,12 @@
   its checks in the wiki, and refused every proposal there. Now the kit that runs checks the
   proposal. In a wiki with a copy, the copy goes on doing it
   ([issue 574](https://github.com/kimlage/wiki-viva-kit/issues/574)).
+- Add `wiki action`. `list` shows the actions in any state, and `transition` changes the
+  state of one, its next step or, with `--body-file`, its text, by the writer of the action
+  board. `wiki action-queue` is still the list of the active ones. **To do in a wiki that has
+  its own `scripts/wiki_action.py`:** take it out. The sync stops at it, and in a wiki without
+  a copy `wiki check` names it. See
+  [From the command line](docs/references/guides/native-action-board.md#from-the-command-line).
 
 ## 9.3.0
 
