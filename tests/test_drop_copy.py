@@ -594,7 +594,7 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     def check() -> int:
         done = computer.run("check", folder=wiki)
         assert done.returncode == 0, done.stdout + done.stderr
-        found = re.search(r"([\d,]+) pages?", done.stdout)
+        found = re.search(r"^([\d,]+) pages read", done.stdout, re.M)
         assert found, done.stdout
         return int(found[1].replace(",", ""))
 
