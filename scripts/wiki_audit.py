@@ -35,7 +35,7 @@ sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
 from wiki_core.append_only import (
-    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, lines_of,
+    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, is_past_record, lines_of,
 )
 from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
@@ -64,6 +64,7 @@ from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
 from wiki_core.kit_files import KIT_ROOT, PAGE_TYPES
+from wiki_core.markdown_link_roles import parse_role_markdown
 from wiki_core.page_reads import NotUtf8Error, read_page_bytes, read_page_text
 from wiki_core.page_types import (
     PAGE_TYPES_SCHEMA_VERSION,
@@ -79,6 +80,7 @@ from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
     source_lifecycle_transition_diagnostics,
 )
+from wiki_core.today import page_addresses
 from wiki_core.today_answers import replace_answers
 
 
@@ -188,17 +190,6 @@ REQUIRED_KEYS = {
     "sensitive_data_policy",
 }
 
-RELATION_KEYS = {
-    "owner",
-    "related_holons",
-    "roles",
-    "responsibilities",
-    "source_refs",
-    "claims",
-    "decisions",
-    "actions",
-    "evidence_refs",
-}
 
 def memory_prefix(config: WikiConfig) -> str:
     """Repo-relative memory root with a trailing slash (prefix-match shape)."""
@@ -369,7 +360,8 @@ GITIGNORED_LINK_PREFIXES = ("data/raw", "data/derived")
 # dir) are "linkable entities": when their title/alias is named in another page's
 # prose without a link, the auditor WARNS (never blocks) so the wiki stays
 # connected. Conservative to avoid noise: minimum alias length + a common-word
-# denylist; matches outside code/links only; one warning per page.
+# denylist; matches outside code/links only; one warning per page; one link to the
+# entity, anywhere in the page, is enough for all its names.
 ENTITY_PAGE_TYPES = {
     "person", "source", "decision", "holon", "role", "responsibility",
     "project", "initiative", "claim", "insight", "action", "timeline",
@@ -1532,7 +1524,8 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     template has ``{{placeholders}}``; neither is a mistake. Source captures are
     kept as they came and test fixtures may be wrong on purpose. A file of the copy
     of the kit is not for the wiki to correct: the sync refuses a copy that the wiki
-    changed, and so does the tool that takes the copy out.
+    changed, and so does the tool that takes the copy out. One that the wiki changed
+    is judged as any other.
     """
     memory = memory_prefix(config)
     exempt = ("tests/", *(str(config.paths[key]).rstrip("/") + "/" for key in ("raw_root", "derived_root")))
@@ -1540,7 +1533,7 @@ def audit_page_headers(errors: list[str], config: WikiConfig) -> None:
     copied = _copied_from_the_kit()
     for rel in _judged(markdown_files()):
         in_memory = rel.startswith(memory)
-        if rel.startswith(exempt) or (rel in copied and not in_memory):
+        if rel.startswith(exempt) or (rel in copied and not in_memory and _is_as_listed(rel, copied[rel])):
             continue
         text = _audit_read_text(ROOT / rel, errors="replace")
         if not in_memory and not HEADER_START_RE.match(text):
@@ -1565,16 +1558,12 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
     pages = set(str(page) for page in (config.audit.get("core_pages") or ())) | set(hubs)
     pages.update(rel for rel in markdown_files() if ontology_dir_for(rel, config))
     paths = WikiPaths(ROOT, config)
-    pointer_rel = paths.rel(paths.pending_actions_file)
-    pointer_valid = False
     if paths.pending_actions_file.exists() or paths.pending_actions_file.is_symlink():
         try:
             _guard_audit_path(paths.pending_actions_file)
-            pointer_diagnostics = pointer_errors(ROOT, paths)
+            errors.extend(pointer_errors(ROOT, paths))
         except AuditPathBoundaryError:
-            pointer_diagnostics = [f"{pointer_rel}: invalid queue path"]
-        errors.extend(pointer_diagnostics)
-        pointer_valid = not pointer_diagnostics
+            errors.append(f"{paths.rel(paths.pending_actions_file)}: invalid queue path")
     for rel in _judged(sorted(pages)):
         path = ROOT / rel
         try:
@@ -1609,15 +1598,9 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
         except (KeyError, ValueError):
             errors.append(f"{rel}: invalid updated_at or stale_after_days")
             continue
-        if not is_stale_exempt(values.get("stale_exempt")) and is_stale(updated_at, stale_after, today):
+        if (not is_stale_exempt(values.get("stale_exempt")) and is_stale(updated_at, stale_after, today)
+                and not is_past_record(path, values, paths)):
             warnings.append(f"{rel}: stale page")
-
-        directory = ontology_dir_for(rel, config)
-        if directory:
-            missing_relations = ([] if rel == pointer_rel and pointer_valid
-                                 else sorted(RELATION_KEYS - values.keys()))
-            if missing_relations:
-                errors.append(f"{rel}: missing relation keys: {', '.join(missing_relations)}")
 
 
 # Extension relaxed to [A-Za-z0-9]{1,8}: the old [a-z]{2,4} missed .jsonl,
@@ -1721,17 +1704,24 @@ def audit_freshness_budget(
         )
 
 
-def _copied_from_the_kit() -> set[str]:
-    """The files that `kit.lock` lists in a wiki with a copy of the kit. A list that cannot be read has none."""
+def _copied_from_the_kit() -> dict[str, object]:
+    """What `kit.lock` says of each file in a wiki with a copy of the kit. A list that cannot be read has none."""
     path = ROOT / "kit.lock"
     if not path.is_file():
-        return set()
+        return {}
     try:
         lock = yaml.load(_audit_read_text(path), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     except (yaml.YAMLError, ValueError):  # A date that does not exist is a ValueError, and so is NotUtf8Error.
-        return set()
+        return {}
     files = lock.get("managed_files") if isinstance(lock, dict) else None
-    return set(files) if isinstance(files, dict) else set()
+    return files if isinstance(files, dict) else {}
+
+
+def _is_as_listed(rel: str, row: object) -> bool:
+    """Whether a file has the content that `kit.lock` lists for it, also with the line ends of another system."""
+    listed = row.get("sha256") if isinstance(row, dict) else None
+    content = _audit_read_bytes(ROOT / rel)
+    return listed in [hashlib.sha256(data).hexdigest() for data in (content, content.replace(b"\r\n", b"\n"))]
 
 
 def audit_command_reference(errors: list[str], config: WikiConfig) -> None:
@@ -1748,7 +1738,7 @@ def audit_command_reference(errors: list[str], config: WikiConfig) -> None:
     ref_rel = str(config.paths["command_reference_page"])
     ref_path = ROOT / ref_rel
     tracked = {rel for rel in tracked_files() if Path(rel).name.startswith("wiki_") and rel.endswith(".py")}
-    of_the_kit = _copied_from_the_kit()
+    of_the_kit = set(_copied_from_the_kit())
     if not KIT_ROOT.samefile(ROOT):
         of_the_kit |= {path.relative_to(KIT_ROOT).as_posix() for path in KIT_ROOT.glob("scripts/wiki_*.py")}
     own = {Path(rel).name for rel in tracked - of_the_kit}
@@ -1950,9 +1940,11 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
     pages had `stale_after_days` but were never checked (an old page outside that
     set never warned). Here we evaluate the freshness of every memory page that has
     the field, and list those without `stale_after_days` nor `stale_exempt: true`.
-    Does not fail (warning) — explicit per-page opt-out.
+    Does not fail (warning) — explicit per-page opt-out. An ingestion event and a closed
+    log say what was true on their day, so they have no date of review.
     """
     prefix = memory_prefix(config)
+    paths = wiki_paths(config)
     today = dt.date.today()
     already = set(primary_pages(config))
     already.update(rel for rel in markdown_files() if ontology_dir_for(rel, config))
@@ -1965,7 +1957,7 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
             continue
         exempt = is_stale_exempt(values.get("stale_exempt"))
         if "stale_after_days" not in values:
-            if not exempt:
+            if not exempt and not is_past_record(ROOT / rel, values, paths):
                 gaps.append(rel)
             continue
         if exempt:
@@ -1976,7 +1968,7 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
         except (KeyError, ValueError):
             warnings.append(f"{rel}: invalid updated_at or stale_after_days")
             continue
-        if is_stale(updated_at, stale_after, today):
+        if is_stale(updated_at, stale_after, today) and not is_past_record(ROOT / rel, values, paths):
             warnings.append(f"{rel}: stale page")
     if not gaps:
         return
@@ -2531,10 +2523,23 @@ def audit_duplicate_entity_names(errors: list[str], config: WikiConfig) -> None:
         errors.append(f"duplicate entity canonical name `{canonical}`: {locations}")
 
 
+def _pages_linked_in(rel: str, text: str, target_of: Callable[[str, str], str | None]) -> set[str | None]:
+    """Every page of the wiki that the body of a page links to, by its path or by its full address.
+
+    Only what the reader of the page sees as a link is one: not what is in a comment or in code.
+    """
+    tokens, _roles = parse_role_markdown(canonical_parse_frontmatter(text)[1])
+    return {target_of(str(child.attrGet("href")), rel)
+            for token in tokens for child in token.children or () if child.type == "link_open"}
+
+
 def audit_entity_mention_links(
     warnings: list[str], config: WikiConfig, errors: list[str] | None = None
 ) -> None:
     """Warn on legacy unlinked entity mentions, and optionally error on regressions.
+
+    One link to the page of an entity, anywhere in the body, is enough for the other
+    times that the body names it.
 
     `audit.mention_links_on_changed: error` escalates only for pages touched in the
     current diff; old stock remains warning-only to avoid gate fatigue.
@@ -2550,6 +2555,7 @@ def audit_entity_mention_links(
         r"(?<![\w-])(" + "|".join(re.escape(a) for a in sorted(alias_map, key=len, reverse=True)) + r")(?![\w-])",
         re.IGNORECASE,
     )
+    addresses = None  # asks Git where the wiki is published, so only when a name has no link
     for rel in _judged(markdown_files()):
         if not rel.startswith(prefix):
             continue
@@ -2562,6 +2568,10 @@ def audit_entity_mention_links(
                 if target_rel == rel:
                     continue
                 found.setdefault(display, target_rel)
+        if found:
+            addresses = addresses or page_addresses(ROOT, config)
+            linked = _pages_linked_in(rel, text, addresses.target)
+            found = {name: target for name, target in found.items() if target not in linked}
         if found:
             items = ", ".join(f"{name} ({target})" for name, target in sorted(found.items()))
             message = f"{rel}: names known entities without a link: {items}"

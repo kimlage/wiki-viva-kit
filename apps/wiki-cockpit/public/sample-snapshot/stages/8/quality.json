@@ -1543,10 +1543,7 @@
       "memories/system/ingestion/proposals/proposal-ingest-product-analytics-2026-07.md"
     ],
     "orphan_actions": [
-      "memories/actions/action-enviar-proposta.md",
-      "memories/actions/action-region-clean-unsourced.md",
-      "memories/actions/action-region-review-evidence.md",
-      "memories/actions/action-region-sync-support.md"
+      "memories/actions/action-region-clean-unsourced.md"
     ],
     "quality_exempt_pages": [],
     "quality_exemption_missing_reason": [],
@@ -1608,7 +1605,7 @@
     "ingestion_events": 5,
     "interpretation_chunks": 0,
     "low_information_density_pages": 80,
-    "orphan_actions": 4,
+    "orphan_actions": 1,
     "page_types": {
       "action": 4,
       "artifact": 13,

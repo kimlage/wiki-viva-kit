@@ -10,6 +10,11 @@ for the same page. Each unrelated stale page is counted once; unknown evidence
 and other problems remain separate. This changes reporting only, never source
 dates, cadence, exemptions or whether a factual dependency blocks a proposal.
 
+The age of an ingestion event, or of a log other than the one where the wiki writes now, is
+no debt: it says what was true on its day, and nobody may edit it. In the closure of a
+change it is judged as any other page, because something of today uses what it said. The
+reviewer of that change may give its age the disposition `historical`.
+
 ## Upgrading
 
 This is an explicit consumer-owned C3 configuration migration through the

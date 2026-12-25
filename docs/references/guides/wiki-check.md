@@ -112,7 +112,7 @@ end of the answer names the ones that leave something off:
 | `wiki` | `events` | What was read from a source and did not reach a page of the wiki |
 | `wiki` | `repetition` | A paragraph that the change leaves in three pages or more |
 | `wiki` | `quality` | The counters that `audit.quality_max_*` limits, by page |
-| `wiki` | `mentions` | The name of an entity without a link, in the pages that changed |
+| `wiki` | `mentions` | The name of an entity without a link, in the pages that changed. One link to its page, anywhere in the text, is enough |
 | `wiki` | `storage` | A file that is not text inside a wiki that only keeps text |
 | `wiki` | `kit_copy` | In a wiki that runs the [installed kit](drop-the-copy.md): a file in the path of a file of the kit. A type, a template, `pyproject.toml` or `scripts/README.md` is a problem only when it is the same as the one of the kit. What the program reads only in the wiki is not one: `packs/`, `.skills/` and `LICENSE`. |
 | `wiki` | `log` | A change that the log of the wiki does not tell |
@@ -191,6 +191,13 @@ A partial clone, such as one made with `--filter=blob:none`, may have that commi
 the text that the page had there. When Git cannot bring that text, the check stops too,
 and says which page it could not read. The next checks would need the same, so they do not
 run, and the end of the answer names them. Use a complete clone.
+
+An ingestion event has no date of review either, and neither has a page of the type
+`system_log`, unless it is the log where the wiki writes now. Nobody could review what may
+not be edited. Whatever the number in their `stale_after_days`, they are not in the number of
+pages past their review date, in the warnings of old pages of `wiki audit` or in
+`audit.freshness_budget`. A date or a number that cannot be read is still reported, as in any
+page.
 
 `wiki audit` counts the old entries in a warning, and `--list-stale-gaps` lists them.
 In a copy without the common commit, and in such a partial clone, it stops in the same

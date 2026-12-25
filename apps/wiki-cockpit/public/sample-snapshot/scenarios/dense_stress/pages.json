@@ -1357,7 +1357,7 @@
       "collection": {},
       "collection_members_count": 0,
       "collection_refs": [],
-      "content_sha256": "845e4bbd2ca3af8c5ff61d325621b5afaec23d3d5f92682681726c4f507e5ea2",
+      "content_sha256": "0dce48180d007076f966b5683dfbebd09aefd50bd5fff130d8f3f1036bb6d77c",
       "context": "clientes",
       "freshness_state": "fresh",
       "id": "action-region-clean-unsourced",

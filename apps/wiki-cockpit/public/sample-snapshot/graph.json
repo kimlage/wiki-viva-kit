@@ -2432,14 +2432,13 @@
           "value": null
         },
         "quality": {
-          "count": 2,
+          "count": 1,
           "reasons": [
-            "quality:low_information_density_pages",
-            "quality:orphan_actions"
+            "quality:low_information_density_pages"
           ],
           "refs": [],
-          "state": "flagged",
-          "value": 2
+          "state": "warning",
+          "value": 1
         }
       },
       "page_type": "action",
@@ -2593,15 +2592,14 @@
           "value": null
         },
         "quality": {
-          "count": 3,
+          "count": 2,
           "reasons": [
             "quality:bad_repetition_blocks",
-            "quality:low_information_density_pages",
-            "quality:orphan_actions"
+            "quality:low_information_density_pages"
           ],
           "refs": [],
           "state": "flagged",
-          "value": 3
+          "value": 2
         }
       },
       "page_type": "action",
@@ -2675,15 +2673,14 @@
           "value": null
         },
         "quality": {
-          "count": 3,
+          "count": 2,
           "reasons": [
             "quality:bad_repetition_blocks",
-            "quality:low_information_density_pages",
-            "quality:orphan_actions"
+            "quality:low_information_density_pages"
           ],
           "refs": [],
           "state": "flagged",
-          "value": 3
+          "value": 2
         }
       },
       "page_type": "action",

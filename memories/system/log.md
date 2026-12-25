@@ -14,6 +14,18 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-25] A relation field may be left out
+
+The [gates and auditing](wiki/gates-and-audit.md) page says that the audit accepts a page
+of the ontology without a relation field as it accepts one with an empty list. This change
+does not renew source dates.
+
+## [2026-12-25] An ingestion event has no date of review
+
+The [gates and auditing](wiki/gates-and-audit.md) page says that an ingestion event and a
+closed log are not among the pages past their review date. This change does not renew
+source dates.
+
 ## [2026-12-25] Say where a generated page is not written
 
 The [daily operation](wiki/daily-operation.md), the [ingestion flow](wiki/ingestion-flow.md),

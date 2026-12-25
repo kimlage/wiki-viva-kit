@@ -304,6 +304,10 @@ def operational_coverage(
     Pure over the page graph: it crosses the ``responsibilities`` / ``roles`` /
     ``actions`` frontmatter lists to surface four gaps. Telemetry only -- the
     gate (opt-in, loose thresholds) lives in ``scripts/wiki_quality_report.py``.
+
+    An action whose header does not have ``responsibilities`` is not a gap: a wiki
+    uses roles and responsibilities only where they help. The empty field is one,
+    because it says that the action should have a responsibility and has none.
     """
     roles: dict[str, dict[str, Any]] = {}
     resps: dict[str, dict[str, Any]] = {}
@@ -323,6 +327,7 @@ def operational_coverage(
             "roles": tuple(_list_values(values.get("roles"))),
             "responsibilities": tuple(_list_values(values.get("responsibilities"))),
             "actions": tuple(_list_values(values.get("actions"))),
+            "asks": "responsibilities" in values,
         }
         if node.page_type == "role":
             roles[page_id] = record
@@ -346,7 +351,7 @@ def operational_coverage(
         resps[pid]["rel"] for pid, has in resp_has_action.items() if not has
     )
     orphan_actions = sorted(
-        acts[pid]["rel"] for pid, has in action_has_resp.items() if not has
+        acts[pid]["rel"] for pid, has in action_has_resp.items() if not has and acts[pid]["asks"]
     )
     contexts_without_role = sorted(
         ctx for ctx in contexts if ctx != default_context and not role_contexts.get(ctx)

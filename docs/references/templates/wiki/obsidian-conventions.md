@@ -171,7 +171,8 @@ Rules:
 - **Bring information WITH links.** A title, person, source, decision, or tool
   named in the body must become a link to its page — information without a link
   is a defect (an orphan title). The auditor WARNS when a known entity is named
-  without a link (`wiki audit`, warning level).
+  and the page has no link to it (`wiki audit`, warning level). One link is enough,
+  anywhere in the page; the first time the name appears is the best place.
 - **A person mention becomes a link** to that person's page (contacts/perspective).
 
 ## Single purpose and where the rules live

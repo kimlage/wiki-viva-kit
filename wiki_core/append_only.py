@@ -61,6 +61,16 @@ def is_append_only(path: Path, values: Mapping[str, Any], paths: WikiPaths, *, h
     return not header and (path == paths.log_page or page_type in APPEND_ONLY_PAGE_TYPES)
 
 
+def is_past_record(path: Path, values: Mapping[str, Any], paths: WikiPaths) -> bool:
+    """Whether a page only says what was true on its day, so that no date of review applies to it.
+
+    An ingestion event is one, and so is a log other than the one where the wiki writes
+    today. Whoever read them again could change nothing there. The log of today has a
+    header that is kept up to date, and is reviewed as any other page.
+    """
+    return path != paths.log_page and is_append_only(path, values, paths)
+
+
 def lines_of(text: str, *, with_ends: bool = False) -> list[str]:
     """The lines of a page, in every comparison and in every number of a line that is told.
 

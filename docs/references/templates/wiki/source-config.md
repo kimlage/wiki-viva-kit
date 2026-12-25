@@ -32,8 +32,6 @@ moc_parent: memories/sources/index.md
 # source-... this config governs (bidirectional)
 source_refs: []
 related_holons: []
-roles: []
-responsibilities: []
 claims: []
 decisions: []
 actions: []

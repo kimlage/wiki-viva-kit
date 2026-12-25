@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "fb3800a1f81c49a11964dc9cb23a4764eb46ce11ca32756744b1c850ec452134",
+  "bundle_hash": "94a96b89ae6608b9b89c93444314e0195d76266e54cb6cb6a18622f870144195",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -69,7 +69,7 @@
       "accessibility"
     ],
     "seed": 8007,
-    "source_input_sha256": "9e0287e79abec0b91193a03bd7e361c380c1df96ada8a31b5e4d20f62682d5b8"
+    "source_input_sha256": "e61ea46aab758909d5be7cbdcd55838b8a782a5c9ff78837956ecc8f8b4e296e"
   },
   "generated_at": "2026-07-09T00:00:00Z",
   "integrity": {
@@ -90,28 +90,28 @@
       "sha256": "4c1f3ce40dae5bcd930a43bf5fac30bdc50c32f25849fc5c65c4bec2ed0fa97a"
     },
     "content/action-region-clean-unsourced.b1bf976d.json": {
-      "bytes": 1537,
-      "sha256": "5edd6c87326c09841a22b17a6ac55b448cad7608bdb868f595736e94cf2a3cd9"
+      "bytes": 1559,
+      "sha256": "576341c923693d8c4dfd9ba1c5ae90aee384fdfe5813596456ec22fb2951db7e"
     },
     "content/artifact-dashboard-atlas.528653ec.json": {
       "bytes": 933,
-      "sha256": "b13853d6e489939d92ef849477a9e253fd9a8ecb3065f8d5ab7c00dfcae800c8"
+      "sha256": "ddc60755fd7856197b1fdab7b682877edfca14c62141aa13e33a91e032977cbc"
     },
     "content/claim-region-grouping-needed.3562287e.json": {
       "bytes": 1197,
-      "sha256": "8bfd677cbc66c16350963752773d786824fa5699532dac703452b0c3fe116323"
+      "sha256": "d19ca0c7860db841a8491cdcc3a7f2cda66b2d1a56bb4326aba64b6f090fd3b9"
     },
     "content/person-marina-costa.3db0e184.json": {
       "bytes": 1215,
-      "sha256": "aea3af7253a2f2c9e3aedfd5b8931587d27655681e77cc1dd5d80cc15eea5afd"
+      "sha256": "a5df58ac81969af54cdc2d0886bf1cff107f81873c0d08ac60243f23e70b1238"
     },
     "content/root-alex-rivera.f4a10886.json": {
       "bytes": 2214,
-      "sha256": "efa449904e80f148647dcd55cbd8a4775faa7141f8d76dd0fcb512c1965299bd"
+      "sha256": "886c3af49eeb87ff723d22973c53075b1cb7aad444f2b90344949549a314b20d"
     },
     "content/rule-nada-publica-sem-review.63750616.json": {
       "bytes": 968,
-      "sha256": "7b3adb69eadddd10b81f76b951e787e26acb85a61fcc77e93dbbc09340d4f318"
+      "sha256": "13bb652bc580aacdc0fad700e68588905e32364c5669cb11fda48755638ad76c"
     },
     "decisions.json": {
       "bytes": 57,
@@ -155,7 +155,7 @@
     },
     "pages.json": {
       "bytes": 6060,
-      "sha256": "36cfa6d4fa9d322c9a39ab6f52ed2a5b264039567c915f7f65b2cbb0bb0f7873"
+      "sha256": "528355ee0f6d46e9180503570cf416f8ec7bdce37dd28fee09ab3005c7faced5"
     },
     "quality.json": {
       "bytes": 3942,
@@ -214,9 +214,9 @@
   },
   "root_page_id": "root-alex-rivera",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-fb3800a1f81c49a1",
+  "snapshot_id": "wiki-viva-demo-94a96b89ae6608b9",
   "source_commit": null,
-  "source_sha": "uncommitted:37e3d6b59e1df167786ef40430434171472945cc4e2365c4565874e1a98ad954",
+  "source_sha": "uncommitted:a9937cd3885446e60985ea8c7fbdce3abaf4712c7818d3a5a18fa92a66ea2ed5",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

@@ -13,7 +13,8 @@ import scripts.wiki_audit as audit
 from scripts import wiki_input_stage, wiki_operation_compile, wiki_operational_pass, wiki_source_registry
 from test_wiki_check import TOLD, Wiki, clean, git, wiki  # noqa: F401
 from wiki_core.check_messages import NOTES
-from wiki_core.config import load_config
+from wiki_core.config import WikiConfig, load_config
+from wiki_core.operational_pass import build_operational_pass_page
 from wiki_core.short_pages import MARK
 from wiki_core.web.normal_proposal import C2_IDS, _render_c2
 
@@ -72,6 +73,26 @@ def test_without_write_the_command_shows_the_contents_of_today(short, command, c
     assert MARK not in shown and "projection_inputs:" in shown
     # And not of the day when somebody wrote the short text.
     assert str(yaml.safe_load(shown.split("---\n")[1])["updated_at"]) == dt.date.today().isoformat()
+
+
+@pytest.mark.parametrize(("language", "again"), [
+    ("en", "to see them up to date, run the command again."),
+    ("es", "para verlo actualizado, ejecute el comando de nuevo."),
+    ("pt", "para vê-lo atualizado, rode o comando de novo.")])
+def test_the_contents_do_not_say_to_write_a_page_that_the_command_does_not_write(tmp_path, language, again):
+    page = tmp_path / PAGES["operational-pass"][0]
+    page.parent.mkdir(parents=True)
+    config = WikiConfig(language=language)
+
+    def end() -> str:
+        return build_operational_pass_page(tmp_path, config, updated_at="2026-01-10").splitlines()[-1]
+
+    assert "`--write`" in end()  # A wiki that has no page yet, or keeps the contents in it.
+    page.write_text(f"# Operational pass\n\n{MARK}\nRun `wiki operational-pass`.\n", encoding="utf-8")
+    assert end().endswith(again) and "--" not in end()
+    # In another file, the contents are kept: `--output` writes them there.
+    elsewhere = build_operational_pass_page(tmp_path, config, updated_at="2026-01-10", target_path=Path("data/derived/pass.md"))
+    assert again not in elsewhere and "`--write`" in elsewhere.splitlines()[-1]
 
 
 def test_the_other_ways_to_write_the_same_page_refuse_it_too(short, capsys):

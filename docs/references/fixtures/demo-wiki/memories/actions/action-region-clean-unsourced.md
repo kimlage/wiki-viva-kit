@@ -16,6 +16,7 @@ priority: normal
 attention_basis: Unsourced claims weaken evidence quality.
 source_refs:
 - source-product-analytics
+responsibilities: []
 sub_lens: producao
 ---
 

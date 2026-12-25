@@ -9,6 +9,8 @@ from typing import Any
 
 from wiki_core.web import installed_binding
 from wiki_core.config import WikiConfig
+from wiki_core.paths import WikiPaths
+from wiki_core.short_pages import short_text
 from wiki_core.web.schemas import WEB_ACTION_SCHEMA_VERSION
 
 # Redacts `key: value`, `key = value` AND JSON `"key": "value"` — the last is
@@ -141,8 +143,9 @@ def redact_secret_values(text: str) -> str:
     return _redact(text)
 
 
-def build_operator_command_cards(config: WikiConfig) -> dict[str, Any]:
-    actions = (
+def build_operator_command_cards(config: WikiConfig, root: Path | None = None) -> dict[str, Any]:
+    """The cards of the cockpit; in the wiki at ``root``, without the ones that its pages do not accept."""
+    actions = [
         OperatorCommandCard(
             id="git-status",
             kind="review",
@@ -212,7 +215,10 @@ def build_operator_command_cards(config: WikiConfig) -> dict[str, Any]:
             default_dry_run=False,
             commands=(("python3", "scripts/wiki_page_graph.py", "--check"),),
         ),
-    )
+    ]
+    if root is not None and short_text(WikiPaths(root, config).operation_page) is not None:
+        # The command does not write over a short text, so the button could only fail.
+        actions = [action for action in actions if action.id != "refresh-cockpit-write"]
     return {
         "schema_version": WEB_ACTION_SCHEMA_VERSION,
         "repo_id": config.repo_id,
@@ -220,8 +226,8 @@ def build_operator_command_cards(config: WikiConfig) -> dict[str, Any]:
     }
 
 
-def _operator_command_by_id(config: WikiConfig) -> dict[str, dict[str, Any]]:
-    payload = build_operator_command_cards(config)
+def _operator_command_by_id(config: WikiConfig, root: Path) -> dict[str, dict[str, Any]]:
+    payload = build_operator_command_cards(config, root)
     return {str(action["id"]): action for action in payload["actions"]}
 
 
@@ -233,7 +239,7 @@ def run_action(
     dry_run: bool | None = None,
     timeout_seconds: int = 120,
 ) -> dict[str, Any]:
-    action = _operator_command_by_id(config).get(action_id)
+    action = _operator_command_by_id(config, root).get(action_id)
     if action is None:
         return {"ok": False, "action_id": action_id, "error": "unknown action", "results": []}
 

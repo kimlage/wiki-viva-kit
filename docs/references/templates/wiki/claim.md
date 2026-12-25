@@ -21,8 +21,6 @@ sensitive_data_policy: private_sensitive_allowed
 owner: {{owner_id}}
 moc_parent: memories/index.md
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 claims: []
 # Incremental consolidation: claim versioning and conflict.

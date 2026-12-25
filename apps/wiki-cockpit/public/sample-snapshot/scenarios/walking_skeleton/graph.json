@@ -255,15 +255,14 @@
           "value": null
         },
         "quality": {
-          "count": 3,
+          "count": 2,
           "reasons": [
             "quality:low_information_density_pages",
-            "quality:orphan_actions",
             "quality:thin_link_pages"
           ],
           "refs": [],
           "state": "flagged",
-          "value": 3
+          "value": 2
         }
       },
       "page_type": "action",

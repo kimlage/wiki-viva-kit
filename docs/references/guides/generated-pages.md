@@ -74,9 +74,11 @@ with an error, and what comes after it does not run.
 
 - With `--write`, the command stops with an error, says why and writes nothing, also when
   only `--if-changed` or another format was asked for. Without it, it shows the contents of
-  today, as in any wiki.
+  today, as in any wiki. The contents of `wiki operational-pass` end with how to see them
+  again, and not with how to write the page.
 - A proposal of the web cockpit leaves the page as it is. The view of the operations in
-  that cockpit reads the file, so it has no sections there.
+  that cockpit reads the file, so it has no sections there, and with a short text in the
+  operation page the cockpit does not offer "Refresh home view".
 - `wiki audit` does not ask for the date of today in the operation page.
 - Only `wiki operation-compile`, when it writes its page, records by itself the point for
   taking care of it (`recompilar_pagina_antiga`, once a day, in `score-events.jsonl`). With a

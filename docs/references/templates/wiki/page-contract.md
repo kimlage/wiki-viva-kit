@@ -60,8 +60,6 @@ outputs_allowed:
 sensitive_data_policy: private_sensitive_allowed
 owner: {{owner_id}}
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 source_counts:
   live_sources: 0
@@ -77,6 +75,12 @@ backlinks_expected: []
 attachment_policy: "Attachments live in data/raw, data/derived or docs/references with a Markdown link."
 ---
 ```
+
+A page has only the relation fields that it uses. One that is not in the header, such as
+`claims` or `evidence_refs`, is accepted as an empty list is. `roles` and `responsibilities`
+belong in the pages of a role, of a responsibility and of an assignment, and their templates
+have them. To say which responsibility an action serves, write the action in `actions` of the
+page of the responsibility.
 
 `related_pages` refers to indexed wiki pages, by page ID or repository-relative
 path within the configured memory root. An existing document outside that root

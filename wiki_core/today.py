@@ -177,6 +177,12 @@ class _Addresses:
         return os.path.normpath(os.path.join(self.local_root, posixpath.dirname(page), url_unquote(path)))
 
 
+def page_addresses(root: Path, config: WikiConfig) -> _Addresses:
+    """The addresses of the pages of a wiki, for whoever reads the links of a page outside the list."""
+    facts = repository_facts(root)
+    return _Addresses(root, config.today["link_base"] or facts.page_base, facts.local_root, "web", facts.page_base)
+
+
 class _Pages:
     """The Markdown pages of the memory root: listed once, and read only when needed."""
 

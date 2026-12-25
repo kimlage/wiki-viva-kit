@@ -1544,7 +1544,6 @@ def test_page_type_registry_overrides_legacy_ontology_directory_vocabulary(
         encoding="utf-8",
     )
 
-    relations = "".join(f"{key}: []\n" for key in sorted(audit.RELATION_KEYS))
     rels = [
         f"{memory_root}/{calendar_dir}/weekly.md",
         f"{memory_root}/{initiatives_dir}/migration.md",
@@ -1563,7 +1562,6 @@ def test_page_type_registry_overrides_legacy_ontology_directory_vocabulary(
             "sources_policy: required\n"
             "gate: github_pr\n"
             "sensitive_data_policy: private_sensitive_allowed\n"
-            f"{relations}"
             "---\n\n# Registry authority\n",
             encoding="utf-8",
         )

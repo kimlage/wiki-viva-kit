@@ -30,8 +30,6 @@ contacts:
   phone: ""
   handles: []
 related_holons: []
-roles: []
-responsibilities: []
 source_refs: []
 claims: []
 decisions: []
