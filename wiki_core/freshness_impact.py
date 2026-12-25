@@ -17,7 +17,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
-from wiki_core.append_only import leave_old_citations
+from wiki_core.append_only import is_past_record, leave_old_citations
 from wiki_core.paths import WikiPaths
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.git_env import local_git_command, local_git_environment
@@ -261,7 +261,8 @@ def repository_report(root: Path, config: WikiConfig, base_ref: str, *,
     current = authored_graph(root, config)
     base = project_memory_at_commit(base_sha,
         lambda temp, cfg: authored_graph(temp,cfg,normative_root=root,normative_revision=base_sha), root=root)
-    old_citations = leave_old_citations(current, base, WikiPaths(root, config))
+    paths = WikiPaths(root, config)
+    old_citations = leave_old_citations(current, base, paths)
     changed = set(changes.paths)
     # Referenced tracked artifacts are ordinary source dependencies, without a
     # separately authored hash registry. Retain old links when an artifact or
@@ -579,6 +580,10 @@ def repository_report(root: Path, config: WikiConfig, base_ref: str, *,
             raise ValueError("query audit requires use-scoped information impact")
         result = evaluate_impact(current, base, changed, today=today or dt.date.today(),
                                  documentary_only=documentary_only, freshness_reviews=freshness_reviews)
+        # The age of a record is no debt. In the closure it still blocks: something of today uses what it said.
+        result["unrelated_debt"] = [
+            row for row in result["unrelated_debt"]
+            if row["state"] != "stale" or not is_past_record(root / row["path"], current["nodes"][row["path"]], paths)]
         if information_policy == "shadow":
             from wiki_core.information_impact import evaluate_information_impact
             result["information_impact"] = evaluate_information_impact(

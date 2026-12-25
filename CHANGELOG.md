@@ -189,6 +189,11 @@ copy goes on as before, and takes this version with the sync.
   [The four generated pages](docs/references/guides/generated-pages.md).
 - Say at the end of `wiki_check.py` how many pages are past their review date, and the
   command that lists them. It refuses nothing, and `--json` has the number in `past_review`.
+- Leave an ingestion event out of the pages past their review date: out of this number, out of
+  the warnings of `wiki_audit.py` and out of `audit.freshness_budget`. It says what happened on
+  one day and nobody may edit it, so there was no way to review it. A page of the type
+  `system_log` is left out too, unless it is the log where the wiki writes now. With
+  `freshness_scope: impact`, an old event that a change uses still asks for a review.
 - Accept a page of the ontology without `owner`, `related_holons`, `roles`,
   `responsibilities`, `source_refs`, `claims`, `decisions`, `actions` or `evidence_refs`. The
   audit asked for the nine in every page there, also when all of them were empty, and refused

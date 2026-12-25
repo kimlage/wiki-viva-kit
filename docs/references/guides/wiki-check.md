@@ -192,6 +192,11 @@ the text that the page had there. When Git cannot bring that text, the check sto
 and says which page it could not read. The next checks would need the same, so they do not
 run, and the end of the answer names them. Use a complete clone.
 
+An ingestion event has no date of review either, and neither has a page of the type
+`system_log`, unless it is the log where the wiki writes now. Nobody could review what may
+not be edited. Whatever is in their `stale_after_days`, they are not in the number of pages
+past their review date, in the warnings of `wiki audit` or in `audit.freshness_budget`.
+
 `wiki audit` counts the old entries in a warning, and `--list-stale-gaps` lists them.
 In a copy without the common commit, and in such a partial clone, it stops in the same
 way; without any main branch it takes every entry for a new one and says so.

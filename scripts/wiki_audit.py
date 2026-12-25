@@ -35,7 +35,7 @@ sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
 from wiki_core.append_only import (
-    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, lines_of,
+    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, is_past_record, lines_of,
 )
 from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
@@ -1594,7 +1594,8 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
         except (KeyError, ValueError):
             errors.append(f"{rel}: invalid updated_at or stale_after_days")
             continue
-        if not is_stale_exempt(values.get("stale_exempt")) and is_stale(updated_at, stale_after, today):
+        if (not is_stale_exempt(values.get("stale_exempt")) and is_stale(updated_at, stale_after, today)
+                and not is_past_record(path, values, paths)):
             warnings.append(f"{rel}: stale page")
 
 
@@ -1928,9 +1929,11 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
     pages had `stale_after_days` but were never checked (an old page outside that
     set never warned). Here we evaluate the freshness of every memory page that has
     the field, and list those without `stale_after_days` nor `stale_exempt: true`.
-    Does not fail (warning) — explicit per-page opt-out.
+    Does not fail (warning) — explicit per-page opt-out. An ingestion event and a closed
+    log say what was true on their day, so they have no date of review.
     """
     prefix = memory_prefix(config)
+    paths = wiki_paths(config)
     today = dt.date.today()
     already = set(primary_pages(config))
     already.update(rel for rel in markdown_files() if ontology_dir_for(rel, config))
@@ -1943,7 +1946,7 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
             continue
         exempt = is_stale_exempt(values.get("stale_exempt"))
         if "stale_after_days" not in values:
-            if not exempt:
+            if not exempt and not is_past_record(ROOT / rel, values, paths):
                 gaps.append(rel)
             continue
         if exempt:
@@ -1954,7 +1957,7 @@ def audit_stale_coverage(warnings: list[str], config: WikiConfig) -> None:
         except (KeyError, ValueError):
             warnings.append(f"{rel}: invalid updated_at or stale_after_days")
             continue
-        if is_stale(updated_at, stale_after, today):
+        if is_stale(updated_at, stale_after, today) and not is_past_record(ROOT / rel, values, paths):
             warnings.append(f"{rel}: stale page")
     if not gaps:
         return
