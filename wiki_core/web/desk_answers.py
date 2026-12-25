@@ -548,6 +548,13 @@ class Answers:
             }
             return self._build(self._own_lines() | {entry.line for entry in waiting}, texts)
 
+    def look(self, read: Callable[[RevisionFolder, RepositoryFacts], dict[str, Any]]) -> dict[str, Any]:
+        """Read something else from the same pages as the list, without asking for another download."""
+        with self._reading:
+            self._refresh()
+            commit, commit_at = self._pages.short_commit()
+            return read(self._pages, replace(self._facts, commit=commit, commit_at=commit_at, behind=0))
+
     # -- what the page asks for ------------------------------------------------
 
     def _waiting(self, *states: str) -> list[Entry]:

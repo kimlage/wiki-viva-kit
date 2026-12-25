@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Say when each source was last read, with `wiki refresh status`: who reads it, what is missing,
-  and why a source is not read this way.
+  and why a source is not read this way. The desk serves the same at `GET /refresh.json`, only for
+  reading, and its page does not show it yet.
 - Keep one round at a time of an agent that reads the sources again when the owner asks:
   `wiki refresh start`, `mark`, `proposal` and `finish`. A second conversation is refused while
   the first gives a sign, and takes the round after 30 minutes without one. What happened with each

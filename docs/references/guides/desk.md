@@ -260,11 +260,18 @@ A refusal is `{"error": {"code": "…", "message": "…"}}`. For an answer: `sec
 
 With answers off none of these addresses exist, and `/` does not load `answers.js`.
 
+## The state of the sources
+
+`GET /refresh.json` says when each source was last read, by whom, what is missing, and
+how the round that reads them is going. It only reads, asks for no download, and the page does not
+show it yet. The [Refresh guide](refresh.md#the-payload) has the payload. With `--data` there
+is no wiki to ask, and the address does not exist.
+
 ## Who can open it
 
 The service listens on `127.0.0.1` only, and there is no option to change that.
-With answers off it answers GET for the page, its five files and `/today.json`, and
-nothing else.
+With answers off it answers GET for the page, its five files, `/today.json` and
+`/refresh.json`, and nothing else.
 It refuses another name in the `Host` header and a request that comes from
 another site, so a page on the internet cannot read the list through your
 browser. It keeps no record of what was opened. Other programs of the same

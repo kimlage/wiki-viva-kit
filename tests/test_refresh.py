@@ -1,14 +1,16 @@
-"""A round that reads the sources again: who may write in it and what it keeps."""
+"""A round that reads the sources again: who may write in it, what it keeps and what the desk shows of it."""
 
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,6 +26,7 @@ from wiki_core.refresh import Refused, Round, Status, Store
 from wiki_core.refresh_text import REASONS, STATES, STRINGS, render_status
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import RepositoryFacts
+from wiki_core.web import desk
 
 pytest.importorskip("fcntl", reason="a round needs macOS or Linux")
 
@@ -602,6 +605,60 @@ def test_the_command_from_the_beginning_to_the_end(place: Place) -> None:
     assert ended.returncode == 0 and "Checked 3 of 4" in ended.stdout and "Payroll, without your login" in ended.stdout
     told = command(place, "status", "--ref", "origin/main")
     assert told.returncode == 0 and told.stdout.count("\n- ") == 7
+
+
+# --- the desk -----------------------------------------------------------------
+
+
+def ask(server: desk.DeskServer, path: str, method: str = "GET", body: str | None = None, **headers: str) -> tuple[int, dict[str, Any]]:
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=60)
+    try:
+        connection.request(method, path, body, headers={name.replace("_", "-"): value for name, value in headers.items()})
+        reply = connection.getresponse()
+        return reply.status, json.loads(reply.read())
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("mode", ["files", "revision", "answers"])
+def test_the_desk_serves_it_and_only_reads(place: Place, mode: str) -> None:
+    agent = Round(place.root)
+    agent.mark(agent.start()["round"], ["source-mail"], "read")
+    before = Store("example").file.read_bytes()
+    with RevisionFolder(place.root, "origin/main") as revision:
+        answers = desk.answers_of(place.root, revision) if mode == "answers" else None
+        read = desk.refresh_reader(place.root, None if mode == "files" else revision, threading.Lock(), answers)
+        with desk.DeskServer(lambda: {}, port=0, answers=answers, refresh=read) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+            thread.start()
+            try:
+                status, found = ask(server, "/refresh.json")
+                assert status == 200 and found["schema_version"] == "wiki_refresh.v1" and found["round"]["done"] == 1
+                assert ask(server, "/refresh.json")[1]["lines"] == found["lines"]
+                assert "key" not in json.dumps(found["round"])
+                assert ask(server, "/refresh.json", Sec_Fetch_Site="cross-site")[0] == 403
+                assert ask(server, "/refresh.json", Host="example.org")[0] == 403
+                page = {"Origin": f"http://127.0.0.1:{server.server_port}", "Content_Type": "application/json"}
+                if answers:  # not even who may answer on the desk writes here
+                    page["X_Desk_Session"] = answers.sessions.enter(answers.sessions.new_code())
+                assert ask(server, "/refresh.json", "POST", "{}", **page)[0] == (404 if answers else 405)
+            finally:
+                server.shutdown()
+                thread.join()
+                if answers:
+                    answers.close()
+    assert Store("example").file.read_bytes() == before
+
+
+def test_a_ready_file_has_no_sources_to_ask_about() -> None:
+    with desk.DeskServer(desk.file_reader(desk.APP / "example" / "today.json"), port=0) as server:
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+        thread.start()
+        try:
+            assert ask(server, "/refresh.json")[0] == 404
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def test_the_template_has_the_fields_and_leaves_them_out() -> None:

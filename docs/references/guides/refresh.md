@@ -77,6 +77,9 @@ characters, and never the title or the words of a message.
 
 ## What the desk may show
 
+The [desk](desk.md) serves the same payload at `GET /refresh.json`, and only reads it. The page
+of the desk does not show it yet.
+
 `proposal` has the items of the list of the day that are in the branch and not in the wiki yet:
 `new`, `changed` and `closed`. The comparison is with the commit where the branch began, so what
 others put in the approved branch meanwhile is not taken for a change of this round. An item
