@@ -1,0 +1,146 @@
+# Work
+
+`wiki work` answers a question that is asked many times a day by whoever runs agents:
+what is happening? It puts together the [list of the day](today.md), the proposals on
+GitHub and the conversations of the agents on this computer, and prints a short text:
+what waits for the person, what is being done in each project, what stopped, what is
+ready today and what comes next. It calls no model, and it writes nothing.
+
+```bash
+wiki work                      # the short text, in the language of the wiki
+wiki work --json               # the work.v1 payload
+wiki work --ref origin/main    # with the pages of a Git revision
+```
+
+`--root FOLDER` reads another wiki. The exit code is 2 for a wrong option, a folder
+without a wiki, a revision that does not exist or a broken configuration. A part that
+could not be read is not an error: the text says which one, and why. With `--ref`, the
+configuration is also the one of that revision.
+
+## Where it looks
+
+```yaml
+work:
+  agents: t3-code          # off by default
+  proposals: github        # the default. off asks GitHub nothing
+  repositories:            # besides the one of the wiki
+    - example/garden-app
+```
+
+| Reader | What it reads |
+|---|---|
+| `wiki` | The [list of the day](today.md): what is due, what is in progress, what was resolved today |
+| `proposals` | The open pull requests and the ones merged today, of the repository of the wiki and of `repositories`. It asks one question with `gh`, the GitHub command, and the account that it already has |
+| `agents` | The conversations that a program of agents keeps on this computer. Today there is one reader, for T3 Code |
+
+**Each one works apart from the others.** When one cannot read, the others still answer,
+and the text ends with what could not be read, the hour and the reason, such as «the
+proposals on GitHub, 17:40: GitHub took too long to answer». It never says that there is
+nothing where it could not look. In the payload that reader is `unread`, or `partial` when
+only something is missing.
+
+A service that stays open, like the [desk](desk.md), asks GitHub at most once a minute.
+
+## When a task is stopped
+
+Whoever looks at many agents wants to know which one stopped by itself, and an alarm that
+rings for a task that only waits is soon ignored. The rule is one, for all the readers,
+and its seven steps are in `Tree.state`, in
+[work_agents.py](../../../wiki_core/work_agents.py). In short:
+
+- `working`: it gave a sign in the last 30 minutes, or a task that it opened works.
+- `waiting`: it gave no sign, and it has a reason: a question to the person, a command that
+  runs, its place in the queue or another task. `waiting_for` says which one.
+- `delivered`: its turn ended, and nobody has read what it brought.
+- `stuck`: it says that it works, gave no sign for 30 minutes and waits for nothing.
+- `done` and `failed`: it ended.
+
+A project is a main conversation. Its state is `needs_you` when any conversation in it has
+an open question. If not, it is `working`, `waiting`, `stuck` or `quiet`, in this order.
+
+## What is private
+
+The text of a conversation is private. It goes to the screen of whoever ran the command,
+and nowhere else: no file, no record, no index. A message about an error has only the name
+of the error. A text with an access key in it is replaced by «(hidden: it has an access
+key)», before it is cut or shown.
+
+GitHub gets the names of the repositories, and nothing of the conversations or the pages.
+
+## The payload
+
+`wiki work --json` and `GET /work.json` of the [desk](desk.md) give the same. All the texts
+are plain and all the moments have the time zone of the wiki.
+
+```json
+{"schema": "work.v1", "read_at": "2026-03-18T17:40:00-03:00", "language": "en",
+ "readers": [{"id": "agents", "state": "ok", "read_at": "2026-03-18T17:40:00-03:00", "reason": ""}],
+ "projects": [{
+   "id": "thread:3f1c", "title": "Garden app", "link": "t3-thread://v2/7d2e/thread:3f1c", "state": "working",
+   "said": "The map opens on the phone. The list of plants is next.", "said_at": "2026-03-18T17:12:00-03:00",
+   "seen_at": "2026-03-18T16:58:00-03:00", "last_sign_at": "2026-03-18T17:39:00-03:00",
+   "spent": {"share": 0.62, "complete": true},
+   "asked": [{"text": "Put the map on the phone", "at": "2026-03-18T15:02:00-03:00", "state": "working",
+              "answered_at": null, "answer": null, "task_ids": ["thread:91ab"]}],
+   "tasks": [{"id": "thread:91ab", "title": "List of plants", "full_title": "Front 2: list of plants (example/garden-app)",
+              "link": "t3-thread://v2/7d2e/thread:91ab", "kind": "agent", "state": "working",
+              "since": "2026-03-18T15:04:00-03:00", "last_sign_at": "2026-03-18T17:39:00-03:00", "ended_at": null,
+              "model": "a-model", "waiting_for": null, "agents": 1, "steps": {"done": 2, "total": 3}, "said": null}],
+   "proposals": [{"title": "Open the map on the phone", "link": "https://github.com/example/garden-app/pull/12",
+                  "state": "merged", "at": "2026-03-18T17:10:00-03:00"}]}],
+ "needs_you": [{"question": "Which plants go first?", "why": "", "link": "t3-thread://v2/7d2e/thread:3f1c",
+                "since": "2026-03-18T17:20:00-03:00", "project": "thread:3f1c", "blocks": "Garden app",
+                "code": null, "due": null, "open": null}],
+ "done_today": [{"title": "Open the map on the phone", "link": "https://github.com/example/garden-app/pull/12",
+                 "at": "2026-03-18T17:10:00-03:00", "project": "thread:3f1c", "kind": "proposal"}],
+ "next": [{"title": "Map of the plots", "depends_on": "The rain has to stop", "waits_on": "work",
+           "link": "https://example.org/wiki/plots.md", "due": null, "project": null}],
+ "under_way": [{"title": "Guide for volunteers", "next_step": "Rewrite the part about the tools",
+                "link": "https://example.org/wiki/guide.md", "updated_at": "2026-03-16", "area": "Garden"}],
+ "proposals": []}
+```
+
+- `readers[].state` is `ok`, `partial`, `unread` or `off`. An empty list means that there is
+  nothing only when its reader is `ok`.
+- `needs_you` has the open questions of the agents and what the list of the day has for today
+  or before. `code` is the one to answer an item of the list with, and `open` is where it is
+  resolved. A question that an agent asked and is also in the list comes once, with the `code`.
+- `asked` has the last requests of the person, the newest first. `unread` means that no
+  agent has done anything after it. `task_ids` are the tasks that were opened after a request and
+  before the one that followed it.
+- `tasks[].kind` is `agent`, or `machine` for a command that goes on running after the turn
+  of the agent ended. `agents` counts who works in the task now, and `steps` the conversations
+  that it opened. `title` is shortened by a fixed rule, and `full_title` is the whole one.
+- `said` has the first sentences of a long message that have no word of who works on the files,
+  such as a commit or a branch. It is empty when there are none.
+- `spent` only compares the projects: the part of each one in what all of them spent today, by
+  the prices that the program of agents has. `complete` is false when the tokens of an agent are
+  not known. It is `null` when it could not be measured for all of them.
+- `next[].waits_on` is `work`, `date`, `agent` or `person`.
+- `under_way` is what the pages of the wiki say that is in progress, with the day it was
+  written. An agent may not be at it now.
+- The proposals of a conversation are in its project, and `proposals` has the other ones.
+
+A task that was cancelled or interrupted is not in the list, and neither is a small helper
+that ended inside the turn of an agent.
+
+## T3 Code
+
+T3 Code has no public way to ask for this from outside, so the reader opens the file where it
+keeps the conversations, `~/.t3/userdata/statev2.sqlite`, or the same in the folder of
+`T3CODE_HOME`. It opens it for reading only, uses the indexes that are there and stops after
+1.8 seconds. On a busy computer, or after a long time without use, some messages may be left
+out: the reader is then `partial`, and the next reading is faster.
+
+That file is internal and may change with any version. The reader checks the columns first.
+When it does not know them, it says «I do not know how to read this version of the program of
+the agents», and nothing is guessed.
+
+## Another program of agents
+
+A reader is one function that gets the texts and the start of the day, and returns
+`Agents`, from [work_agents.py](../../../wiki_core/work_agents.py): each conversation as a
+`Thread`, with what it says about itself. It raises `Unread` with the key of a text when it
+cannot read. Add it to `AGENT_READERS` in [work.py](../../../wiki_core/work.py) and to the
+names that [config.py](../../../wiki_core/config.py) accepts in `work.agents`. It decides
+nothing about who is stopped: that is the rule above.

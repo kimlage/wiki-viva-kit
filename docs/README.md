@@ -7,6 +7,7 @@ retired release-certification machinery.
 
 - [Today](references/guides/today.md): what waits for the owner, from actions and one-line requests.
 - [Refresh](references/guides/refresh.md): reading the sources again in one round, and when each one was last read.
+- [Work](references/guides/work.md): what is happening, from the wiki, the proposals and the conversations of the agents.
 - [Context operation](references/guides/context-operation.md): selection, packet, result, independent integration and optional wake.
 - [Desk](references/guides/desk.md): the list of the day as a local page, read-only by default.
 - [Protected coordination](references/guides/context-coordination-protected.md): explicit host binding, current approved policy and local operator API.

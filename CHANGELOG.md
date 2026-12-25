@@ -14,6 +14,15 @@
   `login`, and `refresh_with`, the source that it is read together with. **To do in a wiki that wants
   a round:** write them on its sources. A page without them stays valid, and no round reads it. See
   the [Refresh guide](docs/references/guides/refresh.md).
+- Add `wiki work`, which says what is happening: what waits for the person, what the agents are
+  doing in each project, what stopped by itself, what is ready today and what comes next. It puts
+  together the list of the day, the proposals on GitHub and the conversations of the agents on
+  this computer, first the ones of T3 Code. A part that could not be read is said, with the reason
+  and the hour, and never looks empty. `--json` gives the `work.v1` payload, and the desk serves it
+  at `/work.json`, for a page that comes later. It writes nothing and calls no model. **To do in a
+  wiki that wants the agents in it:** `work: {agents: t3-code}` in `wiki.config.yaml`. See
+  [Work](docs/references/guides/work.md).
+- Say in the payload of `wiki today` what a blocked action waits for, in `depends_on`.
 
 ## 9.4.0
 

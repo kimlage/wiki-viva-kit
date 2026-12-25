@@ -96,6 +96,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_coordination.py](../../../scripts/wiki_coordination.py) | Prepare an approved folder task packet or protected source stage, read the caller-trust index or record exact-path dialogue; profile reads return migration; no model call |
 | [wiki_web_server.py](../../../scripts/wiki_web_server.py) | Run the localhost operator API |
 | [wiki_web_snapshot.py](../../../scripts/wiki_web_snapshot.py) | Generate/check atomic cockpit snapshot |
+| [wiki_work.py](../../../scripts/wiki_work.py) | Say what is happening now, from the list of the day, the proposals on GitHub and the conversations of the agents, without writes |
 
 The cancelled host integration is retained in the [withdrawal record](../../../docs/references/releases/hermes-integration-withdrawal-2026-10-22.md) and Git history, outside this active CLI catalogue.
 
