@@ -88,3 +88,37 @@ def test_a_changed_copy_of_the_page_does_not_bring_its_own_rules() -> None:
     _validate_source_context(SimpleNamespace(text=text), projected)
     with pytest.raises(ValueError, match="source perspectives require explicit qualification"):
         _validate_source_context(SimpleNamespace(text=text.replace("source-lens", "channel-lens")), projected)
+
+
+def test_input_stage_follows_the_rules_in_the_page_of_the_source(tmp_path: Path) -> None:
+    import datetime as dt
+
+    from tests.test_input_stage import _fixture_repo
+    from wiki_core.information_impact import evaluate_information_impact
+    from wiki_core.information_relations import authored_graph
+    from wiki_core.input_stage import compile_input_stage, render_input_stage_markdown
+    from wiki_core.paths import WikiPaths
+
+    today = dt.date(2026, 6, 25)
+    config = _fixture_repo(tmp_path)
+    ref, old = "memories/sources/team-handbook.md", "memories/sources/config/team-handbook.md"
+    two_pages = compile_input_stage(tmp_path, config, generated_at=today)["sources"][0]
+    rules = (tmp_path / old).read_text().split("source_refs:\n  - source-team-handbook\n")[1].split("---")[0]
+    (tmp_path / old).unlink()
+    (tmp_path / ref).write_text((tmp_path / ref).read_text().replace(
+        f"config_ref: {old}\n", f"config_ref: {ref}\n{rules}"))
+
+    catalog = compile_input_stage(tmp_path, config, generated_at=today)
+    source = catalog["sources"][0]
+    assert not [warning for warning in catalog["warnings"] if warning.startswith(ref)]
+    assert source["source_config"]["path"] == ref
+    for key in ("input_channel", "resolved_perspectives", "target_pages", "quadrants", "input_status"):
+        assert source[key] == two_pages[key]
+
+    stage = WikiPaths(tmp_path, config).input_stage_page
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    stage.write_text(render_input_stage_markdown(catalog, config))
+    base = authored_graph(tmp_path, config)
+    (tmp_path / ref).write_text((tmp_path / ref).read_text().replace("  - perspective-project\n", ""))
+    report = evaluate_information_impact(authored_graph(tmp_path, config), base, {ref}, today=today)
+    assert stage.relative_to(tmp_path).as_posix() in {row["path"] for row in report["included"]}
