@@ -34,8 +34,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix='wiki-pytest-') as temp:
         def run(index: int, group: list[str]) -> tuple[int, int, str]:
             log = Path(temp) / f'{index}.log'
+            # The folder pytest picks by itself is one for all: a process that cleans it at the
+            # end leaves another one with a listing half read, which `-W error` refuses.
+            own = f'--basetemp={Path(temp) / str(index)}'
             with log.open('w', encoding='utf-8') as output:
-                result = subprocess.run([*pytest, *group], stdout=output, stderr=subprocess.STDOUT)
+                result = subprocess.run([*pytest, own, *group], stdout=output, stderr=subprocess.STDOUT)
             return index, result.returncode, log.read_text(encoding='utf-8', errors='replace')
         failed = False
         with ThreadPoolExecutor(max_workers=len(groups)) as pool:
