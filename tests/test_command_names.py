@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+import yaml
 
 import scripts._common as common
 import scripts.wiki_audit as audit
@@ -31,8 +32,9 @@ from test_wiki_check import PAGES, Wiki, git, page
 from test_wiki_launcher import Computer
 from wiki_core.action_queue import DERIVED_POINTER, FORMER_POINTER, pointer_errors
 from wiki_core.command_names import runs_here
-from wiki_core.config import WikiConfig, load_config
+from wiki_core.config import WikiConfig, config_from_mapping, load_config
 from wiki_core.consolidate import build_event_markdown
+from wiki_core.llm.context_pass import load_prompt
 from wiki_core.paths import WikiPaths
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +52,7 @@ LEFT = {
     # For a wiki with a copy of the kit, whose sync or whose own program runs the command, installed or not.
     GUIDE.format("wiki-viva-v8-downstream-upgrade"): 5, GUIDE.format("personal-finance-locale-upgrade"): 2,
     GUIDE.format("source-registry-consumer-policy"): 1, GUIDE.format("derived-action-queue"): 3,
-    GUIDE.format("drop-the-copy"): 1,  # What it changes in the pages.
+    GUIDE.format("drop-the-copy"): 3,  # What it changes in the pages, and what the copy runs on the way back.
     # What starts by itself: a hook, a service, an icon and a container. The page of the desk may have an old service.
     GUIDE.format("context-coordinators"): 6, GUIDE.format("local-operator"): 1, GUIDE.format("desk"): 1,
     "docs/references/templates/deploy/web-cockpit/cloud-run.operator.Dockerfile": 1, "scripts/wiki_pre_push.py": 1,
@@ -310,6 +312,31 @@ def test_the_kit_lists_all_of_its_commands(wiki, monkeypatch):
     assert _commands(wiki, monkeypatch) == []
     monkeypatch.setattr(audit, "KIT_ROOT", wiki.path)
     assert _commands(wiki, monkeypatch) == ["undocumented CLI: wiki_check.py"]
+
+
+def test_the_guide_gives_an_agent_a_path_of_the_kit_that_the_check_accepts(wiki, monkeypatch):
+    form, path = re.search(r"`(\$\(wiki path\)/([^`]+))`", _drop_the_copy()).groups()
+    assert (ROOT / path).is_file() and not (wiki.path / path).exists()
+
+    def refused(text: str) -> bool:
+        wiki.write("AGENTS.md", f"# Synthetic\n\nRead {text}.\n")
+        return any(error.startswith("AGENTS.md:3: ") for error in _errors(wiki, monkeypatch, audit.audit_clickable_local_links))
+
+    assert not refused(f"`{form}`")
+    assert refused(f"the folder that `wiki path` shows, in `{path}`")
+
+
+def test_the_guide_asks_for_a_deep_read_that_a_wiki_without_a_copy_can_follow():
+    written = yaml.safe_load(re.search(r"```yaml\n(llm:.*?)```", _drop_the_copy(), re.DOTALL)[1])
+    asked = config_from_mapping(written).llm["prompt_versions"]["context_deep_read"]
+    assert _by_path(load_prompt("context_deep_read", asked)) == []
+    # What a wiki that writes none gets. When it no longer calls a command by its path, the guide has one thing less to ask.
+    unwritten = config_from_mapping({}).llm["prompt_versions"]["context_deep_read"]
+    assert _by_path(load_prompt("context_deep_read", unwritten)) != []
+
+
+def _drop_the_copy() -> str:
+    return (ROOT / GUIDE.format("drop-the-copy")).read_text(encoding="utf-8")
 
 
 def test_only_a_skill_may_name_the_instructions_without_a_link(wiki, monkeypatch):

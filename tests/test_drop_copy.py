@@ -442,6 +442,16 @@ def test_it_stops_before_a_change_that_nobody_could_undo(tool, tmp_path):
     assert "1 page(s) still have what --texts changes" in tool.refuses("--remove", "--write")
 
 
+def test_a_path_in_the_version_in_use_is_only_listed(tool):
+    guide = (ROOT / "docs/references/guides/drop-the-copy.md").read_text(encoding="utf-8")
+    form = re.search(r"`\$\(wiki path\)/[^`]+`", guide)[0]
+    tool.wiki({"AGENTS.md": f"# A wiki\n\nRead {form}.\n"})
+    assert tool.lists("--texts")["AGENTS.md"] == ("listed", "3", "path")
+    tool.run("--texts", "--write")
+    commit(tool.folder / "wiki", "The pages")
+    assert "It is ready to commit" in tool.run("--remove", "--write")
+
+
 def test_a_change_that_git_was_told_not_to_see_is_not_lost(tool):
     wiki = tool.wiki({})
     for mark in ("assume-unchanged", "skip-worktree"):
@@ -576,7 +586,8 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     own |= dict.fromkeys(["README.md", "docs/README.md", "AGENTS.md"], "# Garden\n")  # The templates of the kit link these.
     own["memories/people/index.md"] = example.page("people", **example.RELATIONS)
     own["memories/index.md"] += "- [People](people/index.md)\n"
-    own["wiki.config.yaml"] = example.SETTINGS.replace("[wiki, kit]", "[wiki]")
+    # The generated pages change here, and name a page of the example without a link.
+    own["wiki.config.yaml"] = example.SETTINGS.replace("[wiki, kit]", "[wiki]").replace("on_changed: error", "on_changed: warn")
     own[".gitignore"] = "__pycache__/\n"  # Python leaves it beside the copy.
     own[BEDS] += "\nSee [the guide](../../docs/references/guides/today.md) and run `python3 scripts/wiki_check.py`.\n"
     copied = sorted({*git(published, "ls-files").splitlines()} - own.keys() - {"tools/drop_copy.py"})
@@ -584,10 +595,13 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     write(wiki, {**own, "kit.lock": lock_of(wiki, copied, source)})
     git(wiki, "init", "-q", "-b", "main")
     computer = Computer(tmp_path / "home", str(published))
-    for name in ("input-stage", "source-registry", "operation-compile", "operational-pass"):  # The last ones read the first.
-        dated = ["--date", example.DAY] if name in ("source-registry", "operational-pass") else []
-        assert computer.run(name, "--write", *dated, folder=wiki).returncode == 0, name
 
+    def write_generated_pages() -> None:
+        for name in ("input-stage", "source-registry", "operation-compile", "operational-pass"):  # The last ones read the first.
+            dated = ["--date", example.DAY] if name in ("source-registry", "operational-pass") else []
+            assert computer.run(name, "--write", *dated, folder=wiki).returncode == 0, name
+
+    write_generated_pages()
     publish(published, second, {"docs/references/guides/today.md": "# Today, in other words\n"})
     git(tmp_path, "clone", "-q", str(published), str(tmp_path / "clone"))
     git(wiki, "add", "-A")
@@ -630,12 +644,32 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     git(wiki, "commit", "-qam", "Another version, and work in a page that the tool changed")
     there = git(wiki, "rev-parse", "HEAD^{tree}")
     check()
+    # The way back, in the order of the guide.
     git(wiki, "revert", "--no-edit", removal)
+    copy_back = git(wiki, "rev-parse", "HEAD")
     assert git(wiki, "diff", "--name-only", "main", "--", *copied, "kit.lock") == ""
     assert "One more line." in (wiki / BEDS).read_text(encoding="utf-8")
     assert computer.run("path", folder=wiki).stdout.strip() == str(wiki)  # The copy runs while it is there.
-    git(wiki, "revert", "--no-edit", "HEAD")
-    assert git(wiki, "rev-parse", "HEAD^{tree}") == there
+    git(wiki, "checkout", "main", "--", CATALOGUE)
+    with (wiki / "memories/index.md").open("a", encoding="utf-8") as page:
+        page.write(link)
+    git(wiki, "add", "-u")
+    page_back = commit(wiki, "The page of the commands")
+    write_generated_pages()
+    write(wiki, {LOG: (wiki / LOG).read_text(encoding="utf-8") + "- 2026-01-12: the copy is back.\n"})
+    git(wiki, "commit", "-qam", "The generated pages, with the copy")
+    done = computer.run("audit", "--check", folder=wiki)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+    # There again. Only what is written again is not as it was.
+    git(wiki, "revert", "--no-edit", page_back)
+    git(wiki, "revert", "--no-edit", copy_back)
+    write_generated_pages()
+    git(wiki, "commit", "-qam", "The generated pages, without the copy", "--allow-empty")
+    changed = set(git(wiki, "diff", "--name-only", there).splitlines())
+    assert LOG in changed and changed <= {LOG, "memories/operations.md", "memories/system/input-stage.md",
+                                          "memories/system/operational-pass.md", "memories/system/source-registry.md"}
+    check()
 
     # A wiki that uses the packs or the role of a coordinator brings them back. The guide of that role is only in the kit.
     role, guide = ".skills/wiki-viva/reference/coordinator.md", "docs/references/guides/context-coordinators.md"

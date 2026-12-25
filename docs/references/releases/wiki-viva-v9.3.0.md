@@ -135,14 +135,16 @@ version, so nobody has to sync first. The tool stops when the wiki changed a fil
 
 1. [Install `wiki`](../../../README.md#install) on each computer that works on this wiki, and
    where its automated checks run.
-2. If `llm.prompt_versions` names version 5 of `context_deep_read`, write 6 there. Version 5
-   calls a command by the path that it has in a copy.
+2. In the second of the two pull requests, after the removal, write `context_deep_read: v6`
+   in `llm.prompt_versions`, also when another version or none is there. With none,
+   `wiki ingest` uses version 4. Versions 4 and 5 call the commands by the path that they
+   have in a copy, and a copy from before v9.3.0 does not have version 6.
 3. Follow [From a copy of the kit to the installed one](../guides/drop-the-copy.md). What is
    [in both ways](#in-both-ways) goes in the first of the two pull requests.
 
 From then on `wiki use` changes the version, and there is no sync. The guide has the way back.
 
-A wiki without a copy starts with `wiki use v9.3.0`.
+A wiki without a copy starts with `wiki use v9.3.0`, and with the same `context_deep_read: v6`.
 
 ### In both ways
 
@@ -164,8 +166,9 @@ likely to come up:
    `fetch-depth: 0` in `actions/checkout`.
 6. **Wikis with the same `repo_id`.** Give each one its own: that is how a command knows that
    it was called from another wiki.
-7. **Readings of a folder that were asked for and not recorded.** Ask for them again when the
-   configuration names no version of `context_deep_read`: it is now 6.
+7. **Readings of a folder that `wiki coordination` prepared and that were not recorded.** Ask
+   for them again when the configuration names no version of `context_deep_read`: for these
+   it is now 6.
 8. **A `config_ref` that names another source.** It was ignored, and is now followed.
 
 To use the list of the day, add [its section and its fields](../guides/today.md#adopting-it).

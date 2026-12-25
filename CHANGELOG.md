@@ -125,9 +125,11 @@ copy goes on as before, and takes this version with the sync.
   kit in a wiki that runs the installed one. Types, templates, `pyproject.toml` and
   `scripts/README.md` are refused only when they are the same as the ones of the kit, and
   `packs/`, `.skills/` and `LICENSE` never, because the program reads them only in the wiki.
-- Ask for the deep read of a folder with version 6 of `context_deep_read`, which has the
-  commands by their name. Versions 1 to 5 stay, because their text is a part of the record
-  of the readings, and version 5 still works where `wiki.config.yaml` names it.
+- Ask for the deep read of a folder that `wiki coordination` prepares with version 6 of
+  `context_deep_read`, which has the commands by their name. Versions 1 to 5 stay, because
+  their text is a part of the record of the readings, and version 5 still works there when
+  `wiki.config.yaml` names it. The other readings, such as the ones of `wiki ingest`, still
+  use version 4 when it names none.
 - Write the commands by their name in the generated pages, the skills and the guides:
   `wiki check`, and not `python3 scripts/wiki_check.py`. A message on the screen, or an
   example in `--help`, has the name when the installed command started what wrote it, and
@@ -218,8 +220,10 @@ Where `wiki` is not installed, `wiki check` is `python3 scripts/wiki_check.py` (
 ```
 
 A wiki that names no version of `context_deep_read` in `llm.prompt_versions` gets version 6
-in the next requests for a folder. Emit again the ones whose reading was not recorded yet:
-they have version 5, and are refused with "request source changed".
+in the next requests that `wiki coordination` prepares for a folder. Emit again the ones whose
+reading was not recorded yet: they have version 5, and are refused with "request source
+changed". The other requests still have version 4, which calls the commands by their path. A
+wiki without a copy of the kit does not have these files: write `context_deep_read: v6` in it.
 
 After the sync the generated pages of this wiki still have the paths, so `input_stage`,
 `source_registry`, `operation_page` and `operational_pass` fail until somebody writes
