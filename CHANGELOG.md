@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 9.4.0
+
+A wiki without a copy of the kit now does what still needed the copy: it takes contributions,
+checks what is pushed, gives a coordinator its role and runs its own scripts. A new command
+lists and changes the actions.
+
+- **To do in a wiki without a copy:** `wiki use v9.4.0`, `wiki check`, and the commit.
+- **To do in a wiki with a copy:** the sync, as before, and `wiki pre-push --install` once in
+  each clone that has the hook.
+- **In both**, take out a `scripts/wiki_action.py` that is of the wiki: the kit now has this
+  file. See [Upgrading](docs/references/releases/wiki-viva-v9.4.0.md#upgrading).
+
+### Changes
 
 - Let one hook check the pushes of all the worktrees of a wiki, the ones with a copy of the
   kit and the ones without it. `wiki pre-push --install` writes it with the full path of

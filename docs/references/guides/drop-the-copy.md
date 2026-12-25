@@ -123,7 +123,7 @@ copy is still there and would run, so `WIKI_KIT` names the clone, on the version
 `wiki.lock`:
 
 ```sh
-git -C ~/wiki-viva-kit switch --detach v9.3.0
+git -C ~/wiki-viva-kit switch --detach v9.4.0
 cd ~/wikis/garden
 export WIKI_KIT=~/wiki-viva-kit
 wiki input-stage --write
