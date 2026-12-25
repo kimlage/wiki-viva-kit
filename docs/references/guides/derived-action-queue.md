@@ -85,20 +85,11 @@ is traceability evidence, not a substitute for reviewing the historical content.
    changes no longer edit a common queue file. The migration does not remove
    conflicts in unrelated shared files or replace the integrator's review.
 
-For `sargam_controle_pessoal`, make all of these changes in the same downstream
-adoption PR: replace the generated body of `memorias/acoes/pendentes.md` with
-the exact pointer above and reduce its frontmatter to the allowed scalar keys;
-migrate the
-consumer-owned `scripts/wiki_action.py` so `queue --check` delegates to
-`scripts/wiki_action_queue.py --check` and returns its exit code, while queue
-display reads the new CLI (remove the writer mode); update its tests,
-`memorias/AGENTS.md`, command references, hooks and every gate invoking the old
-writer. Replace readers of the generated table, counts, body and membership
-with the derived action inventory or cockpit board, including operation and
-operational-pass consumers where applicable. Compare old and new active IDs
-before replacing the page, run the private gates and negative divergence test,
-and review the complete migration as one change. Sync alone does not make this
-consumer migration and must not be represented as adoption.
+Make all of these changes in the same adoption PR, also the ones in the instructions, the
+hooks and every gate that called the old writer. Replace whatever read the generated table,
+its counts or its members with the derived inventory of the actions, or with the board of
+the cockpit. Compare the old and the new active IDs before the page is replaced, run the
+gates of the wiki, and review the migration as one change. The sync alone does not make it.
 
 This chooses a derived queue over a custom merge driver (which cannot be
 assumed installed on every host) and fragments (which duplicate action state

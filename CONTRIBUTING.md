@@ -31,7 +31,7 @@ licensed under the same terms (see [LICENSE](LICENSE)).
 
 ## Workflow
 
-- Branch from `opensource/wiki-viva-kit` using the `wiki/<topic>` convention
+- Branch from `main` using the `wiki/<topic>` convention
   (tool-neutral — any agent or human follows the same flow).
 - One topic per PR, with tests. CI runs the same gates listed above.
 - Document any new `wiki_*.py` CLI in

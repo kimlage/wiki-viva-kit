@@ -1,6 +1,23 @@
 # Changelog
 
-## 9.2.4 — release preparation
+## 9.3.0
+
+A wiki no longer needs a copy of the kit. The command `wiki` is installed once on a
+computer, and in each wiki it runs the version that this wiki names. A wiki that keeps its
+copy goes on as before, and takes this version with the sync.
+
+- **One check:** `wiki check` asks in one go what took a dozen commands, and says the page,
+  the line, what is wrong and how to correct it.
+- **The day of the owner:** `wiki today` lists what waits for the owner, and `wiki desk` shows
+  it on a local page. A wiki may turn on the answers there.
+- **Fewer files to keep:** a source and its rules may be one page, a generated page may be a
+  short text, and the types and the templates may come from the kit.
+- **To do in a wiki that updates:** the audit refuses more than before, and a page with the
+  list of the pending actions has to become a short text. Start with
+  [Upgrading](docs/references/releases/wiki-viva-v9.3.0.md#upgrading) in the release notes,
+  which also tell the changes that have no line here.
+
+### Changes
 
 - Add `wiki_today.py`, a read-only list of what waits for the owner, for the
   question asked almost every day: what do I have for today? It reads the
@@ -38,15 +55,6 @@
   terminal action as needing attention in the operational pass. Canonical
   action status in the JSON report no longer falls back to body text. Preserve body
   signals and next steps for active actions and legacy compatibility.
-
-- Add opt-in `context_discovery.exclude` folder prefixes to keep explicitly
-  selected documentary trees from becoming automatic context owners. Default
-  discovery is unchanged. Root exclusion, malformed configuration and conflicts
-  with explicit context access fail closed; path safety and read denials remain
-  enforced. Files retain the nearest remaining context owner.
-- Document the existing parent read ceilings and exact bilateral connections:
-  a broad child requires broad enough ancestors, and `read: ["."]` alone does
-  not authorize foreign document bodies. No permission semantics are widened.
 - Read ordinary page headers with the C reader of PyYAML, when it is installed.
   It gives the same values several times sooner, and a header with a rarer
   or broken sign still goes to the Python reader.
@@ -117,9 +125,11 @@
   kit in a wiki that runs the installed one. Types, templates, `pyproject.toml` and
   `scripts/README.md` are refused only when they are the same as the ones of the kit, and
   `packs/`, `.skills/` and `LICENSE` never, because the program reads them only in the wiki.
-- Ask for the deep read of a folder with version 6 of `context_deep_read`, which has the
-  commands by their name. Versions 1 to 5 stay, because their text is a part of the record
-  of the readings, and version 5 still works where `wiki.config.yaml` names it.
+- Ask for the deep read of a folder that `wiki coordination` prepares with version 6 of
+  `context_deep_read`, which has the commands by their name. Versions 1 to 5 stay, because
+  their text is a part of the record of the readings, and version 5 still works there when
+  `wiki.config.yaml` names it. The other readings, such as the ones of `wiki ingest`, still
+  use version 4 when it names none.
 - Write the commands by their name in the generated pages, the skills and the guides:
   `wiki check`, and not `python3 scripts/wiki_check.py`. A message on the screen, or an
   example in `--help`, has the name when the installed command started what wrote it, and
@@ -182,11 +192,9 @@
 
 ### Upgrading
 
-No configuration migration is required for existing behavior. To exclude a
-documentary tree, review its ownership change and add the explicit option to
-the approved `wiki.config.yaml`; see the [context reader guide](docs/references/guides/context-reader.md#documentary-trees-and-context-discovery).
-Rebuild affected packets against the approved policy and an authorized content
-revision. Exclusions do not reauthorize historical evidence.
+The [release notes](docs/references/releases/wiki-viva-v9.3.0.md#upgrading) have the steps in
+order, for a wiki that keeps its copy of the kit and for one that takes it out. This section
+has the detail of the changes above.
 
 To use the list of the day, add the `today` section to your `wiki.config.yaml`
 and the new action fields to your `wiki.page-types.yaml` and action template,
@@ -212,8 +220,10 @@ Where `wiki` is not installed, `wiki check` is `python3 scripts/wiki_check.py` (
 ```
 
 A wiki that names no version of `context_deep_read` in `llm.prompt_versions` gets version 6
-in the next requests for a folder. Emit again the ones whose reading was not recorded yet:
-they have version 5, and are refused with "request source changed".
+in the next requests that `wiki coordination` prepares for a folder. Emit again the ones whose
+reading was not recorded yet: they have version 5, and are refused with "request source
+changed". The other requests still have version 4, which calls the commands by their path. A
+wiki without a copy of the kit does not have these files: write `context_deep_read: v6` in it.
 
 After the sync the generated pages of this wiki still have the paths, so `input_stage`,
 `source_registry`, `operation_page` and `operational_pass` fail until somebody writes
@@ -266,6 +276,25 @@ quotes around a path that has a space before a `#`, as in `config_ref: "config/a
 `wiki_audit.py` may show new warnings about recipes that it did not read before; they
 refuse nothing. With `audit.perspective_coverage_check` on, it refuses a lens that does
 not exist in a source whose rules a `config_ref` names.
+
+## 9.2.4 — release preparation
+
+- Add opt-in `context_discovery.exclude` folder prefixes to keep explicitly
+  selected documentary trees from becoming automatic context owners. Default
+  discovery is unchanged. Root exclusion, malformed configuration and conflicts
+  with explicit context access fail closed; path safety and read denials remain
+  enforced. Files retain the nearest remaining context owner.
+- Document the existing parent read ceilings and exact bilateral connections:
+  a broad child requires broad enough ancestors, and `read: ["."]` alone does
+  not authorize foreign document bodies. No permission semantics are widened.
+
+### Upgrading
+
+No configuration migration is required for existing behavior. To exclude a
+documentary tree, review its ownership change and add the explicit option to
+the approved `wiki.config.yaml`; see the [context reader guide](docs/references/guides/context-reader.md#documentary-trees-and-context-discovery).
+Rebuild affected packets against the approved policy and an authorized content
+revision. Exclusions do not reauthorize historical evidence.
 
 The [release notes](docs/references/releases/wiki-viva-v9.2.4.md) also summarize
 the already integrated changes since v9.2.3 and their adoption requirements.

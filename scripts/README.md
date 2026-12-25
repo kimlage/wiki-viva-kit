@@ -239,8 +239,9 @@ retain the working-tree compatibility route. Their approved-v1 flags are refused
 for new operations, including recording and checks; existing artifacts are
 preserved. For an approved folder-policy source use the existing
 `wiki coordination --source-stage` interface or the
-in-process host-bound stages. Those stages use v5, include context with the
-source chunks and check the full canonical request budget before persistence.
+in-process host-bound stages. Those stages use v6 of the prompt, or v5 where the
+configuration names it, include context with the source chunks and check the full
+canonical request budget before persistence.
 Approved failures do not fall back to compatibility. See [bounded ingestion](../docs/references/guides/bounded-ingestion.md)
 for payloads, trusted caller boundary, formats and coverage.
 

@@ -41,6 +41,11 @@ storage.
 
 ## Release documentation
 
+- [Wiki Viva v9.3.0](references/releases/wiki-viva-v9.3.0.md): the installed command, one check for the whole wiki, the list of the day, and how to update or take the copy out.
+- [Wiki Viva v9.2.4](references/releases/wiki-viva-v9.2.4.md): folders of documents left out of the contexts, and the changes since v9.2.3.
+- [Wiki Viva v9.2.3](references/releases/wiki-viva-v9.2.3.md), [v9.2.2](references/releases/wiki-viva-v9.2.2.md) and [v9.2.1](references/releases/wiki-viva-v9.2.1.md): corrections of v9.2.0.
+- [Wiki Viva v9.2.0](references/releases/wiki-viva-v9.2.0.md): contexts by folder and protected ingestion.
+- [Wiki Viva v9.1.0](references/releases/wiki-viva-v9.1.0.md): the correction of the secrets in the output of the reader, and what came with it.
 - [Wiki Viva v9.0.0](references/releases/wiki-viva-v9.0.0.md): major-version changes, isolated adoption and operational rollback.
 
 - [Hermes integration withdrawal](references/releases/hermes-integration-withdrawal-2026-10-22.md): cancelled integration, preserved wiki features and selective downstream removal.

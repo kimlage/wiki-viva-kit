@@ -61,8 +61,9 @@ available without those flags, but does not apply approved folder policy.
 
 ## 3. Deep read (delegated LLM pass)
 
-Read the complete prepared request, selected context, v5 prompt and source
-chunks. Produce result objects bound to each chunk and submit them using
+Read the complete prepared request, selected context, v6 prompt (or v5, where the
+configuration names it) and source chunks. Produce result objects bound to each
+chunk and submit them using
 `wiki coordination --source-stage record` with the same selectors, limits
 and authorization. The agent performs the reading; the scripts do not call a
 model. Missing coverage, unsupported formats and denied inputs remain explicit

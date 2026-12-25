@@ -73,8 +73,8 @@ _PLATFORM_HINTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"github|gitlab|reposit[oó]rio|\brepo\b", re.I), "repo"),
     (
         re.compile(
-            r"linkedin|workday|portal|billing|openfinance|auvp|staking|"
-            r"mckinsey|zoom|receita|vaga|collabsoul p[uú]blica",
+            r"linkedin|workday|portal|billing|openfinance|staking|"
+            r"zoom|receita|vaga",
             re.I,
         ),
         "web",

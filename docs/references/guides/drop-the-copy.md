@@ -62,9 +62,12 @@ commit:
 - **A call or an import in what an agent follows today**: `AGENTS.md`, `CLAUDE.md`,
   `rules.md`, `skills.md`, the skills and templates of the wiki, and what is in `.claude`,
   `.codex`, `.agents` or `.github`. The tool changes nothing in these pages, not even a
-  link. Say the version in use, and not an address: “the folder that `wiki path` shows, in
-  `docs/references/guides/today.md`”. An address would go on showing the text of today after
-  the wiki changes version.
+  link. Say where the file is in the version in use, all in one piece of code:
+  `$(wiki path)/docs/references/guides/today.md`. When a piece of code starts with a folder
+  of the wiki, such as docs or scripts, `wiki check` refuses it, also for a file that only
+  the kit has. This one starts with the answer of `wiki path`. It still comes out in the
+  second list below, as a path without a link, and that stops nothing. Do not write an
+  address: it would go on showing the text of today after the wiki changes version.
 - **The page of the commands**: `wiki help` lists the ones of the kit now. Leave in the page
   the ones of the wiki. When there are none, delete the page now, by hand, with the links to
   it, and write a line in the log: `wiki check` asks for it when a page of the memory goes
@@ -119,6 +122,19 @@ wiki check
 unset WIKI_KIT
 ```
 
+This is the check of the first change, also where the automated checks run: give them a clone
+on the version of `wiki.lock`, and `WIKI_KIT`. Two others fail until the copy goes away, and
+there is nothing to correct in the pages for them:
+
+- `wiki check` without `WIKI_KIT` runs the copy, and one from before v9.3.0 does not have this
+  command.
+- The audit of the copy, `python3 scripts/wiki_audit.py --check`, asks for the page of the
+  commands. One from before v9.3.0 also asks for the fields that the page with the list of
+  the pending actions no longer has.
+
+Do not change a file of the copy, whatever a check says of it: the second change would refuse
+to delete it.
+
 ## 2. The copy
 
 Once the first change is approved, on a new branch:
@@ -154,6 +170,23 @@ that is gone. The role of a coordinator has one, to the guide of the coordinator
 place the address on GitHub, in the version in use:
 `https://github.com/kimlage/wiki-viva-kit/blob/v9.3.0/docs/references/guides/context-coordinators.md`.
 
+After the removal, in another commit of this same change, write in `wiki.config.yaml` the
+version of the text that asks for a deep read, also when another version or none is there:
+
+```yaml
+llm:
+  prompt_versions:
+    context_deep_read: v6
+```
+
+That text tells an agent which commands to run. When no version is written, `wiki ingest` and
+`wiki llm-context-pass` use version 4. Versions 4 and 5 call the commands by the path that
+they had in the copy. Ask again for a reading that was not recorded yet. One that was recorded
+is still good for `wiki check`, and only `wiki quality-report` and
+`wiki llm-context-pass --check` count it as pending. Do not write this line in the first
+change: a copy from before v9.3.0 does not have version 6, and uses the text of version 1
+without saying so.
+
 Folders with only a `__pycache__` may stay in the computer. Nothing reads them.
 
 The table at the end of each change has only counts and hashes, so it can go to the pull
@@ -168,6 +201,31 @@ repository, if the program does not read it there. The types and templates of th
 when they are not the same as the ones of the kit, and so do its own `pyproject.toml` and
 `scripts/README.md`.
 
-**The way back** is `git revert <commit of the second change>`. The copy runs while it is
-there, also with a `wiki.lock`, and what was written in the pages meanwhile stays. If a file
-was brought back, revert that commit first. To go again, revert the revert.
+### The way back
+
+On a new branch, in this order:
+
+1. Revert each commit of the second change with `git revert`, from the last one to the first.
+   The copy is there again, and runs while it is there, also with a `wiki.lock`. What was
+   written in the pages meanwhile stays.
+2. Bring back the pages that the first change took out or cut and that the audit of an older
+   copy asks for: the page of the commands, with a link to it in the page that had one, and
+   the page with the list of the pending actions. Commit them alone:
+
+   ```sh
+   git checkout <commit before the first change> -- <page>
+   ```
+
+   The list is the one of that day. Correct it by hand.
+
+3. Generate again the pages that the wiki keeps, because each version writes them in its own
+   way. They are the four commands of the first change, in the same order and without
+   `WIKI_KIT`, so that the copy is what runs: `python3 scripts/wiki_input_stage.py --write`,
+   and so on.
+4. Write a line in the log, commit, and run the checks of the copy. The audit is
+   `python3 scripts/wiki_audit.py --check`.
+
+To go again, on another branch, revert the commit of step 2, and then each one of step 1, from
+the last to the first. Do not revert the ones of the steps 3 and 4: generate the pages again,
+now with the installed kit, and write another line in the log. When the main branch joined
+the way back in a single commit, make the two changes with the tool again.
