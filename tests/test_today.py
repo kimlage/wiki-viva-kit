@@ -154,6 +154,17 @@ def test_the_work_says_what_a_blocked_action_waits_for(tmp_path: Path) -> None:
     assert rows == {"action-dig": None, "action-paint": "The rain has to stop", "action-plant": "Dig", "action-prune": None}
 
 
+def test_an_item_says_what_it_holds_up(tmp_path: Path) -> None:
+    wiki = Wiki(tmp_path, owner_refs=["person-dana"])
+    agent = {"owner_kind": "agent", "owner_ref": "agent-kiln"}
+    wiki.requests(line("Open list item", "in-list"))
+    wiki.action("choose")
+    wiki.action("paint", action_state="blocked", blocked_by=["action-choose"], **agent)
+    wiki.action("plant", action_state="blocked", blocked_by="memories/home/actions/choose.md", **agent)
+    wiki.action("prune", action_state="open", blocked_by=["action-choose"], **agent)  # it goes on
+    assert {code: sorted(row["blocks"]) for code, row in by_code(wiki.today()).items()} == {"in-list": [], "action-choose": ["Paint", "Plant"]}
+
+
 @pytest.mark.parametrize("language", ["en", "es", "pt"])
 def test_work_that_is_due_is_said_in_the_short_list(tmp_path: Path, language: str) -> None:
     wiki = Wiki(tmp_path, language, owner_refs=["person-dana"])
@@ -448,7 +459,7 @@ def test_an_action_with_a_complete_card(wiki: Wiki) -> None:
         "due": {"date": "2026-03-20", "time": None, "opens": None, "dates": [], "approximate": False, "raw": "2026-03-20",
                 "label": "Friday, March 20", "bucket": "week", "unreadable": False},
         "written_at": "2026-03-17", "since": "2026-03-01", "days_open": 17, "state": "waiting_human", "priority": "normal", "kind": "action",
-        "waiting_on": None, "snoozed_until": None, "context": "home", "context_label": "Home", "section": None, "group": None,
+        "waiting_on": None, "blocks": [], "snoozed_until": None, "context": "home", "context_label": "Home", "section": None, "group": None,
         "resolve": {"label": "Resolve", "url": "https://example.org/plan", "text": None},
         "verify": {"label": "Verify", "url": f"{WEB}/home/actions/plan.md"},
         "links": [],

@@ -310,6 +310,12 @@ class _Action:
     def priority(self) -> str:
         return self.text("priority").lower() or "normal"
 
+    @property
+    def blocked_by(self) -> list[str]:
+        """The id or the path of each action that has to end first."""
+        named = self.values.get("blocked_by")
+        return [str(name) for name in (named if isinstance(named, list) else [named] if named else [])]
+
 
 @dataclass(eq=False)
 class _Entry:
@@ -780,6 +786,7 @@ class _Today:
             "priority": action.priority if action else "normal",
             "kind": "both" if item and action else "list" if item else "action",
             "waiting_on": self.person(action.text("waiting_on")) or None if action else None,
+            "blocks": self._blocks(action) if action else [],
             "snoozed_until": action.snoozed_until.isoformat() if action and action.snoozed_until else None,
             **context,
             "section": section,
@@ -829,9 +836,11 @@ class _Today:
         """What a blocked action waits for: its reason, or the titles of what blocks it."""
         if action.state != "blocked":
             return None
-        blocked_by = action.values.get("blocked_by")
-        names = blocked_by if isinstance(blocked_by, list) else [blocked_by] if blocked_by else []
-        return plain_text(action.text("blocker_reason")) or ", ".join(self.person(str(name)) for name in names) or None
+        return plain_text(action.text("blocker_reason")) or ", ".join(map(self.person, action.blocked_by)) or None
+
+    def _blocks(self, action: _Action) -> list[str]:
+        """The titles of the actions that are blocked until this one ends."""
+        return [other.title for other in self.actions if other.state == "blocked" and {action.page_id, action.path} & set(other.blocked_by)]
 
     # -- sources ---------------------------------------------------------------
 

@@ -337,7 +337,8 @@ obvious from the names:
 - `written_at` is the day of the page the text comes from. The Markdown adds it
   to an older text that says `tomorrow` or the like.
 - `depends_on`, in the rows of `work`, is what a blocked action waits for: its
-  `blocker_reason` or, without one, the actions in `blocked_by`.
+  `blocker_reason` or, without one, the actions in `blocked_by`. `blocks`, in an item,
+  has the titles of the blocked actions that name its action there.
 - `counts.opens_today` counts the ranges that open today, which are not in
   `counts.due_today`.
 - `content.behind` counts the commits of the approved branch that are on this
