@@ -16,11 +16,16 @@ visibility: private_self
 updated_at: {{updated_at}}
 stale_after_days: {{stale_after_days}}
 moc_parent: memories/tools/index.md
-platform: ""                 # vendor/platform name
-access_pointer: ""           # WHERE the credential lives, never the value
-cost: ""                     # plan / monthly cost, if tracked
-status: active               # active | evaluating | retired
-used_in: []                  # processes/sources that depend on it
+# vendor/platform name
+platform: example-platform
+# WHERE the credential lives, never the value
+access_pointer: ""
+# plan / monthly cost, if tracked
+cost: ""
+# active | evaluating | retired
+status: active
+# processes/sources that depend on it
+used_in: []
 source_refs: []
 ---
 ```

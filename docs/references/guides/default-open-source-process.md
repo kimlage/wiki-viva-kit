@@ -175,8 +175,8 @@ relationship explicit before the first ingestion.
 ### Input stage
 
 `wiki input-stage` compiles the root
-entity, input-channel pages, canonical source pages and source-config sidecars
-into the configured `root_entity.input_stage_page`. The input stage
+entity, input-channel pages, canonical source pages and the pages with the rules
+of the sources into the configured `root_entity.input_stage_page`. The input stage
 does not fetch external tools. It only stages what has already been declared so
 the next LLM context package receives the right inherited perspectives, channel
 metadata and target pages.

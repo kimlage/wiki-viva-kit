@@ -238,7 +238,8 @@ the page that it names. If source A names source B, and B has its rules in a sep
 `source_config` page, A now takes the fields of the page of B, which may be empty, even
 when that `source_config` page lists A. The input stage warns about it: make the
 `config_ref` of A name the page with the rules. A `config_ref` with a comment after its
-value, as the older template of a source had it, is now read without the comment.
+value, as the older template of a source had it, is now read without the comment. So put
+quotes around a path that has a space before a `#`, as in `config_ref: "config/a #1.md"`.
 `wiki_audit.py` may show new warnings about recipes that it did not read before; they
 refuse nothing. With `audit.perspective_coverage_check` on, it refuses a lens that does
 not exist in a source whose rules a `config_ref` names.

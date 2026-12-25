@@ -24,10 +24,12 @@ sources_policy: source_and_impact
 gate: github_pr
 sensitive_data_policy: private_sensitive_allowed
 owner: person-assignee
-card_tool: jira          # jira | github | trello | ...
+# jira | github | trello | ...
+card_tool: jira
 card_id: JIRA-1234
 card_status: in_progress
-card_url: ""             # external link (never version an access secret)
+# external link (never version an access secret)
+card_url: ""
 related_holons: []
 roles: []
 responsibilities: []
@@ -36,7 +38,8 @@ claims: []
 decisions: []
 actions: []
 evidence_refs: []
-# config_ref: <ingestion-rules page for this board's source>   # optional
+# Optional:
+# config_ref: <ingestion-rules page for this board's source>
 ---
 ```
 

@@ -22,23 +22,29 @@ updated_at: YYYY-MM-DD
 stale_after_days: 60
 refresh_policy: event_driven
 refresh_cadence_days: 7
-# next_refresh_at: YYYY-MM-DD  # ideally within 2 days after the meeting if decisions/actions exist
+# ideally within 2 days after the meeting if decisions/actions exist
+# next_refresh_at: YYYY-MM-DD
 # refresh_trigger: "review when there is a follow-up, open action, or new minutes"
 sources_policy: normalized_event_with_quadrants
 gate: github_pr
 sensitive_data_policy: private_sensitive_allowed
 owner: person-organizer
 moc_parent: memories/index.md
-participants: []          # person-... ids; each one linked in the body
+# person-... ids; each one linked in the body
+participants: []
 related_holons: []
 roles: []
 responsibilities: []
-source_refs: []           # source-... (recording, minutes, invite)
+# source-... (recording, minutes, invite)
+source_refs: []
 claims: []
-decisions: []             # decision-... made in the meeting
-actions: []               # action-... that came out of it
+# decision-... made in the meeting
+decisions: []
+# action-... that came out of it
+actions: []
 evidence_refs: []
-# config_ref: <ingestion-rules page for the meeting source>   # optional
+# Optional:
+# config_ref: <ingestion-rules page for the meeting source>
 ---
 ```
 
