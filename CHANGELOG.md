@@ -42,6 +42,8 @@
   its own role file as the coordinator role of the kit.
 - Code run with `python -c`, `python -` or on the input no longer finds the wiki's own code
   depending on the current folder.
+- `wiki action transition --body-file` refuses a text that starts with a header also after a
+  mark of the encoding (BOM).
 
 ## 9.4.0
 
