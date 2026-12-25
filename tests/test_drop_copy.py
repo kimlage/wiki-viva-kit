@@ -206,6 +206,7 @@ BY_HAND = {
     "a command that only the repository of the kit has": ("`python3 scripts/wiki_sync.py`", 8, "call"),
     "a link in a block of code": ("```\n[a](../../LICENSE)\n```", 9, "link"),
     "a link in a block that shows how a block opens": ("````\n```\n[a](../../LICENSE)\n````", 10, "link"),
+    "a link in a block that opens in a list": ("- 1. ```sh\n     [a](../../LICENSE)\n     ```", 9, "link"),
     "a link by reference": ("See [the license].\n\n[the license]: ../../LICENSE", 10, "link"),
     "a link with a mark of what it is for": ("[a](../../LICENSE)<!-- wiki-link-role.v1 navigation sha256:00 -->", 8, "link"),
     "a link with something after the path": ("[a](../../scripts/wiki_check.py?plain=1#L3)", 8, "link"),
@@ -450,6 +451,16 @@ def test_a_change_that_git_was_told_not_to_see_is_not_lost(tool):
         assert "Git was told not to look" in (said := tool.refuses("--texts", "--write")) and "\n  scripts/wiki_check.py\n" in said
         git(wiki, "update-index", f"--no-{mark}", "scripts/wiki_check.py")
         git(wiki, "restore", "scripts/wiki_check.py")
+    # A program that tells Git which files changed, and that never saw one.
+    write(wiki, {".git/asleep": "#!/bin/sh\nprintf 'now\\0'\n"})
+    (wiki / ".git/asleep").chmod(0o755)
+    git(wiki, "config", "core.fsmonitor", str(wiki / ".git/asleep"))
+    git(wiki, "status")
+    (wiki / "scripts/wiki_check.py").write_text('"""Check my wiki."""\n', encoding="utf-8")
+    assert git(wiki, "status", "--porcelain") == ""
+    with pytest.raises(SystemExit):
+        tool.run("--texts", "--write")
+    assert "not in a commit" in (said := tool.capsys.readouterr().err) and "\n   M scripts/wiki_check.py\n" in said
 
 
 def test_it_stops_before_any_change_where_git_ignores_the_new_list(tool):

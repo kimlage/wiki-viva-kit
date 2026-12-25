@@ -274,8 +274,8 @@ _LINK = (r"(?P<image>!?)\[(?P<label>(?:[^\[\]]|\[[^\[\]]*\](?:\([^()\s]*\))?)*)\
 _CALL = (r"(?<![\w./$~{}-])(?:[\w.~-]*/)*python[\d.]*[ \t]+(?P<folder>(?:~?/[\w.~/-]*?/|\./)?)scripts/wiki_(?P<name>\w+)\.py(?!\w|\.\w)"
          r"|(?<=`)(?:(?:\./)?scripts/)?wiki_(?P<alone>\w+)\.py(?=(?:[ \t]+[a-z][\w-]*){0,2}[ \t]+--?\w)")
 CALL = re.compile(_CALL)
-# A block of code and a piece of code in a line have calls, and no links.
-PIECE = re.compile(r"(?P<block>^[ \t>]*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,}(?!~))(?s:.*?)(?:^[ \t>]*(?P=fence)[`~]*[ \t\r]*$|\Z))"
+# A block of code and a piece of code in a line have calls, and no links. A block may open right after the mark of a list.
+PIECE = re.compile(r"(?P<block>^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t])*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,}(?!~))(?s:.*?)(?:^[ \t>]*(?P=fence)[`~]*[ \t\r]*$|\Z))"
                    rf"|{_LINK}|(?P<code>(?P<ticks>`+)(?!`)[^\n]*?(?<!`)(?P=ticks)(?!`))|(?P<plain>{_CALL.replace('?P<', '?P<plain_')})",
                    re.MULTILINE)
 LABELLED = "<!-- wiki-link-role"
@@ -607,7 +607,7 @@ def check_folder(root: Path) -> str:
     if marked:
         stop("Git was told not to look at these files, and a change in one of them would be lost. Take the mark out with "
              "`git update-index --no-assume-unchanged <file>`, or with `--no-skip-worktree`", marked)
-    if changes := git(root, "-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=normal"):
+    if changes := git(root, "-c", "core.quotePath=false", "-c", "core.fsmonitor=false", "status", "--porcelain", "--untracked-files=normal"):
         stop("the wiki has changes that are not in a commit. Commit them, take them out of the folder, or have Git ignore them",
              changes.splitlines())
     head = git(root, "rev-parse", "--symbolic-full-name", "HEAD").strip()
@@ -627,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     action.add_argument("--remove", action="store_true", help="only delete the copy, once nothing holds it")
     parser.add_argument("--version", help=f"the version that the wiki will run: the one in {NEW_LOCK}, or else the newest")
     parser.add_argument("--also", action="extend", nargs="+", default=[], metavar="FILE",
-                        help="another file that goes away with the copy, such as the page of the commands of a wiki without its own")
+                        help="another file that goes away with the copy, such as a hook that only calls it")
     parser.add_argument("--keep", action="extend", nargs="+", default=[], metavar="FILE",
                         help=f"a file that stays because the wiki uses it: the same as one of the kit, and not in {OLD_LOCK}")
     parser.add_argument("--write", action="store_true", help="do it. Without this, the plan is only shown")

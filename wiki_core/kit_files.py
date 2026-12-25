@@ -19,8 +19,8 @@ PROGRAM_FILES = "wiki.program-files.txt"  # What a version takes from the reposi
 CORE = "wiki_core/__init__.py"  # A repository with this file has a copy of the kit, and runs it.
 # Any repository may have its own file in these places, and it is not the one of the program.
 IN_ANY_REPOSITORY = ("pyproject.toml", "scripts/README.md")
-# The program looks for these only in the wiki, and never in the kit: the packs that `wiki pack` installs, the license
-# that proves the one of a pack, and the skills that `wiki coordination` or the policy of a context names. A copy is in use.
+# The program looks for these only in the wiki, and never in the kit: the packs that `wiki pack` installs, the license of a
+# pack that does not have its own, and the skills that `wiki coordination` or the policy of a context names. A copy is in use.
 ONLY_IN_THE_WIKI = ("packs/", ".skills/", "LICENSE")
 
 
