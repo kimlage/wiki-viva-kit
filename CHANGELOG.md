@@ -44,6 +44,8 @@
   depending on the current folder.
 - `wiki action transition --body-file` refuses a text that starts with a header also after a
   mark of the encoding (BOM).
+- `wiki migrate-templates --operational-recipes` writes `wiki ingest` in the recipe of a source
+  in a wiki without a copy of the kit, where `scripts/wiki_ingest.py` does not exist.
 
 ## 9.4.0
 

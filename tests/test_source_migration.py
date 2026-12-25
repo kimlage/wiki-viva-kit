@@ -368,3 +368,17 @@ def test_explicit_lifecycle_does_not_revive_legacy_success(tmp_path: Path, succe
     change = next(item for item in changes if item.page_type == 'source')
     assert change.add_frontmatter['sync']['last_run_at'] == success
     assert change.add_frontmatter['sync']['last_status'] == expected_status
+
+
+@pytest.mark.parametrize("copy, command", [(False, ["wiki", "ingest"]), (True, ["python3", "scripts/wiki_ingest.py"])])
+def test_the_recipe_calls_ingestion_as_this_wiki_can(tmp_path: Path, copy: bool, command: list[str]) -> None:
+    # A wiki without a copy of the kit has no scripts/wiki_ingest.py; the installed command runs it.
+    _seed_source_wiki(tmp_path)
+    if copy:
+        (tmp_path / "wiki_core").mkdir()
+        (tmp_path / "wiki_core/__init__.py").write_text("", encoding="utf-8")
+    changes = plan_source_migration(tmp_path, _config(), today=dt.date(2026, 8, 26), operational_recipes=True)
+    config_change = next(change for change in changes if change.page_type == "source_config")
+    recipe = parse_recipe(extract_recipe_mapping(config_change.append_recipe))
+    assert list(recipe.ingest_argv[:2]) == command
+    assert list(recipe.ingest_argv[2:4]) == ["--source", "{path}"]
