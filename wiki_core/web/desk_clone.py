@@ -26,6 +26,7 @@ from wiki_core.git_safety import GitSafetyError
 KEY_TRAILER, UNDONE_TRAILER = "Answer-Key", "Answer-Undone"
 SECONDS = 120
 FIRST_SECONDS = 1800  # the first time it downloads the whole history
+BRING_SECONDS = 60  # the repository of the person already has almost everything, and somebody waits for the answer
 NEW_COPY, OLD_COPY = "wiki-new.git", "wiki-old.git"  # one that is being made again, and the one that it takes the place of
 _MOVED_RE = re.compile(r"\[rejected\]|cannot lock ref|failed to update ref|incorrect old value")
 _BROKEN_RE = re.compile(r"internal|unpack|timed out", re.IGNORECASE)
@@ -73,6 +74,46 @@ def _run(args: Iterable[str], environment: Mapping[str, str], data: bytes = b"",
     return process.returncode, out, err.decode("utf-8", "replace").strip()
 
 
+def _ask(root: Path, *args: str) -> str:
+    code, out, _err = _run(("-C", str(root), *args), _environment(), seconds=20)
+    return out.decode("utf-8", "replace").strip() if code == 0 else ""
+
+
+def remote_of(root: Path) -> tuple[str, str]:
+    """The address of ``origin`` in the repository of the person, and the name of its approved branch."""
+    if not _ask(root, "rev-parse", "--git-dir"):
+        raise GitProblem("no_git", "this folder is not a Git repository")
+    if not (url := _ask(root, "remote", "get-url", "origin")):
+        raise GitProblem("no_remote", "the repository has no remote called origin")
+    return url, (_ask(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "origin/main").partition("/")[2]
+
+
+def bring(root: Path, *branches: str) -> dict[str, str]:
+    """Bring these branches of ``origin`` to the repository in ``root``, as `git fetch` does, and return their commits.
+
+    A branch that the remote does not have is left out. The files, the index and the branches of the person stay as they are.
+    """
+    slow = ("-C", str(root), "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=20", "-c", "gc.auto=0", "-c", "maintenance.auto=false")
+    ssh = os.environ.get("GIT_SSH_COMMAND") or _ask(root, "config", "core.sshCommand") or "ssh"
+    environment = {**_environment(), "GIT_SSH_COMMAND": f"{ssh} -o BatchMode=yes -o ConnectTimeout=20"}
+
+    def ask(*args: str) -> str:
+        for last in (False, True):  # another conversation may be bringing the same branch at this moment
+            code, out, err = _run((*slow, *args), environment, seconds=BRING_SECONDS)
+            if code == 0:
+                return out.decode("utf-8", "replace")
+            if last or not _MOVED_RE.search(err):
+                raise _reason(err)
+        return ""
+
+    found = ask("ls-remote", "--heads", "origin", *(f"refs/heads/{name}" for name in branches))
+    there = [line.partition("\trefs/heads/")[2] for line in found.splitlines()]
+    if there:
+        ask("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin",
+            *(f"+refs/heads/{name}:refs/remotes/origin/{name}" for name in there))
+    return {name: _ask(root, "rev-parse", f"refs/remotes/origin/{name}") for name in there}
+
+
 class Clone:
     """The approved branch of the wiki in ``root``, kept in ``path``."""
 
@@ -81,17 +122,11 @@ class Clone:
         self.path = path
 
         def ask(*args: str) -> str:
-            code, out, _err = _run(("-C", str(root), *args), _environment(), seconds=20)
-            return out.decode("utf-8", "replace").strip() if code == 0 else ""
+            return _ask(root, *args)
 
-        if not ask("rev-parse", "--git-dir"):
-            raise GitProblem("no_git", "this folder is not a Git repository")
-        self.url = ask("remote", "get-url", "origin")
-        if not self.url:
-            raise GitProblem("no_remote", "the repository has no remote called origin")
+        self.url, self.branch = remote_of(root)
         if (root / self.url).exists():  # a path is about the folder of the wiki
             self.url = str((root / self.url).resolve())
-        self.branch = (ask("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "origin/main").partition("/")[2]
         if shown is None or shown.removeprefix("refs/remotes/") != f"origin/{self.branch}":
             raise GitProblem("not_approved", f"the page does not show the approved branch: use --ref origin/{self.branch}")
         self.person = ask("config", "user.name"), ask("config", "user.email")

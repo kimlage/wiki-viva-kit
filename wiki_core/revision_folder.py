@@ -79,6 +79,25 @@ class RevisionFolder:
         name, _, date = self._git("log", "--no-walk", "--format=%h %cI", self.commit).decode().strip().partition(" ")
         return name, date
 
+    def has(self, path: str) -> bool:
+        """Whether the commit in the folder has this file, also one that does not come to the folder, such as code."""
+        return bool(self._git("ls-tree", "--full-tree", "--name-only", self.commit, "--", path))
+
+    def comes_after(self, commit: str) -> bool:
+        """Whether the commit in the folder has this one in its history."""
+        try:
+            self._git("merge-base", "--is-ancestor", commit, self.commit)
+        except RevisionError:  # also when nobody brought it to this repository
+            return False
+        return True
+
+    def common(self, commit: str) -> str:
+        """The last commit that this one and the one in the folder have in common."""
+        try:
+            return self._git("merge-base", self.commit, commit).decode().strip()
+        except RevisionError:
+            raise RevisionError(f"{commit[:12]} and {self.ref} have no commit in common in this repository") from None
+
     def _pages(self, commit: str) -> dict[str, str]:
         pages: dict[str, str] = {}
         for entry in filter(None, self._git("ls-tree", "-r", "-z", commit).split(b"\0")):

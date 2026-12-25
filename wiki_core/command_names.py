@@ -12,7 +12,10 @@ import sys
 
 def runs_here(text: str) -> str:
     """The text with each `wiki <name>`, also where a line starts with it, as whoever started this can run it."""
-    if getattr(sys.modules.get("scripts._common"), "COMMAND", None):
-        return text
+    return text if getattr(sys.modules.get("scripts._common"), "COMMAND", None) else by_path(text)
+
+
+def by_path(text: str) -> str:
+    """The text as somebody in the folder of a wiki with a copy of the kit can run it, without the installed command."""
     return re.sub(r"(^[ \t]*|`)wiki ([a-z]+(?:-[a-z]+)*)",
                   lambda found: f"{found[1]}python3 scripts/wiki_{found[2].replace('-', '_')}.py", text, flags=re.MULTILINE)
