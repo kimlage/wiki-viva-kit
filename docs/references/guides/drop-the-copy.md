@@ -50,6 +50,18 @@ block of code between fences, or when the wiki has another file with that name, 
 page may mean another one. The tool does not see a `cd` in any other place: look at the calls
 that come after one.
 
+**Look in the plan for a page that tells what was done on a day**, such as the commands that
+passed in a review of November: `wiki check` may not have existed on that day. Name each one
+with `--as-written`, in the plan and with `--write`. In these pages the calls stay as they
+are, and only the links that would lead nowhere change, with the same words. In the folder of
+the wiki a pattern names many:
+
+```sh
+python3 ~/wiki-viva-kit/tools/drop_copy.py --wiki . --texts --as-written memories/reviews/2026-11-*.md
+```
+
+The log and the ingestion events need no name: the tool knows them.
+
 Commit it alone, so that whoever reviews can run the tool on the same commit and compare the
 Git tree. What the tool finds and does not change comes out in two lists, with the file and
 the line, and the plan ends with how many lines they have.
@@ -165,7 +177,9 @@ has what `--texts` changes. The second list does not stop it.
 | `--also <file> …` | Another file that goes away, such as a hook that only calls the copy. A page of the memory goes away in the first change, by hand |
 | `--keep <file> …` | A file that is the same as one of the kit, that `kit.lock` does not list and that the wiki uses, such as an icon |
 
-Give the same options to `--texts`, or a page may keep a link to a file that goes away.
+Give the same options to `--texts`, or a page may keep a link to a file that goes away. Give
+here the ones that `--texts` had: without `--as-written`, a page with the calls of that day
+stops the removal.
 
 `--keep` refuses a file that `kit.lock` lists, because the list is what says that it is of the
 copy. To have one of them in the wiki, bring it back after the commit, in another one, with

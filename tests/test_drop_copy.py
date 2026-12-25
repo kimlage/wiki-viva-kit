@@ -255,7 +255,7 @@ def test_what_it_does_not_change_comes_out_with_its_line_and_only_what_leads_now
     commit(wiki, "The new list")
 
     links = [page for page, (holds, _line, _kind) in expected.items() if holds == "holds"]
-    assert f"0 page(s) still have what --texts changes, and {len(links)} line(s) above hold the removal" in tool.refuses("--remove", "--write")
+    assert f"0 page(s) still have what --texts changes with these options, and {len(links)} line(s) above hold the removal" in tool.refuses("--remove", "--write")
     git(wiki, "rm", "-q", *links)
     commit(wiki, "Only calls and imports")
     said = tool.run("--remove", "--write")
@@ -301,8 +301,31 @@ def test_records_and_answers_of_the_owner_stay_as_they_were_written(tool):
     wiki = tool.wiki(pages)
     said = tool.run("--texts", "--write")
     assert git(wiki, "diff", "--cached", "--name-only") == "wiki.lock"
-    assert "ingestion events, which stay as they were written | 2 |" in said
+    assert "which stay as they were written | 2 |" in said
     assert "sowing.md" not in said and BEDS not in said
+
+
+def test_a_page_of_what_was_done_on_a_day_keeps_its_calls_and_its_words(tool):
+    """`wiki check` did not exist on that day. Only a link that would lead nowhere changes."""
+    record, other = "memories/garden/november.md", "memories/garden/spring.md"
+    text = (f"{HEADER}On the 12th these passed: `python3 scripts/wiki_check.py --json` and\n\n```sh\nscripts/wiki_check.py\n"
+            "python3 scripts/wiki_new_ingest.py\n```\n\nSee [wiki_check.py](../../scripts/wiki_check.py), "
+            "[`kit.lock`](../../kit.lock) and [the guide](../../docs/references/guides/today.md).\n")
+    wiki = tool.wiki({record: text, other: text})
+    assert f"\n{record}\n  8: python3 scripts/wiki_check.py  ->  wiki check\n" in tool.run("--texts")
+
+    said = tool.run("--texts", "--write", "--as-written", record)
+    assert (wiki / record).read_text(encoding="utf-8") == expected(tool.kit, text.replace(
+        "(../../scripts/wiki_check.py)", "({blob}/scripts/wiki_check.py)").replace("../../kit.lock", "../../wiki.lock").replace(
+        "../../docs/references/guides/today.md", "{blob}/docs/references/guides/today.md"))
+    assert "Run" not in said and "`wiki check --json` and" in (wiki / other).read_text(encoding="utf-8")
+    assert f"  {record}:" not in said and "`--as-written`, which stay as they were written | 3 |" in said
+    commit(wiki, "The pages")
+    assert "1 page(s) still have what --texts changes with these options" in tool.refuses("--remove")
+    assert "file(s) go away" in tool.run("--remove", "--as-written", record)
+    for name in "scripts/wiki_check.py", "memories/garden/no-such-page.md", "wiki.config.yaml":
+        assert f"--as-written is for pages that stay in the wiki, and these are not. Nothing was changed.\n  {name}\n" in (
+            tool.refuses("--texts", "--as-written", record, name))
 
 
 def test_what_an_agent_follows_today_and_what_is_not_a_page_are_only_listed(tool):

@@ -47,6 +47,10 @@
 - Say in the skill Wiki Viva how each kind of wiki updates the kit. It only had the sync, also
   for an agent of a wiki without a copy, where the way is `wiki use` and `wiki check` and no
   file of the kit goes into the repository.
+- Name with `--as-written`, in `tools/drop_copy.py`, the pages that tell what was done on a
+  day. Without it, `--texts` writes `wiki check` in the place of a command that ran before that
+  name existed. The plan shows every page that changes, and is where to look for them. See
+  [The pages](docs/references/guides/drop-the-copy.md#1-the-pages).
 
 ## 9.3.0
 
