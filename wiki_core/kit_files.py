@@ -1,18 +1,24 @@
 """Files that the kit ships and that a wiki may replace with its own: the page types and the page templates.
 
 A wiki that runs the kit from another folder and wants the ones of the kit keeps no copy of them, because nobody
-updates a copy. A file that the wiki does have is the only one read: the two are never merged.
+updates a copy. A file that the wiki does have is the only one read: the two are never merged. Every other file of the
+program has no place in that wiki, and ``left_from_a_copy`` finds the ones that are there.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Iterator
 from pathlib import Path, PurePath
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 PAGE_TYPES = "wiki.page-types.yaml"
 TEMPLATE_VIEWS = "wiki.templates.yaml"
 TEMPLATES = "docs/references/templates/"
+PROGRAM_FILES = "wiki.program-files.txt"  # What a version takes from the repository of the kit.
+CORE = "wiki_core/__init__.py"  # A repository with this file has a copy of the kit, and runs it.
+# Any repository may have its own file in these places, and it is not the one of the program.
+IN_ANY_REPOSITORY = ("LICENSE", "pyproject.toml", "scripts/README.md")
 
 
 def ships(name: str) -> bool:
@@ -38,6 +44,40 @@ def home_of(root: Path, name: str, own_name: str | None = None) -> Path:
     # A link that leads nowhere is still what the wiki has in that place, also when it is the link of a folder.
     broken = any(place.is_symlink() and not place.exists() for place in (own, *own.parents))
     return root if broken else KIT_ROOT
+
+
+def of_the_program(name: str, listed: Iterable[str]) -> bool:
+    """Whether the lines of ``wiki.program-files.txt`` take this path. Each one is a file or a whole folder."""
+    taken = False
+    for line in listed:
+        path = line.removeprefix(":(exclude)")
+        if name == path or name.startswith(f"{path}/"):
+            if path != line:
+                return False
+            taken = True
+    return taken
+
+
+def may_be_its_own(name: str) -> bool:
+    """Whether a wiki may have, in the path of a file of the program, another one with that name."""
+    return ships(name) or name in IN_ANY_REPOSITORY
+
+
+def left_from_a_copy(root: Path, names: Iterable[str]) -> Iterator[tuple[str, bool]]:
+    """The files that a wiki without a copy of the kit has in the path of a file of the program that runs.
+
+    With each one comes whether it is there only because it is the same as the one of the kit. A wiki that runs its own
+    copy has none, and neither has the repository of the kit.
+    """
+    listed = KIT_ROOT / PROGRAM_FILES
+    if KIT_ROOT.samefile(root) or (root / CORE).is_file() or not listed.is_file():
+        return
+    lines = [line for line in listed.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+    for name in names:
+        if of_the_program(name, lines) and (KIT_ROOT / name).is_file():
+            own = may_be_its_own(name)
+            if not own or (root / name).read_bytes() == (KIT_ROOT / name).read_bytes():
+                yield name, own
 
 
 def with_memory_root(text: str, memory_root: str) -> str:

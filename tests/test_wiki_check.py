@@ -110,6 +110,7 @@ RELATIONS = {name: [] for name in ("owner", "related_holons", "roles", "responsi
 QUADRANTS = ("## Quadrants\n\n| Quadrant | Reading |\n| --- | --- |\n| Interior individual | Calm |\n"
              "| Exterior individual | Digging |\n| Interior collective | Trust |\n| Exterior collective | Water rota |")
 KIT_FILES = {
+    "wiki_core/__init__.py": "",
     "wiki_core/source_manifest.py": "", "scripts/wiki_extract_source_manifest.py": "",
     "scripts/wiki_extract_text.py": "", "scripts/wiki_build_index.py": "", "scripts/wiki_llm_context_pass.py": "",
     "scripts/wiki_cache_inspect.py": "", "scripts/wiki_operation_compile.py": "", "scripts/wiki_consolidate.py": "",
@@ -421,6 +422,9 @@ MISTAKES = {
         AUDIT, "mentions", "mention", GARDEN + "beds.md", "planted these"),
     "a picture inside the wiki": Mistake(
         _store_a_picture, AUDIT, "storage", "stored_outside", GARDEN + "plan.png", None),
+    "a copy of the kit that is not whole": Mistake(
+        lambda wiki: (wiki.path / "wiki_core/__init__.py").unlink(),
+        (), "kit_copy", "kit_path", "scripts/wiki_consolidate.py", None),
     "a change that the log does not tell": Mistake(
         lambda wiki: (wiki.add("memories/garden/beds.md", "\nOne more line.\n"),
                       git(wiki.path, "checkout", "-q", "main", "--", "memories/system/log.md")),
