@@ -103,7 +103,9 @@ from one version to another without a notice.
 
 **Which wiki:** the one in `--root`, or the nearest folder with a `wiki.config.yaml`, the
 current one or above it, inside the same Git repository. A variable that a command of
-another wiki left in the environment does not count.
+another wiki left in the environment does not count. The few commands that take their
+repository from the current folder still do so after `--root`, such as `wiki context`, which
+has its own `--repo`.
 
 **Which code:** the kit in `WIKI_KIT`; or the copy in the repository of the wiki, when it has
 `wiki_core/__init__.py`; or the version in `wiki.lock`.
