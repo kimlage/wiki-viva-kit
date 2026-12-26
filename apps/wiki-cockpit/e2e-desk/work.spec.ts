@@ -201,7 +201,8 @@ test("a conversation that works or stopped by itself is not quiet", async ({ ser
   await expect(isle(page, server).locator(".w-sum")).toHaveText("1 stopped");
   await expect(isle(page, server).locator(".w-job").first()).toHaveText("The conversation itself, no sign for 1 h");
   // It opens the conversation, and nobody asks a task of that name to stop
-  await isle(page, server).locator(".w-job").first().click();
+  await isle(page, server).locator("h2 button").click();
+  await page.locator(".w-task").first().click();
   await expect(page.locator(".w-more")).toContainText("It failed, or it says that it works and gives no sign.");
   await expect(page.locator(".w-more a")).toHaveCount(1);
   await expect(page.locator(".w-more a")).toHaveAttribute("href", project(WORK, server).link);
@@ -306,10 +307,10 @@ test("five projects with thirty tasks each still fit", async ({ service }) => {
   await expect(page.locator("#w-mid h1")).toHaveText("120 tasks at work, none stopped");
   for (const width of isPhone(page) ? [390, 320] : [page.viewportSize()!.width, 1280, 1100, 728]) {
     await page.setViewportSize({ width, height: 900 });
+    // The page fits its tasks again after the window tells it that it changed
+    await expect.poll(() => page.locator(".w-jobs").evaluateAll((all) => Math.max(...all.map((box) => box.scrollHeight))), String(width)).toBeLessThanOrEqual(66);
     expect(await wider(page), String(width)).toBeLessThanOrEqual(0);
     expect(await spilled(page), String(width)).toEqual([]);
-    const heights = await page.locator(".w-jobs").evaluateAll((all) => all.map((box) => box.scrollHeight));
-    expect(Math.max(...heights), String(width)).toBeLessThanOrEqual(66);
     expect(await isle(page).locator(".w-bot").count()).toBe(16);
   }
   if (isPhone(page)) return;
