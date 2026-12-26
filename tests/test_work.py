@@ -20,7 +20,7 @@ import wiki_core.work_proposals as proposals
 from scripts import wiki_work
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.work_agents import (
-    SILENT_AFTER, Agents, Asked, Proposal, Question, Thread, Tree, Unread, brief, in_plain_words, line_for_person, short_title,
+    SILENT_AFTER, Agents, Asked, Proposal, Question, Thread, Tree, Unread, brief, in_plain_words, line_for_person, need_of_person, short_title,
 )
 from wiki_core.work_text import WORK_STRINGS, render_work
 
@@ -300,6 +300,22 @@ def test_a_task_that_ended_is_told_by_the_line_of_its_agent(desk: Desk) -> None:
 def test_the_line_for_the_person(text: str, line: str) -> None:
     found, rest = line_for_person(text, "For you:", "-")
     assert found == line and (rest == text) == (not line) and (not line or line.casefold() not in rest.casefold())
+
+
+@pytest.mark.parametrize("text", [
+    "nothing", "nothing for now.", "nothing; the tests are running", "nothing now; the picture is on its way", "none (the next one is mine)",
+    "nada; o teste das correções está na fila", "nada agora; a medida ainda está rodando.", "nada por enquanto, sigo daqui", "nada — espero o teste", "nada más, gracias",
+])
+def test_an_agent_that_needs_nothing_and_says_why_does_not_ask(text: str) -> None:
+    assert need_of_person(f"Done.\nI need you to: {text}", "I need you to:", "-", None) is None
+
+
+@pytest.mark.parametrize("text", [
+    "nothing works without the key: send it", "none of the pots came, choose others", "nada funciona sem a senha, mande de novo", "nada feito: escolha outro dia",
+])
+def test_what_only_begins_with_nothing_is_still_asked(text: str) -> None:
+    found = need_of_person(f"Done.\nI need you to: {text}", "I need you to:", "-", None)
+    assert found and found.text.casefold() == text
 
 
 def test_the_wiki_chooses_how_the_lines_begin(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -33,7 +33,10 @@ _TECHNICAL_RE = re.compile(
 _SENTENCE_RE = re.compile(r".+?(?:[.!?…]+[\"'»”’)\]]*(?=\s|$)|$)")
 _BULLET_RE = re.compile(r"(?:>\s*|[-*+]\s+(?:\[.\]\s+)?|\d+[.)]\s+)+")
 _CODE_RE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1(?!`)")
-_NOTHING_RE = re.compile(r"\W*(?:(?:nothing|none|nada|ningun[ao]?|nenhuma?|n/a)(?:\s+\w+){0,2}\W*)?", re.IGNORECASE)
+_NOTHING = r"(?:nothing|none|nada|ningun[ao]?|nenhuma?|n/a)"
+_FOR_NOW = r"(?:(?:right|for)\s+now|now|yet|today|more|else|por\s+(?:ahora|agora|enquanto)|agora|ahora|ainda|hoje|hoy|m[aá]i?s)"
+# «Nothing», with one or two words or with a remark after it, such as «nothing now; the tests are running».
+_NOTHING_RE = re.compile(rf"\W*(?:{_NOTHING}(?:(?:\s+\w+){{0,2}}\W*|(?:\s+{_FOR_NOW})?(?:\s*[;,.(…]|\s+[—–-]\s).*))?", re.IGNORECASE)
 
 
 @dataclass
