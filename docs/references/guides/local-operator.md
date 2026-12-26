@@ -78,7 +78,9 @@ The root must be an existing, canonical, nonsymlink directory distinct from the
 code root. It needs a `wiki.config.yaml`: without it a dispatched command stops with
 the exit code 125, as [every command does](../../../scripts/README.md#which-wiki-a-command-works-on)
 when it does not know its wiki. An optional frontend directory must also be canonical and distinct
-from both roots. The binding is fixed for the process lifetime; replacing the content
+from both roots. The `dist` folder that `npm run build` makes inside a clone of the kit is
+refused when that clone is the code release: copy it to a folder outside both roots and name
+that copy. The binding is fixed for the process lifetime; replacing the content
 root or changing tracked code or resources under the checked release paths causes
 subsequent dispatch to fail.
 Keep the code release immutable while the operator is running: checks before

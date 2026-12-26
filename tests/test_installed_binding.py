@@ -384,3 +384,15 @@ def test_a_wiki_without_the_copy_gets_the_installed_mode_without_asking(monkeypa
     (wiki / "wiki_core").mkdir(); (wiki / "wiki_core/__init__.py").write_text("")
     assert _main_with(monkeypatch, "--root", str(wiki))["installed_code"] is False
     assert capsys.readouterr().out == ""
+
+
+def test_a_frontend_inside_a_root_is_refused_with_what_to_do(content, monkeypatch, capsys):
+    from wiki_core.web import server
+    nested = content / "dist"; nested.mkdir(); (nested / "index.html").write_text("synthetic")
+    monkeypatch.setattr(server, "CockpitServer", lambda *a, **k: pytest.fail("the server must not start"))
+    with pytest.raises(SystemExit) as stopped:
+        server.main(["--installed-code", "--root", str(content), "--frontend", str(nested)])
+    said = capsys.readouterr().err
+    assert stopped.value.code == 2 and "Traceback" not in said
+    assert said.startswith("wiki web-server: the folder of --frontend is inside") and "npm run build" in said
+    assert "copy it to a folder outside both" in said

@@ -48,6 +48,8 @@
   in a wiki without a copy of the kit, where `scripts/wiki_ingest.py` does not exist.
 - `wiki web-server` in a wiki without a copy of the kit starts in the installed-code mode by
   itself, so that its buttons run the program's commands instead of failing.
+- `wiki web-server` refuses a wrong `--frontend` or `--root` with one line that says what to do,
+  without a Python traceback; the guide says that the `dist` folder of a clone is refused.
 
 ## 9.4.0
 
