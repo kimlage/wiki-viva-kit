@@ -39,7 +39,7 @@ class Place:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
         self.pages = Slow({"today": "2026-03-18", "now": NOW.isoformat(), "warnings": [], "items": [], "counts": {"open": 0}, "with_others": [],
                            "resolved": [{"title": "Rent", "closed_at": "2026-03-18", "evidence": ""}], "work": []})
-        self.pulls = Slow(([Proposal("Hose", "https://github.com/o/r/pull/1", "merged", NOW)], []))
+        self.pulls = Slow(([Proposal("Hose", "https://github.com/o/r/pull/1", "merged", NOW)], [], []))
         self.agents = Slow(Agents([Thread("garden", "Garden", status="working", last_sign_at=NOW)]))
         monkeypatch.setitem(work.AGENT_READERS, "t3-code", self.agents)
         monkeypatch.setattr(work, "origin_repository", lambda root: "o/r")
