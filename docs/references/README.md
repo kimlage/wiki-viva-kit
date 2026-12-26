@@ -14,7 +14,7 @@ For the current context workflow, start with the
 [selective impact and integration](guides/context-impact-integration.md),
 [modular sections](guides/modular-template-sections.md),
 [optional schedule advice](context-schedules.md), and the release and upgrade
-notes of [v9.4.0](releases/wiki-viva-v9.4.0.md) and of the major version,
+notes of [v9.5.0](releases/wiki-viva-v9.5.0.md) and of the major version,
 [v9.0.0](releases/wiki-viva-v9.0.0.md).
 
 For v8 history, see the

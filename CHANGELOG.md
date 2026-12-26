@@ -2,9 +2,26 @@
 
 ## Unreleased
 
+## 9.5.0
+
+`wiki work` and the **Work** page of the desk say what waits for the person and what the agents are
+doing. With the **Update** button of the desk, an agent reads the sources again.
+
+- **To do in a wiki without a copy:** `wiki use v9.5.0`, `wiki check`, and the commit. The check may
+  now name links to a section that changed its name.
+- **To do in a wiki with a copy:** the sync, as before.
+- See [Upgrading](docs/references/releases/wiki-viva-v9.5.0.md#upgrading) for what turns on the new parts.
+
+### Changes
+
 - Say when each source was last read, with `wiki refresh status`: who reads it, what is missing,
   and why a source is not read this way. The desk serves the same at `GET /refresh.json`, only for
-  reading, and its page does not show it yet.
+  reading.
+- Put an **Update** button on the desk, in a wiki where a source has `refresh_by`. It opens a
+  conversation of the agents with the request written, and the person sends it. The page then tells
+  how the round goes, what is new, changed or closed in its proposal, and in **Sources** when each
+  one was last read and why some are left out. A wiki without `refresh_by` keeps the same page. See
+  [The state of the sources](docs/references/guides/desk.md#the-state-of-the-sources).
 - Keep one round at a time of an agent that reads the sources again when the owner asks:
   `wiki refresh start`, `mark`, `proposal` and `finish`. A second conversation is refused while
   the first gives a sign, and takes the round after 30 minutes without one. What happened with each
@@ -63,6 +80,19 @@
 - `wiki check` names a link to a section that its page does not have, with the most similar
   section, except in the log, the ingestion events and the pages of a day. A link in a code or in
   a comment is an example, and is not looked up.
+- Say the file, the line and the kind of a secret that stops a push, and let pass one that the server
+  already has on the same line (#565).
+- Stop reading code, settings and the names of guides as access codes (#532).
+- Keep the old entries of the log and the ingestion events as they were written when
+  `wiki archive` moves a page (#555).
+- Leave the log alone in a wiki with `approval.require_log_update: false`, also in a contribution
+  (#566).
+- Start the ingestion skills with the commands that every wiki has (#578).
+- Follow `wiki --root` in `wiki context`, `context-flow`, `context-schedule` and
+  `template-sections` (#568).
+- Take away what a stopped download of a version left, after a day (#567).
+- Let Ctrl+C stop a command also while it cleans up (#549).
+- Count no points for the operation page in a wiki with `karma` off (#513).
 
 ## 9.4.0
 
