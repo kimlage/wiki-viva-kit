@@ -427,6 +427,24 @@ def test_a_file_that_cannot_be_read_is_never_written_over(begun: Begun) -> None:
         assert file.read_text(encoding="utf-8") == broken
 
 
+@pytest.mark.parametrize("broken", ["state", "at", "reason", "note", "round", "not a mark", "good"])
+def test_a_mark_without_one_of_its_fields_is_a_file_that_cannot_be_read(begun: Begun, broken: str) -> None:
+    begun.mark("mail")
+    file = begun.store.file
+    kept = json.loads(file.read_text(encoding="utf-8"))
+    if broken == "not a mark":
+        kept["marks"]["source-mail"] = "read"
+    elif broken == "good":
+        kept["good"]["source-mail"] = 7
+    else:
+        del kept["marks"]["source-mail"][broken]
+    file.write_text(json.dumps(kept), encoding="utf-8")
+    for do in (begun.round.start, lambda: begun.mark("mail"), begun.shown):
+        with pytest.raises(Refused, match="move it to begin again"):
+            do()
+    assert json.loads(file.read_text(encoding="utf-8")) == kept
+
+
 @pytest.mark.parametrize(("state", "extra", "why"), [
     ("read", {"note": f"the key is {SECRET}"}, "password, a code or a key"), ("read", {"note": "the password is lark-482"}, "password, a code or a key"),
     ("read", {"note": "a" * 121}, "120 characters"), ("partial", {}, "what is missing"), ("written", {}, "what was written"),

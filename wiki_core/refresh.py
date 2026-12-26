@@ -47,6 +47,7 @@ SAME_REASON = 3  # from this many sources on, one reason is said once for all of
 REACHED = ("read", "unchanged", "written", "partial", "listed")
 GOOD = ("read", "unchanged", "written")
 _ROUND = {"id", "key", "started_at", "sign_at", "said", "finished_at", "asked", "lines", "counts"}
+_MARK = {"state", "at", "reason", "note", "round"}
 _PRIORITY = {"high": 0, "medium": 1, "": 2, "low": 3}
 _CORE = "wiki_core/__init__.py"
 
@@ -126,6 +127,10 @@ class Store:
             found = json.loads(self.file.read_text(encoding="utf-8"))
             whole = set(found) == set(empty) and all(isinstance(found[name], dict) for name in ("marks", "good"))
             if not whole or not (found["round"] is None or _ROUND <= set(found["round"])):
+                raise ValueError
+            # A mark is read by the page every few seconds: one without a field would stop it there, and not here
+            if not all(isinstance(mark, dict) and _MARK <= set(mark) and isinstance(mark["at"], str) for mark in found["marks"].values()) \
+                    or not all(isinstance(moment, str) for moment in found["good"].values()):
                 raise ValueError
         except FileNotFoundError:
             return empty
