@@ -260,8 +260,10 @@ function withWork() {
   const STEPS = { unread: 1, working: 2, answered: 3 };
   function path(a, whole) {
     const done = STEPS[a.state] || 1, more = !whole ? "" : a.state === "answered" && a.answered_at ? ` ${inHour(a.answered_at)}` : a.state === "working" && arr(a.task_ids).length > 1 ? `, ${many("tasksOf", a.task_ids.length)}` : "";
-    return `<span class="w-path w-${a.state} ${old() ? "w-still" : ""}"><s aria-hidden="true">${[1, 2, 3].map(i => `<u class="${i <= done ? "w-f" : ""}"></u>`).join("")}</s>${h(`asked_${a.state}`)}${esc(more)}</span>`;
+    return `<span class="w-path w-${esc(a.state)} ${old() ? "w-still" : ""}"><s aria-hidden="true">${[1, 2, 3].map(i => `<u class="${i <= done ? "w-f" : ""}"></u>`).join("")}</s>${h(`asked_${a.state}`)}${esc(more)}</span>`;
   }
+  // An agent wrote the title, and the person sends the text: it cannot close its own quotes, nor be long enough to say something else
+  const cited = title => title.replace(/[«»"“”\s]+/g, " ").trim().slice(0, 80);
   // A conversation opens in its program. With a text, it opens with the text written, and nothing is sent
   const talks = url => /^t3code:\/\/threads\/[\w:.%~-]+\/[\w:.%~-]+$/.test(url || "");
   const talk = (url, html, cls, text = "") => talks(url) ? `<a class="${cls}" href="${esc(url)}${text && `?prompt=${esc(encodeURIComponent(text))}`}">${html}</a>`
@@ -289,12 +291,13 @@ function withWork() {
       return act(`need:${key}`, `<span class="w-who"><i></i><span class="w-name">${esc(name)}</span>${since(n)}</span><b>${esc(n.question)}</b>${held(n) ? `<span class="w-hold">${h("holds", { what: n.blocks })}</span>` : ""}${icon("right")}`,
         "w-need", `data-key="${esc(key)}" data-a="${a}" ${W.view === "need" && W.id === key ? 'aria-current="true"' : ""}`);
     }).join("");
-    const unsure = W.blind && !W.good, half = reader("agents").state === "partial", calm = unsure || half ? [t(half ? "calmSeen" : "needUnknown"), cap(reader("agents").reason)] : [t(S.mine.length ? "calmWork" : "calmAll"), t("calmNote")];
+    const unsure = W.blind && !W.good, half = reader("agents").state === "partial", past = !unsure && old();
+    const calm = past ? [t("calmSeen"), cap(t("seenHour", { at: inHour(seen()) }))] : unsure || half ? [t(half ? "calmSeen" : "needUnknown"), cap(reader("agents").reason)] : [t(S.mine.length ? "calmWork" : "calmAll"), t("calmNote")];
     const list = S.mine.length ? `<div class="w-list"><h3>${h("inTheList")}</h3><div>${bands.map(([b, n]) => act(`all:${b}`, `<span>${h(b)}</span><b>${n}</b>`, b === "overdue" ? "hot" : "")).join("")}</div></div>` : "";
     const asked = W.projects.filter(p => p.asked[0]).sort((a, b) => a.asked[0].at < b.asked[0].at ? 1 : -1);
     const n = waits();
     return `<section class="w-s-need" id="w-need"><div class="w-hd"><h2>${h("waiting")}</h2>${n ? `<b class="num ${first.length ? "amber" : ""}">${n}</b>` : ""}${first.length ? sideNote() : ""}</div>`
-      + (cards ? `<div class="w-needs">${cards}</div>` : `<div class="w-calm ${unsure ? "w-bad" : ""}"><b>${esc(calm[0])}</b>${esc(calm[1])}</div>`) + list + lack("wiki") + "</section>"
+      + (cards ? `<div class="w-needs">${cards}</div>` : `<div class="w-calm ${unsure || past ? "w-bad" : ""}"><b>${esc(calm[0])}</b>${esc(calm[1])}</div>`) + list + lack("wiki") + "</section>"
       + (asked.length ? `<section class="w-s-asked" id="w-asked"><div class="w-hd"><h2>${h("youAsked")}</h2>${sideNote()}</div><ul class="w-asks">${asked.map(p => {
         const a = p.asked[0];
         return `<li data-key="${esc(p.id)}">${act(`asked:${p.id}`, `<span class="w-who"><i></i><span class="w-name">${esc(p.brief)}</span><time>${esc(at(a.at))}</time>${path(a)}</span><q>${esc(a.text)}</q>`, "w-ask", `data-a="${p.a}"`)}</li>`;
@@ -310,7 +313,7 @@ function withWork() {
     const more = (list, n, shown = W[list]) => n > shown ? act(`reveal:${list}`, h("seeMore", { n: Math.min(20, n - shown) }) + icon("right"), "w-unfold") : "";
     const limit = W.ready + (p ? 14 : 0), why = n => n.depends_on ? t("waitsFor", { what: n.depends_on }) : n.due ? t("startsOn", { date: near(n.due) }) : n.waits_on === "agent" ? t("agentCan") : "";
     const spent = W.projects.filter(x => x.spent).sort((a, b) => b.spent.share - a.spent.share), part = spent.filter(x => !x.spent.complete && x.spent.share > .01), share = x => x.spent.share < .01 ? t("spentLess") : Math.round(x.spent.share * 100);
-    return `<section class="w-s-ready" id="w-ready"><div class="w-hd"><h2>${p ? h("readyIn", { project: p.name }) : h("readyToday")}</h2>${ready.length ? `<b class="num w-ok">${ready.length}</b>` : ""}${news && !p ? `<span class="w-side w-new">${many("news", news)}</span>` : ""}</div>`
+    return `<section class="w-s-ready" id="w-ready"><div class="w-hd"><h2>${p ? h("readyIn", { project: p.name }) : h("readyToday")}</h2>${ready.length ? `<b class="num w-ok">${ready.length}</b>` : ""}${news && !p ? `<span class="w-side w-new">${many("news", news)}</span>` : sideNote()}</div>`
       + (ready.length ? `<ul class="w-done">${ready.slice(0, limit).map(d => row(d, `<time>${esc(/T/.test(d.at) ? at(d.at) : "")}${isNew(d) ? `<span class="sr">, ${h("afterVisit")}</span>` : ""}</time>`, isNew(d) ? "w-fresh" : "")).join("")}</ul>`
         + more("ready", ready.length, limit) : lack("proposals") || lack("agents") ? "" : `<p class="muted">${h("nothingReady")}</p>`)
       + lack("proposals") + "</section>"
@@ -331,7 +334,7 @@ function withWork() {
   function job(p, x, few) {
     const tail = x.state === "stuck" && x.last_sign_at ? `, ${t("noSign", { time: lasting(minutes(x.last_sign_at)) })}` : /stuck|failed/.test(x.state) ? `, ${low(t(`st_${x.state}`))}` : "";
     const time = !few && !old() && x.state === "working" && x.since ? `<time><span class="sr">${h("sinceWhen", { when: "" })}</span>${lasting(minutes(x.since))}</time>` : x.state === "waiting" && !few ? `<time>${low(h("st_waiting"))}</time>` : "";
-    return act(`task:${x.id}`, `<span>${esc(x.title + tail)}</span>${time}${few ? `<small>${esc(facts(x))}</small>` : ""}`, `w-job w-${x.state}`, `data-key="${esc(x.id)}" title="${esc(facts(x))}"`);
+    return act(`task:${x.id}`, `<span>${esc(x.title + tail)}</span>${time}${few ? `<small>${esc(facts(x))}</small>` : ""}`, `w-job w-${esc(x.state)}`, `data-key="${esc(x.id)}" title="${esc(facts(x))}"`);
   }
   function rows() {
     const { awake, quiet } = W, few = awake.length < 3, one = innerWidth >= 1340 && awake.length < 2;
@@ -359,7 +362,7 @@ function withWork() {
     return `<p>${esc(text)}${more ? ` ${esc(cap(more))}.` : ""}</p>${x.said ? `<p>«${esc(x.said)}»</p>` : ""}`;
   }
   function taskRow(p, x) {
-    const open = W.task === x.id, again = x.state === "failed", text = t(again ? "say_retry" : "say_stop", { title: x.title }), steps = x.steps?.total > 1 && x.steps;
+    const open = W.task === x.id, again = x.state === "failed", text = t(again ? "say_retry" : "say_stop", { title: cited(x.title) }), steps = x.steps?.total > 1 && x.steps;
     return `<li data-key="${esc(x.id)}">${act(`fold:${x.id}`, `${img(pic(kind(x), hueOf(p, x), 2.6, { off: !!old() || /stuck|waiting/.test(x.state) }))}<span><b>${esc(x.title)}</b><small>${esc([maker(x.model), x.since && t("sinceWhen", { when: at(x.since) })].filter(Boolean).join(", "))}</small>`
       + (steps ? `<span class="w-steps" role="img" aria-label="${h("parts", steps)}">${Array.from({ length: Math.min(steps.total, 24) }, (_, i) => `<i class="${i < Math.round(steps.done * Math.min(steps.total, 24) / steps.total) ? "w-f" : ""}"></i>`).join("")}</span>` : "")
       + `</span><span class="w-st ${{ stuck: "amber", failed: "hot" }[x.state] || ""}">${h(`st_${x.state}`)}${x.last_sign_at ? `<small>${esc(ago(x.last_sign_at))}</small>` : ""}</span>`, "w-task", `aria-expanded="${open}"`)}`
