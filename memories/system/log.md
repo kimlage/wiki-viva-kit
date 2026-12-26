@@ -14,6 +14,11 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-25] A button on the desk to read the sources again
+
+The [command reference](wiki/command-reference.md) says that the desk has an Update button, in a
+wiki where a source says who reads it. This change does not renew source dates.
+
 ## [2026-12-25] A page of the desk for the work of the agents
 
 The [command reference](wiki/command-reference.md) says that the desk has one more page, Work, in a

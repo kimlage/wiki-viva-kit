@@ -53,6 +53,8 @@ With `today.answers: true` in the approved branch the page also
   ones wait for an agent, and two sections: **Work**, with the day
   each one was updated, and **Sources**, with the day each one was last read. In a wiki that
   says which program has its agents, **Work** is [another page](#what-the-agents-are-doing).
+- **Update**, at the top of the day and of the sources, in a wiki where a source says who reads
+  it. It is the [button of a round](#the-state-of-the-sources).
 - **The date of the content**, always. It stands out when it is not today's, and
   also when approved changes on this disk are missing from what is shown. When
   the reading is from another day, its date comes beside the date of the content.
@@ -304,9 +306,30 @@ With answers off none of these addresses exist, and `/` does not load `answers.j
 ## The state of the sources
 
 `GET /refresh.json` says when each source was last read, by whom, what is missing, and
-how the round that reads them is going. It only reads, asks for no download, and the page does not
-show it yet. The [Refresh guide](refresh.md#the-payload) has the payload. With `--data` there
-is no wiki to ask, and the address does not exist.
+how the round that reads them is going. It only reads and asks for no download. The
+[Refresh guide](refresh.md#the-payload) has the payload. With `--data` there is no wiki to ask,
+and the address only exists with `--refresh FILE`, which shows a saved `wiki_refresh.v1`.
+
+When a page of a source says who reads it with `refresh_by`, the page of the desk has an
+**Update** button at the top of the day and of the sources:
+
+1. **Update** opens T3 Code with the request written, and the person sends it there. The page
+   sends nothing. Where the link does not open, as on a phone, the request is copied, and the
+   button and what the page says after it tell that.
+2. A line tells the round in the words of the payload: how far it got, who waits for a login,
+   **Continue** when it gives no sign, and its end.
+3. On the day, what is in the proposal and not in the wiki yet is marked **New**, **Changed** or
+   **Closed**. A changed item takes no answer until it is in the wiki. The mark leaves when the
+   approved branch has the same item.
+4. **Sources** has each line with its last reading, the ones read together with it and **Update
+   this one**. A reason that many sources failed for is one line at the top. The sources that the
+   button does not read come at the end, with the reason.
+
+The page asks again every 10 seconds only while a round reads, or for 30 minutes after a tap, and
+only while the window is in sight. Otherwise it asks when it opens and when the person comes back to
+it. Neither opening the page nor a new day reads a source. When the service does not answer, the
+last answer stays, with its hour. A wiki without `refresh_by` does not load the button, and its page
+is the same.
 
 ## Who can open it
 
