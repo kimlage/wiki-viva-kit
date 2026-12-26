@@ -8,6 +8,7 @@ of the agent is in English, as every other instruction of the kit.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Iterable
 from typing import Any
 from urllib.parse import quote
@@ -47,6 +48,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "login": "Needs your login.",
         "failed": "Failed {when}: {reason}.",
         "good": "Last good reading: {when}.",
+        "good_part": "Last reading, in part: {when}.",
         "page_read": "Read {when}.",
         "page_partial": "Read in part {when}.",
         "page_due": "Read {when}. It is time to read it again.",
@@ -59,12 +61,14 @@ STRINGS: dict[str, dict[str, Any]] = {
         },
         "same_reason": "{reason}: {count} sources were not read.",
         "reading": "Reading since {since}: {done} of {asked}.",
+        "reviewing": "Checked {reached} of {asked}. Now under review, before it goes into the wiki.",
         "silent": "No sign since {sign}. It began {began} and got to {done} of {asked}.",
         "waits_one": "{names} waits for your login in the conversation.",
         "waits_many": "{names} wait for your login in the conversation.",
         "finished": "Checked {reached} of {asked} {when}.",
         "nothing": "Nothing changed in your list.",
         "closed": ("1 closed", "{count} closed"), "changed": ("1 changed", "{count} changed"), "new": ("1 is new", "{count} are new"),
+        "waiting": ("1 is new", "{count} are new"),
         "not_read": "Not read: {names}.",
         "proposal": "In the proposal, and not in the wiki yet: {parts}.",
         "and": "and",
@@ -113,6 +117,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "login": "Necesita que entres en la cuenta.",
         "failed": "Falló {when}: {reason}.",
         "good": "Última lectura buena: {when}.",
+        "good_part": "Última lectura, en parte: {when}.",
         "page_read": "Leída {when}.",
         "page_partial": "Leída en parte {when}.",
         "page_due": "Leída {when}. Ya toca leerla de nuevo.",
@@ -125,12 +130,14 @@ STRINGS: dict[str, dict[str, Any]] = {
         },
         "same_reason": "{reason}: {count} fuentes no se leyeron.",
         "reading": "Leyendo desde {since}: {done} de {asked}.",
+        "reviewing": "Consulté {reached} de {asked}. Ahora lo reviso, antes de ponerlo en la wiki.",
         "silent": "Sin señal desde {sign}. Empezó {began} y llegó a {done} de {asked}.",
         "waits_one": "{names} espera que entres en la cuenta, en la conversación.",
         "waits_many": "{names} esperan que entres en la cuenta, en la conversación.",
         "finished": "Revisé {reached} de {asked} {when}.",
         "nothing": "Nada cambió en tu lista.",
         "closed": ("se cerró 1", "se cerraron {count}"), "changed": ("cambió 1", "cambiaron {count}"), "new": ("entró 1", "entraron {count}"),
+        "waiting": ("1 es nuevo", "{count} son nuevos"),
         "not_read": "Sin leer: {names}.",
         "proposal": "En la propuesta, y todavía no en la wiki: {parts}.",
         "and": "y",
@@ -179,6 +186,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "login": "Precisa do seu login.",
         "failed": "Falhou {when}: {reason}.",
         "good": "Última leitura boa: {when}.",
+        "good_part": "Última leitura, em parte: {when}.",
         "page_read": "Lida {when}.",
         "page_partial": "Lida em parte {when}.",
         "page_due": "Lida {when}. Já é hora de ler de novo.",
@@ -191,12 +199,14 @@ STRINGS: dict[str, dict[str, Any]] = {
         },
         "same_reason": "{reason}: {count} fontes não foram lidas.",
         "reading": "Lendo desde {since}: {done} de {asked}.",
+        "reviewing": "Conferi {reached} de {asked}. Agora reviso, antes de pôr na wiki.",
         "silent": "Sem sinal desde {sign}. Começou {began} e chegou a {done} de {asked}.",
         "waits_one": "{names} espera seu login na conversa.",
         "waits_many": "{names} esperam seu login na conversa.",
         "finished": "Conferi {reached} de {asked} {when}.",
         "nothing": "Nada mudou na sua lista.",
         "closed": ("fechou 1", "fecharam {count}"), "changed": ("mudou 1", "mudaram {count}"), "new": ("entrou 1", "entraram {count}"),
+        "waiting": ("1 é novo", "{count} são novos"),
         "not_read": "Não li: {names}.",
         "proposal": "Na proposta, e ainda fora da wiki: {parts}.",
         "and": "e",
@@ -241,8 +251,9 @@ GUIDE = """\
 This is round {key}. It reads {count}, and what each page says stays in the wiki.
 It does not authorize paying, sending, deleting, publishing or entering an account.
 
-1. When a line needs the login of the person, open its page in a browser that you may use, tell the
-   person once, go on with the others and come back at the end. Never type a password.
+1. When a line needs the person, do what its page says: open the page of the login in a browser that
+   you may use, or ask for the key it names. Tell the person once, go on with the others and come back
+   at the end. Never type a password.
 2. Before a source, read its page and its rules. Read the source from the day of its last reading
    there, which is the one below, also when a proposal of before was discarded. Do not change it,
    unless its rules say so.
@@ -261,10 +272,12 @@ It does not authorize paying, sending, deleting, publishing or entering an accou
 
    wiki refresh proposal --round {key} --branch <branch>
 
-6. After 30 minutes without a sign, another conversation may take the round. While you review or
-   wait, give one: `wiki refresh mark --round {key} --note "in review"`.
-7. Review and integrate by the rules of this wiki, and end the round. With nothing new there is no
-   pull request, and only this:
+6. Once every line has a word, the desk says that you are reviewing. After 30 minutes without a
+   sign, another conversation may take the round. While you review or wait, give one:
+   `wiki refresh mark --round {key}`.
+7. Review and integrate by the rules of this wiki. When the review changes the list of the day, push it
+   and run the command of step 5 again before you integrate, or the desk counts what was there before.
+   Then end the round. With nothing new there is no pull request, and only this:
 
    wiki refresh finish --round {key}
 """
@@ -309,10 +322,16 @@ class Words:
         one, many = self.text[name]
         return one if count == 1 else many.format(count=count)
 
-    def changes(self, counts: dict[str, int]) -> str:
-        """``1 closed, 2 changed and 1 is new``, or nothing when nothing changed."""
-        parts = [self.counted(name, counts[name]) for name in ("closed", "changed", "new") if counts.get(name)]
+    def changes(self, counts: dict[str, int], *, waiting: bool = False) -> str:
+        """``1 closed, 2 changed and 1 is new``, or nothing when nothing changed. What waits did not come in yet."""
+        parts = [self.counted("waiting" if waiting and name == "new" else name, counts[name])
+                 for name in ("closed", "changed", "new") if counts.get(name)]
         return self.join(parts) if parts else ""
+
+
+def bare(title: str) -> str:
+    """The name of a source without the word that says it is one, as the page of the desk shows it."""
+    return re.sub(r"\A(?:source|fonte|fuente)\s*[-–—:]\s+", "", title, flags=re.IGNORECASE)
 
 
 def upper(text: str) -> str:

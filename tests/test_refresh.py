@@ -23,7 +23,7 @@ from wiki_core import refresh
 from wiki_core.frontmatter import parse_frontmatter
 from wiki_core.page_types import load_page_type_registry, validate_shape
 from wiki_core.refresh import Refused, Round, Status, Store
-from wiki_core.refresh_text import REASONS, STATES, STRINGS, render_status
+from wiki_core.refresh_text import GUIDE, REASONS, STATES, STRINGS, render_status
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import RepositoryFacts
 from wiki_core.web import desk
@@ -175,6 +175,9 @@ def test_the_sources_become_lines_and_the_others_say_why_they_stay_out(begun: Be
     assert [row["id"] for row in payload["lines"][0]["with"]] == ["source-letters"]
     assert {row["id"]: (row["reason_code"], row["reason"]) for row in payload["outside"]} == {
         "source-notes": ("archival", ""), "source-fair": ("event", "a new programme of the fair"), "source-museum": ("undeclared", "")}
+    assert {row["id"]: row["why"] for row in payload["outside"]} == {"source-notes": "It does not change any more",
+        "source-fair": "Only read when there is something new", "source-museum": "The page does not say who reads it"}
+    assert payload["failures"] == []
     assert payload["counts"] == {"sources": 8, "agent": 3, "login": 1, "outside": 3, "undeclared": 1}
     assert (payload["round"], payload["proposal"]) == (None, None)
     assert not begun.store.folder.exists()  # to look writes nothing
@@ -185,6 +188,12 @@ def test_what_nobody_marked_says_what_its_page_says(begun: Begun) -> None:
     assert begun.label("ledger") == "Read in part on Tuesday, March 10."
     assert begun.label("photos") == "Not read yet."
     assert begun.label("payroll") == "Read on Tuesday, March 10. Needs your login."
+
+
+def test_the_guide_does_what_the_page_of_a_login_says() -> None:
+    first = GUIDE.split("\n2. ", 1)[0]
+    assert "do what its page says" in first and "ask for the key it names" in first and "Never type a password" in first
+    assert "open its page in a browser" not in GUIDE  # a source may ask for a key, and its page may forbid the browser
 
 
 @pytest.mark.parametrize(("fields", "told"), [
@@ -303,7 +312,13 @@ def test_what_was_read_later_on_another_computer_is_what_counts(begun: Begun, cl
 
 def test_a_reason_of_many_sources_is_said_once(begun: Begun) -> None:
     begun.mark("mail", "photos", "ledger", state="failed", reason="access")
-    assert begun.shown()["round"]["label"] == "Reading since 07:12: 3 of 4. The access expired: 3 sources were not read."
+    payload = begun.shown()
+    assert payload["round"]["label"] == "Reading since 07:12: 3 of 4. The access expired: 3 sources were not read."
+    # The page of the sources says it once too, at the top
+    assert payload["failures"] == [{"reason": "access", "ids": ["source-mail", "source-photos", "source-ledger"],
+                                    "label": "The access expired: 3 sources were not read."}]
+    begun.mark("mail", state="read")
+    assert begun.shown()["failures"] == []
 
 
 # --- two conversations --------------------------------------------------------
@@ -342,6 +357,36 @@ def test_a_round_without_a_sign_is_taken_with_what_it_already_marked(place: Plac
     assert shown(place)["round"]["label"] == "Reading since 07:12: 1 of 4."
 
 
+def test_who_goes_on_reads_what_waited_for_a_login_and_what_failed(place: Place, clock: SimpleNamespace) -> None:
+    first, second = Round(place.root), Round(place.agent)
+    key = first.start()["round"]
+    first.mark(key, ["source-mail"], "read")
+    first.mark(key, ["source-payroll"], "login")
+    first.mark(key, ["source-photos"], "failed", reason="time")
+    clock.wait(minutes=30)
+    taken = second.start()
+    assert [row["id"] for row in taken["left"]] == ASKED[1:] and taken["done"] == ["source-mail"]
+    now = shown(place)
+    assert now["round"]["label"] == "Reading since 07:12: 1 of 4."
+    assert next(row["label"] for row in now["lines"] if row["id"] == "source-payroll").startswith("Needs your login.")
+    with pytest.raises(Refused, match="nobody said what happened with 3"):
+        second.finish(taken["round"])
+
+
+def test_the_login_that_a_round_of_today_waits_for_goes_on_with_that_round(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.root)
+    key = agent.start()["round"]
+    agent.mark(key, ["source-mail", "source-ledger"], "read")
+    agent.mark(key, ["source-photos"], "failed", reason="access")
+    agent.mark(key, ["source-payroll"], "login")
+    clock.wait(minutes=30)
+    taken = agent.start("source-payroll")
+    assert [row["id"] for row in taken["left"]] == ["source-payroll"] and taken["done"] == ASKED[:3]
+    agent.mark(taken["round"], ["source-payroll"], "read")
+    agent.finish(taken["round"])
+    assert shown(place)["round"]["label"] == "Checked 3 of 4 at 07:42. Nothing changed in your list. Not read: Photos, the access expired."
+
+
 def test_what_was_read_yesterday_is_read_again(place: Place, clock: SimpleNamespace) -> None:
     agent = Round(place.root)
     agent.mark(agent.start()["round"], ["source-mail"], "read")
@@ -372,6 +417,30 @@ def test_one_source_does_not_take_the_place_of_a_round_that_stopped(place: Place
     assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
 
 
+def test_the_one_source_that_a_round_of_today_still_has_goes_on_with_that_round(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.root)
+    old = agent.start()["round"]
+    agent.mark(old, ["source-mail", "source-ledger", "source-payroll"], "read")
+    clock.wait(minutes=30)
+    taken = agent.start("source-photos")
+    assert [row["id"] for row in taken["left"]] == ["source-photos"] and taken["done"] == ["source-mail", "source-ledger", "source-payroll"]
+    assert shown(place)["round"]["label"] == "Reading since 07:12: 3 of 4."
+    agent.mark(taken["round"], ["source-photos"], "read")
+    agent.finish(taken["round"])
+    # Once every source has an answer, the one asked for by its name is read again
+    assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
+
+
+@pytest.mark.parametrize("read", [["source-mail", "source-ledger", "source-photos"], ["source-mail", "source-ledger"]])
+def test_a_source_that_left_the_wiki_leaves_the_round_that_goes_on(place: Place, clock: SimpleNamespace, read: list[str]) -> None:
+    agent = Round(place.root)
+    agent.mark(agent.start()["round"], read, "read")
+    place.push(source("photos", "Photos"))
+    clock.wait(minutes=30)
+    taken = agent.start("source-payroll")
+    assert [row["id"] for row in taken["left"]] == ["source-payroll"] and taken["done"] == ["source-mail", "source-ledger"]
+
+
 def test_two_that_begin_together_are_one_round(place: Place) -> None:
     environment = {**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(place.root), "PYTHONDONTWRITEBYTECODE": "1"}
     running = [subprocess.Popen([sys.executable, str(ROOT / "scripts/wiki_refresh.py"), "start", "--json"], env=environment,
@@ -384,6 +453,60 @@ def test_two_that_begin_together_are_one_round(place: Place) -> None:
 
 
 # --- the network and the disk -------------------------------------------------
+
+
+def test_a_round_that_stopped_still_says_who_waits_for_a_login(begun: Begun, clock: SimpleNamespace) -> None:
+    begun.mark("payroll", state="login")
+    clock.wait(minutes=31)
+    assert Status(begun.root).read()["round"]["label"] == (
+        "No sign since 07:12. It began at 07:12 and got to 1 of 4. Payroll waits for your login in the conversation.")
+
+
+def test_a_round_with_every_answer_says_that_it_is_reviewed(begun: Begun) -> None:
+    begun.mark("mail", "photos", "ledger")
+    assert begun.shown()["round"]["label"] == "Reading since 07:12: 3 of 4."
+    begun.mark("payroll", state="login")
+    assert begun.shown()["round"]["label"] == (
+        "Checked 3 of 4. Now under review, before it goes into the wiki. Payroll waits for your login in the conversation.")
+
+
+def test_a_round_that_read_nothing_has_nothing_under_review(begun: Begun) -> None:
+    begun.mark("mail", "photos", "ledger", "payroll", state="failed", reason="offline")
+    assert begun.shown()["round"]["label"] == "Reading since 07:12: 4 of 4. No internet: 4 sources were not read."
+    begun.mark("mail", "photos", "ledger", "payroll", state="listed")
+    assert begun.shown()["round"]["label"] == "Reading since 07:12: 4 of 4."
+
+
+def test_a_sentence_does_not_say_that_a_source_is_a_source(begun: Begun) -> None:
+    begun.write(source("payroll", "Source - Payroll", "refresh_by: login\n"))
+    begun.mark("payroll", state="login")
+    payload = begun.shown()
+    assert payload["round"]["label"].endswith("1 of 4. Payroll waits for your login in the conversation.")
+    assert payload["round"]["not_read"][0]["title"] == "Source - Payroll"  # the title of the page stays whole
+
+
+def test_a_reading_in_part_is_not_called_good(begun: Begun, clock: SimpleNamespace) -> None:
+    begun.mark("ledger", state="failed", reason="time")
+    assert begun.label("ledger") == "Failed at 07:12: there was no time. Last reading, in part: on Tuesday, March 10."
+    begun.mark("ledger")
+    clock.wait(hours=1)
+    begun.mark("ledger", state="failed", reason="time")
+    assert begun.label("ledger") == "Failed at 08:12: there was no time. Last good reading: at 07:12."
+
+
+def test_a_blocked_page_that_was_read_in_part_says_so(begun: Begun) -> None:
+    begun.write(source("ledger", "Ledger", "refresh_by: agent\ningestion_state: partial\nlifecycle_state: blocked\nblocked_reason: the new address\n"))
+    assert begun.label("ledger").endswith("Last reading, in part: on Tuesday, March 10.")
+    begun.mark("ledger", state="failed", reason="access")
+    assert begun.label("ledger") == "Failed at 07:12: the access expired. Last reading, in part: on Tuesday, March 10."
+
+
+def test_a_round_that_read_nothing_does_not_say_that_nothing_changed(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.agent)
+    key = agent.start()["round"]
+    agent.mark(key, ASKED, "failed", reason="offline")
+    agent.finish(key)
+    assert shown(place)["round"]["label"] == "Checked 0 of 4 at 07:12. No internet: 4 sources were not read."
 
 
 def test_without_the_network_nothing_begins_and_nothing_is_lost(place: Place, clock: SimpleNamespace) -> None:
@@ -416,6 +539,39 @@ def test_a_file_that_cannot_be_read_is_never_written_over(begun: Begun) -> None:
             with pytest.raises(Refused, match="move it to begin again"):
                 do()
         assert file.read_text(encoding="utf-8") == broken
+
+
+@pytest.mark.parametrize("broken", ["state", "at", "reason", "note", "round", "not a mark", "good", "another state", "another reason", "no hour", "no beginning",
+                                    "only a day", "an empty end", "a failure without a reason", "a reason without a failure"])
+def test_a_mark_that_is_not_whole_is_a_file_that_cannot_be_read(begun: Begun, broken: str) -> None:
+    begun.mark("mail")
+    file = begun.store.file
+    kept = json.loads(file.read_text(encoding="utf-8"))
+    if broken == "not a mark":
+        kept["marks"]["source-mail"] = "read"
+    elif broken == "good":
+        kept["good"]["source-mail"] = 7
+    elif broken.startswith("another"):
+        kept["marks"]["source-mail"][broken.removeprefix("another ")] = "glanced"
+    elif broken == "no hour":
+        kept["marks"]["source-mail"]["at"] = "yesterday"
+    elif broken == "no beginning":
+        kept["round"]["started_at"] = "this morning"
+    elif broken == "only a day":
+        kept["round"]["sign_at"] = "2026-03-18"
+    elif broken == "an empty end":
+        kept["round"]["finished_at"] = ""
+    elif broken == "a failure without a reason":
+        kept["marks"]["source-mail"]["state"] = "failed"
+    elif broken == "a reason without a failure":
+        kept["marks"]["source-mail"]["reason"] = "offline"
+    else:
+        del kept["marks"]["source-mail"][broken]
+    file.write_text(json.dumps(kept), encoding="utf-8")
+    for do in (begun.round.start, lambda: begun.mark("mail"), begun.shown):
+        with pytest.raises(Refused, match="move it to begin again"):
+            do()
+    assert json.loads(file.read_text(encoding="utf-8")) == kept
 
 
 @pytest.mark.parametrize(("state", "extra", "why"), [
@@ -516,15 +672,47 @@ def test_a_proposal_that_was_discarded_goes_away(proposed: SimpleNamespace, cloc
         proposed.agent.finish(proposed.key)
     else:
         clock.wait(minutes=30)
-        assert proposed.agent.start()["proposal"] is None
+        taken = proposed.agent.start()
+        assert taken["proposal"] is None
+        proposed.key = taken["round"]
     assert codes(proposed.place) is None
+    if step != "finish":
+        proposed.agent.mark(proposed.key, ASKED, "read")
+        proposed.agent.finish(proposed.key)
+    # What was discarded did not come in
+    hour = "07:42" if step == "start" else "07:12"
+    assert shown(proposed.place)["round"]["label"] == f"Checked 4 of 4 at {hour}. Nothing changed in your list."
+
+
+def test_a_branch_that_the_remote_does_not_have_leaves_the_proposal_of_another(proposed: SimpleNamespace) -> None:
+    before = codes(proposed.place)
+    assert not proposed.agent.propose(proposed.key, "wiki/not-pushed")["there"]
+    assert codes(proposed.place) == before
+    assert Store("example").read()["round"]["counts"] == {"new": 1, "changed": 1, "closed": 0}
 
 
 def test_a_round_may_end_before_its_proposal_is_integrated(proposed: SimpleNamespace) -> None:
     proposed.agent.mark(proposed.key, ASKED, "read")
     assert proposed.agent.finish(proposed.key)["proposal"]["branch"] == "wiki/round"
     assert codes(proposed.place) == {"new": ["boiler"], "changed": ["old-lamp"], "closed": []}
-    assert proposed.agent.start()["proposal"]["branch"] == "wiki/round"
+    now = shown(proposed.place)["round"]  # nothing came in yet, and nobody says that nothing changed
+    assert (now["label"], now["counts"]) == ("Checked 4 of 4 at 07:12.", {"new": 0, "changed": 0, "closed": 0})
+    integrate(proposed.place)
+    git(proposed.place.root, "fetch", "--quiet")
+    assert shown(proposed.place)["round"]["label"] == "Checked 4 of 4 at 07:12. 1 changed and 1 is new."
+    assert proposed.agent.start()["proposal"] is None
+
+
+def test_a_round_that_begins_keeps_the_proposal_that_waits(proposed: SimpleNamespace) -> None:
+    proposed.agent.mark(proposed.key, ASKED, "read")
+    proposed.agent.finish(proposed.key)
+    taken = proposed.agent.start()
+    assert taken["proposal"]["branch"] == "wiki/round"
+    # It comes in during the round that found it waiting, and that one says so
+    proposed.agent.mark(taken["round"], ASKED, "unchanged")
+    integrate(proposed.place)
+    proposed.agent.finish(taken["round"])
+    assert shown(proposed.place)["round"]["label"] == "Checked 4 of 4 at 07:12. 1 changed and 1 is new."
 
 
 def test_to_compare_again_after_it_was_integrated_keeps_the_count(proposed: SimpleNamespace) -> None:
@@ -569,11 +757,11 @@ def test_the_three_languages_have_the_same_words() -> None:
 
 
 @pytest.mark.parametrize(("language", "said"), [
-    ("en", ["Read at 07:12.", "Failed at 07:12: no internet. Last good reading: on Tuesday, March 10.",
+    ("en", ["Read at 07:12.", "Failed at 07:12: no internet. Last reading, in part: on Tuesday, March 10.",
             "Reading since 07:12: 3 of 4. Payroll waits for your login in the conversation. Not read: Ledger, no internet."]),
-    ("es", ["Leída a las 7:12.", "Falló a las 7:12: sin internet. Última lectura buena: el martes, 10/03.",
+    ("es", ["Leída a las 7:12.", "Falló a las 7:12: sin internet. Última lectura, en parte: el martes, 10/03.",
             "Leyendo desde las 7:12: 3 de 4. Payroll espera que entres en la cuenta, en la conversación. Sin leer: Ledger, sin internet."]),
-    ("pt", ["Lida às 7h12.", "Falhou às 7h12: sem internet. Última leitura boa: na terça-feira, 10/03.",
+    ("pt", ["Lida às 7h12.", "Falhou às 7h12: sem internet. Última leitura, em parte: na terça-feira, 10/03.",
             "Lendo desde 7h12: 3 de 4. Payroll espera seu login na conversa. Não li: Ledger, sem internet."]),
 ])
 def test_the_person_reads_it_in_the_language_of_the_wiki(begun: Begun, language: str, said: list[str]) -> None:

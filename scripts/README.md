@@ -117,7 +117,7 @@ a merge, the command stops:
 
 ```text
 # The Wiki Viva Kit this wiki runs. Install: https://github.com/kimlage/wiki-viva-kit#install
-version: v9.4.0
+version: v9.5.0
 commit: 0123456789abcdef0123456789abcdef01234567
 ```
 

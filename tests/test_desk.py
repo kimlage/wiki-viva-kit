@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -155,6 +156,88 @@ def test_the_work_page_comes_only_when_there_is_one() -> None:
             reply = _ask(server, f"/{name}")
             assert (reply.status, reply.headers["Content-Type"], reply.body) == (200, f"{kind}; charset=utf-8", (desk.APP / name).read_bytes())
             assert reply.headers["Content-Security-Policy"] and _ask(server, f"/{name}", method="POST").status == 405
+
+
+@pytest.mark.parametrize("lines", [[], None, "error"])
+def test_the_button_comes_only_with_a_source_that_says_who_reads_it(lines: Any) -> None:
+    def refresh() -> dict[str, Any]:
+        if lines == "error":
+            raise OSError("the state cannot be read")
+        return {"schema_version": "wiki_refresh.v1", "lines": lines}
+
+    index = (desk.APP / "index.html").read_bytes()
+    with _serving(desk.file_reader(EXAMPLE), refresh=refresh) as server:  # the day of whoever does not use it stays the same
+        assert _ask(server, "/").body == index
+        assert [_ask(server, path).status for path in ("/refresh.js", "/refresh.css")] == [404, 404]
+
+
+def test_the_button_loads_after_the_page_that_it_changes() -> None:
+    reads, ready = [], desk.file_reader(desk.APP / "example" / "refresh.json", "wiki_refresh.v1")
+    work = desk.file_reader(EXAMPLE_WORK, "work.v1")
+
+    def refresh() -> dict[str, Any]:
+        reads.append(1)
+        return ready()
+
+    with _serving(desk.file_reader(EXAMPLE), refresh=refresh, work=work, work_page=True) as server:
+        page = _ask(server, "/").body
+        assert _ask(server, "/").body == page and len(reads) == 1  # to know it reads every source, so it is kept a while
+        assert page.index(b"desk.css") < page.index(b"work.css") < page.index(b"refresh.css") < page.index(b"<script")
+        assert page.index(b"work.js") < page.index(b"desk.js") < page.index(b"refresh.js")
+        for name, kind in (("refresh.js", "text/javascript"), ("refresh.css", "text/css")):
+            reply = _ask(server, f"/{name}")
+            assert (reply.status, reply.headers["Content-Type"], reply.body) == (200, f"{kind}; charset=utf-8", (desk.APP / name).read_bytes())
+            assert reply.headers["Content-Security-Policy"] and _ask(server, f"/{name}", Host="example.org").status == 403
+
+
+def test_who_opens_the_page_does_not_wait_for_the_sources_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    ready, reads, go_on = desk.file_reader(desk.APP / "example" / "refresh.json", "wiki_refresh.v1"), [], threading.Event()
+
+    def refresh() -> dict[str, Any]:
+        reads.append(1)
+        if len(reads) == 1:
+            time.sleep(0.2)
+            return ready()
+        assert go_on.wait(30)
+        return {"schema_version": "wiki_refresh.v1", "lines": []}
+
+    with _serving(desk.file_reader(EXAMPLE), refresh=refresh) as server:
+        together = [threading.Thread(target=server.refreshes) for _ in range(3)]
+        for one in together:
+            one.start()
+        for one in together:
+            one.join()
+        assert server.refreshes() and len(reads) == 1
+        monkeypatch.setattr(desk, "REFRESH_CHECK_SECONDS", -1)
+        for _ in range(2):  # while the next reading does not end
+            assert b"refresh.js" in _ask(server, "/").body
+        monkeypatch.setattr(desk, "REFRESH_CHECK_SECONDS", 300)
+        go_on.set()
+        server._look_again.join(30)
+        assert b"refresh.js" not in _ask(server, "/").body and len(reads) == 2
+
+
+def test_the_first_page_does_not_wait_long_and_the_service_ends_after_its_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desk, "FIRST_LOOK_SECONDS", 0.1)
+    go_on, ended = threading.Event(), []
+
+    def refresh() -> dict[str, Any]:
+        assert go_on.wait(30)
+        time.sleep(0.2)
+        ended.append(1)
+        return {"schema_version": "wiki_refresh.v1", "lines": []}
+
+    with _serving(desk.file_reader(EXAMPLE), refresh=refresh) as server:
+        assert b"refresh.js" in _ask(server, "/").body and not ended  # nobody knows yet, and the script shows nothing without a line
+        go_on.set()
+    assert ended  # what it reads is erased when the service ends, and it is not reading any more
+
+
+def test_a_ready_file_of_the_sources_goes_with_a_ready_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "wiki.config.yaml").write_text("repo_id: garden\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        desk.main(["--root", str(tmp_path), "--refresh", str(desk.APP / "example" / "refresh.json")])
+    assert "--refresh goes with --data" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("agents", ["off", "t3-code"])
@@ -313,7 +396,9 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 21_000 and desk.ANSWERS_SCRIPT not in index
     work = ("work.js", "work.css")
     assert sum((desk.APP / name).stat().st_size for name in work) < 71_000 and "work" not in index
-    for name in (*names, desk.ANSWERS_SCRIPT, *work):
+    button = ("refresh.js", "refresh.css")
+    assert (desk.APP / "refresh.js").stat().st_size <= 14_000 and "refresh" not in index
+    for name in (*names, desk.ANSWERS_SCRIPT, *work, *button):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name
         assert not re.search(r"\beval\(|new Function|\.write\(", text), name
@@ -339,6 +424,15 @@ def test_the_work_page_has_its_own_words() -> None:
     assert len(asked) > 70 and not asked - (strings.keys() | _strings().keys())
     counted = {f"{name}_{end}" for name in re.findall(r'\bmany\("(\w+)"', code) for end in ("one", "other")}
     assert counted and not counted - (strings.keys() | _strings().keys())
+
+
+def test_the_button_has_its_own_words() -> None:
+    strings, code = _answer_strings("refresh.js"), (desk.APP / "refresh.js").read_text(encoding="utf-8").split("\n});", 1)[1]
+    assert not strings.keys() & (_strings().keys() | _answer_strings().keys() | _answer_strings("work.js").keys())
+    for key, texts in strings.items():
+        assert len(texts) == len(LANGUAGES) and all(text.strip() == text and text for text in texts), key
+        assert len({tuple(sorted(re.findall(r"\{\w+\}", text))) for text in texts}) == 1, key
+        assert f'"{key}"' in code, f"{key} is not used"
 
 
 @pytest.mark.parametrize("answers", [False, True])

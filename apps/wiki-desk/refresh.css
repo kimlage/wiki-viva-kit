@@ -1,0 +1,24 @@
+/* The button that asks for a reading of the sources, and the round, at the top of the day and of the sources. */
+.rf{margin-bottom:14px;padding:10px 10px 10px 14px;border:1px solid var(--line2);border-radius:16px;background:var(--panel)}
+.rf-head,.rf-stale,.rf-item,.rf-line{display:flex;align-items:center;gap:12px}
+.rf-head{flex-wrap:wrap;min-height:44px}.rf-head p{flex:1 1 220px;min-width:0;line-height:1.35;overflow-wrap:anywhere}
+.rf-head>.i{flex:none;color:var(--t2)}.rf-head.silent>.i,.rf-head.missed>.i{color:var(--warn)}.rf-head.finished>.i{color:var(--ok)}
+.rf-head .cta{flex:none;gap:8px;background:var(--amber);color:var(--ink);border-color:var(--amber)}
+.rf-head .cta:hover{background:color-mix(in srgb,var(--amber) 86%,var(--tx))}
+.rf-on{flex:none;width:10px;height:10px;margin:0 4px;border-radius:50%;background:var(--ok);animation:rf-beat 1.6s ease-in-out infinite}
+@keyframes rf-beat{50%{opacity:.35;transform:scale(.7)}}
+.rf-stale{margin-top:8px;font-size:13px;color:var(--t2)}.rf-stale .i{flex:none;color:var(--warn)}.rf-stale span{overflow-wrap:anywhere}
+.rf-prop{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}.rf-prop>p{padding:2px 0 6px}
+.rf-item{width:100%;min-height:48px;padding:6px 8px;margin:0 -8px;border-radius:12px;text-decoration:none}button.rf-item:hover{background:var(--hover)}
+.rf-item .grow b{font-weight:600}.rf-item .grow span{font-size:13px;color:var(--t2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.rf-tag{flex:none;width:84px;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:600;line-height:1.3;font-style:normal;text-align:center;background:var(--tile);color:var(--tx)}
+.rf-tag.new{box-shadow:inset 0 0 0 1.5px var(--ok)}.rf-tag.changed{box-shadow:inset 0 0 0 1.5px var(--amber)}.rf-tag.closed{color:var(--t2)}
+.rf-later{padding:10px 0;color:var(--warn)}
+.rf-line .grow b a{text-decoration-color:var(--line2)}.rf-line .mini{flex:none;min-height:40px;white-space:nowrap}
+.rf-line .aside{flex:none}
+@media(max-width:640px){
+  .rf{padding:10px 12px;border-radius:14px}.rf-head .cta{width:100%}
+  .rf-line{flex-wrap:wrap}.rf-line .mini{margin-left:48px}.rf-line .aside{text-align:left;margin-left:48px;max-width:none}
+}
+@media(prefers-reduced-motion:reduce){.rf-on{animation:none}}
+.view #part>.notice:first-child{margin-top:12px}

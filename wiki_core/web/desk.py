@@ -29,7 +29,7 @@ import time
 import traceback
 import webbrowser
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,7 +37,7 @@ from typing import Any
 
 from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
-from wiki_core.refresh import Status
+from wiki_core.refresh import SCHEMA as REFRESH_SCHEMA, Status
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_revision_today, build_today
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
@@ -60,6 +60,11 @@ REFRESH = "/refresh.json"  # what is known of each source, and of the round that
 WORK = "/work.json"  # only for a wiki, because a ready list says nothing about this computer
 # The Work page: its style and its script, for a wiki that says which program has its agents.
 WORK_PAGES = {"/work.css": ("work.css", "text/css"), "/work.js": ("work.js", "text/javascript")}
+# The button that asks an agent to read the sources again, for a wiki with at least one source that says who reads it.
+REFRESH_PAGES = {"/refresh.css": ("refresh.css", "text/css"), "/refresh.js": ("refresh.js", "text/javascript")}
+FIRST_LOOK_SECONDS = 3  # how long the first page waits to know it
+LAST_LOOK_SECONDS = 10  # how long the service waits, when it ends, for a reading that is on its way
+REFRESH_CHECK_SECONDS = 300  # how long the page keeps knowing that some source says who reads it, because to know it reads them all
 # Only when the wiki has answers on. The key of the session goes in a header, because a cookie is sent to every port.
 ANSWERS = "/answers.json"
 ANSWERS_SCRIPT = "answers.js"
@@ -189,8 +194,8 @@ class Handler(BaseHTTPRequestHandler):
             self.payload(self.server.work)
         elif address == ANSWERS and self.server.answers is not None:
             self.payload(self.answers)
-        elif address in self.server.pages:
-            name, kind = self.server.pages[address]
+        elif address in self.server.pages or address in REFRESH_PAGES and self.server.refreshes():
+            name, kind = self.server.pages.get(address) or REFRESH_PAGES[address]
             self.reply(HTTPStatus.OK, self.server.page(name), kind)
         else:
             self.refuse(HTTPStatus.NOT_FOUND, "there is nothing at this address")
@@ -297,6 +302,8 @@ class DeskServer(ThreadingHTTPServer):
         """
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
+        self._refreshes: tuple[bool, float] | None = None
+        self._looking, self._look_again = threading.Lock(), threading.Thread()
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
@@ -313,16 +320,45 @@ class DeskServer(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)  # HTTPServer would also look its own name up in the network
         self.server_name, self.server_port = self.server_address[:2]
 
+    def refreshes(self) -> bool:
+        """Whether some source says who reads it, so that the page has a button to ask for a reading."""
+        if self.refresh is None or not (self.app / "refresh.js").is_file():
+            return False
+        with self._looking:  # two pages that open together have one reading
+            known = self._refreshes
+            if (known is None or time.monotonic() - known[1] > REFRESH_CHECK_SECONDS) and not self._look_again.is_alive():
+                # Whoever opens the page does not wait for every source: it has what was known, and the next one what is found now
+                self._look_again = threading.Thread(target=self._look, daemon=True)
+                self._look_again.start()
+            look = self._look_again
+        if known is None:
+            look.join(FIRST_LOOK_SECONDS)
+            known = self._refreshes
+            if known is None:  # nobody knows yet: the button loads, and shows nothing when no source says who reads it
+                return look.is_alive()
+        return known[0]
+
+    def server_close(self) -> None:
+        super().server_close()
+        if self._look_again.is_alive():  # it reads the private folder of --ref, which is erased next
+            self._look_again.join(LAST_LOOK_SECONDS)
+
+    def _look(self) -> None:
+        with suppress(Exception):  # without the state of the sources, the page stays as it is, and asks again next time
+            self._refreshes = bool(self.refresh().get("lines")), time.monotonic()
+
     def page(self, name: str) -> bytes:
-        """A file of the page. The index asks for the answers and for the Work page only when they have something to do."""
+        """A file of the page. The index asks for the answers, the Work page and the button only when they have something to do."""
         text = (self.app / name).read_bytes()
         if name == "index.html":
             last, style = b'<script src="desk.js" defer></script>', b'<link rel="stylesheet" href="desk.css">\n'
             for script in (ANSWERS_SCRIPT, "work.js"):
                 if f"/{script}" in self.pages:
                     text = text.replace(last, last.replace(b"desk.js", script.encode()) + b"\n" + last)
-            if "/work.css" in self.pages:
-                text = text.replace(style, style + style.replace(b"desk", b"work"))
+            styles = [name for name in ("work", "refresh") if f"/{name}.css" in self.pages or name == "refresh" and self.refreshes()]
+            text = text.replace(style, style + b"".join(style.replace(b"desk", name.encode()) for name in styles))
+            if "refresh" in styles:  # after desk.js, because it changes some of its functions once they exist
+                text = text.replace(last, last + b"\n" + last.replace(b"desk.js", b"refresh.js"))
         return text
 
     def handle_error(self, request: Any, client_address: Any) -> None:
@@ -389,6 +425,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     parser.add_argument("--ref", metavar="REF", help="Git revision to read instead of the files, such as origin/main")
     parser.add_argument("--data", type=Path, metavar="FILE", help="show a ready wiki_today.v1 file instead of a wiki")
     parser.add_argument("--work", type=Path, metavar="FILE", help="with --data, show also a ready work.v1 file, on the Work page")
+    parser.add_argument("--refresh", type=Path, metavar="FILE", help="with --data, show also a ready wiki_refresh.v1 file")
     parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help=f"port of the page (default: {DEFAULT_PORT})")
     does = parser.add_mutually_exclusive_group()
     does.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
@@ -399,7 +436,9 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
         parser.error("--data is a ready file, and --ref reads a wiki: use one of them")
     if args.work and not args.data:
         parser.error("--work goes with --data: a wiki already says what is happening")
-    for name in ("data", "work"):
+    if args.refresh and not args.data:
+        parser.error("--refresh goes with --data: a wiki already says what is known of its sources")
+    for name in ("data", "work", "refresh"):
         if (file := getattr(args, name)) and not file.is_file():
             parser.error(f"--{name} is not a file: {file}")
     if not args.root.is_dir():
@@ -427,7 +466,8 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
             else:
                 answers = None if args.data else answers_of(root, revision)
                 read = answers.read if isinstance(answers, Answers) else read
-                refresh = None if args.data else refresh_reader(root, revision, lock, answers)
+                refresh = file_reader(args.refresh, REFRESH_SCHEMA) if args.refresh else None if args.data else \
+                    refresh_reader(root, revision, lock, answers)
                 repo_id = load_config(root).repo_id if answers else ""
                 work, work_page = file_reader(args.work, WORK_SCHEMA_VERSION) if args.work else None, bool(args.work)
                 if not args.data:
@@ -436,6 +476,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 with DeskServer(read, args.port, answers=answers, repo_id=repo_id, refresh=refresh, work=work,
                                 work_page=work_page) as server:
                     address = f"http://127.0.0.1:{server.server_port}/"
+                    threading.Thread(target=server.refreshes, daemon=True).start()  # so that the first page does not wait for it
                     if isinstance(answers, Answers):
                         answers.start()
                         print(f"Desk: {address} To answer on it, open it with --open.", flush=True)

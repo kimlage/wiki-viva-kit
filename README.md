@@ -12,11 +12,11 @@ The wiki is one navigable world rather than a set of dashboard islands. Pages
 remain canonical Markdown; registered views project the same world as spatial
 quadrants, timelines, graph relations, source provenance and operational work.
 
-Release and migration notes: [Wiki Viva v9.4.0](docs/references/releases/wiki-viva-v9.4.0.md);
-previous releases: [v9.3.0](docs/references/releases/wiki-viva-v9.3.0.md),
-[v9.2.4](docs/references/releases/wiki-viva-v9.2.4.md) and
-[v9.2.3](docs/references/releases/wiki-viva-v9.2.3.md). For new adoption, use the
-reviewed v9.4.0 tag after publication and follow its migration notes. The
+Release and migration notes: [Wiki Viva v9.5.0](docs/references/releases/wiki-viva-v9.5.0.md);
+previous releases: [v9.4.0](docs/references/releases/wiki-viva-v9.4.0.md),
+[v9.3.0](docs/references/releases/wiki-viva-v9.3.0.md) and
+[v9.2.4](docs/references/releases/wiki-viva-v9.2.4.md). For new adoption, use the
+reviewed v9.5.0 tag after publication and follow its migration notes. The
 preserved v9.0.0 tag predates the reader/catalog secret-output correction.
 
 ```mermaid
@@ -68,12 +68,12 @@ needs. It also needs Git, and `pdftotext` of poppler to read a PDF:
 
 ```sh
 uv tool install --managed-python --compile-bytecode \
-  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v9.4.0.tar.gz"
+  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v9.5.0.tar.gz"
 ```
 
 The command is the same since v9.3.0, the first version that has it, so nobody has to install
 it again. If the [published versions](https://github.com/kimlage/wiki-viva-kit/tags) do not
-have v9.4.0 yet, put v9.3.0 in its place. Always write the whole address: the kit is not in
+have v9.5.0 yet, put v9.4.0 in its place. Always write the whole address: the kit is not in
 PyPI, where anybody can take the name `wiki-viva`.
 
 ```sh

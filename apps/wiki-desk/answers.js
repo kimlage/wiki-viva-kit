@@ -69,6 +69,7 @@ function withAnswers() {
   let session = "", timer;
   const stored = () => { try { session = localStorage.getItem(KEY) || ""; } catch { /* a private window */ } };
   const rows = () => A.status?.answers || [], all = () => rows().concat(A.stuck), find = key => all().find(a => a.key === key);
+  S.codeOf = key => find(key)?.code;
   const kept = () => rows().filter(a => a.state === "saved");
   const keepStuck = test => { A.stuck = A.stuck.filter(test); };
   const waits = a => /saved|undoing/.test(a.state), line = a => `${a.title}: ${words(a)}`;
@@ -95,14 +96,14 @@ function withAnswers() {
     A.status = status; A.how = status?.how_to_read || A.how; clearTimeout(timer);
     // The service may have what seemed lost
     keepStuck(a => find(a.key) === a);
-    // Something is on its way, or the wiki is ahead of the list
+    // On its way, or the wiki is ahead of the list
     if (rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
   }
   read = async () => {
     await entered;
     for (;;) {
       const { turn } = A, day = await was.read(), status = await ask("answers.json").catch(e => { if (e.status === 404) return null; throw e; });
-      // Answered meanwhile: this one is old
+      // Answered meanwhile
       if (turn === A.turn) { take(status); return day; }
     }
   };
@@ -160,7 +161,7 @@ function withAnswers() {
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
-    // The answer just given is in the notice, with its undo
+    // The answer just given is in the notice
     const others = waiting.filter(a => a.key !== S.notice?.answer), lines = others.filter(a => a.state === "saved").map(line);
     if (lines.length > 3) lines.splice(3, 999, low(t("more", { n: lines.length - 3 })));
     const note = others.length && [t(lines.length ? "savedHeld" : "undoingHeld", { here: here() }), ...lines].join("\n");
@@ -210,7 +211,7 @@ function withAnswers() {
   /* Answering and undoing */
   answer = (label, kind, value) => {
     if (verb(S.by.get(S.key)) === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
-    give({ label, [kind === "date" ? "day" : kind]: value });
+    give({ label, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read
   async function give({ label, day, time, text }, key = crypto.randomUUID(), i = S.by.get(S.key)) {
@@ -231,7 +232,7 @@ function withAnswers() {
       return $("#why")?.scrollIntoView({ block: "nearest" });
     }
     keepStuck(a => a.code !== sent.code);
-    // The service may already say it of these words
+    // The service may say it already
     if (!rows().some(a => a.code === sent.code && a.problem === code && words(a) === words(sent))) A.stuck.push({ ...sent, problem: code || "other" });
     S.panel = null; render(); say(texts("#news b").at(-1));
     if (held()) focusOn($("#news")); $("#news").scrollIntoView({ block: "center" });
@@ -250,7 +251,7 @@ function withAnswers() {
     i.comes_back = away && last.day > today && last.day;
     d.front = (away ? open : [a.code, ...open]).slice(0, A.size); apply(d);
   }
-  // The next reading says if the service is silent
+  // The next reading says if it is silent
   function fail({ code }, other) {
     const title = is(code) || other;
     if (title) { set("notice", { bad: true, title }); say(title); }

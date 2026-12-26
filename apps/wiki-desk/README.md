@@ -17,9 +17,11 @@ another address. The scripts share one scope and load in this order:
 | `answers.js` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts |
 | `work.js`, `work.css` | The page of [what the agents are doing](../../docs/references/guides/desk.md#what-the-agents-are-doing), with its texts |
 | `desk.js` | The state, the views, the copying and the keyboard |
+| `refresh.js`, `refresh.css` | The [Update button](../../docs/references/guides/desk.md#the-state-of-the-sources) and the round that it asks for, with its texts. Loaded after `desk.js` |
 
-`index.html` does not name `answers.js` or the two files of the Work page: the service adds them, only
-when `today.answers` or `work.agents` is on. The one function of each script, `withAnswers()` and
+`index.html` does not name `answers.js`, the two files of the Work page or the two of the button: the
+service adds them, only when `today.answers` or `work.agents` is on, or when a source has `refresh_by`.
+`refresh.js` comes after `desk.js` and changes `center`, `card`, `answer`, `answers`, `fresh`, `refresh` and the Sources view itself. The one function of each script, `withAnswers()` and
 `withWork()`, takes the place of some functions of `desk.js` by their names, right before the page
 starts. Whoever renames one of them changes these files too.
 
@@ -40,8 +42,9 @@ exported file. The Work page also shows one `work.v1`, from `/work.json`.
   scheme that every browser knows, and another address is copied. The policy of
   the page refuses any script it does not know.
 - A figure is chosen by the words of the item. Without a match it is abstract.
-- Together the files stay under 101 KB, with `answers.js` under 21 KB more and the Work page
-  under 70 KB more. A wiki that does not use one of them does not load it.
+- Together the files stay under 101 KB, with `answers.js` under 21 KB more, the Work page
+  under 70 KB more and `refresh.js` under 14 KB more. A wiki that does not use one of them does not load it.
+  Only `refresh.js` also loads while the service is still reading the sources for the first time, and shows nothing without a line.
 - The Work page paints again only what changed, because it does it every half a minute in front of
   somebody. Its figures are paused animations that the script moves eight times in a second: left to
   the browser, they would draw the whole page sixty times.
@@ -54,6 +57,7 @@ wikis. Edit a file and reload:
 
 ```bash
 wiki desk --data apps/wiki-desk/example/today.json --work apps/wiki-desk/example/work.json
+wiki desk --data apps/wiki-desk/example/today.json --refresh apps/wiki-desk/example/refresh.json
 ```
 
 `tests/test_desk.py` covers the service, the exported file and the texts. The
