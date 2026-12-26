@@ -56,14 +56,16 @@ def short(wiki) -> Wiki:  # noqa: F811
 @pytest.mark.parametrize("command", PAGES)
 def test_the_command_does_not_write_over_the_short_text(short, command, capsys):
     path, program, _check = PAGES[command]
-    # What is only on this computer does not change either.
-    kept = {name: short.read(name) for name in (path, CATALOG, SCORES)}
+    def files() -> dict[str, str | None]:  # What is only on this computer does not change either, nor appears.
+        return {name: short.read(name) if (short.path / name).is_file() else None for name in (path, CATALOG, SCORES)}
+
+    kept = files()
     assert short.old(program, "--write") == 1
     printed = capsys.readouterr()
     assert printed.out == ""
     assert printed.err.startswith(f"{path}: nothing was written.") and MARK in printed.err
     assert f"`python3 scripts/wiki_{command.replace('-', '_')}.py` shows the contents" in printed.err
-    assert {name: short.read(name) for name in kept} == kept
+    assert files() == kept
 
 
 @pytest.mark.parametrize("command", PAGES)

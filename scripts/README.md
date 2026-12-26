@@ -103,9 +103,8 @@ from one version to another without a notice.
 
 **Which wiki:** the one in `--root`, or the nearest folder with a `wiki.config.yaml`, the
 current one or above it, inside the same Git repository. A variable that a command of
-another wiki left in the environment does not count. The few commands that take their
-repository from the current folder still do so after `--root`, such as `wiki context`, which
-has its own `--repo`.
+another wiki left in the environment does not count. The commands with a `--repo` of their
+own, such as `wiki context`, take the repository of that wiki when `--repo` is not written.
 
 **Which code:** the kit in `WIKI_KIT`; or the copy in the repository of the wiki, when it has
 `wiki_core/__init__.py`; or the version in `wiki.lock`.
@@ -124,6 +123,8 @@ The first use of a version on a computer downloads it from the public repository
 and compares the commit. It stays in `~/.local/share/wiki-viva/<version>-<commit>`, or in the
 folder that `WIKI_VIVA_HOME` names. Nobody can write there, so that a correction made by
 mistake does not change every wiki of the computer; `chmod -R u+w` before you delete one.
+A download that was stopped leaves a folder `.new-…` beside the versions; the next download
+takes away the ones that are older than a day.
 [wiki.program-files.txt](https://github.com/kimlage/wiki-viva-kit/blob/main/wiki.program-files.txt)
 lists what a version takes from the repository.
 
@@ -157,10 +158,10 @@ their `wiki.config.yaml`, as in two worktrees; then the folder of the command is
 that is read, and `wiki check` says it in its first line. So give each
 wiki its own `repo_id`: without one, a wiki is only the same as itself.
 
-The commands that take a repository in the call or from the current folder, such as
-`wiki context`, `wiki repo-read` and
-`wiki_sync_from_kit.py`, say so in `--help` and do not follow this
-list. The one that builds the demo of the kit always works on the kit.
+The commands that take a repository in the call, such as `wiki repo-read` and
+`wiki_sync_from_kit.py`, say so in `--help` and do not follow this list. `wiki context`,
+`wiki context-flow`, `wiki context-schedule` and `wiki template-sections` take the wiki
+that the command `wiki` gave, and the current folder only when they run by their file. The one that builds the demo of the kit always works on the kit.
 
 ## Exit codes
 

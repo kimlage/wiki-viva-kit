@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import sys
+from pathlib import Path
 
 
 def runs_here(text: str) -> str:
@@ -16,3 +17,16 @@ def runs_here(text: str) -> str:
         return text
     return re.sub(r"(^[ \t]*|`)wiki ([a-z]+(?:-[a-z]+)*)",
                   lambda found: f"{found[1]}python3 scripts/wiki_{found[2].replace('-', '_')}.py", text, flags=re.MULTILINE)
+
+
+def folder_of_the_wiki() -> Path:
+    """Where a command that takes its repository from the current folder looks for it.
+
+    It is the wiki that the command `wiki` gave, also with `wiki --root <folder>`, and the
+    current folder only when nobody gave one. Without this, `wiki --root <folder> context`
+    read the repository of the current folder (kit issue #568).
+    """
+    common = sys.modules.get("scripts._common")
+    if getattr(common, "COMMAND", None):
+        return Path(common.ROOT)
+    return Path.cwd()

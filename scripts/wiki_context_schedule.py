@@ -8,19 +8,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from wiki_core.context_policy import PolicyError, load_policy
 from wiki_core.context_schedule import MAX_BYTES, evaluate_wake
+from wiki_core.command_names import folder_of_the_wiki
 from wiki_core.git_env import local_git_command, local_git_environment
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--repo', help='wiki Git root; defaults to the current Git root')
+    parser.add_argument('--repo', help='wiki Git root; defaults to the Git root of the wiki that `wiki` gave, or else of the current folder')
     parser.add_argument('--approved-revision', required=True)
     parser.add_argument('--manifest', choices=['wiki.config.yaml'], default='wiki.config.yaml')
     parser.add_argument('--request', required=True)
     args = parser.parse_args()
     try:
         if args.repo is None:
-            found = subprocess.run([*local_git_command(Path.cwd()),
+            found = subprocess.run([*local_git_command(folder_of_the_wiki()),
                                     'rev-parse', '--show-toplevel'], stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, env=local_git_environment())
             if found.returncode: raise PolicyError('current Git root unavailable')

@@ -53,7 +53,14 @@ in `wiki.config.yaml`. Shared code must not hardcode a consumer path or context.
 
 ### Ingest and read
 
-For approved folder-policy work, use the host-bound source stages or the
+In any wiki, start with the local commands: `wiki ingest --folder FOLDER --source FILE
+--context CONTEXT`, then `wiki llm-context-pass --record-result` and `wiki consolidate`
+(see [operating](reference/operating.md#2-ingest-a-source)). The protected stages are only
+for a wiki whose `wiki.config.yaml` has a `context_access` block with the read lists;
+elsewhere they refuse.
+
+For approved folder-policy work, where `context_access` gives the read lists,
+use the host-bound source stages or the
 trusted-local-operator `--source-stage` interface of
 `wiki coordination`; select the context,
 source, index, approval and any explicitly authorized integrator. Separately

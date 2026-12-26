@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from wiki_core.command_names import folder_of_the_wiki
 from wiki_core.config import load_config
 from wiki_core.page_types import load_page_type_registry
 from wiki_core.template_sections import validate_section_page
@@ -15,13 +16,13 @@ from wiki_core.templates import resolve_template
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path.cwd())
+    parser.add_argument('--root', type=Path, help='the wiki; defaults to the one that `wiki` gave, or else the current folder')
     parser.add_argument('--page-type', required=True)
     parser.add_argument('--page', type=Path, help='Existing page; omitted validates the resolved contract only')
     parser.add_argument('--mode', choices=['structure', 'filled'], default='structure')
     args = parser.parse_args()
     try:
-        root = args.root.resolve()
+        root = (args.root or folder_of_the_wiki()).resolve()
         registry = load_page_type_registry(root)
         if registry is None:
             raise ValueError('page type registry missing')

@@ -370,9 +370,25 @@ _CODE_PLACEHOLDERS = {
     "changeme", "secret", "tbd", "todo", "pending", "unknown", "required", "optional",
     "enabled", "disabled", "true", "false", "change_me", "replace_me", "totp", "hotp", "yubikey",
 }
+# Issue #532. Words that only name a setting when a short number follows them: a
+# hash, an encoding or a standard (`SHA1`, `Base32`, `RFC6238`), as the placeholders
+# above with a number (`changeme123`). They let through a code that is one of these
+# words and up to three digits.
+_CODE_SETTING_STEMS = _CODE_PLACEHOLDERS | {"sha", "md", "base", "crc", "utf", "string", "email", "sms"}
+_CODE_SETTING_RE = re.compile(rf"(?:{'|'.join(sorted(_CODE_SETTING_STEMS))})\d{{0,3}}|rfc[_-]?\d{{1,5}}")
+# A description of the code (`6-digit`), not the code. It lets through a code that
+# is a number, `-` and one of these words.
+_CODE_DESCRIPTION_RE = re.compile(r"\d+-(?:digits?|chars?|characters?|letters?|numbers?)")
+# The words of the names of these fields. A value that holds one, and at most two
+# digits, is the name of a field or of a variable (`inviteCodeV2`, `invite-code-v2`,
+# `YourCodeHere`). It lets through a code with one of these words, as `CODE48`.
+_CODE_NAME_WORDS = ("invit", "verif", "confirm", "pairing", "code", "token")
+# Words and camelCase: each capital begins a word of three letters or more, or an
+# acronym at the end (`String`, `generateOtp`, `userID`).
+_CAMEL_RE = re.compile(r"(?=.*[a-z]{3})(?:[a-z]+|[A-Z][a-z]{2,})(?:[A-Z][a-z]{2,})*(?:[A-Z]{2,4})?")
 
 
-def _code_like(value: str, *, prose: bool = False) -> bool:
+def _code_like(value: str, *, prose: bool = False, link: bool = False) -> bool:
     """Could this be an issued code? Decide "not a code" first, then the shape.
 
     1. Not a code, whatever digits it holds: placeholder words (`TBD`,
@@ -395,10 +411,42 @@ def _code_like(value: str, *, prose: bool = False) -> bool:
     if ("_" in value and value[0].isalpha()
             and (all(c.isupper() for c in letters) or all(c.islower() for c in letters))):
         return False
-    has_digit = any(c.isdigit() for c in value)
-    if prose or has_digit:
-        return has_digit
-    return bool(letters) and not all(c.islower() for c in letters)
+    digits = sum(c.isdigit() for c in value)
+    # Issue #532: the names, settings and words below come after a field or in a
+    # sentence. An address has the code itself there, so none of them is left out.
+    if not link and (_CODE_SETTING_RE.fullmatch(lowered) or _CODE_DESCRIPTION_RE.fullmatch(lowered)
+                     or (digits <= 2 and any(word in lowered for word in _CODE_NAME_WORDS))):
+        return False
+    if prose or digits:
+        return digits > 0
+    if not letters or all(c.islower() for c in letters):
+        return False
+    # A word or camelCase is no code; a random code that reads as one (`Abcdef`) is let through.
+    return link or not all(_CAMEL_RE.fullmatch(part) for part in re.split(r"[-_]+", value) if part)
+
+
+def _code_in_code(text: str, value: str, end: int) -> bool:
+    """Issue #532: a value directly followed by `(` or by `.` and a name is a call or an attribute, not a code.
+
+    A value with a digit before `.` may be the first part of a signed token, and counts. It lets
+    through a code that is written right before `(`, and one without a digit before `.x`.
+    """
+    after = text[end:end + 2]
+    return after[:1] == "(" or (after[:1] == "." and len(after) == 2 and (after[1].isalpha() or after[1] == "_")
+                                and not any(c.isdigit() for c in value))
+
+
+# Issue #532: a lowercase kebab slug in the path of a link names a page of a guide
+# (`/verify/install-v2-guide`). Its parts are words, a word and up to three digits, or
+# a number as a year, and the ones with a digit have less than 8 characters in all. So
+# `team-k7x9q2m4`, `acme-x7k2-m9p4` and `team-48291735` are codes. It lets through a
+# code whose parts all read as these, as `team-abcd-efg2`.
+_SLUG_RE = re.compile(r"[a-z]+\d{0,3}(?:-(?:[a-z]+\d{0,3}|\d{1,4}|2fa))+")
+
+
+def _guide_slug(value: str) -> bool:
+    return bool(_SLUG_RE.fullmatch(value)) and sum(
+        len(part) for part in value.split("-") if any(c.isdigit() for c in part)) < 8
 
 
 def _hash_config_value(value: str) -> bool:
@@ -445,18 +493,18 @@ def _scan_access_codes(text: str, lowered: str | None) -> list[Finding]:
                                 detector=_DETECTOR))
 
     for match in _ACCESS_CODE_ASSIGNMENT_RE.finditer(text) if _may_assign_access_code(text, lowered) else ():
-        if _code_like(match.group("value")):
+        if _code_like(match.group("value")) and not _code_in_code(text, match.group("value"), match.end("value")):
             add("access_code", "alto", match.start("value"), match.group("value"))
     # Prose is followed by ordinary capitalized words ("access code DocuSign"):
     # only a value with a digit counts there.
     for match in _ACCESS_CODE_PROSE_RE.finditer(text) if _may_tell_access_code(text, lowered) else ():
         value = match.group("value")
-        if _code_like(value, prose=True):
+        if _code_like(value, prose=True) and not _code_in_code(text, value, match.end("value")):
             add("access_code", "alto", match.start("value"), value)
     for match in _ACCESS_CODE_URL_RE.finditer(text):
         group = "path" if match.group("path") else "query"
         value = match.group(group)
-        if _code_like(value):
+        if _code_like(value, link=True) and not (group == "path" and _guide_slug(value)):
             add("individualized_access_link", "alto", match.start(group), value)
     may_configure_hash = lowered is None or "signer" in lowered or "salt" in lowered
     for match in _HASH_CONFIG_FIELD_RE.finditer(text) if may_configure_hash else ():

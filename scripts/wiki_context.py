@@ -8,13 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from wiki_core.context_selection import strict_json_loads
 from wiki_core.context_policy import load_policy, PolicyError
 from wiki_core.context_packet import build_packet
+from wiki_core.command_names import folder_of_the_wiki
 from wiki_core.git_env import local_git_command, local_git_environment
 from wiki_core.cli_errors import SafeArgumentParser, report_context_error
 
 
 def main():
     p = SafeArgumentParser(prog="wiki_context.py", description=__doc__)
-    p.add_argument('--repo', help='wiki Git root; defaults to the current Git root')
+    p.add_argument('--repo', help='wiki Git root; defaults to the Git root of the wiki that `wiki` gave, or else of the current folder')
     p.add_argument('--approved-revision', required=True, help='externally approved policy revision (not verified by this tool)')
     p.add_argument('--manifest', choices=['wiki.config.yaml'], default='wiki.config.yaml')
     sub = p.add_subparsers(dest='command', required=True)
@@ -28,7 +29,7 @@ def main():
     args = p.parse_args()
     try:
         if args.repo is None:
-            result = subprocess.run([*local_git_command(Path.cwd()),
+            result = subprocess.run([*local_git_command(folder_of_the_wiki()),
                                      'rev-parse', '--show-toplevel'], stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, env=local_git_environment())
             if result.returncode: raise PolicyError('current Git root unavailable')

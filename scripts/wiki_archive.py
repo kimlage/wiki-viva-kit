@@ -9,7 +9,10 @@ events to `archive/events/`), with:
 - a gate transition to `archived` recorded in the state machine;
 - `stale_exempt: true` in the frontmatter (an archived page does not trigger a freshness alarm);
 - rewriting of the moved page's RELATIVE links (depth +1);
-- updating of references in other memory pages that link to the file.
+- updating of references in other memory pages that link to the file, except the
+  entries of the log and the ingestion events that stay where they are: they are
+  append-only (`wiki_core.append_only`), and the header of the log is still updated.
+  The log then needs a new entry that tells the archive.
 
 Safe by default: dry-run lists what would be moved; use --apply to move.
 
@@ -29,6 +32,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT
 
+from wiki_core.append_only import is_append_only
+from wiki_core.frontmatter import parse_frontmatter
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.command_names import runs_here
 from wiki_core.config import load_config  # noqa: E402
@@ -93,9 +98,16 @@ def add_stale_exempt(text: str) -> str:
     return "".join(lines)
 
 
-def rewrite_inbound_links(old_rel: str, new_rel: str, *, apply: bool) -> list[str]:
+def rewrite_inbound_links(old_rel: str, new_rel: str, *, apply: bool,
+                          moving: frozenset[Path] = frozenset()) -> list[str]:
     """Updates, in the other memory pages, the links that pointed to the
-    moved file (matches by file name; recomputes the relative path)."""
+    moved file (matches by file name; recomputes the relative path).
+
+    An entry that was already written is never rewritten (kit issue #555): an
+    ingestion event that stays where it is keeps its text and header, and the
+    log keeps its entries, while its header, which says what is true today, is
+    updated. A page in ``moving`` goes to the archive too, so it follows.
+    """
     import os  # noqa: PLC0415
 
     name = Path(old_rel).name
@@ -104,7 +116,14 @@ def rewrite_inbound_links(old_rel: str, new_rel: str, *, apply: bool) -> list[st
         rel = md.relative_to(ROOT).as_posix()
         if rel == new_rel:
             continue
-        text = md.read_text(encoding="utf-8")
+        whole = md.read_text(encoding="utf-8")
+        values, body = parse_frontmatter(whole)
+        kept = ""
+        if md not in moving and is_append_only(md, values, PATHS, header=True):
+            continue
+        if md not in moving and is_append_only(md, values, PATHS):
+            kept = body  # only the header of the log changes
+        text = whole[:len(whole) - len(kept)]
         changed = False
 
         # 1. Relative markdown links that resolve to the moved file.
@@ -132,7 +151,7 @@ def rewrite_inbound_links(old_rel: str, new_rel: str, *, apply: bool) -> list[st
         if changed:
             touched.append(rel)
             if apply:
-                md.write_text(new_text, encoding="utf-8")
+                md.write_text(new_text + kept, encoding="utf-8")
     return touched
 
 
@@ -146,6 +165,7 @@ def archive_one(path: Path, *, apply: bool) -> dict[str, object]:
         if event_path.is_file() and event_path.parent.name == CONFIG.paths["events_dirname"]:
             moves.append((event_path, ARCHIVE_EVENTS_DIR / event_path.name, event_path.parent))
 
+    moving = frozenset(src for src, _dst, _base in moves)
     inbound: list[str] = []
     if apply:
         # Preconditions FIRST (fail before any state is written): every source must
@@ -188,7 +208,8 @@ def archive_one(path: Path, *, apply: bool) -> dict[str, object]:
             dst.write_text(body, encoding="utf-8")
             touched.append(dst)
             inbound += rewrite_inbound_links(
-                src.relative_to(ROOT).as_posix(), dst.relative_to(ROOT).as_posix(), apply=True
+                src.relative_to(ROOT).as_posix(), dst.relative_to(ROOT).as_posix(), apply=True,
+                moving=moving,
             )
         # Gate transition LAST, after all filesystem work succeeded.
         archived_path = ARCHIVE_DIR / path.name
@@ -203,7 +224,8 @@ def archive_one(path: Path, *, apply: bool) -> dict[str, object]:
     else:
         for src, dst, _base in moves:
             inbound += rewrite_inbound_links(
-                src.relative_to(ROOT).as_posix(), dst.relative_to(ROOT).as_posix(), apply=False
+                src.relative_to(ROOT).as_posix(), dst.relative_to(ROOT).as_posix(), apply=False,
+                moving=moving,
             )
     return {
         "proposal": path.name,
@@ -242,6 +264,9 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({"applied": args.apply, "archived": results}, ensure_ascii=False, indent=2))
     if not args.apply:
         print(f"DRY-RUN: {len(results)} proposal(s) would be archived; use --apply.", file=sys.stderr)
+    elif CONFIG.approval.get("require_log_update", True) is not False:
+        # The old entries stay as they were written; a new one tells the archive.
+        print(f"Add an entry to {PATHS.rel(PATHS.log_page)} that tells this archive.", file=sys.stderr)
     return 0
 
 
