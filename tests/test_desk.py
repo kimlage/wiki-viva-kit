@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -187,6 +188,33 @@ def test_the_button_loads_after_the_page_that_it_changes() -> None:
             reply = _ask(server, f"/{name}")
             assert (reply.status, reply.headers["Content-Type"], reply.body) == (200, f"{kind}; charset=utf-8", (desk.APP / name).read_bytes())
             assert reply.headers["Content-Security-Policy"] and _ask(server, f"/{name}", Host="example.org").status == 403
+
+
+def test_who_opens_the_page_does_not_wait_for_the_sources_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    ready, reads, go_on = desk.file_reader(desk.APP / "example" / "refresh.json", "wiki_refresh.v1"), [], threading.Event()
+
+    def refresh() -> dict[str, Any]:
+        reads.append(1)
+        if len(reads) == 1:
+            time.sleep(0.2)
+            return ready()
+        assert go_on.wait(30)
+        return {"schema_version": "wiki_refresh.v1", "lines": []}
+
+    with _serving(desk.file_reader(EXAMPLE), refresh=refresh) as server:
+        together = [threading.Thread(target=server.refreshes) for _ in range(3)]
+        for one in together:
+            one.start()
+        for one in together:
+            one.join()
+        assert server.refreshes() and len(reads) == 1
+        monkeypatch.setattr(desk, "REFRESH_CHECK_SECONDS", -1)
+        for _ in range(2):  # while the next reading does not end
+            assert b"refresh.js" in _ask(server, "/").body
+        monkeypatch.setattr(desk, "REFRESH_CHECK_SECONDS", 300)
+        go_on.set()
+        server._look_again.join(30)
+        assert b"refresh.js" not in _ask(server, "/").body and len(reads) == 2
 
 
 def test_a_ready_file_of_the_sources_goes_with_a_ready_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

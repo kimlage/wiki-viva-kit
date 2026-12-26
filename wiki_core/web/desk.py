@@ -29,7 +29,7 @@ import time
 import traceback
 import webbrowser
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -301,6 +301,7 @@ class DeskServer(ThreadingHTTPServer):
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
         self._refreshes: tuple[bool, float] | None = None
+        self._looking, self._look_again = threading.Lock(), threading.Thread()
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
@@ -321,12 +322,18 @@ class DeskServer(ThreadingHTTPServer):
         """Whether some source says who reads it, so that the page has a button to ask for a reading."""
         if self.refresh is None or not (self.app / "refresh.js").is_file():
             return False
-        if self._refreshes is None or time.monotonic() - self._refreshes[1] > REFRESH_CHECK_SECONDS:
-            try:
-                self._refreshes = bool(self.refresh().get("lines")), time.monotonic()
-            except Exception:  # without the state of the sources, the page stays as it is, and asks again next time
-                return False
-        return self._refreshes[0]
+        with self._looking:  # two pages that open together have the same answer
+            if self._refreshes is None:
+                self._look()
+            elif time.monotonic() - self._refreshes[1] > REFRESH_CHECK_SECONDS and not self._look_again.is_alive():
+                # Whoever opens the page does not wait for every source: it has what was known, and the next one what is found now
+                self._look_again = threading.Thread(target=self._look, daemon=True)
+                self._look_again.start()
+            return self._refreshes is not None and self._refreshes[0]
+
+    def _look(self) -> None:
+        with suppress(Exception):  # without the state of the sources, the page stays as it is, and asks again next time
+            self._refreshes = bool(self.refresh().get("lines")), time.monotonic()
 
     def page(self, name: str) -> bytes:
         """A file of the page. The index asks for the answers, the Work page and the button only when they have something to do."""
@@ -457,6 +464,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 with DeskServer(read, args.port, answers=answers, repo_id=repo_id, refresh=refresh, work=work,
                                 work_page=work_page) as server:
                     address = f"http://127.0.0.1:{server.server_port}/"
+                    threading.Thread(target=server.refreshes, daemon=True).start()  # so that the first page does not wait for it
                     if isinstance(answers, Answers):
                         answers.start()
                         print(f"Desk: {address} To answer on it, open it with --open.", flush=True)
