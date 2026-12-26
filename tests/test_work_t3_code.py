@@ -336,6 +336,19 @@ def test_a_task_of_a_task_has_no_last_level(t3: T3) -> None:
     assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "needs_you"
 
 
+def test_two_that_work_and_opened_each_other_stay_in_their_project(t3: T3) -> None:
+    t3.thread("one", parent="garden")
+    t3.thread("two", parent="one")
+    for above, below in (("garden", "one"), ("one", "two"), ("two", "one")):
+        t3.task(above, below)
+    for name in ("one", "two"):
+        t3.run(name)
+    t3.item("two", "user_input_request", "waiting", 5, questions=[{"question": "Blue pots?"}])
+    found = t3.read()
+    assert [found[name].parent for name in ("garden", "one", "two")] == ["", "garden", "one"]
+    assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "needs_you"
+
+
 # --- what each task is doing ---------------------------------------------------------
 
 
