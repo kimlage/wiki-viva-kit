@@ -217,6 +217,22 @@ def test_who_opens_the_page_does_not_wait_for_the_sources_again(monkeypatch: pyt
         assert b"refresh.js" not in _ask(server, "/").body and len(reads) == 2
 
 
+def test_the_first_page_does_not_wait_long_and_the_service_ends_after_its_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desk, "FIRST_LOOK_SECONDS", 0.1)
+    go_on, ended = threading.Event(), []
+
+    def refresh() -> dict[str, Any]:
+        assert go_on.wait(30)
+        time.sleep(0.2)
+        ended.append(1)
+        return {"schema_version": "wiki_refresh.v1", "lines": []}
+
+    with _serving(desk.file_reader(EXAMPLE), refresh=refresh) as server:
+        assert b"refresh.js" in _ask(server, "/").body and not ended  # nobody knows yet, and the script shows nothing without a line
+        go_on.set()
+    assert ended  # what it reads is erased when the service ends, and it is not reading any more
+
+
 def test_a_ready_file_of_the_sources_goes_with_a_ready_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "wiki.config.yaml").write_text("repo_id: garden\n", encoding="utf-8")
     with pytest.raises(SystemExit):

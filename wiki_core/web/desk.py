@@ -62,6 +62,8 @@ WORK = "/work.json"  # only for a wiki, because a ready list says nothing about 
 WORK_PAGES = {"/work.css": ("work.css", "text/css"), "/work.js": ("work.js", "text/javascript")}
 # The button that asks an agent to read the sources again, for a wiki with at least one source that says who reads it.
 REFRESH_PAGES = {"/refresh.css": ("refresh.css", "text/css"), "/refresh.js": ("refresh.js", "text/javascript")}
+FIRST_LOOK_SECONDS = 3  # how long the first page waits to know it
+LAST_LOOK_SECONDS = 10  # how long the service waits, when it ends, for a reading that is on its way
 REFRESH_CHECK_SECONDS = 300  # how long the page keeps knowing that some source says who reads it, because to know it reads them all
 # Only when the wiki has answers on. The key of the session goes in a header, because a cookie is sent to every port.
 ANSWERS = "/answers.json"
@@ -322,14 +324,24 @@ class DeskServer(ThreadingHTTPServer):
         """Whether some source says who reads it, so that the page has a button to ask for a reading."""
         if self.refresh is None or not (self.app / "refresh.js").is_file():
             return False
-        with self._looking:  # two pages that open together have the same answer
-            if self._refreshes is None:
-                self._look()
-            elif time.monotonic() - self._refreshes[1] > REFRESH_CHECK_SECONDS and not self._look_again.is_alive():
+        with self._looking:  # two pages that open together have one reading
+            known = self._refreshes
+            if (known is None or time.monotonic() - known[1] > REFRESH_CHECK_SECONDS) and not self._look_again.is_alive():
                 # Whoever opens the page does not wait for every source: it has what was known, and the next one what is found now
                 self._look_again = threading.Thread(target=self._look, daemon=True)
                 self._look_again.start()
-            return self._refreshes is not None and self._refreshes[0]
+            look = self._look_again
+        if known is None:
+            look.join(FIRST_LOOK_SECONDS)
+            known = self._refreshes
+            if known is None:  # nobody knows yet: the button loads, and shows nothing when no source says who reads it
+                return look.is_alive()
+        return known[0]
+
+    def server_close(self) -> None:
+        super().server_close()
+        if self._look_again.is_alive():  # it reads the private folder of --ref, which is erased next
+            self._look_again.join(LAST_LOOK_SECONDS)
 
     def _look(self) -> None:
         with suppress(Exception):  # without the state of the sources, the page stays as it is, and asks again next time

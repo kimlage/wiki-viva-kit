@@ -44,6 +44,7 @@ exported file. The Work page also shows one `work.v1`, from `/work.json`.
 - A figure is chosen by the words of the item. Without a match it is abstract.
 - Together the files stay under 101 KB, with `answers.js` under 21 KB more, the Work page
   under 70 KB more and `refresh.js` under 14 KB more. A wiki that does not use one of them does not load it.
+  Only `refresh.js` also loads while the service is still reading the sources for the first time, and shows nothing without a line.
 - The Work page paints again only what changed, because it does it every half a minute in front of
   somebody. Its figures are paused animations that the script moves eight times in a second: left to
   the browser, they would draw the whole page sixty times.

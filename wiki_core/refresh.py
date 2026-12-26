@@ -131,11 +131,13 @@ class Store:
             # A mark is read by the page every few seconds: one that is not whole would stop it there, and not here
             marks, round_ = found["marks"].values(), found["round"]
             if not all(isinstance(mark, dict) and _MARK <= set(mark) and mark["state"] in STATES
-                       and (mark["reason"] is None or mark["reason"] in REASONS) for mark in marks):
+                       and (mark["reason"] in REASONS if mark["state"] == "failed" else mark["reason"] is None) for mark in marks):
                 raise ValueError
-            hours = [round_["started_at"], round_["sign_at"], round_["finished_at"] or round_["sign_at"]] if round_ else []
-            for moment in (*found["good"].values(), *(mark["at"] for mark in marks), *hours):
-                dt.datetime.fromisoformat(moment)
+            hours = [round_["started_at"], round_["sign_at"]] if round_ else []
+            if round_ and round_["finished_at"] is not None:
+                hours.append(round_["finished_at"])
+            if not all(dt.datetime.fromisoformat(moment).tzinfo for moment in (*found["good"].values(), *(mark["at"] for mark in marks), *hours)):
+                raise ValueError
         except FileNotFoundError:
             return empty
         except (OSError, ValueError, TypeError) as error:

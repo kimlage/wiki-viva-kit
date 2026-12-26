@@ -338,7 +338,7 @@ minutes after a tap or while it waits for the new list, and every two minutes wh
 sign or its proposal is not in the wiki yet. When that round already ended, it reads the list too.
 Otherwise it asks when it opens and when the person comes back to it. Neither opening the page nor a
 new day reads a source. When the service does not answer, the last answer stays, with its hour. A wiki
-without `refresh_by` does not load the button, and its page is the same.
+without `refresh_by` has no button, and its page is the same.
 
 ## Who can open it
 

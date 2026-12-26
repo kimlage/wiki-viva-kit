@@ -113,6 +113,21 @@ test("the button opens T3 Code with the request written, and sends nothing", asy
   await expect(strip(page).locator("p")).toHaveText("Send the request in T3 Code.");
 });
 
+test("a round that answers at once is not hidden by what to do with the request", async ({ service }) => {
+  const page = await service.open(quiet);
+  test.skip(isPhone(page), "a phone copies the request");
+  await page.evaluate(() => { (window as unknown as { leaves: boolean }).leaves = true; });
+  await page.clock.runFor(3_000);
+  await button(page).click();
+  const told = "Checked 6 of 6 at 07:21. Nothing changed in your list.";
+  service.now(finished(told, false));
+  await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  await page.clock.runFor(500);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+  await page.clock.runFor(2_000);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+});
+
 test("where the link does not open, the request is copied and the page says so", async ({ service }) => {
   const page = await service.open(quiet);
   await button(page).click();

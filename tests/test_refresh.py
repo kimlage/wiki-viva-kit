@@ -541,7 +541,8 @@ def test_a_file_that_cannot_be_read_is_never_written_over(begun: Begun) -> None:
         assert file.read_text(encoding="utf-8") == broken
 
 
-@pytest.mark.parametrize("broken", ["state", "at", "reason", "note", "round", "not a mark", "good", "another state", "another reason", "no hour", "no beginning"])
+@pytest.mark.parametrize("broken", ["state", "at", "reason", "note", "round", "not a mark", "good", "another state", "another reason", "no hour", "no beginning",
+                                    "only a day", "an empty end", "a failure without a reason", "a reason without a failure"])
 def test_a_mark_that_is_not_whole_is_a_file_that_cannot_be_read(begun: Begun, broken: str) -> None:
     begun.mark("mail")
     file = begun.store.file
@@ -556,6 +557,14 @@ def test_a_mark_that_is_not_whole_is_a_file_that_cannot_be_read(begun: Begun, br
         kept["marks"]["source-mail"]["at"] = "yesterday"
     elif broken == "no beginning":
         kept["round"]["started_at"] = "this morning"
+    elif broken == "only a day":
+        kept["round"]["sign_at"] = "2026-03-18"
+    elif broken == "an empty end":
+        kept["round"]["finished_at"] = ""
+    elif broken == "a failure without a reason":
+        kept["marks"]["source-mail"]["state"] = "failed"
+    elif broken == "a reason without a failure":
+        kept["marks"]["source-mail"]["reason"] = "offline"
     else:
         del kept["marks"]["source-mail"][broken]
     file.write_text(json.dumps(kept), encoding="utf-8")

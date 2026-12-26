@@ -86,7 +86,7 @@ function withRefresh() {
     const gone = () => { left = true; }, off = () => { removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone); };
     addEventListener("blur", gone); document.addEventListener("visibilitychange", gone);
     Object.assign(document.createElement("a"), { href: r.link }).click();
-    setTimeout(async () => { off(); if (left) tell(t("rfSend")); else if (await copy(r.text)) tell(t("rfCopied")); }, LEFT);
+    setTimeout(async () => { off(); if (hours(round()) !== R.was) return; if (left) tell(t("rfSend")); else if (await copy(r.text)) tell(t("rfCopied")); }, LEFT);
   }
 
   const news = (k, i) => (k === "new" ? i.question : k === "changed" ? i.why : i.evidence) || "";
