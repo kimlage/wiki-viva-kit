@@ -50,6 +50,8 @@
   itself, so that its buttons run the program's commands instead of failing.
 - `wiki web-server` refuses a wrong `--frontend` or `--root` with one line that says what to do,
   without a Python traceback; the guide says that the `dist` folder of a clone is refused.
+- `tools/drop_copy.py --texts` no longer repeats the name of a command when the link to its file
+  follows its call in parentheses.
 
 ## 9.4.0
 
