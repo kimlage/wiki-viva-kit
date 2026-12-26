@@ -1,0 +1,272 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { expect, test as base, type Page, type Route } from "@playwright/test";
+
+// The button that asks for a reading of the sources, with the invented round of the kit or a changed copy of it.
+const EXAMPLES = fileURLToPath(new URL("../../wiki-desk/example/", import.meta.url));
+const read = (name: string) => JSON.parse(readFileSync(EXAMPLES + name, "utf8"));
+const DAY = read("today.json"), ROUND = read("refresh.json");
+const NOW = "2026-03-18T07:20:30-03:00";
+const ROUND_OPEN = "Reading since 07:12: 3 of 6. Clinic portal waits for your login in the conversation.";
+
+type Round = typeof ROUND;
+type Change = (round: Round) => void;
+type Service = {
+  open: (change?: Change, address?: string, day?: (day: typeof DAY) => void) => Promise<Page>;
+  now: (change: Change | ((route: Route) => Promise<void>), raw?: boolean) => void;
+  reads: () => number;
+};
+
+const change = (how: Change) => { const round = structuredClone(ROUND); how(round); return round; };
+const quiet: Change = (round) => { round.round = null; round.proposal = null; };
+const silent: Change = (round) => Object.assign(round.round, { state: "silent", label: "No sign since 07:15. It began at 07:12 and got to 3 of 6." });
+const finished = (label: string, proposal = true): Change => (round) => {
+  Object.assign(round.round, { state: "finished", finished_at: "2026-03-18T07:40:00-03:00", label });
+  if (!proposal) round.proposal = null;
+};
+const opened = (page: Page) => page.evaluate(() => (window as unknown as { opened: string[] }).opened);
+const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+const isPhone = (page: Page) => page.viewportSize()!.width <= 640;
+const strip = (page: Page) => page.locator("#rf");
+const button = (page: Page) => page.locator('#rf [data-do="rfall"]');
+
+const test = base.extend<{ service: Service }>({
+  service: async ({ page, baseURL }, use) => {
+    const url = baseURL!.replace(/:(\d+)/, (_, port) => `:${Number(port) + 2}`), problems: string[] = [];
+    let answer: Round | ((route: Route) => Promise<void>) = ROUND, reads = 0, clock = false;
+    page.on("pageerror", (error) => problems.push(error.message));
+    page.on("console", (message) => message.type() === "error" && !message.text().startsWith("Failed to load resource") && problems.push(message.text()));
+    page.on("request", (request) => request.url().startsWith(url) || request.url().startsWith("data:") || problems.push(request.url()));
+    page.on("dialog", (dialog) => { problems.push(`dialog: ${dialog.message()}`); return dialog.dismiss(); });
+    // The page never opens T3 Code here: the link is kept, and the window loses its focus when the test says so.
+    await page.addInitScript(() => {
+      const kept = (window as unknown as { opened: string[]; leaves: boolean });
+      kept.opened = [];
+      HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+        kept.opened.push(this.href);
+        if (kept.leaves) window.dispatchEvent(new Event("blur"));
+      };
+    });
+    await page.route("**/refresh.json", (route) => { reads++; return typeof answer === "function" ? answer(route) : route.fulfill({ json: answer }); });
+    await use({
+      open: async (how = () => {}, address = "", day) => {
+        answer = change(how);
+        if (day) { const list = structuredClone(DAY); day(list); await page.route("**/today.json", (route) => route.fulfill({ json: list })); }
+        if (!clock) await page.clock.install({ time: new Date(NOW) });
+        clock = true;
+        await page.goto(url + address);
+        await expect(page.locator("#card, #receipt, #view").first()).toBeVisible();
+        return page;
+      },
+      now: (how, raw = false) => { answer = raw ? how as (route: Route) => Promise<void> : change(how as Change); },
+      reads: () => reads
+    });
+    expect(problems).toEqual([]);
+  }
+});
+
+test("a wiki without a source that says who reads it has no button, and its page is the same", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  await page.goto("/");
+  await expect(page.locator("#card-title")).toBeVisible();
+  await expect(page.locator("#rf")).toHaveCount(0);
+  expect(asked.filter((path) => /refresh/.test(path))).toEqual([]);
+  await page.goto("/#/sources");
+  await expect(page.locator("#view h1")).toHaveText("Sources");
+  await expect(page.locator(".rf-line")).toHaveCount(0);
+});
+
+test("before the first round there is only the button, on the day and on the sources", async ({ service }) => {
+  const page = await service.open(quiet);
+  await expect(button(page)).toHaveText(isPhone(page) ? "Copy the request" : "Update");
+  await expect(page.locator("#rf .rf-prop")).toHaveCount(0);
+  await page.locator('#nav [data-do="view:sources"]').click();
+  await expect(button(page)).toBeVisible();
+});
+
+test("the button opens T3 Code with the request written, and sends nothing", async ({ service }) => {
+  const page = await service.open(quiet);
+  test.skip(isPhone(page), "a phone copies the request");
+  await page.evaluate(() => { (window as unknown as { leaves: boolean }).leaves = true; });
+  await button(page).click();
+  await page.clock.runFor(2_000);
+  expect(await opened(page)).toEqual([ROUND.request.all.link]);
+  await expect(strip(page).locator("p")).toHaveText("Send the request in T3 Code.");
+});
+
+test("where the link does not open, the request is copied and the page says so", async ({ service }) => {
+  const page = await service.open(quiet);
+  await button(page).click();
+  await page.clock.runFor(2_000);
+  expect(await copied(page)).toBe(ROUND.request.all.text);
+  await expect(strip(page).locator("p")).toHaveText(isPhone(page)
+    ? "The request is copied: paste it in a new conversation of T3 Code."
+    : "If T3 Code did not open, the request is copied: paste it in a new conversation.");
+});
+
+test("a link of another kind is never opened", async ({ service }) => {
+  const page = await service.open((round) => { quiet(round); round.request.all.link = "javascript:alert(1)"; });
+  await expect(button(page)).toHaveText("Copy the request");
+  await button(page).click();
+  expect(await opened(page)).toEqual([]);
+  expect(await copied(page)).toBe(ROUND.request.all.text);
+});
+
+test("an open round says how far it got, in its own words, and asks again every 10 seconds", async ({ service }) => {
+  const page = await service.open();
+  await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
+  await expect(button(page)).toHaveCount(0);
+  const before = service.reads();
+  service.now((round) => Object.assign(round.round, { done: 4, label: "Reading since 07:12: 4 of 6. Clinic portal waits for your login in the conversation." }));
+  await page.clock.runFor(10_500);
+  await expect(strip(page).locator("p[role=status]")).toContainText("4 of 6");
+  for (const n of [2, 3]) {
+    await page.clock.runFor(10_500);
+    await expect.poll(() => service.reads() - before).toBe(n);
+  }
+  // Once it ends, the clock asks nothing more
+  service.now(finished("Checked 6 of 6 at 07:40. Nothing changed in your list.", false));
+  await page.clock.runFor(10_500);
+  await expect(strip(page).locator("p[role=status]")).toHaveText("Checked 6 of 6 at 07:40. Nothing changed in your list.");
+  const ended = service.reads();
+  await page.clock.runFor(120_000);
+  expect(service.reads()).toBe(ended);
+});
+
+test("without a round nothing is asked by the clock, only when the person comes back", async ({ service }) => {
+  const page = await service.open(quiet);
+  await expect(button(page)).toBeVisible();
+  const before = service.reads();
+  await page.clock.runFor(120_000);
+  expect(service.reads()).toBe(before);
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => service.reads()).toBe(before + 1);
+});
+
+test("a round without a sign offers to continue", async ({ service }) => {
+  const page = await service.open(silent);
+  await expect(strip(page).locator("p[role=status]")).toHaveText("No sign since 07:15. It began at 07:12 and got to 3 of 6.");
+  await expect(button(page)).toHaveText("Continue");
+});
+
+test("the end of a round with news, and without", async ({ service }) => {
+  const told = "Checked 5 of 6 at 07:40. 1 closed, 1 changed and 1 is new. Not read: Clinic portal, without your login.";
+  let page = await service.open(finished(told));
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+  await expect(button(page)).toBeVisible();
+  page = await service.open(finished("Checked 6 of 6 at 07:40. Nothing changed in your list.", false));
+  await expect(strip(page).locator("p[role=status]")).toHaveText("Checked 6 of 6 at 07:40. Nothing changed in your list.");
+  await expect(page.locator("#rf .rf-prop")).toHaveCount(0);
+});
+
+test("what is new, changed and closed waits for the wiki, and a changed item takes no answer", async ({ service }) => {
+  const page = await service.open();
+  const rows = page.locator("#rf .rf-prop li");
+  await expect(page.locator("#rf .rf-prop > p")).toHaveText(ROUND.proposal.label);
+  await expect(rows).toHaveText([
+    /^New\s*Fix the garden bench before the open day.*not in the wiki yet$/,
+    /^Changed\s*Chase the glaze delivery\s*not in the wiki yet$/,
+    /^Closed\s*Take the winter coats to the cleaner\s*not in the wiki yet$/
+  ]);
+  await expect(rows.nth(0).locator("button")).toHaveCount(0);
+  await rows.nth(1).locator("button").click();
+  await expect(page.locator("#card .say").first()).toHaveText("This changed in the proposal, and it is not in the wiki yet.");
+  await expect(page.locator("#card .rf-later")).toHaveText("You can answer it once it is in the wiki.");
+  await expect(page.locator("#card .answers, #card #free")).toHaveCount(0);
+  // Once the approved wiki has it, the proposal does not, and the card takes answers again
+  service.now((round) => { round.proposal = null; });
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#card .answers")).toBeVisible();
+  await expect(page.locator("#card .rf-later")).toHaveCount(0);
+});
+
+test("each source says its last reading and has its own button; the others come at the end with the reason", async ({ service }) => {
+  const page = await service.open(undefined, "#/sources");
+  await expect(page.locator("#count")).toHaveText("The button reads 8 of 11 sources");
+  await expect(page.locator("#part h2.label")).toHaveText(["An agent reads", "Your login is needed", "This button does not read"]);
+  const email = page.locator(".rf-line").first();
+  await expect(email).toContainText("Read at 07:15. With Phone messages and Team chat.");
+  await expect(page.locator(".rf-line").filter({ hasText: "Clinic portal" })).toContainText("Needs your login. Last good reading: on Sunday, March 15.");
+  await expect(page.locator(".rf-line").filter({ hasText: "Voice notes" })).toContainText("The page does not say who reads it");
+  await expect(page.locator(".rf-line").filter({ hasText: "Work calendar" })).toContainText("Only read when there is something new · a new invitation");
+  await expect(page.locator('.rf-line [data-do^="rfone:"]')).toHaveCount(6);
+  await email.locator('[data-do="rfone:source-email"]').click();
+  await page.clock.runFor(2_000);
+  expect(await copied(page)).toBe(ROUND.request.one.text.replaceAll("{source}", "source-email"));
+  if (!isPhone(page)) expect(await opened(page)).toEqual([ROUND.request.one.link.replaceAll("{source}", "source-email")]);
+  await page.locator("#sq").fill("clinic");
+  await expect(page.locator(".rf-line")).toHaveCount(1);
+});
+
+test("one reason that many sources failed for is one line at the top", async ({ service }) => {
+  const page = await service.open((round) => {
+    round.lines = Array.from({ length: 12 }, (_, n) => ({
+      ...round.lines[0], id: `source-${n}`, title: `Mailbox ${n + 1}`, with: [], state: "failed", reason: "access",
+      label: "Failed at 07:14: the access expired. Last good reading: yesterday."
+    }));
+    round.failures = [{ reason: "access", ids: round.lines.map((line: { id: string }) => line.id), label: "The access expired: 12 sources were not read." }];
+    Object.assign(round.round, { state: "finished", label: "Checked 0 of 12 at 07:15. Nothing changed in your list. The access expired: 12 sources were not read." });
+    round.proposal = null;
+  }, "#/sources");
+  await expect(page.locator("#part .notice")).toHaveCount(1);
+  await expect(page.locator("#part .notice")).toHaveText("The access expired: 12 sources were not read.");
+  await expect(page.locator(".rf-line.off")).toHaveCount(12);
+});
+
+test("a long title and one with HTML in it are only text", async ({ service }) => {
+  const evil = '<img src=x onerror="document.title=1">Fix <b>it</b>';
+  const long = "Answer the letter about the renewal of the lease of the studio, which has three questions about the heating ".repeat(3).trim();
+  const page = await service.open((round) => {
+    round.proposal.new[0].title = evil;
+    round.proposal.changed[0].title = long;
+    round.lines[0].title = evil;
+    round.round.label = `${long} <script>document.title=2</script>`;
+  });
+  await expect(page.locator("#rf .rf-prop li").first()).toContainText('<img src=x onerror="document.title=1">Fix <b>it</b>');
+  await expect(page.locator("#rf img, #rf script, #rf b b")).toHaveCount(0);
+  await expect(strip(page).locator("p[role=status]")).toContainText("<script>");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.locator('#nav [data-do="view:sources"]').click();
+  await expect(page.locator(".rf-line").first()).toContainText("Fix <b>it</b>");
+  expect(await page.title()).not.toMatch(/^[12]$/);
+});
+
+test("when the service is down, the last reading stays with its hour", async ({ service }) => {
+  const page = await service.open();
+  await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
+  service.now((route) => route.fulfill({ status: 503, json: { error: { message: "down" } } }), true);
+  await page.clock.runFor(10_500);
+  await expect(page.locator("#rf .rf-stale")).toHaveText("The desk did not answer at 07:20. Below is what it said at 07:20.");
+  await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
+});
+
+test("a service that never answered says so, and the day is there", async ({ service }) => {
+  const page = await service.open();
+  await page.route("**/refresh.json", (route) => route.abort());
+  await page.reload();
+  await expect(page.locator("#rf .rf-stale")).toHaveText("The desk did not say how the sources are, at 07:20.");
+  await expect(page.locator("#card-title")).toBeVisible();
+});
+
+test("in Portuguese, with the words of the round as they come", async ({ service }) => {
+  const page = await service.open((round) => {
+    quiet(round);
+    round.language = "pt";
+  }, "", (day) => { day.language = "pt"; });
+  await expect(button(page)).toHaveText(isPhone(page) ? "Copiar o pedido" : "Atualizar");
+});
+
+test("the keyboard reaches the button, and the moving dot rests when asked for less movement", async ({ service, page: tab }) => {
+  await tab.emulateMedia({ reducedMotion: "reduce" });
+  const page = await service.open();
+  await expect(page.locator(".rf-on")).toHaveCSS("animation-name", "none");
+  await service.open(quiet);
+  await button(page).focus();
+  await expect(button(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(2_000);
+  expect(await copied(page)).toBe(ROUND.request.all.text);
+});

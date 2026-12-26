@@ -14,9 +14,10 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 5_000 },
   reporter: [["list"]],
-  // The next port has also the Work page, which a wiki without agents does not have.
-  webServer: ["", "--work ../wiki-desk/example/work.json"].map((work, n) => ({
-    command: `${process.env.PYTHON ?? "python3"} ../../scripts/wiki_desk.py --data ../wiki-desk/example/today.json ${work} --port ${port + n}`,
+  // The next port has also the Work page, which a wiki without agents does not have, and the one after it the button
+  // that asks for a reading of the sources, which a wiki without a source that says who reads it does not have.
+  webServer: ["", "--work ../wiki-desk/example/work.json", "--refresh ../wiki-desk/example/refresh.json"].map((more, n) => ({
+    command: `${process.env.PYTHON ?? "python3"} ../../scripts/wiki_desk.py --data ../wiki-desk/example/today.json ${more} --port ${port + n}`,
     url: `http://127.0.0.1:${port + n}/`,
     reuseExistingServer: false
   })),
