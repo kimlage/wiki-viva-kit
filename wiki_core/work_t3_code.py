@@ -23,7 +23,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from wiki_core.work_agents import (
-    OPEN, Agents, Asked, Question, Thread, Unread, brief, in_plain_words, line_for_person, visible,
+    OPEN, Agents, Asked, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person, visible,
 )
 from wiki_core.work_proposals import proposal
 
@@ -266,8 +266,8 @@ class _Reader:
             text, short = (str(questions[0].get(name) or "") for name in ("question", "header")) if questions else ("", "")
             more = len(questions) - 1
             why = self.strings["more_questions_one" if more == 1 else "more_questions_many"].format(count=more) if more > 0 else ""
-        text = brief(text, hidden) or self.strings["asks_permission" if kind == "approval_request" else "asks_something"]
-        return Question(text, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden))
+        asks = brief(text, hidden) or self.strings["asks_permission" if kind == "approval_request" else "asks_something"]
+        return Question(asks, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden), codes_in(text))
 
     # -- what was said, asked and spent --------------------------------------------
 
@@ -295,9 +295,9 @@ class _Reader:
                 f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ? AND role = 'assistant'"
                 f" AND streaming = 0 AND instr({_field('text')}, ?) ORDER BY created_at, message_id LIMIT ?",
                 (thread.id, since, start.rstrip(": "), NEEDS * 4)):
-            text = line_for_person(row["text"], start, self.strings["hidden"])[0]
-            if text and len(thread.questions) < NEEDS and all(text.casefold() != one.text.casefold() for one in thread.questions):
-                thread.questions.append(Question(text, "", moment(row["created_at"])))
+            need = need_of_person(row["text"], start, self.strings["hidden"], moment(row["created_at"]))
+            if need and len(thread.questions) < NEEDS and all(need.text.casefold() != one.text.casefold() for one in thread.questions):
+                thread.questions.append(need)
 
     def last_request(self, thread: Thread) -> str:
         """When something was last said to a conversation, by the person or by the agent that opened it."""

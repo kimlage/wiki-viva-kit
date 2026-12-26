@@ -243,22 +243,24 @@ class _Work:
 
     def needs_you(self) -> list[dict[str, Any]]:
         """Everything that waits for the person. What holds somebody's work comes first, and then what is due first."""
+        asked = [(question, thread, project) for project in self.tree.projects for thread in self.tree.all_below(project) for question in thread.questions]
+        asked.sort(key=lambda row: self.iso(row[0].since) or "")
         rows = [
             {
                 "question": question.text, "short": question.short or None, "why": question.why, "link": thread.link,
                 "since": self.iso(question.since), "project": project.id, "blocks": short_title(thread.title), "blocking": True,
                 "code": None, "due": None, "due_date": None, "open": None,
             }
-            for project in self.tree.projects for thread in self.tree.all_below(project) for question in thread.questions
+            for question, thread, project in asked
         ]
-        rows.sort(key=lambda row: row["since"] or "")
         for item in self.waiting:
             due = {"code": item["code"], "due": item["due"]["label"] or None, "due_date": item["due"]["date"],
                    "open": (item["resolve"] or {}).get("url")}
-            asked = {normalized(item["question"]), normalized(item["title"])}
-            code = re.compile(rf"(?<![\w-]){re.escape(item['code'])}(?![\w-])")
-            same = next((row for row in rows if row["project"] and (normalized(row["question"]) in asked or code.search(row["question"]))), None)
-            if same:  # the agent already asked what the list asks: one question, with the code to answer it there too
+            # The agent already asked what the list asks: one question, with the code to answer it there too. Only the same words or the
+            # code between backticks say so, and one question takes the place of one item. In doubt there are two, because none may be lost.
+            same = next((row for row, (question, _thread, _project) in zip(rows, asked) if row["code"] is None
+                         and (_same_words(question.text, item["question"]) or item["code"] in question.codes)), None)
+            if same:
                 same.update(due)
                 continue
             rows.append({
@@ -292,7 +294,8 @@ class _Work:
             rows += [{"title": row["title"], "link": _first_link(row["evidence"]), "at": row["closed_at"], "project": None, "kind": "wiki"}
                      for row in self.today["resolved"] if row["closed_at"] == self.today["today"]]
         rows.sort(key=lambda row: row["at"] or "", reverse=True)
-        return [row for row in rows if row["link"] is None or not (row["link"] in seen or seen.add(row["link"]))]
+        # Two conversations may have the same proposal. Two things of the wiki with the same receipt are two things.
+        return [row for row in rows if row["kind"] != "proposal" or not (row["link"] in seen or seen.add(row["link"]))]
 
     def next(self) -> list[dict[str, Any]]:
         """What the wiki has to start or to unlock, and what another person has to do."""
@@ -318,6 +321,10 @@ class _Work:
             {"title": row["title"], "next_step": row["next_action"], "link": row["url"], "updated_at": row["updated_at"], "area": row["context_label"]}
             for row in (self.today["work"] if self.today else ()) if row["state"] == "in_progress"
         ]
+
+
+def _same_words(one: str, other: str) -> bool:
+    return normalized(one).rstrip(" .") == normalized(other).rstrip(" .")
 
 
 def _newest(thread: Thread) -> float:

@@ -141,7 +141,8 @@ are plain and all the moments have the time zone of the wiki.
   `blocks` is what stopped until then, and `blocking` says whether there is any. `short` is a
   shorter name, when there is one. `code` is the one to answer an item of the list with, and
   `open` is where it is resolved. A question that an agent asked and is also in the list comes
-  once, with the `code`.
+  once, with the `code`, when both have the same words or the agent wrote that code between
+  backticks. In doubt, both come.
 - `desk_due` counts what the list of the day has until tomorrow, also what is overdue. It is
   `null` when the wiki could not be read.
 - `asked` has the last requests of the person, the newest first. `unread` means that no

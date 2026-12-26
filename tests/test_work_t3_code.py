@@ -429,6 +429,13 @@ def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
     assert needs(t3, "kiln") == [] and t3.states() == {"kiln": ("delivered", "")}
 
 
+def test_a_question_keeps_what_it_has_between_backticks(t3: T3) -> None:
+    t3.item("garden", "user_input_request", "waiting", 20, questions=[{"question": "Can I pay `rent` or ``water`` now?"}])
+    t3.message("garden", "The `gate` is locked.\nI need you to: answer `visa`", 10)
+    assert [(one.text, one.codes) for one in t3.read()["garden"].questions] == [
+        ("Can I pay rent or water now?", ("rent", "water")), ("Answer visa", ("visa",))]
+
+
 # --- words -----------------------------------------------------------------------------
 
 

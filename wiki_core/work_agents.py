@@ -32,6 +32,7 @@ _TECHNICAL_RE = re.compile(
     r"|\b(?:test suite|suíte)\b|#\d+|`|\b(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}\b", re.IGNORECASE)
 _SENTENCE_RE = re.compile(r".+?(?:[.!?…]+[\"'»”’)\]]*(?=\s|$)|$)")
 _BULLET_RE = re.compile(r"(?:>\s*|[-*+]\s+(?:\[.\]\s+)?|\d+[.)]\s+)+")
+_CODE_RE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 _NOTHING_RE = re.compile(r"\W*(?:(?:nothing|none|nada|ningun[ao]?|nenhuma?|n/a)(?:\s+\w+){0,2}\W*)?", re.IGNORECASE)
 
 
@@ -54,6 +55,7 @@ class Question:
     why: str
     since: dt.datetime | None
     short: str = ""
+    codes: tuple[str, ...] = ()  # what it has between backticks, such as the code of an item of the list of the day
 
 
 @dataclass
@@ -119,6 +121,11 @@ def _start(markdown: str, hidden: str) -> str:
     return hidden if scan_secrets(markdown) else markdown
 
 
+def codes_in(markdown: str) -> tuple[str, ...]:
+    """What a text has between backticks."""
+    return tuple(found.group(2).strip() for found in _CODE_RE.finditer(markdown))
+
+
 def _lines(markdown: str) -> Iterator[str]:
     """The sentences of a message: no code blocks, tables, rules or headings."""
     for line in re.sub(r"```.*?(?:```|\Z)", "\n", markdown, flags=re.DOTALL).splitlines():
@@ -153,6 +160,15 @@ def line_for_person(markdown: str, start: str, hidden: str) -> tuple[str, str]:
         return "", markdown
     text = _cut(visible(text, hidden), LINE_LETTERS).rstrip(". ")
     return text[:1].upper() + text[1:], "\n".join(lines[:place] + lines[place + 1:])
+
+
+def need_of_person(markdown: str, start: str, hidden: str, since: dt.datetime | None) -> Question | None:
+    """What an agent says at the end of an answer that it needs from the person."""
+    text, _rest = line_for_person(markdown, start, hidden)
+    if not text:
+        return None
+    lines, place, _text = _find_line(without_controls(markdown), start)
+    return Question(text, "", since, codes=codes_in(lines[place]))
 
 
 def _joined(first: str, second: str) -> str:

@@ -221,12 +221,12 @@ def test_everything_that_waits_for_the_person_with_what_holds_work_first(desk: D
         item("later", due={"bucket": "week", "date": "2026-03-22", "label": "Sunday"}), item("no-date", due={"bucket": "undated", "date": None, "label": ""}),
         item("tomorrow", due={"bucket": "tomorrow", "date": "2026-03-19", "label": "tomorrow"}),
         item("seeds", due={"bucket": "undated", "date": None, "label": ""}, blocks=["Plant", "Water it"]), item("answered"), counts={"open": 7})
-    desk.threads = [task("garden", "", questions=[Question("Can I pay `rent` now?", "The shop closes.", ago(30), "Rent")]),
+    desk.threads = [task("garden", "", questions=[Question("Can I pay rent now?", "The shop closes.", ago(30), "Rent", ("rent",))]),
                     task("kiln", title="Fire the kiln", questions=[Question("Pay the water?", "", ago(60)), Question("Blue or green?", "", ago(10))])]
     payload = desk.read()
     rows = payload["needs_you"]
     assert [(row["question"], row["project"], row["code"], row["blocks"], row["blocking"]) for row in rows] == [
-        ("Pay the water?", "garden", "water", "Fire the kiln", True), ("Can I pay `rent` now?", "garden", "rent", "Garden", True),
+        ("Pay the water?", "garden", "water", "Fire the kiln", True), ("Can I pay rent now?", "garden", "rent", "Garden", True),
         ("Blue or green?", "garden", None, "Fire the kiln", True), ("Pay the seeds?", None, "seeds", "Plant, Water it", True),
         ("Pay the lease?", None, "lease", None, False), ("Pay the tomorrow?", None, "tomorrow", None, False),
         ("Pay the later?", None, "later", None, False), ("Pay the no-date?", None, "no-date", None, False)]
@@ -235,6 +235,28 @@ def test_everything_that_waits_for_the_person_with_what_holds_work_first(desk: D
     assert rows[4] == {
         "question": "Pay the lease?", "short": "The lease", "why": "It ends today.", "link": "https://wiki.example/lease", "since": "2026-03-10", "project": None,
         "blocks": None, "blocking": False, "code": "lease", "due": "since Monday", "due_date": "2026-03-16", "open": "https://shop.example/lease"}
+
+
+def test_a_question_that_only_has_the_word_of_a_code_is_another_question(desk: Desk) -> None:
+    desk.wiki = today(item("visa", question="Did you pay the visa fee?"), item("gate", title="Open the gate", question="Today or on Friday?"))
+    desk.threads = [task("garden", "", questions=[Question("Should the visa photo be blue?", "", ago(30)), Question("Open the gate", "", ago(20))])]
+    assert [(row["question"], row["code"]) for row in desk.read()["needs_you"]] == [
+        ("Should the visa photo be blue?", None), ("Open the gate", None), ("Did you pay the visa fee?", "visa"), ("Today or on Friday?", "gate")]
+
+
+def test_one_question_takes_the_place_of_one_item_only(desk: Desk) -> None:
+    desk.wiki = today(item("rent"), item("water"), item("gate", question="Open the gate."))
+    desk.threads = [task("garden", "", questions=[Question("Can I pay rent and water?", "", ago(30), codes=("rent", "water")), Question("Open the gate", "", ago(9))])]
+    assert [(row["question"], row["code"]) for row in desk.read()["needs_you"]] == [
+        ("Can I pay rent and water?", "rent"), ("Open the gate", "gate"), ("Pay the water?", "water")]
+
+
+def test_two_things_that_were_resolved_with_the_same_receipt_are_two(desk: Desk) -> None:
+    receipt = "https://github.com/o/r/pull/1"
+    desk.wiki = today(resolved=[{"title": name, "closed_at": "2026-03-18", "evidence": f"[the receipt]({receipt})"} for name in ("Rent", "Water")])
+    desk.threads = [task(name, "", proposals=[Proposal("Hose", receipt, "open", ago(90))]) for name in ("garden", "shed")]
+    desk.pulls = [Proposal("Hose", receipt, "merged", ago(10))]
+    assert [(row["title"], row["kind"]) for row in desk.read()["done_today"]] == [("Hose", "proposal"), ("Rent", "wiki"), ("Water", "wiki")]
 
 
 def test_the_text_has_all_that_holds_work_and_only_the_first_of_the_others(desk: Desk) -> None:
