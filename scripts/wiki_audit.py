@@ -2375,8 +2375,11 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
                 elif "#" in href:
                     if as_written is None:
                         as_written = _keeps_its_links_as_written(path, config)
-                    if not as_written and (lacks := _missing_section(rel, href, sections)):
-                        errors.append(f"{rel}:{lineno}: {lacks}")
+                    lacks, closest = (False, None) if as_written else _missing_section(rel, href, sections)
+                    if closest:
+                        errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`; the closest is `#{closest}`")
+                    elif lacks:
+                        errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`")
 
             for match in INLINE_CODE_LOCAL_PATH_RE.finditer(line):
                 value = match.group(1)
@@ -2420,28 +2423,25 @@ def _keeps_its_links_as_written(path: Path, config: WikiConfig) -> bool:
             or is_append_only(path, values, wiki_paths(config)))
 
 
-def _missing_section(rel: str, href: str, sections: dict[str, set[str]]) -> str | None:
-    """What a link to a section of a Markdown page says when that page has no such section."""
+def _missing_section(rel: str, href: str, sections: dict[str, set[str]]) -> tuple[bool, str | None]:
+    """Whether a link leads to a section that its Markdown page does not have, and the most similar one that it has."""
     destination = href[1:-1] if href.startswith("<") and href.endswith(">") else href
     page, _, anchor = destination.partition("#")
     if page:
         target = local_link_target_path(rel, page) if "?" not in page and not is_external_link(page) else None
         if target is None or target.suffix.lower() != ".md" or not target.is_file():
-            return None
+            return False, None
         page = repository_relative(target, ROOT)
         if page is None:
-            return None
+            return False, None
     else:
         page = rel
     if page not in sections:
         try:
             sections[page] = section_anchors(_audit_read_text(ROOT / page, errors="replace"))
         except (OSError, ValueError):
-            return None
-    lacks, closest = section_missing(anchor, sections[page])
-    if not lacks:
-        return None
-    return f"markdown link section does not exist: `{href}`" + (f"; the closest is `#{closest}`" if closest else "")
+            return False, None
+    return section_missing(anchor, sections[page])
 
 
 def audit_obsidian_directory_links(warnings: list[str], config: WikiConfig) -> None:
