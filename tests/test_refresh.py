@@ -415,6 +415,21 @@ def test_two_that_begin_together_are_one_round(place: Place) -> None:
 # --- the network and the disk -------------------------------------------------
 
 
+def test_a_round_that_stopped_still_says_who_waits_for_a_login(begun: Begun, clock: SimpleNamespace) -> None:
+    begun.mark("payroll", state="login")
+    clock.wait(minutes=31)
+    assert Status(begun.root).read()["round"]["label"] == (
+        "No sign since 07:12. It began at 07:12 and got to 1 of 4. Payroll waits for your login in the conversation.")
+
+
+def test_a_round_that_read_nothing_does_not_say_that_nothing_changed(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.agent)
+    key = agent.start()["round"]
+    agent.mark(key, ASKED, "failed", reason="offline")
+    agent.finish(key)
+    assert shown(place)["round"]["label"] == "Checked 0 of 4 at 07:12. No internet: 4 sources were not read."
+
+
 def test_without_the_network_nothing_begins_and_nothing_is_lost(place: Place, clock: SimpleNamespace) -> None:
     agent = Round(place.root)
     key = agent.start()["round"]

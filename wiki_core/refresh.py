@@ -385,14 +385,13 @@ def _round(state: dict[str, Any], lines: dict[str, dict[str, Any]], words: Words
     if not _open(round_):
         name = "finished"
         changes = words.changes(round_["counts"])
-        said = [text["finished"].format(reached=reached, asked=asked, when=words.when(local(round_["finished_at"]))),
-                f"{upper(changes)}." if changes else text["nothing"]]
-    elif _silent(round_, words.now):
-        name = "silent"
-        said = [text["silent"].format(sign=words.since(sign), began=words.when(began), done=done, asked=asked)]
+        said = [text["finished"].format(reached=reached, asked=asked, when=words.when(local(round_["finished_at"])))]
+        if changes or reached:  # when nothing was read, nobody knows if something changed
+            said.append(f"{upper(changes)}." if changes else text["nothing"])
     else:
-        name = "open"
-        said = [text["reading"].format(since=words.since(began), done=done, asked=asked)]
+        name = "silent" if _silent(round_, words.now) else "open"
+        said = [text["silent"].format(sign=words.since(sign), began=words.when(began), done=done, asked=asked) if name == "silent"
+                else text["reading"].format(since=words.since(began), done=done, asked=asked)]
         if waits := [row["title"] for row in not_read if row["reason"] == "login"]:
             said.append(text["waits_one" if len(waits) == 1 else "waits_many"].format(names=words.join(waits)))
     said += _not_read([row for row in not_read if name == "finished" or row["reason"] != "login"], text)
