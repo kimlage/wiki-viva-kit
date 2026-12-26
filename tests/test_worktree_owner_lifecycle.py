@@ -113,7 +113,7 @@ def test_ended_owner_is_flagged_from_the_host_observation(monkeypatch, tmp_path)
     ], activity=check.owner_activity_from_mapping({
         "thread:finished-1": "ended", "thread:running-1": "Active", "https://example.test/x": "ended"}))
     assert findings == [
-        ("fix:worktree_owner_ended", "/tmp/ended"),
+        ("fix:worktree_owner_ended", "/tmp/ended"),  # its head is the one of the proposal
         ("observe:worktree_owner_active", "/tmp/active"),
         ("waiting:verify_worktree_owner", "/tmp/unlisted"),
     ]
@@ -146,7 +146,10 @@ def test_owner_activity_input_is_bounded_and_filtered(tmp_path):
 
 def test_cli_rejects_unusable_owner_activity_without_echoing_it(tmp_path, capsys):
     import importlib.util
+    import sys
     script = Path(__file__).resolve().parents[1] / "scripts" / "wiki_integration_check.py"
+    if str(script.parent) not in sys.path:  # the script imports `_common` beside it (#531)
+        sys.path.insert(0, str(script.parent))
     spec = importlib.util.spec_from_file_location("wiki_integration_check_cli_test", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -172,3 +175,28 @@ def test_main_and_dirty_worktrees_keep_their_existing_findings(monkeypatch, tmp_
         {"path": "/tmp/other-repo-executor", "branch": "wiki/no-pr", "head": HEAD, "dirty": False, "main": False, "locked": True, "owner": "thread:x", "prunable": False},
     ])
     assert findings == [("fix:dirty_worktree", "/tmp/dirty"), ("fix:worktree_without_pr", "/tmp/other-repo-executor")]
+
+
+def test_an_active_owner_gets_no_cleanup_order_and_keeps_the_condition(monkeypatch, tmp_path):
+    """Issue #531: dirty, merged or without a PR, a running owner's folder is observed, not fixed."""
+    findings = _inventory(monkeypatch, tmp_path, [
+        MAIN,
+        OWNED | {"path": "/tmp/dirty", "owner": "thread:running-1", "dirty": True},
+        OWNED | {"path": "/tmp/no-pr", "owner": "thread:running-1", "branch": "wiki/no-pr"},
+        OWNED | {"path": "/tmp/dirty-ended", "owner": "thread:finished-1", "dirty": True},
+    ], activity={"thread:running-1": "active", "thread:finished-1": "ended"})
+    assert findings == [
+        ("observe:worktree_owner_active", "/tmp/dirty"),
+        ("observe:worktree_owner_active", "/tmp/no-pr"),
+        ("fix:dirty_worktree", "/tmp/dirty-ended"),
+    ]
+
+
+def test_an_ended_owner_with_another_head_may_have_unique_work(monkeypatch, tmp_path):
+    """Issue #531: an unpushed commit in an ended owner's folder is not a cleanup order."""
+    findings = _inventory(monkeypatch, tmp_path, [
+        MAIN, OWNED | {"path": "/tmp/ahead", "owner": "thread:finished-1", "head": "c" * 40},
+    ], activity={"thread:finished-1": "ended"})
+    assert findings == [("waiting:compare_worktree_head", "/tmp/ahead")]
+    item = check._owner_finding(OWNED | {"path": "/tmp/x", "owner": "thread:f"}, {"thread:f": "ended"}, HEAD)
+    assert item["status"] == "fix:worktree_owner_ended" and item["head_matches_proposal"] is True

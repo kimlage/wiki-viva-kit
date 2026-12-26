@@ -112,7 +112,15 @@ def _role_of_the_kit(reader, ref, selectors):
     if (ref != COORDINATOR_ROLE or KIT_ROOT.samefile(reader.root) or any(value is not None for value in selectors.values())
             or any(within(ref, path) or within(path, ref) for path in (*reader.paths, *reader.unsupported_paths))):
         return None
-    raw = (KIT_ROOT / ref).read_bytes(); text = raw.decode('utf-8'); digest = hashlib.sha256(raw).hexdigest()
+    # A copy of the kit lives in a wiki, which records it in `kit.lock`: its files are that wiki's, approved or not, and
+    # never the role of a kit for another wiki called with `--root`.
+    if (KIT_ROOT / 'kit.lock').exists():
+        return None
+    try:
+        raw = (KIT_ROOT / ref).read_bytes(); text = raw.decode('utf-8')
+    except (OSError, UnicodeDecodeError):
+        return None  # The wiki's own revision then says that it has no role.
+    digest = hashlib.sha256(raw).hexdigest()
     return {'path': ref, 'page_id': None, 'revision': reader.revision, 'text': text, 'body': text, 'content': raw, 'frontmatter': {},
             'content_sha256': digest, 'content_digest': digest, 'origin': {'kind': 'kit', 'version': __version__, 'path': ref}}
 

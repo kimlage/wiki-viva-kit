@@ -3,7 +3,7 @@ page_id: operational-pass-wiki-viva-kit
 page_type: dashboard
 context: system
 visibility: private_self
-updated_at: 2026-10-26
+updated_at: 2026-12-25
 stale_after_days: 1
 sources_policy: memorias_fontes_acoes_contextos
 gate: github_pr
@@ -151,7 +151,7 @@ projection_inputs:
 
 # Operational pass - sources, actions and contexts
 
-Updated at: 2026-10-26.
+Updated at: 2026-12-25.
 
 Deterministic compilation for contexts: all. Use this page to compress next steps into actions, problems, claims, decisions and target pages; it does not replace human reading of live sources.
 
@@ -173,7 +173,7 @@ Read this first: a compact daily state of items that still need review, decision
 
 ### Latest updates
 
-- **system:** [Operations - wiki-viva-kit](../operations.md)<!-- wiki-link-role.v2 projection consumes:body,context,page_id,page_type,title,updated_at produces:body sha256:97bc71cdfdc7a27351cf0235dc1ccaa607463796431c7552715b89bca201c622 --> (2026-10-26)
+- **system:** [Operations - wiki-viva-kit](../operations.md)<!-- wiki-link-role.v2 projection consumes:body,context,page_id,page_type,title,updated_at produces:body sha256:97bc71cdfdc7a27351cf0235dc1ccaa607463796431c7552715b89bca201c622 --> (2026-12-25)
 - **system:** [Meta-wiki: operating costs and discipline](wiki/operation-costs.md)<!-- wiki-link-role.v2 projection consumes:context,page_id,page_type,title,updated_at produces:body sha256:541646add117756bd8e979db687ac14fed3388d15d4003284c1918d0e8ea61a9 --> (2026-10-26)
 - **system:** [Input stage](input-stage.md)<!-- wiki-link-role.v2 projection consumes:context,page_id,page_type,title,updated_at produces:body sha256:d7dd403f2b2ef424cff23b80b5e749c40b30d2bddb3107dd356619026fa975af --> (2026-10-26)
 - **system:** [Ingestion process](ingestion-process.md)<!-- wiki-link-role.v2 projection consumes:body,context,page_id,page_type,title,updated_at produces:body sha256:8dc054b50ccf49168564b8a12702352eb466705a576fe2560ae0b73fa7b9a190 --> (2026-10-26)
@@ -185,7 +185,7 @@ Read this first: a compact daily state of items that still need review, decision
 | Context | Hub | Vitality | Sources | Sources needing attention | Actions | Actions needing attention | Claims / decisions | Next steps |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | example | [Example context - hub](../example/index.md)<!-- wiki-link-role.v2 projection consumes:context,page_id,page_type,stale_after_days,title,updated_at produces:body sha256:b82f3e67868dbc583ee9582b1eaf1c63ecd4fa84f4ed7fa5834bcd8cb50a0592 --> | stale | 0 | 0 | 0 | 0 | 0 / 0 | - |
-| system | [Memory - root MOC](../index.md)<!-- wiki-link-role.v2 projection consumes:context,page_id,page_type,stale_after_days,title,updated_at produces:body sha256:96b60a7605fb31aa92fba9ea7ed685eb015c2d4b34455acc46dc50ba6c01d226 --> | fresh | 1 | 0 | 0 | 0 | 0 / 0 | - |
+| system | [Memory - root MOC](../index.md)<!-- wiki-link-role.v2 projection consumes:context,page_id,page_type,stale_after_days,title,updated_at produces:body sha256:96b60a7605fb31aa92fba9ea7ed685eb015c2d4b34455acc46dc50ba6c01d226 --> | stale | 1 | 0 | 0 | 0 | 0 / 0 | - |
 
 ## Consolidation output matrix
 

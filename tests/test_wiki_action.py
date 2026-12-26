@@ -98,6 +98,8 @@ def test_the_text_changes_with_the_state_or_alone(wiki, tmp_path, state):
     (["action-weed", "open"], "there is no action with this path or page_id: action-weed"),
     (["wiki.config.yaml", "open"], ""),
     (["action-prune", "open", "--body-file", "header.md"], "starts with a header"),
+    (["action-prune", "open", "--body-file", "header-crlf.md"], "starts with a header"),
+    (["action-prune", "open", "--body-file", "header-bom.md"], "starts with a header"),
     (["action-prune", "open", "--body-file", "empty.md"], "is empty"),
     (["action-prune", "open", "--body-file", "nowhere.md"], "No such file"),
     (["action-water", "done", "--body-file", "text.md"], "terminal_page_read_only"),
@@ -105,6 +107,9 @@ def test_the_text_changes_with_the_state_or_alone(wiki, tmp_path, state):
 def test_a_change_that_is_not_valid_is_refused_and_writes_nothing(wiki, monkeypatch, capsys, call, why):
     for name, text in {"header.md": action("prune", "done"), "empty.md": "\n", "text.md": "# Water\n"}.items():
         (wiki / name).write_text(text, encoding="utf-8")
+    # The same header, written on another system or by an editor that marks the encoding.
+    (wiki / "header-crlf.md").write_bytes(action("prune", "done").replace("\n", "\r\n").encode("utf-8"))
+    (wiki / "header-bom.md").write_bytes(("\ufeff" + action("prune", "done")).encode("utf-8"))
     monkeypatch.chdir(wiki)
     before = {page: page.read_bytes() for page in wiki.rglob("*") if page.is_file() and "data" not in page.parts}
     assert wiki_action.main(["transition", *call, "--reason", "Synthetic"]) == 1

@@ -52,9 +52,11 @@ For each non-deleted ref, the hook checks whitespace in the pushed tree range
 and runs the kit's secret detector on introduced blobs, path names, commit
 messages and tag objects, including blobs later removed before the tip. For a
 new ref the hook performs one bounded `git ls-remote` query against the actual
-push URL and uses its current `main` as a baseline only if present locally and
-ancestral. When an `insteadOf` rule could rewrite the supplied URL again, or
-the baseline is unavailable, the hook scans the full reachable history. Local
+push URL and uses its current `main` as a baseline only if present locally. A
+branch that left an older `main` is checked from the commit where it left it,
+which that `main` already has. When an `insteadOf` rule could rewrite the supplied URL again, or
+the baseline is unavailable, the hook scans the full reachable history. A line that
+`git diff --check` refuses blocks the push with the command that shows where it is. Local
 remote-tracking refs are never proof of the
 server's state. The server can change after the observation, so this is not a
 substitute for server-side secret protection. A missing object or

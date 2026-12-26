@@ -184,9 +184,15 @@ def parse_temporal_value(
                 raise TemporalEventError(
                     ("temporal_fraction_precision_unsupported",)
                 )
+            text = value.replace("Z", "+00:00")
+            if fractional is not None:
+                # Python 3.10 reads a fraction only with a dot and three or six
+                # digits; write ``.1`` and ``,5`` as six digits first (#152).
+                text = (text[: fractional.start(1) - 1] + "."
+                        + fractional.group(1).ljust(6, "0") + text[fractional.end(1):])
             # Offset is mandatory.  A naive clock time would silently pretend a
             # timezone and change ordering across downstream installations.
-            parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+            parsed = dt.datetime.fromisoformat(text)
             if parsed.tzinfo is None:
                 raise ValueError("timezone missing")
             normalized = parsed.astimezone(dt.timezone.utc)
