@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+- Say when each source was last read, with `wiki refresh status`: who reads it, what is missing,
+  and why a source is not read this way. The desk serves the same at `GET /refresh.json`, only for
+  reading, and its page does not show it yet.
+- Keep one round at a time of an agent that reads the sources again when the owner asks:
+  `wiki refresh start`, `mark`, `proposal` and `finish`. A second conversation is refused while
+  the first gives a sign, and takes the round after 30 minutes without one. What happened with each
+  source stays on this computer, also when the network or the conversation fails. The command reads
+  no source, writes nothing in the wiki and runs nothing by the clock.
+- Accept two optional fields on a page of `page_type: source`: `refresh_by`, which is `agent` or
+  `login`, and `refresh_with`, the source that it is read together with. **To do in a wiki that wants
+  a round:** write them on its sources. A page without them stays valid, and no round reads it. See
+  the [Refresh guide](docs/references/guides/refresh.md).
+- Add `wiki work`, which says what is happening: what waits for the person, what the agents are
+  doing in each project, what stopped by itself, what is ready today and what comes next. It puts
+  together the list of the day, the proposals on GitHub and the conversations of the agents on
+  this computer, first the ones of T3 Code. A part that could not be read is said, with the reason
+  and the hour, and never looks empty. What holds somebody's work comes first. An agent may end its
+  answer with a line for the person, `For you: …` or `I need you to: …`, in the words that the wiki
+  chooses, and the command shows it. `--json` gives the `work.v1` payload, and the desk serves it
+  at `/work.json`, for a page that comes later. It writes nothing and calls no model. **To do in a
+  wiki that wants the agents in it:** `work: {agents: t3-code}` in `wiki.config.yaml`. See
+  [Work](docs/references/guides/work.md).
+- Say in the payload of `wiki today` what a blocked action waits for, in `depends_on`, and what an
+  item holds up, in `blocks`.
+- Take the control characters out of the text of `wiki today`. A page that has them, such as one
+  that came from a message, could clean the terminal or hide a part of what is written.
+
 ## 9.4.0
 
 A wiki without a copy of the kit now does what still needed the copy: it takes contributions,

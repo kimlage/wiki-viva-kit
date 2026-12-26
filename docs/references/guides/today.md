@@ -26,7 +26,8 @@ configuration or an unknown code.
 leaves its branch and files as they are. Use it when the folder may be on another
 branch or behind. It fetches nothing, so run `git fetch` first for the latest
 pages. Without it, the last line says when approved changes that are already on
-this disk are missing. The [desk](desk.md) shows the same list as a page.
+this disk are missing. The [desk](desk.md) shows the same list as a page, and
+[`wiki work`](work.md) puts it together with what the agents are doing.
 
 ## Configuration
 
@@ -335,6 +336,9 @@ obvious from the names:
   not be read, `due.unreadable` is true and the item has no date.
 - `written_at` is the day of the page the text comes from. The Markdown adds it
   to an older text that says `tomorrow` or the like.
+- `depends_on`, in the rows of `work`, is what a blocked action waits for: its
+  `blocker_reason` or, without one, the actions in `blocked_by`. `blocks`, in an item,
+  has the titles of the blocked actions that name its action there.
 - `counts.opens_today` counts the ranges that open today, which are not in
   `counts.due_today`.
 - `content.behind` counts the commits of the approved branch that are on this

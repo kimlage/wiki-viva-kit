@@ -1,0 +1,336 @@
+"""What is happening now, in one answer: the wiki, the proposals and the conversations of the agents.
+
+The person who runs many agents asks "what is happening?". This puts together the
+list of the day, the proposals on GitHub and the conversations that a program of
+agents keeps on this computer, as the ``work.v1`` payload. Each reader works
+apart from the others. One that cannot read says so, with the reason and the hour,
+and its part is never shown as if there were nothing there. Nothing is written and
+no model is called. See docs/references/guides/work.md.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+import time
+from collections import Counter
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from wiki_core.config import WikiConfig, load_config
+from wiki_core.revision_folder import RevisionFolder
+from wiki_core.today import build_revision_today, build_today, owner_zone
+from wiki_core.today_dates import in_zone, normalized
+from wiki_core.work_agents import OPEN, Agents, Proposal, Thread, Tree, Unread, short_title
+from wiki_core.work_proposals import EACH, origin_repository, read_proposals
+from wiki_core.work_t3_code import read_agents as read_t3_code
+from wiki_core.work_text import work_strings
+
+WORK_SCHEMA_VERSION = "work.v1"
+# The programs of agents that this can read, by the name in ``work.agents``.
+AGENT_READERS: dict[str, Callable[..., Agents]] = {"t3-code": read_t3_code}
+KEEP_PROPOSALS = 60  # seconds that a service waits before it asks GitHub again
+_ORDER = {state: place for place, state in enumerate(("working", "waiting", "delivered", "stuck", "failed", "done"))}
+_PROJECT_ORDER = {state: place for place, state in enumerate(("needs_you", "stuck", "working", "waiting", "quiet"))}
+
+
+@dataclass(frozen=True)
+class _Reading:
+    state: str  # ok, partial, unread or off
+    reason: str
+    at: dt.datetime
+    value: Any = None
+    places: tuple[str, ...] = ()  # the repositories that answered, also the ones with nothing to show
+
+
+class WorkReader:
+    """Reads everything again each time, except for the proposals, which are kept for a minute in the memory of the process."""
+
+    def __init__(self, root: Path, today: Callable[[], dict[str, Any]], config: WikiConfig) -> None:
+        self.root, self.today, self.config = root, today, config
+        self._proposals: tuple[float, tuple[str, ...], dt.date, _Reading] | None = None
+
+    def read(self, now: dt.datetime | None = None) -> dict[str, Any]:
+        config = self.config
+        zone = owner_zone(config.today["timezone"])
+        now = now or dt.datetime.now(dt.timezone.utc)
+        now = in_zone(now.replace(tzinfo=zone) if now.tzinfo is None else now, zone).replace(microsecond=0)
+        day = now.replace(hour=0, minute=0, second=0)
+        strings = {**work_strings(config.language), **{name: config.work[name] for name in ("ready_line", "needs_line") if config.work[name]}}
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            proposals = pool.submit(self._read_proposals, config, strings, now, day)  # it only waits for GitHub
+            # The agents go before the wiki, and not beside it: both need the processor, and the agents have a deadline.
+            agents = _agents(config, strings, now, day)
+            readings = {"wiki": self._wiki(strings, now), "proposals": proposals.result(), "agents": agents}
+        return _Work(config, strings, now, readings).payload()
+
+    def _wiki(self, strings: Mapping[str, Any], now: dt.datetime) -> _Reading:
+        try:
+            payload = self.today()
+        except Exception as error:  # noqa: BLE001 - one part that cannot be read does not take the others with it
+            return _Reading("unread", strings["reasons"]["wiki_failed"].format(error=type(error).__name__), now)
+        broken = sum(row["severity"] == "error" for row in payload["warnings"])
+        if not broken:
+            return _Reading("ok", "", now, payload)
+        reason = strings["reasons"]["wiki_broken_one" if broken == 1 else "wiki_broken_many"].format(count=broken)
+        return _Reading("partial", reason, now, payload)
+
+    def _read_proposals(self, config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, day: dt.datetime) -> _Reading:
+        reasons = strings["reasons"]
+        if config.work["proposals"] == "off":
+            return _Reading("off", reasons["off"], now)
+        names = tuple(dict.fromkeys(name for name in (origin_repository(self.root), *config.work["repositories"]) if name))
+        if not names:
+            return _Reading("off", reasons["proposals_nowhere"], now)
+        if (kept := self._proposals) and time.monotonic() - kept[0] < KEEP_PROPOSALS and kept[1:3] == (names, day.date()):
+            return kept[3]
+        try:
+            found, missing, cut = read_proposals(names, day, strings["hidden"])
+            parts = {"proposals_missing": missing, "proposals_cut": cut}
+            reason = "; ".join(reasons[key].format(names=", ".join(rows), count=EACH) for key, rows in parts.items() if rows)
+            reading = _Reading("partial" if reason else "ok", reason, now, found, tuple(name for name in names if name not in missing))
+        except Unread as why:
+            reading = _Reading("unread", reasons[str(why)], now)
+        except Exception as error:  # noqa: BLE001
+            reading = _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
+        # A reading that failed is kept too: with GitHub out, each one waits for all the time that it has.
+        self._proposals = (time.monotonic(), names, day.date(), reading)
+        return reading
+
+
+def wiki_work(root: Path, revision: RevisionFolder | None = None, today: Callable[[], dict[str, Any]] | None = None) -> WorkReader:
+    """The reader for the files in ``root``, or for one revision of its repository, with the configuration that is there now.
+
+    ``today`` is for whoever already has a list of the day, as the desk.
+    """
+    config = load_config(revision.refresh() if revision else root)
+    if today is None:
+        options = {"with_sources": False}
+        today = (lambda: build_revision_today(revision, **options)) if revision else (lambda: build_today(root, **options))
+    return WorkReader(root, today, config)
+
+
+def _agents(config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, day: dt.datetime) -> _Reading:
+    reasons = strings["reasons"]
+    if config.work["agents"] == "off":
+        return _Reading("off", reasons["agents_off"], now)
+    try:
+        found = AGENT_READERS[config.work["agents"]](strings, day)
+    except Unread as why:
+        return _Reading("unread", reasons[str(why)], now)
+    except Exception as error:  # noqa: BLE001 - only the name of the error, because its text may be of a conversation
+        return _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
+    return _Reading("partial" if found.missing else "ok", reasons[found.missing] if found.missing else "", now, found)
+
+
+def _place(link: str) -> str:
+    """The repository of a proposal. GitHub does not tell capitals apart in its name."""
+    return link.rsplit("/pull/", 1)[0].lower()
+
+
+class _Work:
+    def __init__(self, config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, readings: Mapping[str, _Reading]) -> None:
+        self.config, self.now, self.readings = config, now, readings
+        found = readings["agents"].value
+        self.tree = Tree(found.threads if found else [], now, strings)
+        self.today = readings["wiki"].value
+        self.proposals: list[Proposal] = readings["proposals"].value or []
+
+    def iso(self, moment: dt.datetime | None) -> str | None:
+        return moment.astimezone(self.now.tzinfo).isoformat(timespec="seconds") if moment else None
+
+    def payload(self) -> dict[str, Any]:
+        linked = self._link_proposals()
+        projects = [self.project(thread) for thread in self.tree.projects if thread.status != "done"]
+        projects.sort(key=lambda row: row["last_sign_at"] or "", reverse=True)
+        projects.sort(key=lambda row: _PROJECT_ORDER[row["state"]])
+        self._share(projects)
+        apart = [proposal for proposal in self.proposals if proposal.link not in linked]
+        needs_you = self.needs_you()
+        blocking = sum(row["blocking"] for row in needs_you)
+        return {
+            "schema": WORK_SCHEMA_VERSION,
+            "read_at": self.iso(self.now),
+            "language": self.config.language,
+            "readers": [{"id": name, "state": reading.state, "read_at": self.iso(reading.at), "reason": reading.reason}
+                        for name, reading in self.readings.items()],
+            "projects": projects,
+            "needs_you": needs_you,
+            "needs_you_counts": {"blocking": blocking, "other": len(needs_you) - blocking},
+            "desk_due": sum(item["due"]["bucket"] in ("overdue", "today", "tomorrow") for item in self.waiting) if self.today else None,
+            "done_today": self.done_today(projects, apart),
+            "next": self.next(),
+            "under_way": self.under_way(),
+            "proposals": [self.proposal(proposal) for proposal in apart],
+        }
+
+    # -- the projects ------------------------------------------------------------
+
+    def _link_proposals(self) -> set[str]:
+        """What GitHub says now takes the place of what the conversation had kept. Returns the links of the ones in a project."""
+        now, linked = {proposal.link: proposal for proposal in self.proposals}, set()
+        # A repository with more open ones than were asked for says nothing about the ones that did not come.
+        opened = Counter(_place(link) for link, row in now.items() if row.state != "merged")
+        places = {f"https://github.com/{name}".lower() for name in self.readings["proposals"].places} | {_place(link) for link in now}
+        for project in self.tree.projects:
+            rows = {proposal.link: proposal for thread in self.tree.all_below(project) for proposal in thread.proposals}
+            # One that a conversation still has as open, in a repository that was read, was closed since then.
+            gone = {link for link, row in rows.items() if row.state != "merged" and link not in now
+                    and _place(link) in places and opened[_place(link)] < EACH}
+            project.proposals = [now.get(link, row) for link, row in rows.items() if link not in gone]
+            linked |= rows.keys()
+        return linked
+
+    def proposal(self, proposal: Proposal) -> dict[str, Any]:
+        return {"title": proposal.title, "link": proposal.link, "state": proposal.state, "at": self.iso(proposal.at)}
+
+    def project(self, thread: Thread) -> dict[str, Any]:
+        tasks = [(self.task(task), task) for task in self.tree.below.get(thread.id, ()) if task.status != "idle"]
+        rows = [row for row, _task in sorted(tasks, key=lambda pair: (_ORDER[pair[0]["state"]], _newest(pair[1])))]
+        proposals = sorted(thread.proposals, key=lambda one: one.at or self.now, reverse=True)
+        return {
+            "id": thread.id, "title": thread.title, "link": thread.link,
+            "state": self.tree.project_state(thread),
+            "said": thread.line or thread.said, "said_at": self.iso(thread.said_at),
+            "seen_at": self.iso(thread.seen_at),
+            "last_sign_at": self.iso(self.tree.last_sign(thread)),
+            "spent": thread.spent,
+            "asked": self.asked(thread, [task for _row, task in tasks]),
+            "tasks": rows,
+            "proposals": [self.proposal(proposal) for proposal in proposals],
+        }
+
+    def _share(self, projects: list[dict[str, Any]]) -> None:
+        total = sum(row["spent"][0] for row in projects if row["spent"])
+        for row in projects:
+            row["spent"] = {"share": round(row["spent"][0] / total, 3), "complete": row["spent"][1]} if total and row["spent"] else None
+
+    def task(self, thread: Thread) -> dict[str, Any]:
+        state, waits_for = self.tree.state(thread)
+        return {
+            # A task that ended is told by the line that its agent wrote for the person, when there is one.
+            "id": thread.id, "title": state in ("delivered", "done") and thread.line or short_title(thread.title),
+            "full_title": thread.title, "link": thread.link,
+            "kind": thread.kind, "state": state,
+            "since": self.iso(thread.since), "last_sign_at": self.iso(self.tree.last_sign(thread)), "ended_at": self.iso(thread.ended_at),
+            "model": thread.model or None, "waiting_for": waits_for or None,
+            "agents": self.tree.working(thread),
+            "steps": {"done": thread.steps[0], "total": thread.steps[1]} if thread.steps else None,
+            "said": thread.said or None,
+        }
+
+    def asked(self, project: Thread, tasks: list[Thread]) -> list[dict[str, Any]]:
+        """The last requests, the newest first. The tasks opened between one and the next are counted as of the first."""
+        rows, until = [], None
+        for asked in project.asked:
+            mine = [task for task in tasks if task.kind == "agent" and task.since and asked.at <= task.since
+                    and (until is None or task.since < until)]
+            at_work = any(task.status in OPEN for task in mine) or asked.seen and asked.answered_at is None
+            rows.append({
+                "text": asked.text, "at": self.iso(asked.at),
+                "state": "working" if at_work else "answered" if asked.answered_at else "unread",
+                "answered_at": self.iso(asked.answered_at), "answer": asked.answer or None,
+                "task_ids": [task.id for task in mine],
+            })
+            until = asked.at
+        return rows
+
+    # -- what waits for the person --------------------------------------------------
+
+    def needs_you(self) -> list[dict[str, Any]]:
+        """Everything that waits for the person. What holds somebody's work comes first, and then what is due first."""
+        asked = [(question, thread, project) for project in self.tree.projects for thread in self.tree.all_below(project) for question in thread.questions]
+        asked.sort(key=lambda row: self.iso(row[0].since) or "")
+        rows = [
+            {
+                "question": question.text, "short": question.short or None, "why": question.why, "link": thread.link,
+                "since": self.iso(question.since), "project": project.id, "blocks": short_title(thread.title), "blocking": True,
+                "code": None, "due": None, "due_date": None, "open": None,
+            }
+            for question, thread, project in asked
+        ]
+        for item in self.waiting:
+            due = {"code": item["code"], "due": item["due"]["label"] or None, "due_date": item["due"]["date"],
+                   "open": (item["resolve"] or {}).get("url")}
+            # The agent already asked what the list asks: one question, with the code to answer it there too. Only the same words or the
+            # code between backticks say so, and one question takes the place of one item. In doubt there are two, because none may be lost.
+            same = next((row for row, (question, _thread, _project) in zip(rows, asked) if row["code"] is None
+                         and (_same_words(question.text, item["question"]) or item["code"] in question.codes)), None)
+            if same:
+                same.update(due)
+                continue
+            rows.append({
+                "question": item["question"], "short": item["title"] if item["title"] != item["question"] else None, "why": item["why"],
+                "link": item["page"]["url"], "since": item["since"], "project": None, "blocks": ", ".join(item["blocks"]) or None,
+                "blocking": bool(item["blocks"]), **due,
+            })
+        # The list of the day already has its order among the ones of the same day.
+        return sorted(rows, key=lambda row: (not row["blocking"], row["project"] is None, row["due_date"] or "9999"))
+
+    @property
+    def waiting(self) -> list[dict[str, Any]]:
+        """What waits for the person in the list of the day, and nobody put aside."""
+        return self.today["items"][:self.today["counts"]["open"]] if self.today else []
+
+    # -- what is ready, and what comes next -------------------------------------------
+
+    def done_today(self, projects: list[dict[str, Any]], apart: list[Proposal]) -> list[dict[str, Any]]:
+        rows, seen = [], set()
+        for project in projects:
+            for task in project["tasks"]:
+                if task["state"] == "done":
+                    rows.append({"title": task["title"], "link": task["link"], "at": task["ended_at"], "project": project["id"], "kind": "task"})
+            rows += [{"title": row["title"], "link": row["link"], "at": row["at"], "project": project["id"], "kind": "proposal"}
+                     for row in project["proposals"] if row["state"] == "merged"]
+        rows += [{"title": thread.line or thread.title, "link": thread.link, "at": self.iso(thread.ended_at), "project": None, "kind": "conversation"}
+                 for thread in self.tree.projects if thread.status == "done"]
+        rows += [{"title": proposal.title, "link": proposal.link, "at": self.iso(proposal.at), "project": None, "kind": "proposal"}
+                 for proposal in apart if proposal.state == "merged"]
+        if self.today:
+            rows += [{"title": row["title"], "link": _first_link(row["evidence"]), "at": row["closed_at"], "project": None, "kind": "wiki"}
+                     for row in self.today["resolved"] if row["closed_at"] == self.today["today"]]
+        rows.sort(key=lambda row: row["at"] or "", reverse=True)
+        # Two conversations may have the same proposal. Two things of the wiki with the same receipt are two things.
+        return [row for row in rows if row["kind"] != "proposal" or not (row["link"] in seen or seen.add(row["link"]))]
+
+    def next(self) -> list[dict[str, Any]]:
+        """What the wiki has to start or to unlock, and what another person has to do."""
+        if not self.today:
+            return []
+        today = self.today["today"]
+        rows = [
+            {"title": row["title"], "depends_on": row["depends_on"], "link": row["url"], "due": row["due"], "project": None,
+             "waits_on": "work" if row["state"] == "blocked" else "date" if (row["due"] or "")[:10] > today else "agent"}
+            for row in self.today["work"] if row["state"] in ("open", "blocked")
+        ]
+        others = set(self.today["with_others"])
+        rows += [
+            {"title": item["title"], "depends_on": item["waiting_on"], "link": item["page"]["url"], "due": item["due"]["date"],
+             "project": None, "waits_on": "person"}
+            for item in self.today["items"] if item["code"] in others
+        ]
+        return sorted(rows, key=lambda row: row["due"] or "9999")
+
+    def under_way(self) -> list[dict[str, Any]]:
+        """What the wiki says that is in progress, with the day it was written. No agent may be at it now."""
+        return [
+            {"title": row["title"], "next_step": row["next_action"], "link": row["url"], "updated_at": row["updated_at"], "area": row["context_label"]}
+            for row in (self.today["work"] if self.today else ()) if row["state"] == "in_progress"
+        ]
+
+
+def _same_words(one: str, other: str) -> bool:
+    return normalized(one).rstrip(" .") == normalized(other).rstrip(" .")
+
+
+def _newest(thread: Thread) -> float:
+    moment = thread.ended_at or thread.since
+    return -moment.timestamp() if moment else 0.0
+
+
+def _first_link(markdown: str) -> str | None:
+    found = re.search(r"\]\((https?://[^\s()]+)\)", markdown)
+    return found.group(1) if found else None

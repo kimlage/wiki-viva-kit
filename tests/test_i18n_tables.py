@@ -7,7 +7,8 @@ silently drop data — for one language only).
 
 Covered tables: COCKPIT_STRINGS (scripts/wiki_operation_compile.py),
 PROPOSAL_STRINGS (scripts/wiki_new_ingest.py), INSIGHT_STRINGS
-(wiki_core/insight/job.py), TODAY_STRINGS (wiki_core/today_text.py) and — when present in the tree — the karma display
+(wiki_core/insight/job.py), TODAY_STRINGS (wiki_core/today_text.py), WORK_STRINGS
+(wiki_core/work_text.py) and — when present in the tree — the karma display
 tables (BADGE_DISPLAY/LEVEL_DISPLAY in wiki_core/score/karma.py). Values may be
 nested (dicts/tuples); they are flattened to {path: string} before comparing.
 
@@ -36,6 +37,7 @@ from wiki_core.consolidate import CONSOLIDATE_STRINGS
 from wiki_core.insight.job import INSIGHT_STRINGS, _proposal_markdown
 from wiki_core.operational_pass import _strings as operational_pass_strings
 from wiki_core.today_text import TODAY_STRINGS
+from wiki_core.work_text import WORK_STRINGS
 
 PLACEHOLDER_RE = re.compile(r"\{[a-z_]+\}")
 
@@ -68,6 +70,7 @@ TABLES: dict[str, dict[str, object]] = {
         language: operational_pass_strings(language) for language in ("en", "es", "pt")
     },
     "TODAY_STRINGS": TODAY_STRINGS,
+    "WORK_STRINGS": WORK_STRINGS,
 }
 # Karma display tables: registered only if present in the tree (they may not
 # exist on older checkouts; when they do, they obey the same en/es/pt contract).

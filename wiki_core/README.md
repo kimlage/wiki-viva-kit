@@ -55,6 +55,13 @@ payload alone. [today_answers.py](today_answers.py) alone writes and reads the l
 of an answer, and [today_history.py](today_history.py) asks Git whether a range only
 has answers and whether one was lost. See [Today](../docs/references/guides/today.md).
 
+[work.py](work.py) puts together what is happening now, from three readers that fail
+apart: the list of the day, [work_proposals.py](work_proposals.py), which asks GitHub
+with `gh`, and [work_t3_code.py](work_t3_code.py), which reads the conversations of
+T3 Code. [work_agents.py](work_agents.py) has the model that any reader of agents
+fills in and the only rule about what a task is doing, and
+[work_text.py](work_text.py) writes the text. See [Work](../docs/references/guides/work.md).
+
 [temporal.py](temporal.py) owns the canonical semantic-time parser, explicit
 precision and conflict rules. [web/temporal.py](web/temporal.py) adapts current
 page/source/ingestion/action/decision/receipt read models and emits the
@@ -76,8 +83,8 @@ private folder, for readers that need a folder, and leaves the branch, the index
 and the files of the repository as they are. [web/desk.py](web/desk.py) is the
 local service of the desk and its export to one file. When a wiki has answers on,
 [web/desk_answers.py](web/desk_answers.py) keeps what the owner answers until it is
-in the approved branch, [web/desk_clone.py](web/desk_clone.py) is the only part that
-uses the network and makes commits, and [web/desk_state.py](web/desk_state.py) holds
+in the approved branch, [web/desk_clone.py](web/desk_clone.py) is the only one of them
+that uses the network and makes commits, and [web/desk_state.py](web/desk_state.py) holds
 the private folder and the sessions. See [Desk](../docs/references/guides/desk.md).
 
 Agent-facing commands live in [scripts](../scripts/README.md). The

@@ -310,6 +310,12 @@ class _Action:
     def priority(self) -> str:
         return self.text("priority").lower() or "normal"
 
+    @property
+    def blocked_by(self) -> list[str]:
+        """The id or the path of each action that has to end first."""
+        named = self.values.get("blocked_by")
+        return [str(name) for name in (named if isinstance(named, list) else [named] if named else [])]
+
 
 @dataclass(eq=False)
 class _Entry:
@@ -385,6 +391,7 @@ class _Today:
         self.updated: list[dt.date] = []
         self.list_dates: list[dt.date] = []
         self.owners: set[str] = set()
+        self.source_headers: dict[str, dict[str, Any]] = {}
         self._labels: dict[str, str] = {}
 
     @cached_property
@@ -779,6 +786,7 @@ class _Today:
             "priority": action.priority if action else "normal",
             "kind": "both" if item and action else "list" if item else "action",
             "waiting_on": self.person(action.text("waiting_on")) or None if action else None,
+            "blocks": self._blocks(action) if action else [],
             "snoozed_until": action.snoozed_until.isoformat() if action and action.snoozed_until else None,
             **context,
             "section": section,
@@ -819,9 +827,20 @@ class _Today:
             "owner": self.person(action.text("owner_ref")),
             "updated_at": str(parse_updated_date(action.values.get("updated_at")) or "") or None,
             "due": action.due.iso() if action.due else None,
+            "depends_on": self._depends_on(action),
             "url": self.addresses.page(action.path),
             **self.context(action.path),
         } for action in rows]
+
+    def _depends_on(self, action: _Action) -> str | None:
+        """What a blocked action waits for: its reason, or the titles of what blocks it."""
+        if action.state != "blocked":
+            return None
+        return plain_text(action.text("blocker_reason")) or ", ".join(map(self.person, action.blocked_by)) or None
+
+    def _blocks(self, action: _Action) -> list[str]:
+        """The titles of the actions that are blocked until this one ends."""
+        return [other.title for other in self.actions if other.state == "blocked" and {action.page_id, action.path} & set(other.blocked_by)]
 
     # -- sources ---------------------------------------------------------------
 
@@ -842,6 +861,7 @@ class _Today:
                 "source_kind": values.get("source_kind") or infer_source_kind(platform),
             })
             last_read, state, needs = self._reading(values)
+            self.source_headers[page_id] = {**values, "path": rel}
             rows[page_id] = {
                 "page_id": page_id,
                 "title": self.pages.title(rel) or page_id,
@@ -969,18 +989,9 @@ class _Today:
     def _hide_secrets(self, payload: dict[str, Any]) -> None:
         """The list is pasted into conversations, so an access secret stays in its page."""
 
-        def hide(value: Any, key: str = "") -> Any:
-            if isinstance(value, dict):
-                return {name: hide(child, name) for name, child in value.items()}
-            if isinstance(value, list):
-                return [hide(child, key) for child in value]
-            if isinstance(value, str) and scan_secrets(value):
-                return None if key == "url" else self.strings["hidden"]
-            return value
-
         for name in ("items", "work", "sources", "resolved"):
             for index, row in enumerate(payload[name]):
-                if scan_secrets("\n\n".join(_texts(row))) and (hidden := hide(row)) != row:
+                if (hidden := without_secrets(row, self.language)) != row:
                     page = row.get("page") or {"path": self.pages.paths.rel(self.pages.paths.memory_root), "line": 1}
                     self.warn("secret_hidden", page["path"], page["line"], text=str(row.get("code") or row.get("page_id")))
                     payload[name][index] = hidden
@@ -1013,6 +1024,23 @@ def _texts(value: Any):
             yield from _texts(child)
 
 
+def without_secrets(row: Any, language: str) -> Any:
+    """The same row, with a note in the place of each text that has an access secret, and no address that has one."""
+    if not scan_secrets("\n\n".join(_texts(row))):
+        return row
+
+    def hide(value: Any, key: str = "") -> Any:
+        if isinstance(value, dict):
+            return {name: hide(child, name) for name, child in value.items()}
+        if isinstance(value, list):
+            return [hide(child, key) for child in value]
+        if isinstance(value, str) and scan_secrets(value):
+            return None if key == "url" else today_strings(language)["hidden"]
+        return value
+
+    return hide(row)
+
+
 def _short_name(title: str, slug: str) -> str:
     """Name of a context from its hub title: ``Costs``, not ``Consolidated memory - costs``."""
     words = set(slug.split("-"))
@@ -1042,7 +1070,8 @@ def _opening(action: _Action) -> str:
     return "\n\n".join(part for part in (action.text("next_action"), first) if part)
 
 
-def build_today(
+def _read(
+    do: Callable[[_Today], Any],
     root: Path,
     *,
     config: WikiConfig | None = None,
@@ -1050,10 +1079,18 @@ def build_today(
     max_items: int | None = None,
     links: str = "web",
     repository: RepositoryFacts | Callable[[], RepositoryFacts] | None = None,
-    with_sources: bool = True,
     texts: Mapping[str, str] | None = None,
     own_answers: Collection[str] = (),
-) -> dict[str, Any]:
+) -> Any:
+    root = Path(root).resolve()
+    # Git answers while the configuration and the pages are being read.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        facts = pool.submit(repository if callable(repository) else lambda: repository or repository_facts(root))
+        return do(_Today(root, config or load_config(root), now=now, max_items=max_items, links=links, facts=facts,
+                         texts=texts or {}, own_answers=own_answers))
+
+
+def build_today(root: Path, *, with_sources: bool = True, **options: Any) -> dict[str, Any]:
     """The ``wiki_today.v1`` payload of one content folder. Reads files and writes nothing.
 
     ``now`` without a zone is in the owner's zone. ``links`` is ``web`` (GitHub or
@@ -1061,13 +1098,12 @@ def build_today(
     ``texts`` of the pages with answers that are not in the folder yet, and the lines
     of its ``own_answers``, which do not change the mark of an item.
     """
-    root = Path(root).resolve()
-    # Git answers while the configuration and the pages are being read.
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        facts = pool.submit(repository if callable(repository) else lambda: repository or repository_facts(root))
-        reader = _Today(root, config or load_config(root), now=now, max_items=max_items, links=links, facts=facts,
-                        texts=texts or {}, own_answers=own_answers)
-        return reader.build(with_sources=with_sources)
+    return _read(lambda today: today.build(with_sources=with_sources), root, **options)
+
+
+def build_sources(root: Path, **options: Any) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Each one of the ``sources`` of the same payload, with the header of its page, which also has its ``path``."""
+    return _read(lambda today: [(row, today.source_headers[row["page_id"]]) for row in today.sources()], root, **options)
 
 
 def build_revision_today(revision: RevisionFolder, **options: Any) -> dict[str, Any]:

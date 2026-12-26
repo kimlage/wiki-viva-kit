@@ -116,6 +116,43 @@ def test_nothing_outside_the_page_is_served(server: desk.DeskServer, path: str) 
     assert _ask(server, path).status == 404
 
 
+def test_what_is_happening_has_the_protections_of_the_list() -> None:
+    reads: list[int] = []
+
+    def work() -> dict[str, Any]:
+        reads.append(1)
+        return {"schema": "work.v1", "projects": [{"said": "a private sentence"}]}
+
+    with desk.DeskServer(desk.file_reader(EXAMPLE), port=0, work=work) as server:
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02})
+        thread.start()
+        try:
+            refused = [_ask(server, "/work.json", hosts=("example.org",)), _ask(server, "/work.json", method="POST"),
+                       *(_ask(server, "/work.json", Sec_Fetch_Site=site) for site in ("cross-site", "same-site"))]
+            assert [reply.status for reply in refused] == [403, 405, 403, 403] and not reads
+            assert all(b"private" not in reply.body for reply in refused)
+            reply = _ask(server, "/work.json", Sec_Fetch_Site="same-origin")
+        finally:
+            server.shutdown()
+            thread.join()
+    assert (reply.status, json.loads(reply.body)["schema"], len(reads)) == (200, "work.v1", 1)
+    assert (reply.headers["Cache-Control"], reply.headers["Content-Type"]) == ("no-store", "application/json; charset=utf-8")
+    assert "Access-Control-Allow-Origin" not in reply.headers
+
+
+def test_a_ready_file_says_nothing_about_what_is_happening(server: desk.DeskServer) -> None:
+    assert _ask(server, "/work.json").status == 404
+
+
+def test_what_is_happening_has_the_list_that_the_desk_shows(tmp_path: Path) -> None:
+    (tmp_path / "wiki.config.yaml").write_text("repo_id: garden\nwork: {proposals: off}\n", encoding="utf-8")
+    shown = desk.file_reader(EXAMPLE)()
+    found = desk.work_reader(tmp_path, None, lambda: shown)()
+    assert [(row["id"], row["state"]) for row in found["readers"]] == [("wiki", "partial" if any(
+        row["severity"] == "error" for row in shown["warnings"]) else "ok"), ("proposals", "off"), ("agents", "off")]
+    assert {row["code"] for row in found["needs_you"]} <= {item["code"] for item in shown["items"]} and found["needs_you"]
+
+
 @pytest.mark.parametrize(("site", "status"), [("same-origin", 200), ("none", 200), ("cross-site", 403), ("same-site", 403)])
 def test_the_list_is_only_for_the_desk(server: desk.DeskServer, site: str, status: int) -> None:
     assert _ask(server, "/today.json", Sec_Fetch_Site=site).status == status

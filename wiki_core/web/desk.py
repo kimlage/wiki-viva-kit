@@ -3,7 +3,8 @@
 The page is in ``apps/wiki-desk`` and shows one ``wiki_today.v1`` payload. The
 service reads the wiki again for every request, from a folder or from a Git
 revision. It listens on this computer only and answers GET for a fixed list of
-addresses. ``--export`` puts the page and the payload in one file that opens
+addresses. ``/work.json`` has the ``work.v1`` payload of :mod:`wiki_core.work`, with
+what the agents of this computer are doing. ``--export`` puts the page and the payload in one file that opens
 without the service. It writes nothing, unless ``today.answers`` is on in the
 wiki: then the page may also send answers, which :mod:`wiki_core.web.desk_answers`
 puts in the approved branch. See docs/references/guides/desk.md.
@@ -35,11 +36,13 @@ from typing import Any
 
 from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
+from wiki_core.refresh import Status
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_revision_today, build_today
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
 from wiki_core.web.desk_clone import GitProblem
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
+from wiki_core.work import wiki_work
 
 APP = Path(__file__).resolve().parents[2] / "apps" / "wiki-desk"
 DEFAULT_PORT = 8766
@@ -52,6 +55,8 @@ PAGES = {
     **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "desk.js")},
 }
 PAYLOAD = "/today.json"
+REFRESH = "/refresh.json"  # what is known of each source, and of the round that reads them
+WORK = "/work.json"  # only for a wiki, because a ready file says nothing about this computer
 # Only when the wiki has answers on. The key of the session goes in a header, because a cookie is sent to every port.
 ANSWERS = "/answers.json"
 ANSWERS_SCRIPT = "answers.js"
@@ -90,16 +95,41 @@ def file_reader(path: Path) -> Reader:
     return read
 
 
-def wiki_reader(root: Path, revision: RevisionFolder | None = None) -> Reader:
+def wiki_reader(root: Path, revision: RevisionFolder | None = None, lock: threading.Lock | None = None) -> Reader:
     """Read the files in ``root`` or the pages of one revision of its repository."""
     if revision is None:
         return lambda: build_today(root)
     revision.refresh()  # a wrong name stops here, and the first request does not wait for the pages
-    lock = threading.Lock()
+    lock = lock or threading.Lock()
 
     def read() -> dict[str, Any]:
         with lock:
             return build_revision_today(revision)
+
+    return read
+
+
+def refresh_reader(root: Path, revision: RevisionFolder | None, lock: threading.Lock,
+                   answers: Answers | GitProblem | None = None) -> Reader:
+    """What is known of each source, from the pages of the list. Whoever reads a revision holds the lock of it."""
+    status = Status(root)
+    if isinstance(answers, Answers):
+        return lambda: answers.look(lambda pages, facts: status.read(pages, facts=facts))
+
+    def read() -> dict[str, Any]:
+        with lock:
+            return status.read(revision)
+
+    return read
+
+
+def work_reader(root: Path, revision: RevisionFolder | None, today: Reader) -> Reader:
+    """What is happening, with the list that the desk shows. One reading at a time, however many windows ask."""
+    reader, lock = wiki_work(root, revision, today), threading.Lock()
+
+    def read() -> dict[str, Any]:
+        with lock:
+            return reader.read()
 
     return read
 
@@ -160,6 +190,10 @@ class Handler(BaseHTTPRequestHandler):
         address = self.path.partition("?")[0]
         if address == PAYLOAD:
             self.payload(self.server.read)
+        elif address == REFRESH and self.server.refresh is not None:
+            self.payload(self.server.refresh)
+        elif address == WORK and self.server.work is not None:
+            self.payload(self.server.work)
         elif address == ANSWERS and self.server.answers is not None:
             self.payload(self.answers)
         elif address in self.server.pages:
@@ -261,9 +295,11 @@ class DeskServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, read: Reader, port: int = DEFAULT_PORT, app: Path = APP,
-                 answers: Answers | GitProblem | None = None, repo_id: str = "") -> None:
+                 answers: Answers | GitProblem | None = None, repo_id: str = "", refresh: Reader | None = None,
+                 work: Reader | None = None) -> None:
         """``answers`` is ``None`` when the wiki has them off, and the reason when they are on and cannot work."""
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
+        self.refresh, self.work = refresh, work
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
@@ -376,15 +412,18 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 print("Every session ended. To answer again, open the desk with --open.")
             return 0
         with nullcontext() if args.ref is None else RevisionFolder(root, args.ref) as revision:
-            read = file_reader(args.data) if args.data else wiki_reader(root, revision)
+            lock = threading.Lock()
+            read = file_reader(args.data) if args.data else wiki_reader(root, revision, lock)
             if args.export:
                 write_private(args.export.absolute(), export_page(read()))
                 print(f"Wrote {args.export}. It holds the content of the wiki, readable by you only.")
             else:
                 answers = None if args.data else answers_of(root, revision)
                 read = answers.read if isinstance(answers, Answers) else read
+                refresh = None if args.data else refresh_reader(root, revision, lock, answers)
                 repo_id = load_config(root).repo_id if answers else ""
-                with DeskServer(read, args.port, answers=answers, repo_id=repo_id) as server:
+                work = None if args.data else work_reader(root, revision, read)
+                with DeskServer(read, args.port, answers=answers, repo_id=repo_id, refresh=refresh, work=work) as server:
                     address = f"http://127.0.0.1:{server.server_port}/"
                     if isinstance(answers, Answers):
                         answers.start()

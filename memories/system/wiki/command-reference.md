@@ -78,6 +78,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_quadrant_projection_report.py](../../../scripts/wiki_quadrant_projection_report.py) | Review quadrant projections |
 | [wiki_quality_report.py](../../../scripts/wiki_quality_report.py) | Report quality/cost telemetry |
 | [wiki_read.py](../../../scripts/wiki_read.py) | Read explicitly scoped Git content by revision, stable section or frontmatter field |
+| [wiki_refresh.py](../../../scripts/wiki_refresh.py) | Say when each source was last read and who reads it, and keep the state of a round that reads them again; it reads no source and writes nothing in the wiki |
 | [wiki_repo_read.py](../../../scripts/wiki_repo_read.py) | Read an explicitly selected file in an independent local Git repository with origin identity and revision |
 | [wiki_score.py](../../../scripts/wiki_score.py) | Record/view karma events |
 | [wiki_semantic_inventory.py](../../../scripts/wiki_semantic_inventory.py) | Verify authored semantics/read models |
@@ -95,6 +96,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_coordination.py](../../../scripts/wiki_coordination.py) | Prepare an approved folder task packet or protected source stage, read the caller-trust index or record exact-path dialogue; profile reads return migration; no model call |
 | [wiki_web_server.py](../../../scripts/wiki_web_server.py) | Run the localhost operator API |
 | [wiki_web_snapshot.py](../../../scripts/wiki_web_snapshot.py) | Generate/check atomic cockpit snapshot |
+| [wiki_work.py](../../../scripts/wiki_work.py) | Say what is happening now, from the list of the day, the proposals on GitHub and the conversations of the agents, without writes |
 
 The cancelled host integration is retained in the [withdrawal record](../../../docs/references/releases/hermes-integration-withdrawal-2026-10-22.md) and Git history, outside this active CLI catalogue.
 

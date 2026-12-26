@@ -287,6 +287,43 @@ def _validated_action_queue(raw_value: Any) -> dict[str, str]:
     return {"history_page": path}
 
 
+def _validated_work(raw_value: Any) -> dict[str, Any]:
+    """Strict `work:` parsing (see docs/references/guides/work.md): a typo would leave a part unread."""
+    from wiki_core.work_proposals import REPOSITORY_RE
+
+    work = dict(WikiConfig().work)
+    if raw_value in (None, {}, ""):
+        return work
+    if not isinstance(raw_value, dict):
+        raise ValueError(f"config: invalid 'work' section: {raw_value!r} (expected a mapping)")
+    unknown = sorted(set(map(str, raw_value)) - set(work))
+    if unknown:
+        raise ValueError(f"config: unknown work key(s) {unknown} (known: {sorted(work)})")
+    for name, known in (("agents", ("off", "t3-code")), ("proposals", ("off", "github"))):
+        if raw_value.get(name) is not None:
+            # YAML reads a plain ``off`` as false.
+            value = "off" if raw_value[name] is False else str(raw_value[name]).strip().lower()
+            if value not in known:
+                raise ValueError(f"config: invalid work.{name}: {raw_value[name]!r} (use one of {', '.join(known)})")
+            work[name] = value
+    repositories = raw_value.get("repositories")
+    if repositories is not None and not isinstance(repositories, (list, tuple)):
+        raise ValueError(f"config: invalid work.repositories: {repositories!r} (use a YAML list)")
+    for name in repositories or ():
+        if not isinstance(name, str) or not REPOSITORY_RE.fullmatch(name):
+            raise ValueError(f"config: invalid work.repositories: {name!r} (use owner/name)")
+    work["repositories"] = tuple(dict.fromkeys(repositories or ()))
+    for name in ("ready_line", "needs_line"):
+        if raw_value.get(name) is not None:
+            start = raw_value[name].strip() if isinstance(raw_value[name], str) else ""
+            if not re.fullmatch(r"(?=.*[^\W\d_]{2}).{2,40}", start):
+                raise ValueError(f"config: invalid work.{name}: {raw_value[name]!r} (use a few words, such as \"For Dana:\")")
+            work[name] = start
+    if work["ready_line"] and work["ready_line"] == work["needs_line"]:
+        raise ValueError("config: work.ready_line and work.needs_line have to be different")
+    return work
+
+
 def _validated_today(raw_value: Any) -> dict[str, Any]:
     """Strict `today:` parsing (see docs/references/guides/today.md).
 
@@ -401,6 +438,20 @@ class WikiConfig:
             # Base of page links in the chat; empty deduces it from the Git origin.
             "link_base": "",
             "answers": False,  # the desk records answers in the approved branch (wiki_desk.py)
+        }
+    )
+    # What `wiki work` reads besides the wiki. Parsed STRICTLY.
+    work: dict[str, Any] = field(
+        default_factory=lambda: {
+            # The program that keeps the conversations of the agents on this computer.
+            "agents": "off",
+            "proposals": "github",
+            # ``owner/name`` of the repositories besides the one of the wiki.
+            "repositories": (),
+            # How the line begins that an agent leaves for the person when it ends, and the one that says what it
+            # needs from them. Empty: the words of the language of the wiki, in wiki_core/work_text.py.
+            "ready_line": "",
+            "needs_line": "",
         }
     )
     # Methodology-coverage gate targets (wiki_check_methodology_coverage.py).
@@ -605,6 +656,7 @@ def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
         paths={**WikiConfig().paths, **dict(raw.get("paths", {}))},
         action_queue=_validated_action_queue(raw.get("action_queue")),
         today=_validated_today(raw.get("today")),
+        work=_validated_work(raw.get("work")),
         approval={**WikiConfig().approval, **dict(raw.get("approval", {}))},
         llm={**WikiConfig().llm, **dict(raw.get("llm", {}))},
         coverage={**WikiConfig().coverage, **dict(raw.get("coverage", {}))},

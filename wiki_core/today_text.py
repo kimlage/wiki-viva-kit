@@ -13,7 +13,7 @@ from typing import Any
 
 from wiki_core.today_answers import ANSWER_WORDS, written_moment
 from wiki_core.today_dates import Moment, ages, day_label, hour_label, moment_label
-from wiki_core.today_items import markdown_href, plain_text
+from wiki_core.today_items import markdown_href, plain_text, without_controls
 
 # An item this close to its date should already have its card.
 PREPARE_WITHIN_DAYS = 10
@@ -420,7 +420,7 @@ def today_strings(language: str) -> dict[str, Any]:
 
 def _md(text: str) -> str:
     """Plain text that stays plain, on one line, inside Markdown."""
-    text = re.sub(r"([\\`*\[\]]|<(?=[A-Za-z/!?])|(?<!\w)_|_(?!\w))", r"\\\1", " ".join(text.split()))
+    text = re.sub(r"([\\`*\[\]]|<(?=[A-Za-z/!?])|(?<!\w)_|_(?!\w))", r"\\\1", " ".join(without_controls(text).split()))
     return re.sub(r"^(\d*)([-+#>.)])(?=\s)", r"\1\\\2", text)
 
 
