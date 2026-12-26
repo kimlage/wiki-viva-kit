@@ -602,3 +602,32 @@ def test_a_value_that_the_remote_main_has_in_that_file_does_not_block(tmp_path):
     git(root, 'commit', '-qm', 'copy')
     refused = push('topic')
     assert refused.returncode != 0 and 'other.md, line 1 (openai_api_key)' in refused.stderr
+
+
+def test_a_branch_from_an_older_main_is_checked_from_where_it_left_main(tmp_path):
+    """The live main moved on after the branch left it: what main had then is not checked again."""
+    root = repo(tmp_path)
+    remote = tmp_path / 'remote.git'
+    subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
+    git(root, 'remote', 'add', 'origin', str(remote))
+    (root / 'old.md').write_text('a line that main accepted long ago \n')
+    git(root, 'add', 'old.md')
+    git(root, 'commit', '-qm', 'old main')
+    git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
+    git(root, 'checkout', '-qb', 'topic')
+    commit(root, 'clean\n')
+    git(root, 'checkout', '-q', '-')
+    (root / 'later.md').write_text('main moved on\n')
+    git(root, 'add', 'later.md')
+    git(root, 'commit', '-qm', 'later main')
+    git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/main')
+    git(root, 'checkout', '-q', 'topic')
+    install(root)
+    result = subprocess.run(['git', 'push', 'origin', 'topic'], cwd=root, capture_output=True, text=True, timeout=12)
+    assert result.returncode == 0, result.stderr
+
+    # What the branch itself adds is still checked, and the block says how to see it.
+    commit(root, 'a new line of the branch \n')
+    result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/another'], cwd=root,
+                            capture_output=True, text=True, timeout=12)
+    assert result.returncode != 0 and '`git diff --check ' in result.stderr and 'run it to see where' in result.stderr

@@ -349,9 +349,20 @@ def check(root: Path, updates: str, deadline: float, push_url: str | None, insta
                 git(root, deadline, 'merge-base', '--is-ancestor', remote_main, new)
                 old = remote_main
             except Blocked:
-                pass
+                # A branch from an older main: what the live main already has up to the point where the branch left it
+                # is on the server, so only what came after is new. Without that point, the whole tree is checked.
+                try:
+                    old = oid(root, deadline, git(root, deadline, 'merge-base', remote_main, new).decode().strip())
+                except (Blocked, UnicodeError):
+                    pass
         if old:
-            git(root, deadline, 'diff', '--check', '--no-ext-diff', old, new, '--')
+            try:
+                git(root, deadline, 'diff', '--check', '--no-ext-diff', old, new, '--')
+            except Blocked as error:
+                if str(error) != 'check failed':
+                    raise
+                raise Blocked(f'`git diff --check {old[:12]} {new[:12]}` found a line with a space or a tab at its end, '
+                              'or a conflict mark: run it to see where') from None
         else:
             # Empty tree versus tip checks the entire initial tree.
             empty = git(root, deadline, 'hash-object', '-t', 'tree', '--stdin', data=b'').decode().strip()

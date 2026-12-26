@@ -52,6 +52,8 @@
   without a Python traceback; the guide says that the `dist` folder of a clone is refused.
 - `tools/drop_copy.py --texts` no longer repeats the name of a command when the link to its file
   follows its call in parentheses.
+- `wiki pre-push` checks a branch that left an older `main` from where it left it, instead of the
+  whole tree, and a whitespace block says which `git diff --check` shows it.
 
 ## 9.4.0
 
