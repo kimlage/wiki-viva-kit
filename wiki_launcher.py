@@ -162,10 +162,13 @@ LEFTOVER_SECONDS = 24 * 60 * 60
 
 def remove_leftovers(store: Path) -> None:
     """Take away the folders of the downloads that were stopped more than a day ago. They are never a version."""
+    import re
     import shutil
     import time
 
     for leftover in store.glob(".new-*"):
+        if not re.fullmatch(r"\.new-[a-z0-9_]{8}", leftover.name):  # as `tempfile` names them. Another one is of somebody.
+            continue
         try:
             if leftover.is_symlink() or not leftover.is_dir() or time.time() - leftover.stat().st_mtime < LEFTOVER_SECONDS:
                 continue

@@ -264,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({"applied": args.apply, "archived": results}, ensure_ascii=False, indent=2))
     if not args.apply:
         print(f"DRY-RUN: {len(results)} proposal(s) would be archived; use --apply.", file=sys.stderr)
-    else:
+    elif CONFIG.approval.get("require_log_update", True) is not False:
         # The old entries stay as they were written; a new one tells the archive.
         print(f"Add an entry to {PATHS.rel(PATHS.log_page)} that tells this archive.", file=sys.stderr)
     return 0

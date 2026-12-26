@@ -279,6 +279,24 @@ def test_an_interrupt_during_the_cleanup_is_not_swallowed(monkeypatch, place, in
         safety.run_bounded_process(["true"], cwd=".", env=dict(os.environ), timeout=5, output_limit=100)
 
 
+def test_an_interrupt_before_the_child_ends_does_not_leave_it_running(monkeypatch):
+    """Issue #549: the child is in a group of its own, so Ctrl+C in the middle of the cleanup does not reach it."""
+    from wiki_core import process_safety as safety
+
+    real, children = safety.terminate_process_group, []
+
+    def interrupted_once(process, **options):
+        children.append(process)
+        if len(children) == 1:
+            raise KeyboardInterrupt
+        real(process, **options)
+
+    monkeypatch.setattr(safety, "terminate_process_group", interrupted_once)
+    with pytest.raises(KeyboardInterrupt):
+        safety.run_bounded_process(["sleep", "30"], cwd=".", env=dict(os.environ), timeout=0.2, output_limit=100)
+    assert children[0].poll() is not None
+
+
 def test_an_interrupt_wins_over_a_cleanup_that_also_fails(monkeypatch):
     """Issue #549: the interrupt of the main loop is raised, with the failed cleanup as its context."""
     from wiki_core import process_safety as safety

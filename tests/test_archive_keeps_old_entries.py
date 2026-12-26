@@ -61,3 +61,16 @@ def test_archive_keeps_log_entries_and_events_and_updates_the_rest(tmp_path):
     assert "(../system/ingestion/archive/2026-01-08-almanac.md)" in (wiki / "memories/example/index.md").read_text()
     assert "[log](../../log.md)" in (wiki / ARCHIVED).read_text()
     assert "memories/system/log.md" in done.stderr and "entry" in done.stderr
+
+
+def test_only_a_wiki_with_an_open_log_is_told_to_write_in_it(tmp_path):
+    """Issue #566: a wiki that closed its log is not sent there."""
+    for name, more in (("open", ""), ("closed", "approval: {require_log_update: false}\n")):
+        wiki = tmp_path / name
+        wiki.mkdir()
+        synthetic_wiki(wiki)
+        write(wiki, "wiki.config.yaml", (wiki / "wiki.config.yaml").read_text() + more)
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/wiki_archive.py"), "--apply"],
+                              capture_output=True, text=True, cwd=wiki,
+                              env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(wiki)})
+        assert done.returncode == 0 and ("Add an entry to memories/system/log.md" in done.stderr) == (name == "open"), done.stderr

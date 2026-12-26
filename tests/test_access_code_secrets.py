@@ -165,7 +165,7 @@ FALSE_POSITIVES_532 = [prefix + value for prefix, value in [
     ("verification_code: ", "6-digit"),
     ("See https://docs.example.test/verify/", "install-v2-guide"),
     ("https://docs.example.test/confirm/", "registration-2026"),
-    ("https://docs.example.test/invite/", "new-member-guide2"),
+    ("https://docs.example.test/invite/", "new-member-guide2"), ("https://docs.example.test/verify/", "set-up-2fa"),
     ("inviteCode: ", "inviteCodeV2"), ("invite_code: ", "invite-code-v2"),
 ]]
 
@@ -182,6 +182,15 @@ REAL_CODES_532 = [
     ("Your verification code is ", "A1B2" + "C3", "."),  # the end of a sentence is no attribute
     ("Join: https://example.test/invite/team-", "k7x9" + "q2m4", ""),  # a slug that carries a code
     ("otp: ", "SHA" + "1X9", ""),            # a setting word with more than digits after it
+    ("otp: ", "SMS" + "482913", ""),         # and with more digits than a setting has
+    ("otp: ", "Abcd" + "Ef", ""),            # mixed case that is no camelCase
+    ("otp: ", "CODE" + "4829", ""),          # a word of the names with more than two digits
+    ("invite_token=", "a8F2" + "kQ9x", ".Zt3LmP0wR7"),  # the first part of a signed token
+    # An address has the code itself: no word, name or camelCase is left out there.
+    ("https://example.test/invite/", "Qwer" + "Tyuiop", ""), ("https://example.test/?code=", "Plan" + "Trees", ""),
+    ("https://example.test/verify/", "token-8f3k" + "2q9x7m", ""), ("https://example.test/?invite=", "code" + "K7X9Q2", ""),
+    ("https://example.test/join/", "acme-x7k2" + "-m9p4", ""), ("https://example.test/join/", "team-4829" + "1735", ""),
+    ("https://example.test/join/", "team-x7k2" + "-mpqr", ""),
 ]
 
 
@@ -193,12 +202,12 @@ def test_real_codes_stay_detected_next_to_the_rules_of_532(prefix, value, suffix
 
 # What each rule of #532 lets through, on purpose.
 LET_THROUGH_532 = [
-    ("otp: ", "Abcd" + "Ef", ""),           # digitless mixed case with a lowercase run of three
+    ("otp: ", "Abc" + "def", ""),           # digitless mixed case that reads as a word
     ("invite_code = ", "X7K2" + "Q9", "(1)"),  # a code right before `(`
-    ("https://example.test/invite/team-alpha-", "20" + "26", ""),  # a slug without a mixed part of 8
+    ("https://example.test/invite/team-alpha-", "20" + "26", ""),  # a slug with less than 8 characters in the parts with a digit
     ("otp: ", "sha" + "256", ""),           # a setting word and digits
     ("otp: ", "6-" + "digit", ""),          # a description of the code
-    ("otp: ", "CODE" + "4829", ""),         # a value with a word of the names of the fields
+    ("otp: ", "CODE" + "48", ""),           # a value with a word of the names of the fields
 ]
 
 

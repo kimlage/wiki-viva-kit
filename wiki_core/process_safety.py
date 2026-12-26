@@ -573,6 +573,14 @@ def run_bounded_process(
                 )
             except BaseException as exc:
                 cleanup_error = exc
+                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                    # It may have come before the child ended, and the child is in a group of its own.
+                    try:
+                        terminate_process_group(
+                            process, term_timeout=term_timeout, kill_timeout=kill_timeout
+                        )
+                    except BaseException:  # noqa: S110 - the interrupt is what the caller gets
+                        pass
 
         if stream is not None:
             try:
