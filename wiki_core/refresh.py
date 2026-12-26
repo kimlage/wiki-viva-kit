@@ -46,6 +46,7 @@ NOTE_LIMIT = 120
 SAME_REASON = 3  # from this many sources on, one reason is said once for all of them
 REACHED = ("read", "unchanged", "written", "partial", "listed")
 GOOD = ("read", "unchanged", "written")
+_ROUND = {"id", "key", "started_at", "sign_at", "said", "finished_at", "asked", "lines", "counts"}
 _PRIORITY = {"high": 0, "medium": 1, "": 2, "low": 3}
 _CORE = "wiki_core/__init__.py"
 
@@ -123,7 +124,8 @@ class Store:
         empty: dict[str, Any] = {"round": None, "marks": {}, "good": {}, "proposal": None}
         try:
             found = json.loads(self.file.read_text(encoding="utf-8"))
-            if set(found) != set(empty) or not isinstance(found["marks"], dict):
+            whole = set(found) == set(empty) and all(isinstance(found[name], dict) for name in ("marks", "good"))
+            if not whole or not (found["round"] is None or _ROUND <= set(found["round"])):
                 raise ValueError
         except FileNotFoundError:
             return empty
@@ -434,7 +436,7 @@ class Round:
         words = self._words()
         since, sign = (in_zone(dt.datetime.fromisoformat(round_[name]), self.zone) for name in ("started_at", "sign_at"))
         raise Refused(words.text["busy"].format(since=words.since(since), sign=words.when(sign))
-                      + runs_here(f"\nOnly the conversation that began it goes on, with `wiki refresh mark --round {round_['key']}`."))
+                      + runs_here("\nOnly the conversation that began it goes on, with the key that its `wiki refresh start` printed."))
 
     def start(self, only: str = "") -> dict[str, Any]:
         """Open a round, or take one that is silent, with what it already marked today. Without the network nothing begins."""
@@ -453,11 +455,14 @@ class Round:
         asked = [name for name, row in pages.lines.items() if not only or only in (name, *(other["id"] for other in row["with"]))]
         if not asked:
             raise Refused(f"no source that a round reads has this page_id: {only}")
+        if only and (waits := [name for name in self._waits_from_today(self.store.read()) if name not in asked]):
+            raise Refused(runs_here(f"a round of today stopped before it read {', '.join(waits)}, and one source alone would leave "
+                                    "this out. Go on with it first, with `wiki refresh start`"))
         with self.store.change() as state:
             self._refuse_busy(state)  # another conversation may have begun meanwhile
             now, old = _now(), state["round"]
             # What was read on another day, or a source that was asked for by its name, is read again.
-            goes_on = not only and _open(old) and self._day(old["started_at"]) == self._day(now.isoformat())
+            goes_on = not only and self._from_today(old)
             state["round"] = {
                 "id": old["id"] if goes_on else uuid.uuid4().hex, "key": uuid.uuid4().hex[:6],
                 "started_at": old["started_at"] if goes_on else now.isoformat(), "sign_at": now.isoformat(), "said": None,
@@ -472,6 +477,13 @@ class Round:
             "proposal": proposal, "guide": runs_here(GUIDE.format(key=key, count=lines, example=(left or asked)[0])),
             "problems": [f"{row['path']}: {row['reason']}" for row in pages.outside if row["reason_code"] == "declaration"],
         }
+
+    def _from_today(self, round_: dict[str, Any] | None) -> bool:
+        return _open(round_) and self._day(round_["started_at"]) == self._day(_now().isoformat())
+
+    def _waits_from_today(self, state: dict[str, Any]) -> list[str]:
+        """What a round of today that stopped still has to read."""
+        return _left(state) if self._from_today(state["round"]) else []
 
     def _still_there(self, revision: RevisionFolder, proposal: dict[str, Any] | None) -> dict[str, Any] | None:
         """The proposal of an earlier round, without what the approved branch already has, or nothing when its branch is gone."""
