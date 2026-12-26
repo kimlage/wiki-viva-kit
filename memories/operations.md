@@ -3,7 +3,7 @@ page_id: operations-wiki-viva-kit
 page_type: dashboard
 context: system
 visibility: private_self
-updated_at: 2026-10-26
+updated_at: 2026-12-25
 stale_after_days: 1
 sources_policy: memorias_logs_git_e_artefatos_derivados
 gate: github_pr
@@ -191,7 +191,7 @@ projection_inputs:
 # Operations - wiki-viva-kit
 
 Owner: Wiki Owner.
-Updated at: 2026-10-26 17:39.
+Updated at: 2026-12-25 21:23.
 
 ## Current state
 
@@ -232,7 +232,7 @@ Honest signal: an ingested source only counts once its event is closed (consolid
 | Closed ingestion events | 2/2 |
 | Ingested sources with a closed event | 1/1 |
 | Ingested sources WITHOUT a closed event (0 = healthy) | 0 |
-| Candidate -> target compression | 5 -> 6 (0.83 per target) |
+| Candidate -> target compression | 3 -> 6 (0.5 per target) |
 
 - Detailed report: `wiki ingestion-closure-report`.
 
@@ -244,11 +244,7 @@ Honest signal: an ingested source only counts once its event is closed (consolid
 
 ## Karma and vitality (gamification)
 
-Score events: 2 | total karma (with decay): 5.98.
-
-| Dimension | Points |
-| --- | --- |
-| stewardship | 5.98 |
+No score events recorded (score-events.jsonl empty/absent).
 
 ## Resume links
 
