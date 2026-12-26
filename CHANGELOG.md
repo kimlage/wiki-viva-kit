@@ -28,8 +28,6 @@
   item holds up, in `blocks`.
 - Take the control characters out of the text of `wiki today`. A page that has them, such as one
   that came from a message, could clean the terminal or hide a part of what is written.
-### Changes
-
 - Never tell to clean the worktree of an owner that is active, and ask to compare heads before
   the one of an ended owner is removed (#531).
 - Never tell to delete the branch an active site is served from, and wait when the site setting
