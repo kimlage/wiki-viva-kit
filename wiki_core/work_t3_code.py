@@ -162,8 +162,8 @@ class _Reader:
             for row in rows:
                 groups.setdefault(row["child_thread_id"] or row["subagent_id"], []).append(row)
             for key, group in groups.items():
-                task = None if key in known else self._task(key, group)  # two conversations may have opened each other
-                if task is None:
+                task = None if key in known else self._task(key, group)
+                if task is None or self._is_above(key, task.parent):
                     continue
                 is_open = task.status in OPEN
                 steps.setdefault(task.parent, []).append(not is_open)
@@ -178,6 +178,16 @@ class _Reader:
             known.update(above)
             above = [key for key in dict.fromkeys([*below, *(beside if of_projects else ())]) if key not in known]
             of_projects = False
+
+    def _is_above(self, key: str, below: str) -> bool:
+        """Whether a conversation is above another one already. Two that opened each other are not both a task."""
+        seen: set[str] = set()
+        while below and below not in seen:
+            if below == key:
+                return True
+            seen.add(below)
+            below = self.threads[below].parent if below in self.threads else ""
+        return False
 
     def _task(self, key: str, group: list[sqlite3.Row]) -> Thread | None:
         last, run = group[-1], self.runs.get(key)

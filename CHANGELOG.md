@@ -20,10 +20,16 @@
   this computer, first the ones of T3 Code. A part that could not be read is said, with the reason
   and the hour, and never looks empty. What holds somebody's work comes first. An agent may end its
   answer with a line for the person, `For you: …` or `I need you to: …`, in the words that the wiki
-  chooses, and the command shows it. `--json` gives the `work.v1` payload, and the desk serves it
-  at `/work.json`, for a page that comes later. It writes nothing and calls no model. **To do in a
-  wiki that wants the agents in it:** `work: {agents: t3-code}` in `wiki.config.yaml`. See
-  [Work](docs/references/guides/work.md).
+  chooses, and the command shows it. `--json` gives the `work.v1` payload. It writes nothing and
+  calls no model. **To do in a wiki that wants the agents in it:** `work: {agents: t3-code}` in
+  `wiki.config.yaml`. See [Work](docs/references/guides/work.md).
+- Show the same on the **Work** page of `wiki desk`, in a wiki with `work.agents` on: an island for
+  each project, with who works, what was delivered, what stopped and what waits for the person. It
+  reads again by itself while somebody looks, opens a conversation of the agents, also with a
+  request already written that the person sends, and says so when it could not read. The list of
+  the day stays the first page, as it was. **To do in a wiki that wants its own names, colors and
+  figures:** `work.projects` in `wiki.config.yaml`. After the update, start the service of the desk
+  again. See [What the agents are doing](docs/references/guides/desk.md#what-the-agents-are-doing).
 - Say in the payload of `wiki today` what a blocked action waits for, in `depends_on`, and what an
   item holds up, in `blocks`.
 - Take the control characters out of the text of `wiki today`. A page that has them, such as one

@@ -289,6 +289,7 @@ def _validated_action_queue(raw_value: Any) -> dict[str, str]:
 
 def _validated_work(raw_value: Any) -> dict[str, Any]:
     """Strict `work:` parsing (see docs/references/guides/work.md): a typo would leave a part unread."""
+    from wiki_core.project_looks import validated_projects
     from wiki_core.work_proposals import REPOSITORY_RE
 
     work = dict(WikiConfig().work)
@@ -321,6 +322,7 @@ def _validated_work(raw_value: Any) -> dict[str, Any]:
             work[name] = start
     if work["ready_line"] and work["ready_line"] == work["needs_line"]:
         raise ValueError("config: work.ready_line and work.needs_line have to be different")
+    work["projects"] = validated_projects(raw_value.get("projects"))
     return work
 
 
@@ -452,6 +454,8 @@ class WikiConfig:
             # needs from them. Empty: the words of the language of the wiki, in wiki_core/work_text.py.
             "ready_line": "",
             "needs_line": "",
+            # The name, the short name, the color and the figure of each main conversation. See wiki_core/project_looks.py.
+            "projects": (),
         }
     )
     # Methodology-coverage gate targets (wiki_check_methodology_coverage.py).

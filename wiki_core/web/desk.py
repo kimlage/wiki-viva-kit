@@ -4,7 +4,8 @@ The page is in ``apps/wiki-desk`` and shows one ``wiki_today.v1`` payload. The
 service reads the wiki again for every request, from a folder or from a Git
 revision. It listens on this computer only and answers GET for a fixed list of
 addresses. ``/work.json`` has the ``work.v1`` payload of :mod:`wiki_core.work`, with
-what the agents of this computer are doing. ``--export`` puts the page and the payload in one file that opens
+what the agents of this computer are doing, and the Work page shows it when the wiki
+has ``work.agents`` on. ``--export`` puts the page and the payload in one file that opens
 without the service. It writes nothing, unless ``today.answers`` is on in the
 wiki: then the page may also send answers, which :mod:`wiki_core.web.desk_answers`
 puts in the approved branch. See docs/references/guides/desk.md.
@@ -42,11 +43,11 @@ from wiki_core.today import build_revision_today, build_today
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
 from wiki_core.web.desk_clone import GitProblem
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
-from wiki_core.work import wiki_work
+from wiki_core.work import WORK_SCHEMA_VERSION, wiki_work
+from wiki_core.work_service import WorkService
 
 APP = Path(__file__).resolve().parents[2] / "apps" / "wiki-desk"
 DEFAULT_PORT = 8766
-SCHEMA_RE = re.compile(r"wiki_today\.v1\b")
 # Every address of the service, besides the payload. Nothing else is looked up on the disk.
 PAGES = {
     "/": ("index.html", "text/html"),
@@ -56,7 +57,9 @@ PAGES = {
 }
 PAYLOAD = "/today.json"
 REFRESH = "/refresh.json"  # what is known of each source, and of the round that reads them
-WORK = "/work.json"  # only for a wiki, because a ready file says nothing about this computer
+WORK = "/work.json"  # only for a wiki, because a ready list says nothing about this computer
+# The Work page: its style and its script, for a wiki that says which program has its agents.
+WORK_PAGES = {"/work.css": ("work.css", "text/css"), "/work.js": ("work.js", "text/javascript")}
 # Only when the wiki has answers on. The key of the session goes in a header, because a cookie is sent to every port.
 ANSWERS = "/answers.json"
 ANSWERS_SCRIPT = "answers.js"
@@ -83,13 +86,14 @@ class DeskError(ValueError):
 # --- where the payload comes from ---------------------------------------------
 
 
-def file_reader(path: Path) -> Reader:
+def file_reader(path: Path, schema: str = "wiki_today.v1") -> Reader:
     """Read a ready payload, such as the example of the kit."""
 
     def read() -> dict[str, Any]:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(payload, dict) or not SCHEMA_RE.match(str(payload.get("schema_version"))):
-            raise DeskError(f"{path.name} is not a wiki_today.v1 file")
+        name = str(payload.get("schema_version", payload.get("schema"))) if isinstance(payload, dict) else ""
+        if not re.match(rf"{re.escape(schema)}\b", name):
+            raise DeskError(f"{path.name} is not a {schema} file")
         return payload
 
     return read
@@ -119,17 +123,6 @@ def refresh_reader(root: Path, revision: RevisionFolder | None, lock: threading.
     def read() -> dict[str, Any]:
         with lock:
             return status.read(revision)
-
-    return read
-
-
-def work_reader(root: Path, revision: RevisionFolder | None, today: Reader) -> Reader:
-    """What is happening, with the list that the desk shows. One reading at a time, however many windows ask."""
-    reader, lock = wiki_work(root, revision, today), threading.Lock()
-
-    def read() -> dict[str, Any]:
-        with lock:
-            return reader.read()
 
     return read
 
@@ -296,13 +289,19 @@ class DeskServer(ThreadingHTTPServer):
 
     def __init__(self, read: Reader, port: int = DEFAULT_PORT, app: Path = APP,
                  answers: Answers | GitProblem | None = None, repo_id: str = "", refresh: Reader | None = None,
-                 work: Reader | None = None) -> None:
-        """``answers`` is ``None`` when the wiki has them off, and the reason when they are on and cannot work."""
+                 work: Reader | None = None, work_page: bool = False) -> None:
+        """``answers`` is ``None`` when the wiki has them off, and the reason when they are on and cannot work.
+
+        ``refresh`` reads what is known of the sources, ``work`` what is happening, and ``work_page`` shows the latter in
+        a page of its own.
+        """
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
+        if work is not None and work_page:
+            self.pages.update(WORK_PAGES)
         try:
             super().__init__(("127.0.0.1", port), Handler)
         except OSError as error:
@@ -315,11 +314,15 @@ class DeskServer(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
     def page(self, name: str) -> bytes:
-        """A file of the page. The index asks for the script of the answers only when there is something for it to do."""
+        """A file of the page. The index asks for the answers and for the Work page only when they have something to do."""
         text = (self.app / name).read_bytes()
-        if name == "index.html" and f"/{ANSWERS_SCRIPT}" in self.pages:
-            last = b'<script src="desk.js" defer></script>'
-            text = text.replace(last, f'<script src="{ANSWERS_SCRIPT}" defer></script>\n'.encode() + last)
+        if name == "index.html":
+            last, style = b'<script src="desk.js" defer></script>', b'<link rel="stylesheet" href="desk.css">\n'
+            for script in (ANSWERS_SCRIPT, "work.js"):
+                if f"/{script}" in self.pages:
+                    text = text.replace(last, last.replace(b"desk.js", script.encode()) + b"\n" + last)
+            if "/work.css" in self.pages:
+                text = text.replace(style, style + style.replace(b"desk", b"work"))
         return text
 
     def handle_error(self, request: Any, client_address: Any) -> None:
@@ -385,6 +388,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     parser.add_argument("--root", type=Path, default=root or Path.cwd(), help="content folder with a wiki.config.yaml")
     parser.add_argument("--ref", metavar="REF", help="Git revision to read instead of the files, such as origin/main")
     parser.add_argument("--data", type=Path, metavar="FILE", help="show a ready wiki_today.v1 file instead of a wiki")
+    parser.add_argument("--work", type=Path, metavar="FILE", help="with --data, show also a ready work.v1 file, on the Work page")
     parser.add_argument("--port", type=_port, default=DEFAULT_PORT, help=f"port of the page (default: {DEFAULT_PORT})")
     does = parser.add_mutually_exclusive_group()
     does.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
@@ -393,8 +397,11 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     args = parser.parse_args(argv)
     if args.data and args.ref is not None:
         parser.error("--data is a ready file, and --ref reads a wiki: use one of them")
-    if args.data and not args.data.is_file():
-        parser.error(f"--data is not a file: {args.data}")
+    if args.work and not args.data:
+        parser.error("--work goes with --data: a wiki already says what is happening")
+    for name in ("data", "work"):
+        if (file := getattr(args, name)) and not file.is_file():
+            parser.error(f"--{name} is not a file: {file}")
     if not args.root.is_dir():
         parser.error(f"--root is not a folder: {args.root}")
 
@@ -422,8 +429,12 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 read = answers.read if isinstance(answers, Answers) else read
                 refresh = None if args.data else refresh_reader(root, revision, lock, answers)
                 repo_id = load_config(root).repo_id if answers else ""
-                work = None if args.data else work_reader(root, revision, read)
-                with DeskServer(read, args.port, answers=answers, repo_id=repo_id, refresh=refresh, work=work) as server:
+                work, work_page = file_reader(args.work, WORK_SCHEMA_VERSION) if args.work else None, bool(args.work)
+                if not args.data:
+                    service = wiki_work(root, revision, read, WorkService)
+                    read, work, work_page = service.list_of_the_day, service.read, service.config.work["agents"] != "off"
+                with DeskServer(read, args.port, answers=answers, repo_id=repo_id, refresh=refresh, work=work,
+                                work_page=work_page) as server:
                     address = f"http://127.0.0.1:{server.server_port}/"
                     if isinstance(answers, Answers):
                         answers.start()

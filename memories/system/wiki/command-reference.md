@@ -45,7 +45,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_context.py](../../../scripts/wiki_context.py) | Resolve the approved folder context or build an explicit or anchored-query task packet |
 | [wiki_context_flow.py](../../../scripts/wiki_context_flow.py) | Assess selective context impact, revalidate dynamic sets, derive canonical requirements and preflight proposals without approving or merging |
 | [wiki_context_schedule.py](../../../scripts/wiki_context_schedule.py) | Read-only schedule advice; folder requests currently block before opening pending host binding and requalification |
-| [wiki_desk.py](../../../scripts/wiki_desk.py) | Open the list of the day as a local page, or export it to one HTML file; it writes only the answers of the owner, when the wiki has them on |
+| [wiki_desk.py](../../../scripts/wiki_desk.py) | Open the list of the day as a local page, with what the agents are doing when the wiki says which program has them, or export it to one HTML file; it writes only the answers of the owner, when the wiki has them on |
 | [wiki_drive_publish.py](../../../scripts/wiki_drive_publish.py) | Publish authorized artifacts to the authorized Drive destination with privacy and secret safeguards; dry-run stays local. See [publisher limits](../../../scripts/README.md#task-entry-points). |
 | [wiki_export_batch.py](../../../scripts/wiki_export_batch.py) | Export context requests in batch format |
 | [wiki_extract_source_manifest.py](../../../scripts/wiki_extract_source_manifest.py) | Build a deterministic source manifest |

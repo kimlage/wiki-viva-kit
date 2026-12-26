@@ -35,6 +35,7 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         "readers": {"wiki": "the wiki", "proposals": "the proposals on GitHub", "agents": "the conversations of the agents"},
         "reasons": {
             "off": "it is off in the configuration of the wiki",
+            "on_its_way": "it is being read now",
             "failed": "the reading failed ({error})",
             "wiki_failed": "the pages could not be read ({error}). Run the check of the wiki",
             "wiki_broken_one": "one page has something that could not be read. `wiki today --check` says which",
@@ -110,6 +111,7 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         "readers": {"wiki": "la wiki", "proposals": "las propuestas en GitHub", "agents": "las conversaciones de los agentes"},
         "reasons": {
             "off": "está apagado en la configuración de la wiki",
+            "on_its_way": "se está leyendo ahora",
             "failed": "la lectura falló ({error})",
             "wiki_failed": "no se pudieron leer las páginas ({error}). Pasa la revisión de la wiki",
             "wiki_broken_one": "una página tiene algo que no se pudo leer. `wiki today --check` dice cuál",
@@ -185,6 +187,7 @@ WORK_STRINGS: dict[str, dict[str, Any]] = {
         "readers": {"wiki": "a wiki", "proposals": "as propostas no GitHub", "agents": "as conversas dos agentes"},
         "reasons": {
             "off": "está desligado na configuração da wiki",
+            "on_its_way": "está sendo lido agora",
             "failed": "a leitura falhou ({error})",
             "wiki_failed": "as páginas não puderam ser lidas ({error}). Rode a verificação da wiki",
             "wiki_broken_one": "uma página tem algo que não deu para ler. `wiki today --check` diz qual",

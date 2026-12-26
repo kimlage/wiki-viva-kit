@@ -47,6 +47,8 @@ const test = base.extend<{ language: string; wiki: Wiki }>({
       };
       await use({ url, tell: tell as Wiki["tell"], open, show });
     } finally {
+      // The page may be asking for something at this moment, and a request that ends with the service is not a failure
+      await page.unrouteAll({ behavior: "ignoreErrors" });
       const ended = new Promise((done) => service.once("close", done));
       service.stdin.end();
       if (service.exitCode === null) await ended;
@@ -662,6 +664,29 @@ test("the page knows at once how many answers wait for an agent", async ({ page,
   await page.locator(".days button").first().click();
   await expect(tray.locator("li")).toHaveCount(2);
   await expect(tray).toContainText("Waiting for an agent: 1");
+});
+
+test("the page of the work says how many answers are still on their way", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  const there = page.locator("#w-read .lock");
+  await page.goto(`${wiki.url}#/work`);
+  await expect(page.locator(".w-isle").first()).toBeVisible();
+  await expect(there).toHaveText("");
+  // The person answers in the list, and goes to see the work
+  await page.goBack();
+  await first(page).click();
+  await expect(state(page)).toHaveText("1 answer is not in the wiki yet");
+  await page.goto(`${wiki.url}#/work`);
+  await expect(there).toHaveText("1 answer is not in the wiki yet");
+  await expect(there).toBeVisible();
+  // Nothing there answers for the person. The undo is with the item
+  await expect(page.locator('#work [data-do^="answer:"]')).toHaveCount(0);
+  await wiki.show("paid-plan", "Keep the paid plan or go back to the free one?");
+  await undo(page, "#card").click();
+  await expect(note(page)).toHaveText("Undone. The item is back.");
+  await page.goto(`${wiki.url}#/work`);
+  await expect(there).toHaveText("");
 });
 
 test("a service that stopped sends nothing in a moment", async ({ page, wiki }) => {
