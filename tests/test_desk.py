@@ -171,10 +171,16 @@ def test_the_button_comes_only_with_a_source_that_says_who_reads_it(lines: Any) 
 
 
 def test_the_button_loads_after_the_page_that_it_changes() -> None:
-    refresh = desk.file_reader(desk.APP / "example" / "refresh.json", "wiki_refresh.v1")
+    reads, ready = [], desk.file_reader(desk.APP / "example" / "refresh.json", "wiki_refresh.v1")
     work = desk.file_reader(EXAMPLE_WORK, "work.v1")
+
+    def refresh() -> dict[str, Any]:
+        reads.append(1)
+        return ready()
+
     with _serving(desk.file_reader(EXAMPLE), refresh=refresh, work=work, work_page=True) as server:
         page = _ask(server, "/").body
+        assert _ask(server, "/").body == page and len(reads) == 1  # to know it reads every source, so it is kept a while
         assert page.index(b"desk.css") < page.index(b"work.css") < page.index(b"refresh.css") < page.index(b"<script")
         assert page.index(b"work.js") < page.index(b"desk.js") < page.index(b"refresh.js")
         for name, kind in (("refresh.js", "text/javascript"), ("refresh.css", "text/css")):

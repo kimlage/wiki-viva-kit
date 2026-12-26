@@ -21,3 +21,4 @@
   .rf-line{flex-wrap:wrap}.rf-line .mini{margin-left:48px}.rf-line .aside{text-align:left;margin-left:48px;max-width:none}
 }
 @media(prefers-reduced-motion:reduce){.rf-on{animation:none}}
+.view #part>.notice:first-child{margin-top:12px}

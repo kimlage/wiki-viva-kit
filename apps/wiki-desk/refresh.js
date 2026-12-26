@@ -31,6 +31,7 @@ function withRefresh() {
   const R = { data: null, at: "", off: "", asked: 0, told: "" };
   let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
+  const reads = () => { const c = R.data?.counts || {}; return t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0 }); };
   const kind = code => kinds.find(k => arr(R.data?.proposal?.[k]).some(i => i.code === code));
 
   /* Asked every 10 seconds only while a round reads, or was just asked for, and somebody looks */
@@ -43,7 +44,7 @@ function withRefresh() {
     if (busy) return;
     busy = true; last = Date.now();
     try {
-      const reply = await fetch("refresh.json", { cache: "no-store", signal: AbortSignal.timeout(EVERY) }), body = await reply.json().catch(() => null);
+      const reply = await fetch("refresh.json", { cache: "no-store", signal: AbortSignal.timeout(3 * EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !/^wiki_refresh\.v1\b/.test(body?.schema_version || "")) throw new Error("service");
       const said = body.round?.label;
       if (body.round?.state === "open") R.told = "";
@@ -76,7 +77,7 @@ function withRefresh() {
     if (!R.data) return `<p class="rf-stale">${icon("alert")}<span>${h("rfNone", { time: hour(R.off) })}</span></p>`;
     const D = R.data, r = round(), st = r?.state, p = D.proposal, all = D.request?.all;
     const go = st === "open" ? "" : act("rfall", icon("turn") + h(st === "silent" ? "rfGoOn" : opens(all) ? "rfAll" : "rfCopyAll"), "cta");
-    const text = st === "open" || !R.told ? r?.label : R.told, mark = st === "open" ? '<i class="rf-on"></i>' : icon(st === "silent" ? "alert" : st === "finished" ? "check" : "turn");
+    const text = st === "open" || !R.told ? r?.label || `${reads()}.` : R.told, mark = st === "open" ? '<i class="rf-on"></i>' : icon(st === "silent" ? "alert" : st === "finished" ? "check" : "turn");
     const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(R.off), at: hour(R.at) })}</span></p>` : "";
     const head = `<div class="rf-head ${st || ""}">${mark}<p role="status">${esc(text || "")}</p>${go}</div>`;
     if (!p || S.view !== "today") return head + stale;
@@ -109,10 +110,10 @@ function withRefresh() {
     const [shell] = was.sources(), D = R.data;
     return [shell, () => {
       const hit = (...parts) => !S.sq || matches(S.sq, ...parts.map(plain)), r = D.request?.one;
-      const titled = s => `<b>${address(s.url) ? anchor(s.url, esc(plain(s.title))) : esc(plain(s.title))}</b>`;
-      const badge = s => `<span class="badge">${esc([...plain(s.title)][0]?.toUpperCase())}</span>`;
+      const titled = s => `<b>${address(s.url) ? anchor(s.url, esc(source(s))) : esc(source(s))}</b>`;
+      const badge = s => `<span class="badge">${esc([...source(s)][0]?.toUpperCase())}</span>`;
       const line = s => {
-        const with_ = arr(s.with).map(w => plain(w.title)), bad = ["failed", "login", "blocked"].includes(s.state) || s.by === "login" && s.state !== "read";
+        const with_ = arr(s.with).map(source), bad = ["failed", "login", "blocked"].includes(s.state) || s.by === "login" && s.state !== "read";
         if (!hit(s.title, s.label, ...with_)) return "";
         return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<span class="grow">${titled(s)}<span>${esc([s.label, with_.length && t("rfWith", { names: join(with_) })].filter(Boolean).join(" "))}</span></span>`
           + (r ? act(`rfone:${s.id}`, h(opens(r) ? "rfOne" : "rfCopyOne"), "mini") : "") + "</div>";
@@ -123,8 +124,7 @@ function withRefresh() {
       const failed = arr(D.failures).map(f => box({ bad: true, title: f.label })).join("");
       const html = failed + group("rfAgent", lines.filter(s => s.by !== "login")) + group("rfLogin", lines.filter(s => s.by === "login"))
         + (out && `<h2 class="label">${h("rfOutside")}</h2>${out}`);
-      const c = D.counts || {};
-      return [t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0 }), html || none("noMatch")];
+      return [reads(), html || none("noMatch")];
     }];
   };
 

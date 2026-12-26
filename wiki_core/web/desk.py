@@ -62,6 +62,7 @@ WORK = "/work.json"  # only for a wiki, because a ready list says nothing about 
 WORK_PAGES = {"/work.css": ("work.css", "text/css"), "/work.js": ("work.js", "text/javascript")}
 # The button that asks an agent to read the sources again, for a wiki with at least one source that says who reads it.
 REFRESH_PAGES = {"/refresh.css": ("refresh.css", "text/css"), "/refresh.js": ("refresh.js", "text/javascript")}
+REFRESH_CHECK_SECONDS = 300  # how long the page keeps knowing that some source says who reads it, because to know it reads them all
 # Only when the wiki has answers on. The key of the session goes in a header, because a cookie is sent to every port.
 ANSWERS = "/answers.json"
 ANSWERS_SCRIPT = "answers.js"
@@ -299,6 +300,7 @@ class DeskServer(ThreadingHTTPServer):
         """
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
+        self._refreshes: tuple[bool, float] | None = None
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
@@ -319,10 +321,12 @@ class DeskServer(ThreadingHTTPServer):
         """Whether some source says who reads it, so that the page has a button to ask for a reading."""
         if self.refresh is None or not (self.app / "refresh.js").is_file():
             return False
-        try:
-            return bool(self.refresh().get("lines"))
-        except Exception:  # without the state of the sources, the page stays as it is
-            return False
+        if self._refreshes is None or time.monotonic() - self._refreshes[1] > REFRESH_CHECK_SECONDS:
+            try:
+                self._refreshes = bool(self.refresh().get("lines")), time.monotonic()
+            except Exception:  # without the state of the sources, the page stays as it is, and asks again next time
+                return False
+        return self._refreshes[0]
 
     def page(self, name: str) -> bytes:
         """A file of the page. The index asks for the answers, the Work page and the button only when they have something to do."""
