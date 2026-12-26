@@ -27,7 +27,7 @@ Object.assign(DESK_STRINGS, {
 });
 
 function withRefresh() {
-  const was = { center, card, answers, fresh, refresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const was = { center, card, answer, answers, fresh, refresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
   const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
   let timer, reading, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
@@ -121,12 +121,14 @@ function withRefresh() {
     paint("#rf", strip());
   };
 
-  /* A changed item waits for the wiki before it takes an answer. A question that is already open stays, with its text */
+  /* A changed item waits for the wiki before it takes an answer. A question that is already open stays, with its text, and
+     sends nothing until then */
   card = i => {
     const k = kind(i.code), html = was.card(i), says = k && plain(news(k, R.data.proposal[k].find(x => x.code === i.code)));
     return k && k !== "new" ? html.replace('<div class="body">', `<div class="body">${banner(k === "closed" ? "check" : "alert", h(k === "closed" ? "rfClosedCard" : "rfChangedCard") + (says ? ` <b>${esc(says)}</b>` : ""), "", "amber")}`) : html;
   };
-  answers = i => kind(i.code) === "changed" && !S.panel ? `<p class="label asks rf-later">${h("rfLater")}</p>` : was.answers(i);
+  answers = i => kind(i.code) !== "changed" ? was.answers(i) : `<p class="label asks rf-later">${h("rfLater")}</p>${S.panel ? was.answers(i) : ""}`;
+  answer = (...words) => kind(S.key) === "changed" ? say(t("rfLater")) : was.answer(...words);
 
   /* A source without anything new has no other day on its page, and it was read today all the same */
   fresh = s => was.fresh(s) || arr(R.data?.lines).some(l => ["read", "unchanged", "written", "partial"].includes(l.state)
@@ -157,7 +159,7 @@ function withRefresh() {
     }];
   };
 
-  Object.assign(DO, { rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
+  Object.assign(DO, { refresh, rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else again(); });
   addEventListener("focus", again);
   look();

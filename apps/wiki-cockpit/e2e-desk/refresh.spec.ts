@@ -217,6 +217,9 @@ test("what somebody was writing stays when a round changes or closes the item", 
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("#card .say").first()).toContainText("This changed in the proposal");
   await page.keyboard.type("in another shop");
+  await expect(page.locator("#card .rf-later")).toHaveText("You can answer it once it is in the wiki.");
+  await page.locator("#card form[data-form=text] button").click();
+  await expect(page.locator("#notice")).toHaveCount(0);
   await expect(page.locator("textarea#asked")).toHaveValue("I bought it in another shop");
   await page.locator('#card [data-do="close"]').click();
   await expect(page.locator("#card .rf-later")).toBeVisible();
@@ -252,7 +255,7 @@ test("a proposal that waits after its round ended has the list read again, also 
   await page.clock.runFor(121_000);
   await expect.poll(() => reads).toBe(1);
   // It comes in while a reading of before is on its way: that one brings the old list, and another one the new
-  await page.evaluate("void refresh()");
+  await page.evaluate("void DO.refresh()"); // the button to try again
   await expect.poll(() => reads).toBe(2);
   item.question = "Did the glaze arrive on Friday?";
   const before = service.reads();

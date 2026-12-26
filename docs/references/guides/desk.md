@@ -325,19 +325,20 @@ When a page of a source says who reads it with `refresh_by`, the page of the des
 4. When the round ends, or the approved branch is another one, the page reads the list again. Until
    it comes, for up to 100 seconds, the marks at the top leave and the card of a changed or closed item
    keeps its notice. The service downloads the wiki once a minute at most.
-5. Nothing takes the text from who writes. A question that was open when its item changed stays, and is
-   about the item as it was read: once the change is in the wiki, the service refuses the answer and the
-   page offers to confirm it. When the item left the list, the page keeps it until the person ends.
+5. Nothing takes the text from who writes. A question that was open when its item changed stays with its
+   text, and sends nothing while the change waits. Once it is in the wiki, the service refuses the answer,
+   which was about the item as it was read, and the page offers to confirm it. When the item left the list, the page keeps it until the person ends.
 6. **Sources** has each line with its last reading, the ones read together with it and **Update
    this one**, which leaves while a round reads. A reason that many sources failed for is one line at
    the top. The sources that the button does not read come at the end, with the reason. A source that a
    round read today counts as read today, also when it had nothing new.
 
 The page asks again only while the window is in sight: every 10 seconds while a round reads, for 30
-minutes after a tap or while it waits for the new list, and every two minutes, with the list, while a round gives no sign or its proposal is not in
-the wiki yet. Otherwise it asks when it opens and when the person comes back to it. Neither opening
-the page nor a new day reads a source. When the service does not answer, the last answer stays, with
-its hour. A wiki without `refresh_by` does not load the button, and its page is the same.
+minutes after a tap or while it waits for the new list, and every two minutes while a round gives no
+sign or its proposal is not in the wiki yet. When that round already ended, it reads the list too.
+Otherwise it asks when it opens and when the person comes back to it. Neither opening the page nor a
+new day reads a source. When the service does not answer, the last answer stays, with its hour. A wiki
+without `refresh_by` does not load the button, and its page is the same.
 
 ## Who can open it
 
