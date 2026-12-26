@@ -708,11 +708,11 @@ def test_the_three_languages_have_the_same_words() -> None:
 
 
 @pytest.mark.parametrize(("language", "said"), [
-    ("en", ["Read at 07:12.", "Failed at 07:12: no internet. Last good reading: on Tuesday, March 10.",
+    ("en", ["Read at 07:12.", "Failed at 07:12: no internet. Last reading, in part: on Tuesday, March 10.",
             "Reading since 07:12: 3 of 4. Payroll waits for your login in the conversation. Not read: Ledger, no internet."]),
-    ("es", ["Leída a las 7:12.", "Falló a las 7:12: sin internet. Última lectura buena: el martes, 10/03.",
+    ("es", ["Leída a las 7:12.", "Falló a las 7:12: sin internet. Última lectura, en parte: el martes, 10/03.",
             "Leyendo desde las 7:12: 3 de 4. Payroll espera que entres en la cuenta, en la conversación. Sin leer: Ledger, sin internet."]),
-    ("pt", ["Lida às 7h12.", "Falhou às 7h12: sem internet. Última leitura boa: na terça-feira, 10/03.",
+    ("pt", ["Lida às 7h12.", "Falhou às 7h12: sem internet. Última leitura, em parte: na terça-feira, 10/03.",
             "Lendo desde 7h12: 3 de 4. Payroll espera seu login na conversa. Não li: Ledger, sem internet."]),
 ])
 def test_the_person_reads_it_in_the_language_of_the_wiki(begun: Begun, language: str, said: list[str]) -> None:
