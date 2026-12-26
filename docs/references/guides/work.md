@@ -48,7 +48,8 @@ A service that stays open, like the [desk](desk.md), asks GitHub at most once a 
 
 Everything that waits for the person is there, and what holds somebody's work comes first:
 
-1. an open question of an agent, or a line in which it says what it needs;
+1. an open question of an agent, or a line in which it says what it needs, in any conversation
+   that is open, also one where nothing has moved for days;
 2. an item of the list of the day that another action has in its `blocked_by`;
 3. the other items of that list, with what is due first at the top.
 
@@ -68,8 +69,9 @@ they have to do: `I need you to: choose the plants that go first`.
 
 `For you:` is the title of a task that ended and what its project says. Without it, the title is
 the one that the task had. `I need you to:` waits for the person until they say something in that
-conversation, and then it goes away by itself. In a task, whoever opened it can also answer, and
-when it takes the result it has to repeat what is still needed.
+conversation, and then it goes away by itself. In a conversation where they never spoke, such as
+one that another agent opened, it counts from the beginning. In a task, whoever opened it can also
+answer, and when it takes the result it has to repeat what is still needed.
 
 The line is one of the last five of the answer, because a program of agents may ask for a last
 line of its own. An answer such as «nothing» does not count.
@@ -165,7 +167,8 @@ are plain and all the moments have the time zone of the wiki.
   the address of a pull request on GitHub is one.
 
 A task that was cancelled or interrupted is not in the list, and neither is a small helper
-that ended inside the turn of an agent.
+that ended inside the turn of an agent. A task that ended or failed is there until midnight. A
+conversation beside another one is a task while it works or waits for the person.
 
 ## T3 Code
 
@@ -174,8 +177,9 @@ A link such as `t3code://threads/…` opens the conversation in T3 Code, from an
 T3 Code has no public way to ask for this from outside, so the reader opens the file where it
 keeps the conversations, `~/.t3/userdata/statev2.sqlite`, or the same in the folder of
 `T3CODE_HOME`. It opens it for reading only, uses the indexes that are there and stops after
-1.8 seconds. On a busy computer, or after a long time without use, some messages may be left
-out: the reader is then `partial`, and the next reading is faster.
+1.8 seconds. What waits for the person is read before the other messages. On a busy computer, or
+after a long time without use, some messages may be left out: the reader is then `partial`, and
+the next reading is faster.
 
 That file is internal and may change with any version. The reader checks the columns first.
 When it does not know them, it says «I do not know how to read this version of the program of

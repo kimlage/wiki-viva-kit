@@ -27,15 +27,12 @@ from wiki_core.work_agents import (
 )
 from wiki_core.work_proposals import proposal
 
+# The deadline is the only limit to how many conversations, levels of tasks and needs are read, because it says so when it cuts.
 SECONDS = 1.8
-PROJECTS = 20  # the main conversations that are open, the last ones to change first
-ASKED = 5  # how many requests of the person are read in each one
-USER_ROWS = 400  # most messages "from the user" are of other agents, so the ones of the person are looked for in these
+ASKED = 5  # how many requests of the person are read in each conversation
 SAID_ROWS = 8
 LONG_MESSAGE = 200
 COMMAND_LETTERS = 80
-NEEDS = 5
-LEVELS = 4  # a task that opens a task that opens a task
 
 _P = "orchestration_v2_projection_"
 COLUMNS = {
@@ -90,9 +87,9 @@ class _Reader:
         self.environment = environment
         self.threads: dict[str, Thread] = {}
         self.runs: dict[str, sqlite3.Row] = {}  # the run that each conversation has now
-        self.parents: dict[str, str] = {}
         self.results: dict[str, str] = {}  # what each task that ended brought
         self.helpers: list[Thread] = []  # the open ones that a model opened by itself
+        self.beside: list[Thread] = []  # the conversations beside another one, at rest
 
     def rows(self, query: str, values: Collection[Any] = ()) -> list[sqlite3.Row]:
         return self.connection.execute(query, tuple(values)).fetchall()
@@ -120,46 +117,41 @@ class _Reader:
             raise Unread("agents_version")
         self.runs = {row["thread_id"]: row for row in self.rows(
             f"SELECT run_id, thread_id, status, requested_at FROM {_P}runs WHERE status IN {_ACTIVE_RUNS} ORDER BY ordinal")}
-        opened = 0
         for row in rows:
             key = row["thread_id"]
             if row["relation"] and not (row["relation"] == "fork" and not row["side"]):
-                self.parents[key] = row["parent"] or row["root"] or ""
+                thread = Thread(key, row["title"], self.link(key), row["parent"] or row["root"] or "", status="working")
                 if key in self.runs:
-                    self.threads[key] = Thread(key, row["title"], self.link(key), self.parents[key], status="working")
+                    self.threads[key] = thread
+                elif row["side"]:
+                    self.beside.append(thread)
                 continue
             thread = Thread(key, row["title"], self.link(key), seen_at=moment(row["seen"]))
             if row["settled"]:
                 thread.status, thread.ended_at = "done", moment(row["settled"])
             elif key in self.runs:
                 thread.status = "working"
-            elif opened >= PROJECTS:
-                continue
-            opened += not row["settled"]
             self.threads[key] = thread
         # A task whose main conversation is closed, or is not one of these, still has to be under something.
         for thread in [thread for thread in self.threads.values() if thread.parent and thread.parent not in self.threads]:
-            self._add_parents(thread)
+            self.add_parents(thread)
 
-    def _add_parents(self, thread: Thread) -> None:
-        for _level in range(LEVELS):
-            if not thread.parent or thread.parent in self.threads:
-                return
+    def add_parents(self, thread: Thread) -> None:
+        while thread.parent and thread.parent not in self.threads:
             row = next(iter(self.rows(
                 f"SELECT title, {_field('lineage.parentThreadId')} AS parent FROM {_P}threads WHERE thread_id = ?", (thread.parent,))), None)
             if row is None:
-                break
+                thread.parent = ""
+                return
             thread = self.threads[thread.parent] = Thread(thread.parent, row["title"], self.link(thread.parent), row["parent"] or "")
-        thread.parent = ""
 
     def read_tasks(self) -> None:
         """What each conversation asked other agents to do. One conversation may have been asked many times."""
         above = [key for key, thread in self.threads.items() if thread.status != "done" and not thread.parent]
         beside = [key for key, thread in self.threads.items() if thread.parent]  # at work, and maybe not asked by any row
-        for level in range(LEVELS):
-            if not above:
-                return
-            of_projects, below, steps = level == 0, [], {}
+        of_projects, known = True, set()
+        while above:
+            below, steps = [], {}
             rows = self.rows(
                 f"SELECT subagent_id, thread_id, child_thread_id, origin, status, started_at, completed_at, updated_at,"
                 f" {_field('title')} AS title, {_field('model')} AS model,"
@@ -170,7 +162,7 @@ class _Reader:
             for row in rows:
                 groups.setdefault(row["child_thread_id"] or row["subagent_id"], []).append(row)
             for key, group in groups.items():
-                task = self._task(key, group)
+                task = None if key in known else self._task(key, group)  # two conversations may have opened each other
                 if task is None:
                     continue
                 is_open = task.status in OPEN
@@ -183,14 +175,16 @@ class _Reader:
             if not of_projects:
                 for parent, ended in steps.items():
                     self.threads[parent].steps = (sum(ended), len(ended))
-            above = [*below, *(key for key in beside if of_projects and key not in below)]
+            known.update(above)
+            above = [key for key in dict.fromkeys([*below, *(beside if of_projects else ())]) if key not in known]
+            of_projects = False
 
     def _task(self, key: str, group: list[sqlite3.Row]) -> Thread | None:
         last, run = group[-1], self.runs.get(key)
         still = [row for row in group if row["status"] in ("pending", "running", "waiting")]
         if run is None and not still and last["status"] not in ("completed", "failed"):
             return None  # somebody cancelled it or interrupted it
-        task = Thread(key, last["title"] or (self.threads[key].title if key in self.threads else ""), self.link(key), last["thread_id"])
+        task = Thread(key, str(last["title"] or (self.threads[key].title if key in self.threads else "")), self.link(key), last["thread_id"])
         task.model = str(last["model"] or "")
         task.last_sign_at = moment(last["updated_at"])
         if run is None and not still:
@@ -209,9 +203,10 @@ class _Reader:
     # -- signs of life, and what is waited for ------------------------------------
 
     def read_signs(self) -> None:
-        alive = [key for key, thread in self.threads.items() if thread.status not in ("done", "failed")]
+        found = {thread.id: thread for thread in (*self.beside, *self.threads.values())}
+        alive = [key for key, thread in found.items() if thread.status not in ("done", "failed")]
         for key in alive:
-            thread, run = self.threads[key], self.runs.get(key)
+            thread, run = found[key], self.runs.get(key)
             row = next(iter(self.rows(
                 f"SELECT updated_at FROM {_P}turn_items WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (key,))), None)
             thread.last_sign_at = max(
@@ -223,7 +218,7 @@ class _Reader:
                 f"SELECT thread_id, run_id, type, updated_at, {_field('description')} AS description,"
                 f" CASE WHEN type IN {_REQUESTS} THEN payload_json END AS request FROM {_P}turn_items"
                 f" WHERE thread_id IN ({_marks(alive)}) AND status IN {_OPEN_ITEMS} ORDER BY updated_at", alive):
-            thread, run = self.threads[row["thread_id"]], self.runs.get(row["thread_id"])
+            thread, run = found[row["thread_id"]], self.runs.get(row["thread_id"])
             if row["type"] in _REQUESTS:
                 thread.questions.append(self._question(row["type"], json.loads(row["request"]), row["updated_at"]))
             # Items of a turn that ended may stay open for ever, so only the ones of the current turn count.
@@ -233,7 +228,7 @@ class _Reader:
                 f"SELECT p.thread_id, json_extract(t.value, '$.description') AS description, json_extract(t.value, '$.itemId') AS item,"
                 f" json_extract(t.value, '$.taskId') AS task, json_extract(t.value, '$.awaited') AS awaited FROM {_P}provider_threads p, json_each(p.payload_json, '$.pendingBackgroundTasks') t"
                 f" WHERE {_pending('payload_json')} AND p.thread_id IN ({_marks(alive)})", alive):
-            thread = self.threads[row["thread_id"]]
+            thread = found[row["thread_id"]]
             if row["awaited"]:  # else, the agent left it running and goes on without it
                 thread.waits_for = thread.waits_for or self._command(row["description"])
             elif row["item"] is None:
@@ -289,42 +284,47 @@ class _Reader:
             self.say(thread, row["text"], moment(row["created_at"]))
 
     def read_needs(self, thread: Thread, since: str) -> None:
-        """What an agent wrote that it needs from the person, in what it said after ``since``."""
+        """What an agent wrote that it needs from the person, in what it said after ``since``, or in all of it."""
         start = self.strings["needs_line"]
         for row in self.rows(
                 f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ? AND role = 'assistant'"
-                f" AND streaming = 0 AND instr({_field('text')}, ?) ORDER BY created_at, message_id LIMIT ?",
-                (thread.id, since, start.rstrip(": "), NEEDS * 4)):
+                f" AND streaming = 0 AND instr(lower({_field('text')}), lower(?)) ORDER BY created_at, message_id",
+                # SQLite only knows the small letters of ASCII, so it looks for the start until there, and the rest is seen here.
+                (thread.id, since, re.match(r"[ -~]*", start.rstrip(": "))[0])):
             need = need_of_person(row["text"], start, self.strings["hidden"], moment(row["created_at"]))
-            if need and len(thread.questions) < NEEDS and all(need.text.casefold() != one.text.casefold() for one in thread.questions):
+            if need and all(need.text.casefold() != one.text.casefold() for one in thread.questions):
                 thread.questions.append(need)
 
     def last_request(self, thread: Thread) -> str:
         """When something was last said to a conversation, by the person or by the agent that opened it."""
         rows = self.rows(f"SELECT created_at FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
                          " ORDER BY updated_at DESC, message_id DESC LIMIT 1", (thread.id,))
-        return rows[0]["created_at"] if rows else self.day
+        return rows[0]["created_at"] if rows else ""
 
-    def read_asked(self, thread: Thread) -> str:
-        """The last requests of the person, and how each turn that took one of them ended. Returns when the last one was."""
-        newest = ""
+    def requests(self, thread: Thread) -> list[sqlite3.Row]:
+        """The last things that the person asked in a conversation, the newest first. Most messages "from the user" are of other agents,
+        and one such as ``/compact`` is for the program."""
+        text = f"trim(coalesce({_field('text')}, ''), char(9, 10, 13, 32))"
+        return self.rows(
+            f"SELECT run_id, created_at, {text} AS text FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
+            f" AND {_field('createdBy')} = 'user' AND {_field('notification')} IS NULL"
+            f" AND NOT ({text} GLOB '/?*' AND substr({text}, 2) NOT GLOB '*[^-_:a-zA-Z0-9]*')"
+            " ORDER BY updated_at DESC, message_id DESC LIMIT ?", (thread.id, ASKED))
+
+    def read_asked(self, thread: Thread, requests: list[sqlite3.Row]) -> None:
+        """What the person asked, and how each turn that took one of the requests ended."""
         # The plus keeps SQLite from walking the whole conversation in order, to find a few rows of one type.
         cards = [json.loads(row["questions"]) for row in self.rows(
             f"SELECT {_field('questions')} AS questions FROM {_P}turn_items WHERE thread_id = ? AND type = 'user_input_request'"
             " AND status = 'completed' ORDER BY +ordinal DESC LIMIT 30", (thread.id,)) if row["questions"]]
         starts = {str(card[0].get("question"))[:60]: len(card) for card in cards if card and card[0].get("question")}
-        for row in self.rows(
-                f"SELECT run_id, created_at, {_field('text')} AS text FROM (SELECT * FROM {_P}messages WHERE thread_id = ?"
-                " AND role = 'user' ORDER BY updated_at DESC, message_id DESC LIMIT ?)"
-                f" WHERE {_field('createdBy')} = 'user' AND {_field('notification')} IS NULL LIMIT ?",
-                (thread.id, USER_ROWS, ASKED * 2)):
-            text, at = (row["text"] or "").strip(), moment(row["created_at"])
-            if at is None or re.fullmatch(r"/[\w:-]+", text) or len(thread.asked) >= ASKED:
+        for row in requests:
+            text, at = row["text"], moment(row["created_at"])
+            if at is None:
                 continue
             count = next((count for start, count in starts.items() if text.startswith(start)), 0)
             if count:
                 text = self.strings["answered_one" if count == 1 else "answered_many"].format(count=count)
-            newest = newest or row["created_at"]
             asked = Asked(brief(_uncited(text), self.strings["hidden"]) or self.strings["attachment"], at)
             thread.asked.append(asked)
             # The turn that took the request may end without a word, and then the next one that says something answers it.
@@ -340,7 +340,6 @@ class _Reader:
                     " AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (first["run_id"],)):
                 line, rest = line_for_person(answer["text"] or "", self.strings["ready_line"], self.strings["hidden"])
                 asked.answer, asked.answered_at = line or brief(rest, self.strings["hidden"]), moment(answer["created_at"])
-        return newest or self.day
 
     def read_failure(self, thread: Thread) -> None:
         """Whether the last turn of a main conversation failed, which leaves it stopped without a word."""
@@ -446,13 +445,22 @@ def _read_words(reader: _Reader) -> None:
     threads = [thread for thread in reader.threads.values() if thread.kind == "agent" and thread.status != "done"]
     projects = [thread for thread in threads if not thread.parent]
     tasks = [thread for thread in threads if thread.parent and thread.status in OPEN]
+    requests = {}
+    # What waits for the person comes before every other word, in all the conversations, because the time may end.
+    for thread in [*projects, *(thread for thread in reader.beside if thread.id not in reader.threads)]:
+        requests[thread.id] = reader.requests(thread)
+        reader.read_needs(thread, max((row["created_at"] for row in requests[thread.id]), default=""))
+        if thread.parent and thread.questions:  # one beside another, at rest, is a task only when it waits for the person
+            thread.status = "resting"
+            reader.threads[thread.id] = thread
+            reader.add_parents(thread)
+    for thread in tasks:
+        reader.read_needs(thread, reader.last_request(thread))
     reader.read_proposals([thread.id for thread in threads])
     for thread in projects:
         if thread.status == "idle":
             reader.read_failure(thread)
-        reader.read_needs(thread, reader.read_asked(thread))
-    for thread in tasks:
-        reader.read_needs(thread, reader.last_request(thread))
+        reader.read_asked(thread, requests[thread.id])
     for key, thread in reader.threads.items():
         if key in reader.results:
             reader.say(thread, reader.results[key], thread.ended_at)

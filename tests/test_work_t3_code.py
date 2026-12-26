@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -240,6 +241,20 @@ def test_no_question_walks_a_whole_table(t3: T3, monkeypatch: pytest.MonkeyPatch
     assert any("thread_type_idx" in step for step in cards), cards
 
 
+def test_what_a_limit_leaves_out_is_chosen_by_an_order(t3: T3, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without one, SQLite may give the rows as it finds them, and another version may find others."""
+    t3.message("garden", "Water the roses", 9, role="user")
+    asked, rows = [], t3_code._Reader.rows
+    monkeypatch.setattr(t3_code._Reader, "rows", lambda self, query, values=(): asked.append(query) or rows(self, query, values))
+    t3.read()
+    limited = [query[:found.start()] for query in asked for found in re.finditer(r"\bLIMIT\b", query)]
+    assert len(limited) > 3
+    for before in limited:
+        while (inner := re.sub(r"\([^()]*\)", "", before)) != before:  # an order inside parentheses is not the one of what is outside
+            before = inner
+        assert before.rfind("ORDER BY") > before.rfind("WHERE"), before
+
+
 def test_half_of_an_emoji_does_not_take_the_rest_with_it(t3: T3) -> None:
     """A program that cuts a text by its length may leave half of a pair, which is not text that can be read or printed."""
     t3.task("garden", "kiln", "Fire the kiln \ud83d")
@@ -296,6 +311,29 @@ def test_what_ended_today_is_there_and_the_rest_is_not(t3: T3) -> None:
     found = t3.read()
     assert {name: found[name].status for name in found if name != "garden"} == {"pots": "done", "fence": "failed"}
     assert (found["pots"].said, found["pots"].ended_at, found["pots"].model) == ("The pots are blue now.", t3_code.moment(at(50)), "model-a")
+
+
+def test_no_conversation_that_is_open_is_left_out(t3: T3) -> None:
+    for index in range(30):
+        t3.thread(f"plot-{index}", updated=100 + index)
+    t3.message("plot-29", "The beds are dug.\nI need you to: choose the plants", 60)
+    t3.item("plot-28", "user_input_request", "waiting", 50, questions=[{"question": "Blue pots?"}])
+    found = t3.read()
+    assert {name: one.questions[0].text for name, one in found.items() if one.questions} == {"plot-28": "Blue pots?", "plot-29": "Choose the plants"}
+    assert len(found) == 31 and t3.missing == ""
+
+
+def test_a_task_of_a_task_has_no_last_level(t3: T3) -> None:
+    names = ["garden", "one", "two", "three", "four", "five", "six"]
+    for above, below in zip(names, names[1:]):
+        t3.thread(below, parent=above)
+        t3.task(above, below)
+    t3.task("six", "two")  # two that opened each other do not hang it
+    t3.item("six", "user_input_request", "waiting", 5, questions=[{"question": "Blue pots?"}])
+    found = t3.read()
+    assert set(found) == set(names)
+    assert found["six"].questions[0].text == "Blue pots?" and [found[name].parent for name in names] == ["", *names[:-1]]
+    assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "needs_you"
 
 
 # --- what each task is doing ---------------------------------------------------------
@@ -427,6 +465,53 @@ def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
     assert t3.states() == {"kiln": ("waiting", "your answer")}
     t3.message("kiln", "Use wood", 40, role="user", by="agent")
     assert needs(t3, "kiln") == [] and t3.states() == {"kiln": ("delivered", "")}
+
+
+def test_what_an_agent_needs_waits_since_the_beginning_when_the_person_never_spoke(t3: T3) -> None:
+    """A conversation that another agent opened. The need is of the day before, and midnight does not answer it."""
+    yesterday = 60 * 20
+    t3.message("garden", "Dig the beds", yesterday + 9, role="user", by="agent")
+    t3.message("garden", "The beds are dug.\nI need you to: choose the plants", yesterday)
+    t3.thread("kiln", parent="garden")
+    t3.task("garden", "kiln", ago=yesterday)
+    t3.message("kiln", "It is cold.\nI need you to: buy gas", yesterday)
+    assert needs(t3) == [("Choose the plants", t3_code.moment(at(yesterday)))]
+    assert needs(t3, "kiln") == [("Buy gas", t3_code.moment(at(yesterday)))]
+
+
+def test_the_last_word_of_the_person_is_found_behind_any_number_of_others(t3: T3) -> None:
+    t3.message("garden", "I need you to: open the gate", 3100)
+    t3.message("garden", "It is open", 3000, role="user")
+    t3.message("garden", "I need you to: choose the plants", 2000)
+    t3.run_sql(f"""WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 450)
+        INSERT INTO {P}messages (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+        SELECT 'note-' || i, 'garden', 'user', 0, '{at(1000)}', '{at(1000)}', '{{"text": "A task ended", "createdBy": "agent"}}' FROM n""")
+    for index in range(12):
+        t3.message("garden", "/compact", 900 - index, role="user")  # an order to the program answers nothing
+    assert needs(t3) == [("Choose the plants", t3_code.moment(at(2000)))]
+    assert [one.text for one in t3.read()["garden"].asked] == ["It is open"]
+
+
+def test_no_need_is_left_out_for_coming_after_many(t3: T3) -> None:
+    for index in range(25):
+        t3.message("garden", "The guide says to end with «I need you to: …».\n" + "One more line.\n" * 6, 200 - index)
+    wanted = ["Open the gate", "Buy gas", "Choose the plants", "Call the shop", "Sign the paper", "Pay the water", "Read the map"]
+    for index, text in enumerate(wanted):
+        t3.message("garden", f"{'I NEED YOU TO' if index % 2 else 'I need you to'}: {text}.", 100 - index)
+    assert [text for text, _since in needs(t3)] == wanted
+
+
+def test_a_conversation_beside_that_rests_is_a_task_only_when_it_waits_for_the_person(t3: T3) -> None:
+    for name in ("aside", "other"):
+        t3.thread(name, parent="garden", relation="fork", lineage={"sideChat": True})
+        t3.message(name, "Which pots?", 90, role="user")
+    t3.message("aside", "There are none.\nI need you to: buy six pots", 80)
+    t3.message("other", "The blue ones.", 80)
+    assert t3.states() == {"aside": ("waiting", "your answer")} and needs(t3, "aside") == [("Buy six pots", t3_code.moment(at(80)))]
+    t3.message("aside", "Bought", 70, role="user")
+    assert t3.states() == {}
+    t3.item("other", "user_input_request", "waiting", 60, questions=[{"question": "Six or eight?"}])
+    assert t3.states() == {"other": ("waiting", "your answer")} and needs(t3, "other") == [("Six or eight?", t3_code.moment(at(60)))]
 
 
 def test_a_question_keeps_what_it_has_between_backticks(t3: T3) -> None:
