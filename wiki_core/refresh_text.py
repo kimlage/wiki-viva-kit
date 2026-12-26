@@ -241,8 +241,9 @@ GUIDE = """\
 This is round {key}. It reads {count}, and what each page says stays in the wiki.
 It does not authorize paying, sending, deleting, publishing or entering an account.
 
-1. When a line needs the login of the person, open its page in a browser that you may use, tell the
-   person once, go on with the others and come back at the end. Never type a password.
+1. When a line needs the person, do what its page says: open the page of the login in a browser that
+   you may use, or ask for the key it names. Tell the person once, go on with the others and come back
+   at the end. Never type a password.
 2. Before a source, read its page and its rules. Read the source from the day of its last reading
    there, which is the one below, also when a proposal of before was discarded. Do not change it,
    unless its rules say so.

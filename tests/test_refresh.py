@@ -23,7 +23,7 @@ from wiki_core import refresh
 from wiki_core.frontmatter import parse_frontmatter
 from wiki_core.page_types import load_page_type_registry, validate_shape
 from wiki_core.refresh import Refused, Round, Status, Store
-from wiki_core.refresh_text import REASONS, STATES, STRINGS, render_status
+from wiki_core.refresh_text import GUIDE, REASONS, STATES, STRINGS, render_status
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import RepositoryFacts
 from wiki_core.web import desk
@@ -188,6 +188,12 @@ def test_what_nobody_marked_says_what_its_page_says(begun: Begun) -> None:
     assert begun.label("ledger") == "Read in part on Tuesday, March 10."
     assert begun.label("photos") == "Not read yet."
     assert begun.label("payroll") == "Read on Tuesday, March 10. Needs your login."
+
+
+def test_the_guide_does_what_the_page_of_a_login_says() -> None:
+    first = GUIDE.split("\n2. ", 1)[0]
+    assert "do what its page says" in first and "ask for the key it names" in first and "Never type a password" in first
+    assert "open its page in a browser" not in GUIDE  # a source may ask for a key, and its page may forbid the browser
 
 
 @pytest.mark.parametrize(("fields", "told"), [
