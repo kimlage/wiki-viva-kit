@@ -1,0 +1,771 @@
+{
+ "schema": "work.v1",
+ "read_at": "2026-03-18T17:40:00-03:00",
+ "language": "en",
+ "readers": [
+  {
+   "id": "agents",
+   "state": "ok",
+   "read_at": "2026-03-18T17:40:00-03:00",
+   "reason": ""
+  },
+  {
+   "id": "wiki",
+   "state": "ok",
+   "read_at": "2026-03-18T17:40:00-03:00",
+   "reason": ""
+  },
+  {
+   "id": "proposals",
+   "state": "ok",
+   "read_at": "2026-03-18T17:40:00-03:00",
+   "reason": ""
+  }
+ ],
+ "projects": [
+  {
+   "id": "thread:3f1c",
+   "title": "Garden app",
+   "short": "Garden",
+   "link": "t3code://threads/7d2e/thread:3f1c",
+   "color": "#8fe07b",
+   "figure": "plant",
+   "place": 1,
+   "state": "needs_you",
+   "said": "The map opens on the phone. The list of plants is next.",
+   "said_at": "2026-03-18T17:12:00-03:00",
+   "seen_at": "2026-03-18T16:58:00-03:00",
+   "last_sign_at": "2026-03-18T17:39:00-03:00",
+   "spent": {
+    "share": 0.46,
+    "complete": true
+   },
+   "asked": [
+    {
+     "text": "Put the map on the phone, and let me add a plant from there",
+     "at": "2026-03-18T15:02:00-03:00",
+     "state": "working",
+     "answered_at": null,
+     "answer": null,
+     "task_ids": [
+      "thread:3f1ca",
+      "thread:3f1cb"
+     ]
+    },
+    {
+     "text": "Make the letters bigger",
+     "at": "2026-03-18T11:20:00-03:00",
+     "state": "answered",
+     "answered_at": "2026-03-18T12:05:00-03:00",
+     "answer": "Done: the letters are bigger on all the pages.",
+     "task_ids": []
+    }
+   ],
+   "tasks": [
+    {
+     "id": "thread:3f1ca",
+     "title": "List of plants",
+     "full_title": "Front 2: list of plants (example/garden-app)",
+     "link": "t3code://threads/7d2e/thread:3f1ca",
+     "kind": "agent",
+     "state": "working",
+     "since": "2026-03-18T15:04:00-03:00",
+     "last_sign_at": "2026-03-18T17:38:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": null,
+     "agents": 2,
+     "steps": {
+      "done": 2,
+      "total": 5
+     },
+     "said": null
+    },
+    {
+     "id": "thread:3f1cb",
+     "title": "Water reminder",
+     "full_title": "Water reminder",
+     "link": "t3code://threads/7d2e/thread:3f1cb",
+     "kind": "agent",
+     "state": "working",
+     "since": "2026-03-18T16:31:00-03:00",
+     "last_sign_at": "2026-03-18T17:40:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": null,
+     "agents": 1,
+     "steps": null,
+     "said": null
+    },
+    {
+     "id": "thread:3f1cc",
+     "title": "Pictures of the leaves",
+     "full_title": "Pictures of the leaves",
+     "link": "t3code://threads/7d2e/thread:3f1cc",
+     "kind": "machine",
+     "state": "working",
+     "since": "2026-03-18T17:05:00-03:00",
+     "last_sign_at": "2026-03-18T17:40:00-03:00",
+     "ended_at": null,
+     "model": null,
+     "waiting_for": null,
+     "agents": 1,
+     "steps": null,
+     "said": null
+    },
+    {
+     "id": "thread:3f1cd",
+     "title": "Search by the name of a plant",
+     "full_title": "Search by the name of a plant",
+     "link": "t3code://threads/7d2e/thread:3f1cd",
+     "kind": "agent",
+     "state": "delivered",
+     "since": "2026-03-18T14:10:00-03:00",
+     "last_sign_at": "2026-03-18T17:21:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": null,
+     "agents": 1,
+     "steps": null,
+     "said": "The search finds a plant by any of its names."
+    }
+   ],
+   "proposals": []
+  },
+  {
+   "id": "thread:8b2e",
+   "title": "Catalog of the studio",
+   "short": "Catalog",
+   "link": "t3code://threads/7d2e/thread:8b2e",
+   "color": "#ffb35c",
+   "figure": "camera",
+   "place": 2,
+   "state": "working",
+   "said": "Forty of the sixty photos are ready.",
+   "said_at": "2026-03-18T17:30:00-03:00",
+   "seen_at": "2026-03-18T17:31:00-03:00",
+   "last_sign_at": "2026-03-18T17:40:00-03:00",
+   "spent": {
+    "share": 0.27,
+    "complete": true
+   },
+   "asked": [
+    {
+     "text": "Get the photos of the new pieces ready for the printer",
+     "at": "2026-03-18T13:40:00-03:00",
+     "state": "working",
+     "answered_at": null,
+     "answer": null,
+     "task_ids": [
+      "thread:8b2ea"
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "id": "thread:8b2ea",
+     "title": "Retouch the last photos",
+     "full_title": "Retouch the last photos",
+     "link": "t3code://threads/7d2e/thread:8b2ea",
+     "kind": "agent",
+     "state": "working",
+     "since": "2026-03-18T13:44:00-03:00",
+     "last_sign_at": "2026-03-18T17:40:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": null,
+     "agents": 3,
+     "steps": {
+      "done": 40,
+      "total": 60
+     },
+     "said": null
+    },
+    {
+     "id": "thread:8b2eb",
+     "title": "Colors for the printer",
+     "full_title": "Colors for the printer",
+     "link": "t3code://threads/7d2e/thread:8b2eb",
+     "kind": "agent",
+     "state": "working",
+     "since": "2026-03-18T17:02:00-03:00",
+     "last_sign_at": "2026-03-18T17:37:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": null,
+     "agents": 1,
+     "steps": null,
+     "said": null
+    },
+    {
+     "id": "thread:8b2ec",
+     "title": "Cover with the blue vase",
+     "full_title": "Cover with the blue vase",
+     "link": "t3code://threads/7d2e/thread:8b2ec",
+     "kind": "agent",
+     "state": "waiting",
+     "since": "2026-03-18T16:12:00-03:00",
+     "last_sign_at": "2026-03-18T16:40:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": "the photos to be ready",
+     "agents": 1,
+     "steps": null,
+     "said": null
+    }
+   ],
+   "proposals": []
+  },
+  {
+   "id": "thread:c41d",
+   "title": "Volunteer guide",
+   "short": "Guide",
+   "link": "t3code://threads/7d2e/thread:c41d",
+   "color": "#4aa8ff",
+   "figure": "book",
+   "place": 3,
+   "state": "working",
+   "said": "The first two parts are written. I am at the one about the tools.",
+   "said_at": "2026-03-18T16:40:00-03:00",
+   "seen_at": "2026-03-18T16:44:00-03:00",
+   "last_sign_at": "2026-03-18T17:33:00-03:00",
+   "spent": {
+    "share": 0.17,
+    "complete": false
+   },
+   "asked": [
+    {
+     "text": "Rewrite the guide so that a new person can start alone",
+     "at": "2026-03-18T10:15:00-03:00",
+     "state": "working",
+     "answered_at": null,
+     "answer": null,
+     "task_ids": [
+      "thread:c41da"
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "id": "thread:c41da",
+     "title": "The part about the tools",
+     "full_title": "The part about the tools",
+     "link": "t3code://threads/7d2e/thread:c41da",
+     "kind": "agent",
+     "state": "working",
+     "since": "2026-03-18T16:41:00-03:00",
+     "last_sign_at": "2026-03-18T17:33:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": null,
+     "agents": 1,
+     "steps": null,
+     "said": null
+    },
+    {
+     "id": "thread:c41db",
+     "title": "Read it as somebody new",
+     "full_title": "Read it as somebody new",
+     "link": "t3code://threads/7d2e/thread:c41db",
+     "kind": "agent",
+     "state": "delivered",
+     "since": "2026-03-18T15:20:00-03:00",
+     "last_sign_at": "2026-03-18T16:38:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": null,
+     "agents": 1,
+     "steps": null,
+     "said": "A new person gets lost at the shed. The guide needs a map there."
+    }
+   ],
+   "proposals": []
+  },
+  {
+   "id": "thread:e07a",
+   "title": "Concert of the choir",
+   "short": "Concert",
+   "link": "t3code://threads/7d2e/thread:e07a",
+   "color": "#ff7ab6",
+   "figure": "microphone",
+   "place": 4,
+   "state": "waiting",
+   "said": "The program is ready to print.",
+   "said_at": "2026-03-18T15:55:00-03:00",
+   "seen_at": "2026-03-18T16:10:00-03:00",
+   "last_sign_at": "2026-03-18T16:02:00-03:00",
+   "spent": {
+    "share": 0.08,
+    "complete": true
+   },
+   "asked": [
+    {
+     "text": "Put the program of the concert in one page",
+     "at": "2026-03-18T14:50:00-03:00",
+     "state": "answered",
+     "answered_at": "2026-03-18T15:55:00-03:00",
+     "answer": "It fits in one page, with the names of who sings.",
+     "task_ids": []
+    }
+   ],
+   "tasks": [
+    {
+     "id": "thread:e07aa",
+     "title": "Recording of the rehearsal",
+     "full_title": "Recording of the rehearsal",
+     "link": "t3code://threads/7d2e/thread:e07aa",
+     "kind": "agent",
+     "state": "waiting",
+     "since": "2026-03-18T15:58:00-03:00",
+     "last_sign_at": "2026-03-18T16:02:00-03:00",
+     "ended_at": null,
+     "model": "a-model",
+     "waiting_for": "the file to arrive",
+     "agents": 1,
+     "steps": null,
+     "said": null
+    }
+   ],
+   "proposals": []
+  },
+  {
+   "id": "thread:5d90",
+   "title": "Move to the new server",
+   "short": "Server",
+   "link": "t3code://threads/7d2e/thread:5d90",
+   "color": null,
+   "figure": "server",
+   "place": null,
+   "state": "quiet",
+   "said": "All the old files are copied and checked.",
+   "said_at": "2026-03-18T12:20:00-03:00",
+   "seen_at": "2026-03-18T12:40:00-03:00",
+   "last_sign_at": "2026-03-18T12:20:00-03:00",
+   "spent": {
+    "share": 0.02,
+    "complete": true
+   },
+   "asked": [
+    {
+     "text": "Copy the old files and check each one",
+     "at": "2026-03-18T09:05:00-03:00",
+     "state": "answered",
+     "answered_at": "2026-03-18T12:20:00-03:00",
+     "answer": "All the old files are copied and checked.",
+     "task_ids": []
+    }
+   ],
+   "tasks": [],
+   "proposals": []
+  }
+ ],
+ "needs_you": [
+  {
+   "question": "Which plants go first in the list?",
+   "short": "First plants",
+   "why": "The list opens with ten plants, and you know which ones people ask about the most.",
+   "link": "t3code://threads/7d2e/thread:3f1c",
+   "since": "2026-03-18T17:20:00-03:00",
+   "project": "thread:3f1c",
+   "blocks": "The list of plants",
+   "blocking": true,
+   "code": null,
+   "due": null,
+   "due_date": null,
+   "open": null
+  },
+  {
+   "question": "What credit line goes under the catalog photos?",
+   "short": "Choose the photo credit",
+   "why": "The printer closes the file on Monday, March 23. The photographer accepts any wording that has her full name.",
+   "link": "https://example.org/studio/photo-agreement",
+   "since": null,
+   "project": null,
+   "blocks": "Photos for the new catalog",
+   "blocking": true,
+   "code": "photo-rights",
+   "due": null,
+   "due_date": "2026-03-23",
+   "open": null
+  },
+  {
+   "question": "Book the kiln inspection, or stop firing for now?",
+   "short": "Book the kiln inspection",
+   "why": "The safety certificate ended on March 16. The insurance does not cover a firing without it, and the new orders start on March 23.",
+   "link": "https://example.org/inspections",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "kiln-inspection",
+   "due": null,
+   "due_date": "2026-03-16",
+   "open": null
+  },
+  {
+   "question": "Renew the storage key, or let it expire today?",
+   "short": "Renew the storage key",
+   "why": "The key expires at 17:40. After that the nightly backup stops, and nobody gets a warning.",
+   "link": "https://example.org/keys",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "storage-key",
+   "due": null,
+   "due_date": "2026-03-18",
+   "open": null
+  },
+  {
+   "question": "Do we ask the council to keep the greenhouse open until ten on market nights, or do we go back to closing it at six, as we did last year?",
+   "short": "Send the greenhouse permit form",
+   "why": "The form closes today. Without it, the first market night, on April 4, closes at six.",
+   "link": "https://example.org/council/form",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "garden-permit",
+   "due": null,
+   "due_date": "2026-03-18",
+   "open": null
+  },
+  {
+   "question": "What did the dentist say?",
+   "short": "Go to the dentist",
+   "why": "The clinic is across the river, and the 7:50 ferry is the last one that arrives in time. The next opening is only on April 9.",
+   "link": "tel:+15550100",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "dentist-slot",
+   "due": null,
+   "due_date": "2026-03-19",
+   "open": null
+  },
+  {
+   "question": "Answer the van insurance letter",
+   "short": "Answer the van insurance letter",
+   "why": "The insurer asks for the current mileage and two photos of the left door. The letter says that the price stays the same if they get it by March 19.",
+   "link": "https://example.org/van",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "van-insurance",
+   "due": null,
+   "due_date": "2026-03-19",
+   "open": null
+  },
+  {
+   "question": "Can the plumber come while you are out?",
+   "short": "Call the plumber about the valve",
+   "why": "The valve under the sink drips again. He has a morning free on Monday and needs the water off for an hour.",
+   "link": "tel:+15550142",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "call-plumber",
+   "due": null,
+   "due_date": "2026-03-23",
+   "open": null
+  },
+  {
+   "question": "Where do we hold the team day in April?",
+   "short": "Pick the place for the team day",
+   "why": "The two rooms are held for us until Tuesday, March 24. Eleven people come, and two of them need step-free access.",
+   "link": "https://example.org/rooms",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "team-day",
+   "due": null,
+   "due_date": "2026-03-24",
+   "open": null
+  },
+  {
+   "question": "Which rehearsal do you go to?",
+   "short": "Choose the choir rehearsal",
+   "why": "There are two, and the seats for each are drawn up a week before.",
+   "link": null,
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "choir-dates",
+   "due": null,
+   "due_date": "2026-03-25",
+   "open": null
+  },
+  {
+   "question": "Gather the tax forms",
+   "short": "Gather the tax forms",
+   "why": "The accountant starts on the files at the end of the month.",
+   "link": "https://example.org/tax",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "tax-forms",
+   "due": null,
+   "due_date": "2026-03-25",
+   "open": null
+  },
+  {
+   "question": "Print the volunteer name tags",
+   "short": "Print the volunteer name tags",
+   "why": "Eighteen volunteers so far. The list closes a week before.",
+   "link": null,
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "name-tags",
+   "due": null,
+   "due_date": "2026-04-02",
+   "open": null
+  },
+  {
+   "question": "Evening course or weekend course?",
+   "short": "Choose the materials course",
+   "why": "Enrollment opens on Monday, March 30 and usually fills in three days.",
+   "link": "https://example.org/courses",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "course-choice",
+   "due": null,
+   "due_date": "2026-04-10",
+   "open": null
+  },
+  {
+   "question": "Move the shared files in one night, or team by team?",
+   "short": "Move the shared files to the new server",
+   "why": "The old server is switched off on April 15. A full copy took four hours in the test.",
+   "link": "chat-thread://example/4412",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "server-move",
+   "due": null,
+   "due_date": "2026-04-15",
+   "open": null
+  },
+  {
+   "question": "Answer the lease renewal",
+   "short": "Answer the lease renewal",
+   "why": "The lease of the flat ends on June 3. The owner sent the new contract by email and asks for an answer thirty days before.",
+   "link": "https://example.org/building/minutes",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "lease-renewal",
+   "due": null,
+   "due_date": "2026-05-04",
+   "open": null
+  },
+  {
+   "question": "Which of the twelve archive shelves can go?",
+   "short": "Decide which archive shelves stay",
+   "why": "Nobody opened them in the last year, and they slow down every search.",
+   "link": "https://example.org/archive/1",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "archive-shelves",
+   "due": null,
+   "due_date": null,
+   "open": null
+  },
+  {
+   "question": "Send the speaker biography",
+   "short": "Send the speaker biography",
+   "why": "The organizers want about eighty words and a photo. They have not said by when.",
+   "link": "https://example.org/talk",
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "speaker-bio",
+   "due": null,
+   "due_date": null,
+   "open": null
+  },
+  {
+   "question": "Find out what the boiler noise is",
+   "short": "Find out what the boiler noise is",
+   "why": "It knocks for a minute after the shower, mostly in the evening.",
+   "link": null,
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "boiler-noise",
+   "due": null,
+   "due_date": null,
+   "open": null
+  },
+  {
+   "question": "Which book does the group read next?",
+   "short": "Pick the next book for the group",
+   "why": "Everybody voted, and two books are tied.",
+   "link": null,
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "reading-group",
+   "due": null,
+   "due_date": null,
+   "open": null
+  },
+  {
+   "question": "Ask about the window locks",
+   "short": "Ask about the window locks",
+   "why": "The new locks for the stairwell windows arrived in February. Nobody said who puts them in.",
+   "link": null,
+   "since": null,
+   "project": null,
+   "blocks": null,
+   "blocking": false,
+   "code": "window-locks",
+   "due": null,
+   "due_date": null,
+   "open": null
+  }
+ ],
+ "needs_you_counts": {
+  "blocking": 2,
+  "other": 18
+ },
+ "desk_due": 5,
+ "done_today": [
+  {
+   "title": "Open the map on the phone",
+   "link": "https://github.com/example/garden-app/pull/12",
+   "at": "2026-03-18T17:10:00-03:00",
+   "project": "thread:3f1c",
+   "kind": "proposal"
+  },
+  {
+   "title": "Photos of the round bowls",
+   "link": "t3code://threads/7d2e/thread:8b2ed",
+   "at": "2026-03-18T16:52:00-03:00",
+   "project": "thread:8b2e",
+   "kind": "task"
+  },
+  {
+   "title": "The part about safety",
+   "link": "t3code://threads/7d2e/thread:c41dc",
+   "at": "2026-03-18T16:39:00-03:00",
+   "project": "thread:c41d",
+   "kind": "task"
+  },
+  {
+   "title": "Program of the concert in one page",
+   "link": "https://github.com/example/concert/pull/4",
+   "at": "2026-03-18T15:54:00-03:00",
+   "project": "thread:e07a",
+   "kind": "proposal"
+  },
+  {
+   "title": "Add a plant from the phone",
+   "link": "https://github.com/example/garden-app/pull/11",
+   "at": "2026-03-18T15:31:00-03:00",
+   "project": "thread:3f1c",
+   "kind": "proposal"
+  },
+  {
+   "title": "Photos of the tall vases",
+   "link": "t3code://threads/7d2e/thread:8b2ee",
+   "at": "2026-03-18T15:12:00-03:00",
+   "project": "thread:8b2e",
+   "kind": "task"
+  },
+  {
+   "title": "Names of who sings",
+   "link": "t3code://threads/7d2e/thread:e07ab",
+   "at": "2026-03-18T14:58:00-03:00",
+   "project": "thread:e07a",
+   "kind": "task"
+  },
+  {
+   "title": "Start of the guide",
+   "link": "https://github.com/example/volunteer-guide/pull/3",
+   "at": "2026-03-18T13:20:00-03:00",
+   "project": "thread:c41d",
+   "kind": "proposal"
+  },
+  {
+   "title": "Old files copied and checked",
+   "link": "t3code://threads/7d2e/thread:5d90a",
+   "at": "2026-03-18T12:20:00-03:00",
+   "project": "thread:5d90",
+   "kind": "task"
+  },
+  {
+   "title": "Bigger letters on all the pages",
+   "link": "https://github.com/example/garden-app/pull/10",
+   "at": "2026-03-18T12:04:00-03:00",
+   "project": "thread:3f1c",
+   "kind": "proposal"
+  }
+ ],
+ "next": [
+  {
+   "title": "Map of the garden plots",
+   "depends_on": "The rain has to stop",
+   "waits_on": "work",
+   "link": "https://example.org/wiki/blob/main/memories/community/actions/garden-map.md",
+   "due": null,
+   "project": null
+  },
+  {
+   "title": "Print the catalog",
+   "depends_on": null,
+   "waits_on": "date",
+   "link": "https://example.org/wiki/print.md",
+   "due": "2026-03-23",
+   "project": null
+  },
+  {
+   "title": "Notes from the materials course",
+   "depends_on": null,
+   "waits_on": "agent",
+   "link": "https://example.org/wiki/blob/main/memories/learning/actions/course-notes.md",
+   "due": null,
+   "project": null
+  }
+ ],
+ "under_way": [
+  {
+   "title": "Photos for the new catalog",
+   "next_step": "Retouch the last nine and send them to the printer",
+   "link": "https://example.org/wiki/blob/main/memories/studio/actions/catalog-photos.md",
+   "updated_at": "2026-03-18",
+   "area": "Studio"
+  },
+  {
+   "title": "New guide for the volunteers",
+   "next_step": "Rewrite the part about the tools",
+   "link": "https://example.org/wiki/blob/main/memories/community/actions/volunteer-guide.md",
+   "updated_at": "2026-03-17",
+   "area": "Community"
+  },
+  {
+   "title": "Weekly report in one page",
+   "next_step": "Test it with the numbers from February",
+   "link": "https://example.org/wiki/blob/main/memories/work/actions/report-template.md",
+   "updated_at": "2026-03-18",
+   "area": "Work"
+  }
+ ],
+ "proposals": []
+}

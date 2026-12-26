@@ -1,4 +1,4 @@
-/* An answer is copied, and its mark stays in this browser. answers.js may replace some functions. */
+/* An answer is copied, and its mark stays in this browser. answers.js and work.js may replace some functions. */
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
@@ -542,4 +542,4 @@ function due(ms) {
   render();
   if (!S.embedded && (turned || Date.now() - S.readAt > ms)) refresh();
 }
-document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); globalThis.withAnswers?.(); boot();
+document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); globalThis.withAnswers?.(); globalThis.withWork?.(); boot();

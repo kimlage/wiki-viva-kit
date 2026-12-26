@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from wiki_core.config import WikiConfig, load_config
+from wiki_core.project_looks import look_of
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_revision_today, build_today, owner_zone
 from wiki_core.today_dates import in_zone, normalized
@@ -51,6 +52,8 @@ class WorkReader:
 
     def __init__(self, root: Path, today: Callable[[], dict[str, Any]], config: WikiConfig) -> None:
         self.root, self.today, self.config = root, today, config
+        lines = {name: config.work[name] for name in ("ready_line", "needs_line") if config.work[name]}
+        self.strings = {**work_strings(config.language), **lines}
         self._proposals: tuple[float, tuple[str, ...], dt.date, _Reading] | None = None
 
     def read(self, now: dt.datetime | None = None) -> dict[str, Any]:
@@ -59,20 +62,22 @@ class WorkReader:
         now = now or dt.datetime.now(dt.timezone.utc)
         now = in_zone(now.replace(tzinfo=zone) if now.tzinfo is None else now, zone).replace(microsecond=0)
         day = now.replace(hour=0, minute=0, second=0)
-        strings = {**work_strings(config.language), **{name: config.work[name] for name in ("ready_line", "needs_line") if config.work[name]}}
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            proposals = pool.submit(self._read_proposals, config, strings, now, day)  # it only waits for GitHub
-            # The agents go before the wiki, and not beside it: both need the processor, and the agents have a deadline.
-            agents = _agents(config, strings, now, day)
-            readings = {"wiki": self._wiki(strings, now), "proposals": proposals.result(), "agents": agents}
-        return _Work(config, strings, now, readings).payload()
+        return _Work(config, self.strings, now, self.readings(now, day)).payload()
 
-    def _wiki(self, strings: Mapping[str, Any], now: dt.datetime) -> _Reading:
+    def readings(self, now: dt.datetime, day: dt.datetime) -> dict[str, _Reading]:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            proposals = pool.submit(self._read_proposals, self.config, self.strings, now, day)  # it only waits for GitHub
+            # The agents go before the wiki, and not beside it: both need the processor, and the agents have a deadline.
+            agents = _agents(self.config, self.strings, now, day)
+            return {"wiki": self._wiki(self.strings, now, self.today), "proposals": proposals.result(), "agents": agents}
+
+    @staticmethod
+    def _wiki(strings: Mapping[str, Any], now: dt.datetime, today: Callable[[], dict[str, Any]]) -> _Reading:
         try:
-            payload = self.today()
+            payload = today()
+            broken = sum(row["severity"] == "error" for row in payload["warnings"])
         except Exception as error:  # noqa: BLE001 - one part that cannot be read does not take the others with it
             return _Reading("unread", strings["reasons"]["wiki_failed"].format(error=type(error).__name__), now)
-        broken = sum(row["severity"] == "error" for row in payload["warnings"])
         if not broken:
             return _Reading("ok", "", now, payload)
         reason = strings["reasons"]["wiki_broken_one" if broken == 1 else "wiki_broken_many"].format(count=broken)
@@ -101,16 +106,17 @@ class WorkReader:
         return reading
 
 
-def wiki_work(root: Path, revision: RevisionFolder | None = None, today: Callable[[], dict[str, Any]] | None = None) -> WorkReader:
+def wiki_work(root: Path, revision: RevisionFolder | None = None, today: Callable[[], dict[str, Any]] | None = None,
+              reader: type[WorkReader] | None = None) -> WorkReader:
     """The reader for the files in ``root``, or for one revision of its repository, with the configuration that is there now.
 
-    ``today`` is for whoever already has a list of the day, as the desk.
+    ``today`` is for whoever already has a list of the day, and ``reader`` for a service that cannot wait, as the desk.
     """
     config = load_config(revision.refresh() if revision else root)
     if today is None:
         options = {"with_sources": False}
         today = (lambda: build_revision_today(revision, **options)) if revision else (lambda: build_today(root, **options))
-    return WorkReader(root, today, config)
+    return (reader or WorkReader)(root, today, config)
 
 
 def _agents(config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, day: dt.datetime) -> _Reading:
@@ -187,12 +193,21 @@ class _Work:
     def proposal(self, proposal: Proposal) -> dict[str, Any]:
         return {"title": proposal.title, "link": proposal.link, "state": proposal.state, "at": self.iso(proposal.at)}
 
+    def look(self, thread: Thread) -> dict[str, Any]:
+        return look_of(self.config.work["projects"], thread.id, thread.title)
+
+    def name(self, thread: Thread) -> str:
+        """A project has the name that the wiki gives it. Anything else has a title of its own."""
+        return self.look(thread).get("name") or thread.title if thread in self.tree.projects else short_title(thread.title)
+
     def project(self, thread: Thread) -> dict[str, Any]:
         tasks = [(self.task(task), task) for task in self.tree.below.get(thread.id, ()) if task.status != "idle"]
         rows = [row for row, _task in sorted(tasks, key=lambda pair: (_ORDER[pair[0]["state"]], _newest(pair[1])))]
         proposals = sorted(thread.proposals, key=lambda one: one.at or self.now, reverse=True)
+        look = self.look(thread)
         return {
-            "id": thread.id, "title": thread.title, "link": thread.link,
+            "id": thread.id, "title": self.name(thread), "short": look.get("short"), "link": thread.link,
+            "color": look.get("color"), "figure": look.get("figure"), "place": self.config.work["projects"].index(look) + 1 if look else None,
             "state": self.tree.project_state(thread),
             "said": thread.line or thread.said, "said_at": self.iso(thread.said_at),
             "seen_at": self.iso(thread.seen_at),
@@ -247,7 +262,7 @@ class _Work:
         rows = [
             {
                 "question": question.text, "short": question.short or None, "why": question.why, "link": thread.link,
-                "since": self.iso(question.since), "project": project.id, "blocks": short_title(thread.title), "blocking": True,
+                "since": self.iso(question.since), "project": project.id, "blocks": self.name(thread), "blocking": True,
                 "code": None, "due": None, "due_date": None, "open": None,
             }
             for question, thread, project in asked

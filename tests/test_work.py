@@ -20,7 +20,7 @@ import wiki_core.work_proposals as proposals
 from scripts import wiki_work
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.work_agents import (
-    SILENT_AFTER, Agents, Asked, Proposal, Question, Thread, Tree, Unread, brief, in_plain_words, line_for_person, short_title,
+    SILENT_AFTER, Agents, Asked, Proposal, Question, Thread, Tree, Unread, brief, in_plain_words, line_for_person, need_of_person, short_title,
 )
 from wiki_core.work_text import WORK_STRINGS, render_work
 
@@ -302,6 +302,21 @@ def test_the_line_for_the_person(text: str, line: str) -> None:
     assert found == line and (rest == text) == (not line) and (not line or line.casefold() not in rest.casefold())
 
 
+@pytest.mark.parametrize("text", ["nothing", "None.", "nothing for now.", "nothing right now", "nada", "nada por enquanto.", "nada agora…", "nada más"])
+def test_an_agent_that_needs_nothing_does_not_ask(text: str) -> None:
+    assert need_of_person(f"Done.\nI need you to: {text}", "I need you to:", "-", None) is None
+
+
+@pytest.mark.parametrize("text", [
+    "nothing works here", "nothing works without the key: send it", "none of the pots came, choose others", "nada funciona hoje", "nada feito: escolha outro dia",
+    "nothing, but please approve the access in the browser", "none; you have to log in to GitHub first", "nada. Preciso que você aprove o pagamento",
+    "none, choose one of the two", "nada, mas escolha a cor", "nothing yet, answer the email from the bank",
+])
+def test_what_only_begins_with_nothing_is_still_asked(text: str) -> None:
+    found = need_of_person(f"Done.\nI need you to: {text}", "I need you to:", "-", None)
+    assert found and found.text.casefold() == text.casefold()
+
+
 def test_the_wiki_chooses_how_the_lines_begin(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
     given: list[dict[str, Any]] = []
     monkeypatch.setitem(work.AGENT_READERS, "t3-code", lambda strings, day: given.append(strings) or Agents([]))
@@ -560,7 +575,7 @@ def configured(folder: Path, body: str) -> WikiConfig:
 ])
 def test_the_configuration(tmp_path: Path, body: str, expected: dict[str, Any]) -> None:
     assert configured(tmp_path, body).work == {
-        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", **expected}
+        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", "projects": (), **expected}
 
 
 @pytest.mark.parametrize(("value", "message"), [
@@ -571,6 +586,34 @@ def test_the_configuration(tmp_path: Path, body: str, expected: dict[str, Any]) 
 def test_a_configuration_that_would_leave_something_unread_is_refused(tmp_path: Path, value: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         configured(tmp_path, f"work: {value}\n")
+
+
+CARDS = "2 3*..7l.. 7*..l5wl.. 11m"
+
+
+@pytest.mark.parametrize("named", ["garden", "The Gardén", "t3code://threads/7d2e/garden", "https://agents.example/7d2e/garden/"])
+def test_the_look_that_the_wiki_gives_to_a_project(desk: Desk, tmp_path: Path, named: str) -> None:
+    look = {"conversation": named, "name": "Vegetable garden", "short": "Garden", "color": "#8fe07b", "figure": CARDS}
+    desk.config = replace(desk.config, work={**desk.config.work, "projects": configured(tmp_path, f"work: {json.dumps({'projects': [look]})}\n").work["projects"]})
+    desk.threads = [task("garden", "", title="The garden", questions=[Question("Which plants?", "", ago(20))]),
+                    task("kiln", title="The garden", questions=[Question("Which wood?", "", ago(10))]), task("shed", "", title="The shed")]
+    payload = desk.read()
+    assert [(row["question"], row["blocks"]) for row in payload["needs_you"]] == [("Which plants?", "Vegetable garden"), ("Which wood?", "The garden")]
+    shown = {row["id"]: [row[name] for name in ("title", "short", "color", "figure", "place")] for row in payload["projects"]}
+    assert shown == {"garden": ["Vegetable garden", "Garden", "#8fe07b", CARDS, 1], "shed": ["The shed", None, None, None, None]}
+
+
+@pytest.mark.parametrize(("row", "message"), [
+    ("garden", "conversation"), ("{name: Garden}", "conversation"), ("{conversation: a, colour: red}", "unknown key.*colour"), ("{conversation: a, color: }", "between quotes"),
+    ("{conversation: a, color: red}", "six digits"), ("{conversation: a, figure: dragon}", "a drawing or one of book"), ("{conversation: a, name: [b]}", "name is empty"),
+    ("{conversation: a, figure: 2 11l 10l}", "10 blocks, and not 11"), ("{conversation: a, figure: 2 11x}", "something besides"), ("{conversation: a, figure: 0 11l}", "depth"),
+    ("{conversation: a, figure: 2 9*11l 9*11l}", "18 rows"),
+])
+def test_a_look_with_a_typo_is_refused(tmp_path: Path, row: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        configured(tmp_path, f"work:\n  projects:\n    - {row}\n")
+    with pytest.raises(ValueError, match="use a YAML list"):
+        configured(tmp_path, "work: {projects: garden}\n")
 
 
 def test_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

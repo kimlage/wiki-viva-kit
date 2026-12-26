@@ -30,6 +30,9 @@ work:
     - example/garden-app
   ready_line: "For Dana:"  # the default is "For you:", in the language of the wiki
   needs_line: "Dana has to:"   # the default is "I need you to:"
+  projects:                # how each one is shown. See below
+    - conversation: t3code://threads/7d2e/3f1c
+      name: Garden app
 ```
 
 | Reader | What it reads |
@@ -45,7 +48,8 @@ nothing where it could not look. In the payload that reader is `unread`, or `par
 only something is missing. A repository with more than 50 open pull requests, or more than 50
 merged today, is one of these: the 50 that changed last are read, and the text says so.
 
-A service that stays open, like the [desk](desk.md), asks GitHub at most once a minute.
+A service that stays open, like the [desk](desk.md#what-the-agents-are-doing), asks GitHub at most once a
+minute, and does not wait for it.
 
 ## What waits for the person
 
@@ -77,7 +81,36 @@ one that another agent opened, it counts from the beginning. In a task, whoever 
 answer, and when it takes the result it has to repeat what is still needed.
 
 The line is one of the last five of the answer, because a program of agents may ask for a last
-line of its own. An answer such as «nothing» does not count.
+line of its own. «Nothing» or «nothing for now» does not count. An agent that needs nothing leaves the
+line out: with a remark after it, as in «nothing; the tests are running», the line is shown, because
+«nothing yet, answer the bank» is a request, and none may be lost.
+
+## How each project looks
+
+A project has the title of its main conversation, which a program of agents may have written.
+To give it the name, the color and the figure that the person knows it by:
+
+```yaml
+work:
+  projects:
+    - conversation: t3code://threads/7d2e/3f1c   # its address, its id or its title
+      name: Garden app
+      short: Garden        # for a narrow place
+      color: "#8fe07b"     # with the quotes, because # starts a comment
+      figure: plant
+```
+
+The projects come in the order of this list, so that each one is always in the same place.
+Only `conversation` is required. The [desk](desk.md) chooses what is missing: a figure by the
+words of the title, and a color by the id of the conversation, so that both are the same every
+day. The ready figures are `book`, `box`, `calendar`, `camera`, `car`, `coin`, `cube`, `flame`,
+`folder`, `gem`, `hammer`, `hat`, `heart`, `house`, `key`, `letter`, `lock`, `microphone`,
+`people`, `plant`, `server`, `sheet`, `steps`, `tooth` and `tree`.
+
+A figure can also be a drawing of the wiki, in blocks: the depth and then the rows from the top,
+each one with 11 blocks. `l` is the color of the project, `m` a darker one, `d` the darkest, `h`
+a light, `w` white, `n` black and a dot is empty. A number repeats the letter after it, and `3*`
+the row. This is a stack of cards: `2 3*..7l.. 7*..l5wl.. 11m`.
 
 ## When a task is stopped
 
@@ -115,7 +148,8 @@ are plain and all the moments have the time zone of the wiki.
 {"schema": "work.v1", "read_at": "2026-03-18T17:40:00-03:00", "language": "en",
  "readers": [{"id": "agents", "state": "ok", "read_at": "2026-03-18T17:40:00-03:00", "reason": ""}],
  "projects": [{
-   "id": "thread:3f1c", "title": "Garden app", "link": "t3code://threads/7d2e/thread:3f1c", "state": "working",
+   "id": "thread:3f1c", "title": "Garden app", "short": "Garden", "link": "t3code://threads/7d2e/thread:3f1c",
+   "color": "#8fe07b", "figure": "plant", "place": 1, "state": "working",
    "said": "The map opens on the phone. The list of plants is next.", "said_at": "2026-03-18T17:12:00-03:00",
    "seen_at": "2026-03-18T16:58:00-03:00", "last_sign_at": "2026-03-18T17:39:00-03:00",
    "spent": {"share": 0.62, "complete": true},
@@ -150,6 +184,8 @@ are plain and all the moments have the time zone of the wiki.
   backticks. In doubt, both come.
 - `desk_due` counts what the list of the day has until tomorrow, also what is overdue. It is
   `null` when the wiki could not be read.
+- `short`, `color` and `figure` are what the wiki says about [the look](#how-each-project-looks) of
+  the project, and `place` its position there, from 1. Each one is `null` when the wiki does not say it.
 - `asked` has the last requests of the person, the newest first. `unread` means that no
   agent has done anything after it. `task_ids` are the tasks that were opened after a request and
   before the one that followed it.
