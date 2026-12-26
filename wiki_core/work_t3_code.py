@@ -23,8 +23,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from wiki_core.work_agents import (
-    OPEN, Agents, Asked, Proposal, Question, Thread, Unread, brief, in_plain_words, line_for_person, visible,
+    OPEN, Agents, Asked, Question, Thread, Unread, brief, in_plain_words, line_for_person, visible,
 )
+from wiki_core.work_proposals import proposal
 
 SECONDS = 1.8
 PROJECTS = 20  # the main conversations that are open, the last ones to change first
@@ -355,10 +356,10 @@ class _Reader:
                 f" FROM {_P}threads t, json_each(t.payload_json, '$.pullRequests') p WHERE t.thread_id IN ({_marks(keys)})"
                 " AND (json_extract(p.value, '$.snapshot.state') = 'open' OR json_extract(p.value, '$.snapshot.mergedAt') >= ?)",
                 [*keys, self.day]):
-            if str(row["url"] or "").startswith("https://"):
-                state = "merged" if row["merged"] else "draft" if row["draft"] else "open"
-                self.threads[row["thread_id"]].proposals.append(Proposal(
-                    visible(str(row["title"] or row["url"]), self.strings["hidden"]), row["url"], state, moment(row["merged"] or row["updated"])))
+            state = "merged" if row["merged"] else "draft" if row["draft"] else "open"
+            found = proposal(row["title"], row["url"], state, moment(row["merged"] or row["updated"]), self.strings["hidden"])
+            if found:
+                self.threads[row["thread_id"]].proposals.append(found)
 
     def read_spent(self, project: Thread, prices: _Prices) -> tuple[float, bool]:
         """What the turns that ended today cost, and whether it has everything. It serves to compare projects, and not to pay."""

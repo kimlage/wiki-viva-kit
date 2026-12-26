@@ -150,7 +150,7 @@ class Desk:
 
     def _proposals(self, names: tuple[str, ...], day: dt.datetime, hidden: str) -> Any:
         self.asked += 1
-        return self._give(self.pulls, (self.pulls, self.missing))
+        return self._give(self.pulls, (self.pulls, self.missing, []))
 
     def read(self, now: dt.datetime = NOW) -> dict[str, Any]:
         self.reader = work.WorkReader(self.root, lambda: self._give(self.wiki, self.wiki), self.config)
@@ -420,9 +420,33 @@ def test_one_question_takes_the_proposals_of_all_the_repositories(monkeypatch: p
     asked = gh(monkeypatch, code=1, stdout={"data": {"r1": None, "r0": {
         "open": {"nodes": [pull(1, isDraft=False, updatedAt="2026-03-01T10:00:00Z"), pull(2, isDraft=True, updatedAt="2026-03-18T10:00:00Z")]},
         "merged": {"nodes": [pull(3, mergedAt="2026-03-18T01:00:00Z"), pull(4, mergedAt="2026-03-17T23:00:00Z"), {**pull(5, mergedAt="2026-03-18T02:00:00Z"), "title": SECRET}]}}}})
-    found, missing = proposals.read_proposals(["o/r", "o/gone"], NOW.replace(hour=0), "-")
-    assert [(row.title, row.state) for row in found] == [("P1", "open"), ("P2", "draft"), ("P3", "merged"), ("-", "merged")] and missing == ["o/gone"]
+    found, missing, cut = proposals.read_proposals(["o/r", "o/gone"], NOW.replace(hour=0), "-")
+    assert [(row.title, row.state) for row in found] == [("P1", "open"), ("P2", "draft"), ("P3", "merged"), ("-", "merged")]
+    assert (missing, cut) == (["o/gone"], [])
     assert len(asked) == 1 and asked[0][1:3] == ["api", "graphql"] and "mutation" not in asked[0][-1]
+
+
+@pytest.mark.parametrize("address", ["https://github.com/o/r/issues/8", "https://example.org/o/r/pull/8", "javascript:1", f"https://github.com/o/{SECRET}/pull/8", None],
+                         ids=["an issue", "elsewhere", "a script", "a secret", "nothing"])
+def test_only_the_address_of_a_proposal_is_one(monkeypatch: pytest.MonkeyPatch, address: Any) -> None:
+    gh(monkeypatch, {"data": {"r0": {"open": {"nodes": [{**pull(1, isDraft=False, updatedAt="2026-03-18T10:00:00Z"), "url": address}]}, "merged": {"nodes": []}}}})
+    assert proposals.read_proposals(["o/r"], NOW, "-")[0] == []
+
+
+def test_a_repository_with_more_than_what_is_read_says_so(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    now, before = "2026-03-18T10:00:00Z", "2026-03-17T10:00:00Z"
+    opened = [pull(index, isDraft=False, updatedAt=before) for index in range(1, 51)]
+    merged = [pull(index, mergedAt=now, updatedAt=now) for index in range(100, 150)]
+
+    def read(opened: list[dict[str, Any]], total: int, merged: list[dict[str, Any]]) -> dict[str, Any]:
+        gh(monkeypatch, {"data": {"r0": {"open": {"totalCount": total, "nodes": opened}, "merged": {"nodes": merged}}}})
+        return desk.read()["readers"][1]
+
+    monkeypatch.setattr(work, "read_proposals", proposals.read_proposals)
+    assert read(opened, 50, merged[:49])["state"] == "ok"
+    assert read(opened, 50, [*merged[:49], pull(200, mergedAt=before, updatedAt=before)])["state"] == "ok"
+    for reader in (read(opened, 51, []), read([], 0, merged)):
+        assert reader["state"] == "partial" and reader["reason"] == STRINGS["reasons"]["proposals_cut"].format(count=50, names="o/r")
 
 
 @pytest.mark.parametrize(("answer", "reason"), [

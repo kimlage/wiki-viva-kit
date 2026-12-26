@@ -89,9 +89,10 @@ class WorkReader:
         if (kept := self._proposals) and time.monotonic() - kept[0] < KEEP_PROPOSALS and kept[1:3] == (names, day.date()):
             return kept[3]
         try:
-            found, missing = read_proposals(names, day, strings["hidden"])
-            reason = reasons["proposals_missing"].format(names=", ".join(missing)) if missing else ""
-            reading = _Reading("partial" if missing else "ok", reason, now, found, tuple(name for name in names if name not in missing))
+            found, missing, cut = read_proposals(names, day, strings["hidden"])
+            parts = {"proposals_missing": missing, "proposals_cut": cut}
+            reason = "; ".join(reasons[key].format(names=", ".join(rows), count=EACH) for key, rows in parts.items() if rows)
+            reading = _Reading("partial" if reason else "ok", reason, now, found, tuple(name for name in names if name not in missing))
         except Unread as why:
             reading = _Reading("unread", reasons[str(why)], now)
         except Exception as error:  # noqa: BLE001

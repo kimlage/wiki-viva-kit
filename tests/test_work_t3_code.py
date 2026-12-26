@@ -25,6 +25,11 @@ NOW = dt.datetime(2026, 3, 18, 15, 0, tzinfo=dt.timezone.utc)
 DAY = NOW.replace(hour=0)
 SECRET = "gh" + "p_" + "A1b2" * 9
 P = "orchestration_v2_projection_"
+# Addresses that are not of a proposal on GitHub, and one that could be, with an access secret in it.
+NOT_PROPOSALS = (
+    "javascript:1", "https://example.org/o/r/pull/8", "https://github.com.example.org/o/r/pull/8", "https://github.com/o/r/issues/8", "https://github.com/o/r/pull/8b",
+    "https://user@github.com/o/r/pull/8", "http://github.com/o/r/pull/8", "https://github.com/o/r/pull/8\n", f"https://github.com/o/{SECRET}/pull/8",
+)
 
 
 def _j(name: str) -> str:
@@ -485,8 +490,15 @@ def test_the_proposals_that_a_conversation_opened(t3: T3) -> None:
         return {"url": f"https://github.com/o/r/pull/{number}", "snapshot": {"title": f"P{number}", "state": state, "updatedAt": at(7), **snapshot}}
 
     t3.thread("shed", pullRequests=[pull(1, "open"), pull(2, "open", isDraft=True), pull(3, "merged", mergedAt=at(9)),
-                                    pull(4, "merged", mergedAt=at(60 * 40)), pull(5, "closed"), {"url": "javascript:1", "snapshot": {"state": "open"}}])
+                                    pull(4, "merged", mergedAt=at(60 * 40)), pull(5, "closed")])
     assert [(one.title, one.state) for one in t3.read()["shed"].proposals] == [("P1", "open"), ("P2", "draft"), ("P3", "merged")]
+
+
+def test_only_the_address_of_a_proposal_is_one_and_it_brings_nothing_else(t3: T3) -> None:
+    addresses = [*NOT_PROPOSALS, f"https://github.com/o/r/pull/6/files?key={SECRET}", "https://github.com/o/r/pull/7"]
+    t3.thread("shed", pullRequests=[{"url": address, "snapshot": {"title": None, "state": "open", "updatedAt": at(7)}} for address in addresses])
+    assert [(one.title, one.link) for one in t3.read()["shed"].proposals] == [
+        ("https://github.com/o/r/pull/6", "https://github.com/o/r/pull/6"), ("https://github.com/o/r/pull/7", "https://github.com/o/r/pull/7")]
 
 
 def test_what_each_project_spent_today(t3: T3) -> None:

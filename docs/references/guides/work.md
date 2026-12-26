@@ -39,7 +39,8 @@ work:
 and the text ends with what could not be read, the hour and the reason, such as «the
 proposals on GitHub, 17:40: GitHub took too long to answer». It never says that there is
 nothing where it could not look. In the payload that reader is `unread`, or `partial` when
-only something is missing.
+only something is missing. A repository with more than 50 open pull requests, or more than 50
+merged today, is one of these: the 50 that changed last are read, and the text says so.
 
 A service that stays open, like the [desk](desk.md), asks GitHub at most once a minute.
 
@@ -158,7 +159,8 @@ are plain and all the moments have the time zone of the wiki.
 - `next[].waits_on` is `work`, `date`, `agent` or `person`.
 - `under_way` is what the pages of the wiki say that is in progress, with the day it was
   written. An agent may not be at it now.
-- The proposals of a conversation are in its project, and `proposals` has the other ones.
+- The proposals of a conversation are in its project, and `proposals` has the other ones. Only
+  the address of a pull request on GitHub is one.
 
 A task that was cancelled or interrupted is not in the list, and neither is a small helper
 that ended inside the turn of an agent.

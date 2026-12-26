@@ -18,11 +18,12 @@ from pathlib import Path
 from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.git_env import local_git_environment, local_git_executable
 from wiki_core.repo_read import remote_identity
-from wiki_core.work_agents import Proposal, Unread
+from wiki_core.work_agents import Proposal, Unread, visible
 
 SECONDS = 6
 EACH = 50  # the ones that changed last, of each state
 REPOSITORY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
+_ADDRESS_RE = re.compile(rf"(https://github\.com/{REPOSITORY_RE.pattern}/pull/[1-9][0-9]{{0,9}})(?:[/?#].*)?")
 # A service starts with a short PATH, without the folders where people install programs.
 _PLACES = ("/opt/homebrew/bin", "/usr/local/bin")
 
@@ -38,19 +39,33 @@ def origin_repository(root: Path) -> str:
     return name if host == "github.com" and REPOSITORY_RE.fullmatch(name) else ""
 
 
+def proposal(title: str | None, address: str | None, state: str, at: dt.datetime | None, hidden: str) -> Proposal | None:
+    """A proposal as it may be shown. Nothing, when the address is not the one of a proposal on GitHub or has an access secret."""
+    found = _ADDRESS_RE.fullmatch(str(address or ""))
+    if found is None or scan_secrets(found.group(1)):
+        return None
+    return Proposal(visible(str(title or found.group(1)), hidden), found.group(1), state, at)
+
+
 def _question(repositories: Sequence[str]) -> str:
     def pulls(name: str, state: str, fields: str) -> str:
         return (f"{name}: pullRequests(states: {state}, first: {EACH}, orderBy: {{field: UPDATED_AT, direction: DESC}})"
-                f" {{ nodes {{ title url {fields} }} }}")
+                f" {{ totalCount nodes {{ title url updatedAt {fields} }} }}")
 
     return "query {" + " ".join(
         f'r{index}: repository(owner: "{owner}", name: "{name}")'
-        f" {{ {pulls('open', 'OPEN', 'isDraft updatedAt')} {pulls('merged', 'MERGED', 'mergedAt')} }}"
+        f" {{ {pulls('open', 'OPEN', 'isDraft')} {pulls('merged', 'MERGED', 'mergedAt')} }}"
         for index, (owner, name) in enumerate(repository.split("/") for repository in repositories)) + "}"
 
 
-def read_proposals(repositories: Sequence[str], day: dt.datetime, hidden: str, *, seconds: float = SECONDS) -> tuple[list[Proposal], list[str]]:
-    """The proposals, and the repositories that could not be read. Raises :class:`Unread` when none could."""
+def _moment(text: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def read_proposals(
+    repositories: Sequence[str], day: dt.datetime, hidden: str, *, seconds: float = SECONDS,
+) -> tuple[list[Proposal], list[str], list[str]]:
+    """The proposals, the repositories that could not be read and the ones that have more. Raises :class:`Unread` when none could be read."""
     program = shutil.which("gh") or shutil.which("gh", path=os.pathsep.join(_PLACES))
     if program is None:
         raise Unread("proposals_absent")
@@ -66,17 +81,16 @@ def read_proposals(repositories: Sequence[str], day: dt.datetime, hidden: str, *
         raise Unread("proposals_failed") from None
     if not isinstance(data, dict) or not any(data.values()):
         raise Unread("proposals_login" if done.returncode == 4 else "proposals_failed")
-    found, missing = [], []
+    found, missing, cut = [], [], []
     for index, repository in enumerate(repositories):
         rows = data.get(f"r{index}")
         if not isinstance(rows, dict):
             missing.append(repository)
             continue
-        for row in [*rows["open"]["nodes"], *rows["merged"]["nodes"]]:
-            merged = row.get("mergedAt")
-            at = dt.datetime.fromisoformat(str(merged or row["updatedAt"]).replace("Z", "+00:00"))
-            if merged and at < day:
-                continue
-            state = "merged" if merged else "draft" if row["isDraft"] else "open"
-            found.append(Proposal(hidden if scan_secrets(row["title"]) else row["title"], row["url"], state, at))
-    return found, missing
+        opened, merged = rows["open"]["nodes"], rows["merged"]["nodes"]
+        found += [proposal(row["title"], row["url"], "draft" if row["isDraft"] else "open", _moment(row["updatedAt"]), hidden) for row in opened]
+        found += [proposal(row["title"], row["url"], "merged", at, hidden) for row in merged if (at := _moment(row["mergedAt"])) >= day]
+        # The merged ones come by their last change, so one that changed before today is the last that could matter.
+        if rows["open"].get("totalCount", 0) > len(opened) or len(merged) >= EACH and _moment(merged[-1]["updatedAt"]) >= day:
+            cut.append(repository)
+    return [row for row in found if row is not None], missing, cut
