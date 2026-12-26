@@ -13,7 +13,6 @@ from tests.test_admin_sessions import _code
 from wiki_core.config import load_config
 from wiki_core.coordination import coordination_index, context_packet
 from wiki_core.coordination_context import CoordinationBinding
-from wiki_core.kit_files import CORE
 from wiki_core.repository_reader import RepositoryReader
 from wiki_core.web.admin.sessions import ADMIN_SESSION_HEADER
 from wiki_core.web.server import CockpitServer
@@ -212,8 +211,6 @@ def test_real_operator_entrypoint_loads_host_binding_only_at_startup(repo,monkey
             assert server.coordination_binding.contexts==('costs',)
         server.server_close()
     monkeypatch.setattr(CockpitServer,'serve_forever',stop)
-    # A wiki with its own copy of the kit. One without it runs the installed code, which another test has.
-    (repo/CORE).parent.mkdir(exist_ok=True); (repo/CORE).touch()
     assert module.main(['--root',str(repo),'--port','0'])==0
     assert seen==[None]
     monkeypatch.setenv('WIKI_COORDINATION_ALLOWED_CONTEXTS','costs')

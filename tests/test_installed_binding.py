@@ -374,16 +374,38 @@ def _main_with(monkeypatch, *argv):
     return started
 
 
-def test_a_wiki_without_the_copy_gets_the_installed_mode_without_asking(monkeypatch, tmp_path, capsys):
+def test_a_wiki_without_the_copy_runs_the_buttons_of_the_program_and_keeps_the_rest(monkeypatch, tmp_path):
     # The buttons called `python3 scripts/wiki_*.py` in the wiki, where there is no such file.
+    monkeypatch.setattr(binding, '_binding', None)
+    monkeypatch.setattr(binding, '_legacy_sealed', False)
     wiki = (tmp_path / "wiki").resolve(); wiki.mkdir(); (wiki / "wiki.config.yaml").write_text("repo_id: synthetic\n")
-    started = _main_with(monkeypatch, "--root", str(wiki))
-    assert (started["root"], started["installed_code"]) == (wiki, True)
-    assert "no copy of the kit" in capsys.readouterr().out
-    # A wiki with its own copy runs its own commands, as before.
-    (wiki / "wiki_core").mkdir(); (wiki / "wiki_core/__init__.py").write_text("")
-    assert _main_with(monkeypatch, "--root", str(wiki))["installed_code"] is False
-    assert capsys.readouterr().out == ""
+    assert _main_with(monkeypatch, "--root", str(wiki)) == {
+        "root": wiki, "host": "127.0.0.1", "port": 8765, "frontend": None, "frame_origins": (), "installed_code": False}
+    program = Path(__file__).resolve().parents[1] / 'scripts'
+    wanted = ['python3', 'scripts/wiki_page_graph.py', '--check']
+    argv, env = binding.command(wiki, wanted)
+    assert argv == [sys.executable, str(program / 'wiki_page_graph.py'), '--check']
+    assert env['WIKI_INSTALLED_CONTENT_ROOT'] == str(wiki)
+    shown = subprocess.run([*argv[:2], '--help'], cwd=wiki, env=env, capture_output=True, text=True, check=False)
+    assert shown.returncode == 0, shown.stderr
+    ran = Mock(return_value=subprocess.CompletedProcess([], 0, stdout='ok', stderr=''))
+    monkeypatch.setattr(gates.subprocess, 'run', ran)
+    assert gates.run_gate(wiki, WikiConfig(repo_id='synthetic'), 'wiki_audit')['ok']
+    assert ran.call_args.args[0] == [sys.executable, str(program / 'wiki_audit.py'), '--check']
+    assert ran.call_args.kwargs['env']['WIKI_INSTALLED_CONTENT_ROOT'] == str(wiki)
+    # Its own scripts, its tests and a script of the kit that it has run in the wiki, as before.
+    for own in (['python3', 'scripts/fetch_photos.py'], ['python3', '-m', 'pytest', 'tests/'], ['python3', 'scripts/../wiki_audit.py']):
+        assert binding.command(wiki, own) == ([sys.executable, *own[1:]], None)
+    (wiki / 'scripts').mkdir(); (wiki / 'scripts/wiki_page_graph.py').write_text('')
+    assert binding.command(wiki, wanted) == ([sys.executable, *wanted[1:]], None)
+
+
+def test_agents_with_installed_code_are_refused_with_what_to_do(monkeypatch, capsys):
+    from wiki_core.web import server
+    monkeypatch.setattr(server, "serve", Mock(side_effect=ValueError("installed_job_runner_unavailable")))
+    with pytest.raises(SystemExit) as stopped:
+        server.main(["--installed-code", "--root", "/a/wiki"])
+    assert stopped.value.code == 2 and "Start without it, or turn off `codex.enabled`" in capsys.readouterr().err
 
 
 def test_a_frontend_inside_a_root_is_refused_with_what_to_do(content, monkeypatch, capsys):

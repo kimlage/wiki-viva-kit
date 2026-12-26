@@ -44,8 +44,9 @@
   mark of the encoding (BOM).
 - `wiki migrate-templates --operational-recipes` writes `wiki ingest` in the recipe of a source
   in a wiki without a copy of the kit, where `scripts/wiki_ingest.py` does not exist.
-- `wiki web-server` in a wiki without a copy of the kit starts in the installed-code mode by
-  itself, so that its buttons run the program's commands instead of failing.
+- The buttons of `wiki web-server` run the program's commands in a wiki without a copy of the kit,
+  where they failed. Its own scripts, its tests and its agents run as before. The recipe of a
+  source that calls `wiki ingest` is not run by the button yet: run it in the terminal.
 - `wiki web-server` refuses a wrong `--frontend` or `--root` with one line that says what to do,
   without a Python traceback; the guide says that the `dist` folder of a clone is refused.
 - `tools/drop_copy.py --texts` no longer repeats the name of a command when the link to its file

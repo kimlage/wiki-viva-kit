@@ -74,7 +74,7 @@ from wiki_core.page_types import (
 )
 from wiki_core.paths import WikiPaths, local_path_regex, top_level_roots
 from wiki_core.process_safety import ProcessSafetyError
-from wiki_core.section_anchors import anchors as section_anchors, missing as section_missing
+from wiki_core.section_anchors import Anchors as SectionAnchors, anchors as section_anchors, missing as section_missing
 from wiki_core.short_pages import short_text
 from wiki_core.source_config import config_ref_path
 from wiki_core.source_lifecycle import (
@@ -2360,7 +2360,7 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
     files = link_audit_files(config)
     known_paths = set(files)
     skills = str(config.paths["skills_root"]).rstrip("/") + "/"
-    sections: dict[str, set[str]] = {}  # The anchors of each page that a link points into, read once.
+    sections: dict[str, SectionAnchors] = {}  # The anchors of each page that a link points into, read once.
     for rel in files:
         # A skill names the instructions of the wiki that uses it. A link would lead to the ones beside the skill.
         instruction = rel.startswith(skills) or is_context_instruction(rel, memory_prefix(config), known_paths)
@@ -2376,6 +2376,8 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
                     if as_written is None:
                         as_written = _keeps_its_links_as_written(path, config)
                     lacks, closest = (False, None) if as_written else _missing_section(rel, href, sections)
+                    if lacks and _is_an_example(text, lineno, line, match.start()):
+                        continue
                     if closest:
                         errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`; the closest is `#{closest}`")
                     elif lacks:
@@ -2423,7 +2425,18 @@ def _keeps_its_links_as_written(path: Path, config: WikiConfig) -> bool:
             or is_append_only(path, values, wiki_paths(config)))
 
 
-def _missing_section(rel: str, href: str, sections: dict[str, set[str]]) -> tuple[bool, str | None]:
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
+CODE_BLOCK_MARK_RE = re.compile(r"[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:`{3,}[^`]*$|~{3})")
+
+
+def _is_an_example(text: str, lineno: int, line: str, start: int) -> bool:
+    """Whether what starts there is code, in the line or in a block: a link written to be read, that leads nowhere."""
+    if any(span.start() < start < span.end() for span in CODE_SPAN_RE.finditer(line)):
+        return True
+    return sum(bool(CODE_BLOCK_MARK_RE.match(above)) for above in lines_of(text)[:lineno - 1]) % 2 == 1
+
+
+def _missing_section(rel: str, href: str, sections: dict[str, SectionAnchors]) -> tuple[bool, str | None]:
     """Whether a link leads to a section that its Markdown page does not have, and the most similar one that it has."""
     destination = href[1:-1] if href.startswith("<") and href.endswith(">") else href
     page, _, anchor = destination.partition("#")

@@ -24,6 +24,11 @@ from wiki_core.section_anchors import anchors, missing, slug  # noqa: E402
     ("**Bold** and _soft_ and [a link](other.md)", "bold-and-soft-and-a-link"),
     ("snake_case stays", "snake_case-stays"),
     ("2026-12-25, a Friday!", "2026-12-25-a-friday"),
+    ("`wiki use <version>`", "wiki-use-version"),
+    ("The `_common.py` file", "the-_commonpy-file"),
+    ("Beds <!-- omit in toc -->", "beds-"),
+    ("Logo ![a leaf](leaf.svg)", "logo-"),
+    ("Water &amp; soil", "water--soil"),
 ])
 def test_a_heading_gets_the_anchor_that_github_gives_it(heading: str, expected: str) -> None:
     assert slug(heading) == expected
@@ -36,7 +41,7 @@ def test_a_page_has_its_headings_in_order_and_the_ids_of_its_tags() -> None:
         "Paths\n=====\n\nSeeds\n-----\n\n| a | table |\n|---|---|\n\n***\n\n#hashtag\n\n"
         '<a id="old-name"></a>\n<span name="Kept"></span>\n'
     )
-    assert anchors(page) == {"beds", "water", "water-1", "water-2", "paths", "seeds", "old-name", "Kept"}
+    assert anchors(page) == ({"beds", "water", "paths", "seeds", "old-name", "Kept"}, {"water1", "water2"})
 
 
 @pytest.mark.parametrize("page", [
@@ -49,6 +54,51 @@ def test_a_page_has_its_headings_in_order_and_the_ids_of_its_tags() -> None:
 ])
 def test_a_right_link_is_never_called_wrong(page: str) -> None:
     assert missing("retention-policy", anchors(page)) == (False, None)
+
+
+@pytest.mark.parametrize("page, anchor", [
+    ("## `wiki use <version>`\n", "wiki-use-version"),
+    ("## `--root <folder>` option\n", "--root-folder-option"),
+    ("## The `_common.py` file\n", "the-_commonpy-file"),
+    ("## `__init__.py`\n", "__init__py"),
+    ("## `WIKI_COORDINATION_*`\n", "wiki_coordination_"),
+    ("## _private field\n", "_private-field"),
+    ("## foo_ bar\n", "foo_-bar"),
+    ("<h2>Water</h2>\n", "water"),
+    ('<h1 align="center">\n  The <b>garden</b>\n</h1>\n', "the-garden"),
+    ("<a name=old></a>\n", "old"),
+    ('<a\n  href="#x" id=\'old-one\'></a>\n', "old-one"),
+    ("## Beds <!-- omit in toc -->\n", "beds-"),
+    ("## Logo ![x](b.svg)\n", "logo-"),
+    ("## Beds\n", "top"),
+    ("## Beds\n", "user-content-beds"),
+    ("## Beds\n", "beds:~:text=soil"),
+    ("Text[^1]\n\n[^1]: A note.\n", "user-content-fn-1"),
+    ("## Area in m²\n", "area-in-m"),
+    ("## ½ cup\n", "-cup"),
+    ("## ① First\n", "-first"),
+    ("## 👩‍🌾 Beds\n", "-beds"),
+    ("## ❤️ Beds\n", "️-beds"),
+    ("## 🌱\n", "-"),
+    ("## Caf&eacute;\n", "café"),
+    ("## x[i][j]\n", "xij"),
+    ("The garden\nin winter\n===\n", "the-gardenin-winter"),
+    # The same name twice, written in two ways.
+    ("## Water\n\n## `Water`\n\n## Water\n", "water-2"),
+    ("## Water 1\n\n## Water\n\n## Water\n", "water-1"),
+])
+def test_a_link_to_a_heading_that_has_more_than_words_is_right(page: str, anchor: str) -> None:
+    assert missing(anchor, anchors(page)) == (False, None)
+
+
+@pytest.mark.parametrize("page, anchor, closest", [
+    ("## Spring — the first week\n", "spring-the-first-week", "spring--the-first-week"),
+    ("## Winter watering\n", "winterwatering", "winter-watering"),
+    ("## Water\n\n## Water\n", "water-7", "water"),
+    ("## `wiki use <version>`\n", "wiki-use-versions", "wiki-use-version"),
+])
+def test_a_wrong_link_is_named_with_the_right_anchor(page: str, anchor: str, closest: str) -> None:
+    assert missing(anchor, anchors(page)) == (True, closest)
 
 
 def test_a_missing_section_comes_with_the_most_similar_one() -> None:
@@ -84,7 +134,8 @@ def test_the_check_names_the_link_to_a_section_that_is_gone_and_leaves_records_a
         beds: _page("context_note", "# Beds\n\n## Soil\n\n"
                     "See [watering](paths.md#winter-watering) and [the old name](paths.md#winter-water).\n"
                     "Also [gravel](paths.md#Gravel), [soil](#soil), [nothing](#compost) and [a line](paths.md#L3).\n"
-                    "And [a file](../../docs/notes.txt#top).\n"),
+                    "And [a file](../../docs/notes.txt#top).\n"
+                    "Write `[the old name](#gone)` or:\n\n```md\n[the old name](#gone)\n```\n\n[After it](#lost).\n"),
         journal: _page("journal_entry", "# Christmas eve\n\nWe used [the old name](paths.md#winter-water).\n"),
         log: _page("system_log", "# Log\n\n- 2026-12-24: [the old name](../garden/paths.md#winter-water).\n"),
     }
@@ -100,6 +151,7 @@ def test_the_check_names_the_link_to_a_section_that_is_gone_and_leaves_records_a
     assert errors == [
         f"{beds}:10: markdown link section does not exist: `paths.md#winter-water`; the closest is `#winter-watering`",
         f"{beds}:11: markdown link section does not exist: `#compost`",
+        f"{beds}:19: markdown link section does not exist: `#lost`",
     ]
 
     shown = explain(errors[0], language="en", memory_root="memories", read=lambda path: None)

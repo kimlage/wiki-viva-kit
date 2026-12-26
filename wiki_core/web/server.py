@@ -2390,28 +2390,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.installed_code and args.root is None:
         parser.error("--installed-code requires explicit --root")
     root = Path(args.root).absolute() if args.installed_code else Path(args.root or Path.cwd()).resolve()
-    installed_code = args.installed_code or _runs_from_another_folder(root)
-    if installed_code and not args.installed_code:
-        print("wiki web-server: this wiki has no copy of the kit, so its buttons run the commands of the program "
-              "(--installed-code)", flush=True)
     try:
         serve(root, host=args.host, port=args.port, frontend=args.frontend, frame_origins=tuple(args.frame_origin),
-              installed_code=installed_code)
+              installed_code=args.installed_code)
     except FileNotFoundError as exc:
         parser.exit(2, f"wiki web-server: there is no {exc.filename or 'such folder'}\n")
     except ValueError as exc:
         parser.exit(2, f"wiki web-server: {_what_to_do(str(exc))}\n")
     return 0
-
-
-def _runs_from_another_folder(root: Path) -> bool:
-    """A wiki without a copy of the kit has no `scripts/` of its own: the buttons must run the program's.
-
-    That is the installed-code mode, which `--installed-code` asks for and which such a wiki gets without it.
-    """
-    from wiki_core.kit_files import CORE
-    code = _operator_code_root()
-    return not (root / CORE).is_file() and root != code and code not in root.parents and root not in code.parents
 
 
 _WHAT_TO_DO = {
@@ -2422,6 +2408,9 @@ _WHAT_TO_DO = {
     "frontend must contain a built index.html": (
         "the folder of --frontend has no index.html: run `npm run build` in apps/wiki-cockpit and name the result"),
     "installed_roots_not_distinct": "the wiki and the program of the kit are in one folder: name a wiki outside it",
+    "installed_job_runner_unavailable": (
+        "with --installed-code the agents and the review of a source do not run. Start without it, or turn off "
+        "`codex.enabled`, `claude.enabled` and `admin.source_review_enabled` in wiki.config.yaml"),
     "installed_content_root_invalid": "--root must be an existing folder whose path has no link: name the real folder",
 }
 

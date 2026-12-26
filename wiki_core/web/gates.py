@@ -131,7 +131,8 @@ def run_gate(root: Path, config: WikiConfig, gate_id: str, *, timeout_seconds: i
         return {"ok": False, "error": "installed_gate_unavailable", "gate_id": gate_id, "returncode": None}
     argv = next(cmd for gid, cmd in GATE_COMMANDS if gid == gate_id)
     try:
-        executable, env = installed_binding.command(root, argv) if installed_binding.enabled() else (argv, None)
+        executable, env = (installed_binding.command(root, argv) if installed_binding.enabled()
+                           else installed_binding.of_the_program(root, argv) or (argv, None))
     except (OSError, ValueError) as exc:
         return {"ok": False, "gate_id": gate_id, "returncode": None, "stdout": "", "stderr": _redact(str(exc))}
     try:
