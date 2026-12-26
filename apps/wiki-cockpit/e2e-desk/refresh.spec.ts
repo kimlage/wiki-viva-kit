@@ -221,7 +221,8 @@ test("one source tells beside it what to do, and has no button while a round rea
   await line.locator('[data-do^="rfone:"]').click();
   await page.clock.runFor(2_000);
   await expect(line).toContainText("the request is copied", { ignoreCase: true });
-  await expect(strip(page).locator("p")).toHaveText("");
+  await expect(strip(page).locator("p[role=status]")).toHaveText("The button reads 8 of 11 sources, in 6 readings.");
+  await expect(page.locator("#count")).toHaveText("");
   service.now(() => {});
   await page.clock.runFor(10_500);
   await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
@@ -252,16 +253,30 @@ test("what is new, changed and closed waits for the wiki, and a changed item tak
   await expect(page.locator("#card .say").first()).toHaveText("This changed in the proposal, and it is not in the wiki yet. The supplier wrote that the glaze leaves on Friday, not today.");
   await expect(page.locator("#card .rf-later")).toHaveText("You can answer it once it is in the wiki.");
   await expect(page.locator("#card .answers, #card #free")).toHaveCount(0);
+  // An answer that did not go in, because the item had changed, cannot be confirmed now either
+  const refused = () => page.evaluate(() => {
+    document.querySelector("#news")?.remove();
+    document.querySelector("#top")!.insertAdjacentHTML("beforebegin",
+      '<div id="news"><button data-do="confirm:x">Confirm</button><button data-do="discard:x">Discard</button></div>');
+  });
+  await refused();
+  await page.clock.runFor(10_500);
+  await expect(page.locator('#news [data-do="discard:x"]')).toBeVisible();
+  await expect(page.locator('#news [data-do="confirm:x"]')).toBeHidden();
   // Once the approved wiki has it, the proposal does not, and the card takes answers again
   service.now((round) => { round.proposal = null; });
   await page.clock.runFor(3_000);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("#card .answers")).toBeVisible();
   await expect(page.locator("#card .rf-later")).toHaveCount(0);
+  await refused();
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator('#news [data-do="confirm:x"]')).toBeVisible();
 });
 
 test("each source says its last reading and has its own button; the others come at the end with the reason", async ({ service }) => {
-  const page = await service.open(undefined, "#/sources");
+  const page = await service.open(finished("Checked 5 of 6 at 07:40. 1 closed, 1 changed and 1 is new."), "#/sources");
   await expect(page.locator("#count")).toHaveText("The button reads 8 of 11 sources, in 6 readings");
   await expect(page.locator("#part h2.label")).toHaveText(["An agent reads", "Your login is needed", "This button does not read"]);
   const email = page.locator(".rf-line").first();
@@ -302,6 +317,12 @@ test("one reason that many sources failed for is one line at the top", async ({ 
   await page.clock.runFor(3_000);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("#part .notice")).toHaveText("The access expired: 12 sources were not read.");
+});
+
+test("a state that the page does not know is a round without a state, and never HTML", async ({ service }) => {
+  const page = await service.open((round) => { round.round.state = 'x"><img src=x onerror="document.title=1">'; });
+  await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
+  await expect(page.locator("#rf img")).toHaveCount(0);
 });
 
 test("a long title and one with HTML in it are only text", async ({ service }) => {

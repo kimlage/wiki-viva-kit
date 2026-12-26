@@ -83,11 +83,11 @@ function withRefresh() {
   /* The line of the round, at the top of the day and of the sources */
   function strip() {
     if (!R.data) return `<p class="rf-stale">${icon("alert")}<span>${h("rfNone", { time: hour(wall(R.off)) })}</span></p>`;
-    const D = R.data, r = round(), st0 = r?.state, p = D.proposal, all = D.request?.all;
+    const D = R.data, r = round(), st0 = ["open", "silent", "finished"].find(s => s === r?.state), p = D.proposal, all = D.request?.all;
     const told = st0 !== "open" && !R.one && R.told, bad = !r?.reached || arr(r.not_read).some(s => s.reason !== "login");
     const st = told ? "" : st0 === "finished" && bad ? "missed" : st0; // a source that failed is no success
     const go = st0 === "open" ? "" : act("rfall", icon("turn") + h(st0 === "silent" ? "rfGoOn" : opens(all) ? "rfAll" : "rfCopyAll"), "cta");
-    const text = told || r?.label || (S.view === "today" ? `${reads()}.` : ""), mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|missed/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
+    const text = told || r?.label || `${reads()}.`, mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|missed/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
     const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(wall(R.off)), at: hour(wall(R.at)) })}</span></p>` : "";
     const head = `<div class="rf-head ${st || ""}">${mark}<p role="status">${esc(text || "")}</p>${go}</div>`;
     if (!p || S.view !== "today") return head + stale;
@@ -101,6 +101,8 @@ function withRefresh() {
   }
   center = () => {
     was.center();
+    // An answer that did not go in waits too: to confirm it is to answer
+    $$('#news [data-do^="confirm:"],#news [data-do^="resend:"]').forEach(b => { b.style.display = kind(S.key) === "changed" ? "none" : ""; });
     let el = $("#rf");
     if (!(has() || R.off && !R.data) || !["today", "sources"].includes(S.view)) return el?.remove();
     if (!el) { el = Object.assign(document.createElement("div"), { id: "rf", className: "rf" }); $("#center").prepend(el); }
@@ -135,7 +137,7 @@ function withRefresh() {
       const failed = arr(D.failures).filter(f => !(D.round?.label || "").includes(f.label)).map(f => box({ bad: true, title: f.label })).join("");
       const html = failed + group("rfAgent", lines.filter(s => s.by !== "login")) + group("rfLogin", lines.filter(s => s.by === "login"))
         + (out && `<h2 class="label">${h("rfOutside")}</h2>${out}`);
-      return [reads(), html || none("noMatch")];
+      return [round()?.label ? reads() : "", html || none("noMatch")]; // before the first round, the line at the top says it
     }];
   };
 
