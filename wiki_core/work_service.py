@@ -31,14 +31,18 @@ class _Part:
     def __init__(self, keep: float) -> None:
         self.keep = keep
         self._last: _Reading | None = None
-        self._at, self._busy = 0.0, False
+        self._at, self._busy, self._failed = 0.0, False, False
         self._change = threading.Condition()
 
     def put(self, reading: _Reading) -> None:
         with self._change:
-            if reading.state == "unread" and self._last and self._last.state != "unread":
-                # What was read before stays, with its hour, and the reason why there is nothing newer.
-                reading = replace(self._last, state="partial", reason=reading.reason)
+            self._failed = reading.state == "unread"
+            if self._last and self._last.state != "unread":
+                if self._failed:
+                    # What was read before stays, with its hour, and the reason why there is nothing newer.
+                    reading = replace(self._last, state="partial", reason=reading.reason)
+                elif reading.at < self._last.at:
+                    return  # one that began before, and took longer
             self._last, self._at = reading, time.monotonic()
             self._change.notify_all()
 
@@ -47,7 +51,7 @@ class _Part:
         with self._change:
             if self._last and self._last.at.date() != day:
                 self._last = None
-            keep = self.keep if self._last and self._last.state != "unread" else KEEP_FAILURE
+            keep = min(self.keep, KEEP_FAILURE) if self._failed else self.keep
             if self._busy or self._last and time.monotonic() - self._at < keep:
                 return
             self._busy = True
@@ -56,9 +60,13 @@ class _Part:
             try:
                 self.put(read())
             finally:
-                self._busy = False
+                with self._change:
+                    self._busy = False
 
-        threading.Thread(target=run, daemon=True).start()
+        try:
+            threading.Thread(target=run, daemon=True).start()
+        except RuntimeError:  # the computer has no room for one more: whoever asks next tries again
+            self._busy = False
 
     def get(self, patience: float) -> _Reading | None:
         with self._change:

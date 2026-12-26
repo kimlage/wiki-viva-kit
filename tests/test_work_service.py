@@ -118,6 +118,35 @@ def test_a_failure_keeps_what_was_there_with_its_hour_and_the_reason(place: Plac
     assert states(place.read(60 * 24))["proposals"] == "unread"
 
 
+def test_a_part_that_failed_is_tried_again_soon_and_an_older_reading_never_takes_the_place_of_a_newer(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(service.time, "monotonic", lambda: clock[0])
+    part, read = service._Part(120), []
+    newer, older = (work._Reading("ok", "", NOW + dt.timedelta(minutes=minutes), name) for minutes, name in ((2, "newer"), (0, "older")))
+    part.put(newer)
+    part.put(older)
+    assert part.get(0) == newer
+    part.put(work._Reading("unread", "slow", NOW + dt.timedelta(minutes=3)))
+    assert (part.get(0).state, part.get(0).value, part.get(0).at) == ("partial", "newer", newer.at)
+    monkeypatch.setattr(service.threading, "Thread", lambda target, daemon: type("Now", (), {"start": staticmethod(target)}))
+    for later, count in ((5, 0), (6, 1), (60, 1)):  # ten seconds after a failure, and two minutes after a good one
+        clock[0] += later
+        part.begin(lambda: read.append(1) or replace(newer, at=NOW + dt.timedelta(minutes=9)), NOW.date())
+        assert len(read) == count
+    # A computer with no room for one more thread does not leave the part busy for ever.
+    clock[0] += 120
+    with monkeypatch.context() as full:
+        full.setattr(service.threading, "Thread", lambda **_: (_ for _ in ()).throw(RuntimeError("can't start new thread")))
+        part.begin(lambda: newer, NOW.date())
+    part.begin(lambda: read.append(1) or newer, NOW.date())
+    assert len(read) == 2
+
+
+def test_the_list_of_the_day_never_depends_on_this_page(place: Place) -> None:
+    place.pages.value = {**place.pages.value, "warnings": [{}]}
+    assert place.reader.list_of_the_day() is place.pages.value
+
+
 def test_one_reading_serves_the_windows_that_ask_together(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service, "SHARED", 60)
     place.read()

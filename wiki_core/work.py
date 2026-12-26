@@ -75,9 +75,9 @@ class WorkReader:
     def _wiki(strings: Mapping[str, Any], now: dt.datetime, today: Callable[[], dict[str, Any]]) -> _Reading:
         try:
             payload = today()
+            broken = sum(row["severity"] == "error" for row in payload["warnings"])
         except Exception as error:  # noqa: BLE001 - one part that cannot be read does not take the others with it
             return _Reading("unread", strings["reasons"]["wiki_failed"].format(error=type(error).__name__), now)
-        broken = sum(row["severity"] == "error" for row in payload["warnings"])
         if not broken:
             return _Reading("ok", "", now, payload)
         reason = strings["reasons"]["wiki_broken_one" if broken == 1 else "wiki_broken_many"].format(count=broken)
