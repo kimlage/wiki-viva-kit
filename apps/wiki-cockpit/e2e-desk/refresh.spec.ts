@@ -22,7 +22,7 @@ const quiet: Change = (round) => { round.round = null; round.proposal = null; };
 const silent: Change = (round) => Object.assign(round.round, { state: "silent", label: "No sign since 07:15. It began at 07:12 and got to 3 of 6." });
 const finished = (label: string, proposal = true): Change => (round) => {
   Object.assign(round.round, { state: "finished", finished_at: "2026-03-18T07:40:00-03:00", label });
-  if (!proposal) round.proposal = null;
+  if (!proposal) Object.assign(round, { proposal: null, commit: "5e6f7a8" }); // it is in the wiki
 };
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { opened: string[] }).opened);
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
@@ -38,6 +38,12 @@ const hide = (page: Page, hidden: boolean) => page.evaluate((value) => {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
   document.dispatchEvent(new Event("visibilitychange"));
 }, hidden);
+// The hours, on the clock of the page, at which it asked for the round. Its clock is invented, and the network is not:
+// it goes on in small steps, so that a reading arrives before the next one is due.
+const askedAt = (page: Page) => page.evaluate(() => (window as unknown as { asked: number[] }).asked);
+const until = async (page: Page, done: () => Promise<boolean>) => {
+  for (let step = 0; step < 60 && !await done(); step++) await page.clock.runFor(1_000);
+};
 const strip = (page: Page) => page.locator("#rf");
 const button = (page: Page) => page.locator('#rf [data-do="rfall"]');
 
@@ -51,8 +57,9 @@ const test = base.extend<{ service: Service }>({
     page.on("dialog", (dialog) => { problems.push(`dialog: ${dialog.message()}`); return dialog.dismiss(); });
     // The page never opens T3 Code here: the link is kept, and the window loses its focus when the test says so.
     await page.addInitScript(() => {
-      const kept = (window as unknown as { opened: string[]; leaves: boolean });
-      kept.opened = [];
+      const kept = (window as unknown as { opened: string[]; asked: number[]; leaves: boolean }), ask = window.fetch;
+      Object.assign(kept, { opened: [], asked: [] });
+      window.fetch = (...words) => { if (String(words[0]).endsWith("refresh.json")) kept.asked.push(Date.now()); return ask(...words); };
       HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
         kept.opened.push(this.href);
         if (kept.leaves) window.dispatchEvent(new Event("blur"));
@@ -128,14 +135,13 @@ test("an open round says how far it got, in its own words, and asks again every 
   const page = await service.open();
   await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
   await expect(button(page)).toHaveCount(0);
-  const before = service.reads();
   service.now((round) => Object.assign(round.round, { done: 4, label: "Reading since 07:12: 4 of 6. Clinic portal waits for your login in the conversation." }));
   await page.clock.runFor(10_500);
   await expect(strip(page).locator("p[role=status]")).toContainText("4 of 6");
-  for (const n of [2, 3]) {
-    await page.clock.runFor(10_500);
-    await expect.poll(() => service.reads() - before).toBe(n);
-  }
+  await until(page, async () => (await askedAt(page)).length > 3);
+  const hours = await askedAt(page);
+  expect(hours.length).toBeGreaterThan(3);
+  for (const [n, at] of hours.slice(1).entries()) expect(at - hours[n]).toBeGreaterThanOrEqual(10_000);
   // Once it ends, the clock asks nothing more
   service.now(finished("Checked 6 of 6 at 07:40. Nothing changed in your list.", false));
   await page.clock.runFor(10_500);
@@ -143,6 +149,54 @@ test("an open round says how far it got, in its own words, and asks again every 
   const ended = service.reads();
   await page.clock.runFor(120_000);
   expect(service.reads()).toBe(ended);
+});
+
+test("when the round ends the list is read again, and until it comes nobody answers an old item", async ({ service }) => {
+  const page = await service.open(undefined, "#/item/glaze-delivery"), asked: string[] = [];
+  page.on("request", (request) => new URL(request.url()).pathname === "/today.json" && asked.push(request.url()));
+  await expect(page.locator("#card .rf-later")).toBeVisible();
+  // It ended, and the service did not download the wiki yet: it is the same commit, without a proposal
+  const told = "Checked 5 of 6 at 07:40. 1 closed, 1 changed and 1 is new. Not read: Clinic portal, without your login.";
+  service.now((round) => { finished(told)(round); round.proposal = null; });
+  await page.clock.runFor(10_500);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+  await expect(page.locator("#rf .rf-prop")).toHaveCount(0);
+  await expect(page.locator("#card .rf-later")).toBeVisible();
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  // The new list comes with another commit
+  const day = structuredClone(DAY);
+  day.items.find((item: { code: string }) => item.code === "glaze-delivery").question = "Did the glaze arrive on Friday?";
+  await page.route("**/today.json", (route) => route.fulfill({ json: day }));
+  service.now(finished(told, false));
+  await page.clock.runFor(10_500);
+  await expect(page.locator("#card")).toContainText("Did the glaze arrive on Friday?");
+  await expect(page.locator("#card .rf-later")).toHaveCount(0);
+  await expect(page.locator("#card .answers")).toBeVisible();
+  const ended = service.reads();
+  await page.clock.runFor(120_000);
+  expect(service.reads()).toBe(ended);
+});
+
+test("a proposal that was discarded at the end of a round is forgotten soon", async ({ service }) => {
+  const page = await service.open(undefined, "#/item/glaze-delivery");
+  await expect(page.locator("#card .rf-later")).toBeVisible();
+  service.now((round) => { finished("Checked 6 of 6 at 07:40. Nothing changed in your list.")(round); round.proposal = null; });
+  await page.clock.runFor(10_500);
+  await expect(strip(page).locator("p[role=status]")).toHaveText("Checked 6 of 6 at 07:40. Nothing changed in your list.");
+  await expect(page.locator("#card .rf-later")).toBeVisible();
+  await page.clock.fastForward(100_500);
+  await expect(page.locator("#card .rf-later")).toHaveCount(0);
+  const ended = service.reads();
+  await page.clock.runFor(120_000);
+  expect(service.reads()).toBe(ended);
+});
+
+test("a source that was read today counts as read, also when it has nothing new", async ({ service }) => {
+  const old = (day: typeof DAY) => day.sources.forEach((source: { last_read: string }) => { source.last_read = "2026-03-10"; });
+  const page = await service.open(undefined, "", old);
+  const count = page.locator('#side [data-do="view:sources"]');
+  // The mail with two that are read with it, and the calendar. The page of the clinic waits for a login
+  await expect(count).toHaveText("4 of 11 sources read today");
 });
 
 test("a quick look away does not stop an open round", async ({ service }) => {
@@ -196,7 +250,7 @@ test("a request that was never sent is forgotten after half an hour", async ({ s
   await button(page).click();
   await page.clock.runFor(2_000);
   await expect(strip(page).locator("p[role=status]")).toContainText("copied");
-  await page.clock.runFor(1_815_000);
+  await page.clock.fastForward(1_815_000);
   await expect(strip(page).locator("p[role=status]")).toHaveText("The button reads 8 of 11 sources, in 6 readings.");
 });
 
@@ -323,6 +377,11 @@ test("a state that the page does not know is a round without a state, and never 
   const page = await service.open((round) => { round.round.state = 'x"><img src=x onerror="document.title=1">'; });
   await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
   await expect(page.locator("#rf img")).toHaveCount(0);
+});
+
+test("a new item without a question of its own shows its title once", async ({ service }) => {
+  const page = await service.open((round) => { round.proposal.new[0].question = round.proposal.new[0].title; });
+  await expect(page.locator("#rf .rf-prop li").first()).toHaveText(/^New\s*Fix the garden bench before the open day\s*not in the wiki yet$/);
 });
 
 test("a long title and one with HTML in it are only text", async ({ service }) => {

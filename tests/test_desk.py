@@ -381,7 +381,7 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     work = ("work.js", "work.css")
     assert sum((desk.APP / name).stat().st_size for name in work) < 71_000 and "work" not in index
     button = ("refresh.js", "refresh.css")
-    assert (desk.APP / "refresh.js").stat().st_size <= 12_000 and "refresh" not in index
+    assert (desk.APP / "refresh.js").stat().st_size <= 13_500 and "refresh" not in index
     for name in (*names, desk.ANSWERS_SCRIPT, *work, *button):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name

@@ -27,8 +27,8 @@ Object.assign(DESK_STRINGS, {
 });
 
 function withRefresh() {
-  const was = { center, card, answers, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, LEFT = 1500, SHOWN = 5;
-  const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "" };
+  const was = { center, card, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
   let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
   const reads = () => { const c = R.data?.counts || {}; return t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0, lines: arr(R.data?.lines).length }); };
@@ -41,7 +41,7 @@ function withRefresh() {
      while it gives no sign or its proposal waits, because both end by themselves */
   const plan = () => {
     clearTimeout(timer);
-    const soon = round()?.state === "open" || Date.now() - R.asked < ASKED;
+    const soon = round()?.state === "open" || R.held || Date.now() - R.asked < ASKED;
     if (!document.hidden && (soon || round()?.state === "silent" || R.data?.proposal)) timer = setTimeout(look, soon ? EVERY : SLOW);
   };
   async function look() {
@@ -52,7 +52,13 @@ function withRefresh() {
     try {
       const reply = await fetch("refresh.json", { cache: "no-store", signal: AbortSignal.timeout(3 * EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !/^wiki_refresh\.v1\b/.test(body?.schema_version || "")) throw new Error("service");
-      const said = body.round?.label;
+      const said = body.round?.label, had = R.data;
+      /* The round ended, and the list of this page is still the one of before, because the service downloads the wiki once
+         a minute. Until the new one comes, the items stay marked, and nobody answers one that already closed */
+      if (had && round()?.state !== "finished" && body.round?.state === "finished") R.ended = last;
+      R.held = !body.proposal && !!had?.proposal && body.commit === had.commit && last - R.ended < ARRIVES;
+      if (R.held) body.proposal = had.proposal;
+      if (had && (R.held || body.commit !== had.commit)) await refresh();
       if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
       Object.assign(R, { data: body, at: new Date().toISOString(), off: "" });
@@ -90,10 +96,11 @@ function withRefresh() {
     const text = told || r?.label || `${reads()}.`, mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|missed/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
     const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(wall(R.off)), at: hour(wall(R.at)) })}</span></p>` : "";
     const head = `<div class="rf-head ${st || ""}">${mark}<p role="status">${esc(text || "")}</p>${go}</div>`;
-    if (!p || S.view !== "today") return head + stale;
+    if (!p || R.held || S.view !== "today") return head + stale;
     const rows = kinds.flatMap(k => arr(p[k]).map(i => [k, i])), open = S.open.rf, shown = open ? rows : rows.slice(0, SHOWN);
     const items = shown.map(([k, i]) => {
-      const name = `<b>${esc(plain(i.title || i.code))}</b>`, sub = `<span>${esc(plain(news(k, i)) || t("rfOut"))}</span>`;
+      const title = plain(i.title || i.code), says = plain(news(k, i)); // without a question of its own, an item asks its title
+      const name = `<b>${esc(title)}</b>`, sub = `<span>${esc(says && says !== title ? says : t("rfOut"))}</span>`;
       const body = `<em class="rf-tag ${k}">${h(k === "new" ? "rfNew" : k === "changed" ? "rfChanged" : "rfClosed")}</em><span class="grow">${name}${sub}</span>`;
       return `<li>${k !== "new" && S.by.has(i.code) ? act(`go:${i.code}`, body, "rf-item") : `<div class="rf-item">${body}</div>`}</li>`;
     }).join("");
@@ -115,6 +122,10 @@ function withRefresh() {
     return k && k !== "new" ? html.replace('<div class="body">', `<div class="body">${banner(k === "closed" ? "check" : "alert", h(k === "closed" ? "rfClosedCard" : "rfChangedCard") + (says ? ` <b>${esc(says)}</b>` : ""), "", "amber")}`) : html;
   };
   answers = i => kind(i.code) === "changed" ? `<p class="label asks rf-later">${h("rfLater")}</p>` : was.answers(i);
+
+  /* A source without anything new has no other day on its page, and it was read today all the same */
+  fresh = s => was.fresh(s) || arr(R.data?.lines).some(l => ["read", "unchanged", "written", "partial"].includes(l.state)
+    && l.at && wall(l.at).startsWith(today) && [l, ...arr(l.with)].some(x => x.id === s.page_id));
 
   /* The sources: each line with its last reading and its own button, and at the end the ones that the button does not read */
   VIEWS.sources = () => {

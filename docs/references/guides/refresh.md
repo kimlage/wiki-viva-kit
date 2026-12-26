@@ -47,7 +47,7 @@ these commands. `start` prints its guide, with the key of the round already in e
 |---|---|
 | `wiki refresh start` | Downloads the approved branch, opens the round and lists the lines, with the last reading written on each page |
 | `wiki refresh mark --round KEY SOURCE… STATE` | Says what happened with one or more sources |
-| `wiki refresh mark --round KEY` | Only says that the conversation goes on, with `--note "in review"` if it helps |
+| `wiki refresh mark --round KEY` | Only says that the conversation goes on, such as during the review |
 | `wiki refresh proposal --round KEY --branch NAME` | Compares the list of the day in the branch, already pushed, with the approved one |
 | `wiki refresh finish --round KEY` | Ends the round, after the proposal was integrated, or when nothing is new |
 
@@ -62,16 +62,18 @@ these commands. `start` prints its guide, with the key of the round already in e
 | `failed` | It could not be read. `--reason` is `access`, `limit`, `format`, `offline`, `file`, `system`, `time` or `error` |
 
 **Only one conversation at a time.** A second `start` is refused while the first one gave a sign
-in the last 30 minutes. After that, the new one takes the round, with what was already marked
-today and with the open proposal, and the old one can mark nothing more. What was read on another
-day is read again. With `--only`, a round of today that has only that source left goes on, and one that
-has others left is refused; when every source already has an answer, that one is read again alone.
+in the last 30 minutes. After that, the new one takes the round, with what was already read
+today and with the open proposal, and the old one can mark nothing more. What waited for a login or
+failed is read again, because the person may have entered the account meanwhile, and so is what was
+read on another day. With `--only`, a round of today that has only that source left, or that waits for
+its login, goes on, and one that has others left is refused; when every source was already read, that
+one is read again alone.
 
 **Without the network nothing begins**, and what was marked stays. `finish` refuses while a source
 has no state, so each line ends with an hour or a reason.
 
 **The last good reading stays.** When a source fails, its line also says when it was read well for
-the last time. A reading written later on the page, such as from another computer, is what counts.
+the last time, or that the last reading was in part. A reading written later on the page, such as from another computer, is what counts.
 
 A note is refused when it looks like it has a password, a code or a key. It has up to 120
 characters, and never the title or the words of a message.
@@ -116,7 +118,9 @@ item would look closed.
 
 - Every `label` is a sentence in the `language` of the wiki, ready to be shown.
 - `round` is `null` before the first one. Its `state` is `open`, `silent` after 30 minutes without
-  a sign, or `finished`. `counts` is what the round changed in the list of the day.
+  a sign, or `finished`. An `open` one with nothing `left` is under review, and its `label` says so.
+  `counts` is what the round changed in the list of the day. At the end, it leaves out what is still in
+  the proposal and what was discarded with its branch.
 - `last_read` is the day written on the page. `state` and `at` are what was marked on this
   computer, or what the page says when `at` is `null`: `read`, `partial`, `due`, `never` or
   `blocked`.

@@ -26,7 +26,7 @@ from typing import Any
 from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, load_config
 from wiki_core.detectors.secrets import scan_secrets
-from wiki_core.refresh_text import GUIDE, REASONS, STATES, Words, requests, strings, upper
+from wiki_core.refresh_text import GUIDE, REASONS, STATES, Words, bare, requests, strings, upper
 from wiki_core.revision_folder import RevisionError, RevisionFolder
 from wiki_core.today import RepositoryFacts, build_sources, build_today, owner_zone, repository_facts, without_secrets
 from wiki_core.today_dates import in_zone
@@ -172,6 +172,12 @@ def _left(state: dict[str, Any]) -> list[str]:
     return [name for name in round_["asked"] if state["marks"].get(name, {}).get("round") != round_["id"]]
 
 
+def _missed(state: dict[str, Any]) -> list[str]:
+    """What this round marked and could not read, such as one that waits for a login."""
+    marks, id_ = state["marks"], state["round"]["id"]
+    return [name for name in state["round"]["asked"] if marks.get(name, {}).get("round") == id_ and marks[name]["state"] not in REACHED]
+
+
 def _own(state: dict[str, Any], key: str) -> dict[str, Any]:
     """The round of this conversation. Another one that began later has another key."""
     round_ = state["round"]
@@ -224,6 +230,11 @@ def still_out(proposal: dict[str, Any], main: dict[str, Any]) -> dict[str, list[
         "changed": [item for item in proposal["changed"] if waits(item)],
         "closed": [item for item in proposal["closed"] if waits(item)],
     }
+
+
+def _less(counts: dict[str, int], out: dict[str, int]) -> dict[str, int]:
+    """What the round changed, without what is not in the wiki."""
+    return {name: max(0, count - out.get(name, 0)) for name, count in counts.items()}
 
 
 def _list_at(folder: RevisionFolder, commit: str, facts: RepositoryFacts) -> dict[str, Any]:
@@ -304,19 +315,19 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
     lines = [_line(row, state, words, local) for row in pages.lines.values()]
     outside = [{**{name: row[name] for name in ("id", "title", "url", "last_read", "reason_code", "reason")},
                 "why": words.text["outside"][row["reason_code"]], "label": _by_page(row, words)} for row in pages.outside]
-    proposal = state["proposal"]
+    proposal, out = state["proposal"], {}
     if proposal:
-        changes = {name: len(proposal[name]) for name in ("closed", "changed", "new")}
+        changes = out = {name: len(proposal[name]) for name in ("closed", "changed", "new")}
         proposal = {
             **{name: proposal[name] for name in ("branch", "commit", "at")},
             **{name: [{key: value for key, value in item.items() if key != "before"} for item in proposal[name]] for name in changes},
-            "label": words.text["proposal"].format(parts=words.changes(changes)),
+            "label": words.text["proposal"].format(parts=words.changes(changes, waiting=True)),
         } if any(changes.values()) else None
     repository = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/blob/.+", pages.facts.page_base)
     return {
         "schema_version": SCHEMA, "repo_id": pages.config.repo_id, "language": language,
         "now": now.isoformat(), "commit": pages.facts.commit or None,
-        "round": _round(state, {row["id"]: row for row in lines}, words, local),
+        "round": _round(state, {row["id"]: row for row in lines}, words, local, out),
         "proposal": proposal, "lines": lines, "outside": outside, "failures": _failures(lines, words.text),
         "counts": {
             "sources": sum(1 + len(row["with"]) for row in lines) + len(outside),
@@ -358,7 +369,8 @@ def _line(row: dict[str, Any], state: dict[str, Any], words: Words, local: Calla
         label = text[mark["state"]].format(
             when=words.when(local(mark["at"])), note=(mark["note"] or "").rstrip("."), reason=text["reasons"].get(mark["reason"], ""))
         if mark["state"] in ("failed", "login") and last_good:
-            label += f" {text['good'].format(when=words.when(last_good))}"
+            in_part = row["page_state"] == "partial" and not isinstance(last_good, dt.datetime)
+            label += f" {text['good_part' if in_part else 'good'].format(when=words.when(last_good))}"
         asks = asks and mark["state"] != "login" and local(mark["at"]).date() != words.today
     else:
         label = _by_page(row, words)
@@ -375,7 +387,9 @@ def _line(row: dict[str, Any], state: dict[str, Any], words: Words, local: Calla
     }
 
 
-def _round(state: dict[str, Any], lines: dict[str, dict[str, Any]], words: Words, local: Callable[[str], dt.datetime]) -> dict[str, Any] | None:
+def _round(state: dict[str, Any], lines: dict[str, dict[str, Any]], words: Words, local: Callable[[str], dt.datetime],
+           out: dict[str, int]) -> dict[str, Any] | None:
+    """The round in one sentence. ``out`` is how much of its proposal is not in the wiki yet."""
     round_, text = state["round"], words.text
     if round_ is None:
         return None
@@ -386,24 +400,25 @@ def _round(state: dict[str, Any], lines: dict[str, dict[str, Any]], words: Words
                 for name, mark in marks.items() if mark["state"] not in REACHED]
     asked, done = len(round_["asked"]), len(marks)
     began, sign = local(round_["started_at"]), local(round_["sign_at"])
+    counts = round_["counts"]
     if not _open(round_):
-        name = "finished"
-        changes = words.changes(round_["counts"])
+        name, counts = "finished", _less(counts, out)
+        changes = words.changes(counts)
         said = [text["finished"].format(reached=reached, asked=asked, when=words.when(local(round_["finished_at"])))]
-        if changes or reached:  # when nothing was read, nobody knows if something changed
+        if changes or reached and not any(out.values()):  # when nothing was read, nobody knows if something changed
             said.append(f"{upper(changes)}." if changes else text["nothing"])
     else:
         name = "silent" if _silent(round_, words.now) else "open"
         said = [text["silent"].format(sign=words.since(sign), began=words.when(began), done=done, asked=asked) if name == "silent"
-                else text["reading"].format(since=words.since(began), done=done, asked=asked)]
-        if waits := [row["title"] for row in not_read if row["reason"] == "login"]:
+                else text["reading" if left else "reviewing"].format(since=words.since(began), done=done, reached=reached, asked=asked)]
+        if waits := [bare(row["title"]) for row in not_read if row["reason"] == "login"]:
             said.append(text["waits_one" if len(waits) == 1 else "waits_many"].format(names=words.join(waits)))
     said += _not_read([row for row in not_read if name == "finished" or row["reason"] != "login"], text)
     return {
         "state": name, "started_at": began.isoformat(), "sign_at": sign.isoformat(), "said": round_["said"],
         "finished_at": local(round_["finished_at"]).isoformat() if round_["finished_at"] else None,
         "asked": asked, "done": done, "reached": reached, "left": left, "not_read": not_read,
-        "counts": round_["counts"], "label": " ".join(said),
+        "counts": counts, "label": " ".join(said),
     }
 
 
@@ -411,7 +426,7 @@ def _not_read(rows: list[dict[str, Any]], text: dict[str, Any]) -> list[str]:
     """What could not be read, with a reason that many of them share said once."""
     said, alone = [], []
     for reason in dict.fromkeys(row["reason"] for row in rows):
-        same = [row["title"] for row in rows if row["reason"] == reason]
+        same = [bare(row["title"]) for row in rows if row["reason"] == reason]
         if len(same) >= SAME_REASON:
             said.append(text["same_reason"].format(reason=upper(text["reasons"][reason]), count=len(same)))
         else:
@@ -467,7 +482,7 @@ class Round:
             pages = read_pages(folder, repository_facts(self.root, revision.commit), now=_now())
             if not pages.lines:
                 raise Refused(f"{text['nothing_declared']} (`refresh_by: agent`)")
-            proposal = self._still_there(revision, self.store.read()["proposal"])
+            proposal, _gone = self._still_there(revision, self.store.read()["proposal"])
         asked = [name for name, row in pages.lines.items() if not only or only in (name, *(other["id"] for other in row["with"]))]
         if not asked:
             raise Refused(f"no source that a round reads has this page_id: {only}")
@@ -479,9 +494,13 @@ class Round:
             now, old = _now(), state["round"]
             # What was read on another day, or a source that was asked for by its name, is read again. A round of today
             # that only has that source left goes on, with all that it asked for.
-            left = self._waits_from_today(state)
-            goes_on = self._from_today(old) and (not only or bool(left) and set(left) <= set(asked))
+            left, wanted = self._waits_from_today(state), asked
+            missed = _missed(state) if self._from_today(old) else []
+            goes_on = self._from_today(old) and (not only or set(left) <= set(asked) and bool(set(left + missed) & set(asked)))
             asked = old["asked"] if goes_on and only else asked
+            if goes_on:  # the person may have entered the account, or the network may be back: it is asked for again
+                for name in set(missed) & set(wanted):
+                    state["marks"][name]["round"] = ""
             state["round"] = {
                 "id": old["id"] if goes_on else uuid.uuid4().hex, "key": uuid.uuid4().hex[:6],
                 "started_at": old["started_at"] if goes_on else now.isoformat(), "sign_at": now.isoformat(), "said": None,
@@ -504,16 +523,16 @@ class Round:
         """What a round of today that stopped still has to read."""
         return _left(state) if self._from_today(state["round"]) else []
 
-    def _still_there(self, revision: RevisionFolder, proposal: dict[str, Any] | None) -> dict[str, Any] | None:
-        """The proposal of an earlier round, without what the approved branch already has, or nothing when its branch is gone."""
+    def _still_there(self, revision: RevisionFolder, proposal: dict[str, Any] | None) -> tuple[dict[str, Any] | None, dict[str, int]]:
+        """The proposal without what the approved branch already has, and how much of it was discarded with its branch."""
         if proposal is None or revision.comes_after(proposal["commit"]):
-            return None
+            return None, {}
         _main, found = self._bring(proposal["branch"])
-        if proposal["branch"] not in found:
-            return None
         main = build_today(revision.path, repository=RepositoryFacts(), now=_now(), with_sources=False)
         waits = still_out(proposal, main)
-        return {**proposal, **waits} if any(waits.values()) else None
+        if proposal["branch"] not in found:
+            return None, {name: len(rows) for name, rows in waits.items()}
+        return ({**proposal, **waits} if any(waits.values()) else None), {}
 
     def mark(self, key: str, sources: Iterable[str] = (), state: str = "", *, reason: str = "", note: str = "") -> dict[str, Any]:
         """Keep what happened with these sources. Without one, it only gives a sign that the conversation goes on."""
@@ -549,7 +568,7 @@ class Round:
         if not re.fullmatch(r"\w[\w./-]*", branch) or branch == remote_of(self.root)[1]:
             raise Refused(f"this is not the name of a branch with a proposal: {branch}")
         main, found = self._bring(branch)
-        counts, proposal = None, None
+        counts, proposal, gone = None, None, {}
         if branch in found:
             with RevisionFolder(self.root, f"refs/remotes/origin/{main}") as revision:
                 revision.refresh()
@@ -566,10 +585,14 @@ class Round:
             waits = still_out(changes, approved)
             if any(waits.values()):
                 proposal = {"branch": branch, "commit": found[branch], "at": _now().isoformat(), **waits}
+        elif kept["proposal"]:
+            with RevisionFolder(self.root, f"refs/remotes/origin/{main}") as revision:
+                revision.refresh()
+                _proposal, gone = self._still_there(revision, kept["proposal"])
         with self.store.change() as state:
             round_ = _own(state, key)
             round_["sign_at"], state["proposal"] = _now().isoformat(), proposal
-            round_["counts"] = counts or round_["counts"]
+            round_["counts"] = _less(counts or round_["counts"], gone)
         return {"branch": branch, "there": branch in found,
                 "waits": {name: [row["code"] for row in (proposal or {}).get(name, ())] for name in ("new", "changed", "closed")}}
 
@@ -583,10 +606,11 @@ class Round:
         main, _found = self._bring()
         with RevisionFolder(self.root, f"refs/remotes/origin/{main}") as revision:
             revision.refresh()
-            proposal = self._still_there(revision, kept["proposal"])
+            proposal, gone = self._still_there(revision, kept["proposal"])
         with self.store.change() as state:
             round_ = _own(state, key)
             round_["sign_at"] = round_["finished_at"] = _now().isoformat()
+            round_["counts"] = _less(round_["counts"], gone)
             state["proposal"] = proposal
         return {"proposal": proposal}
 

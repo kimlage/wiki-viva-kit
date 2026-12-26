@@ -250,7 +250,8 @@ const pick = (b, area) => S.items.filter(i => inBand(i, b) && (!area || i.contex
 const chip = (what, on, html, n) => act(what, html + (n === undefined ? "" : `<b>${n}</b>`), "", `aria-pressed="${on}" ${n === 0 && !on ? "disabled" : ""}`);
 const chips = (k, l) => `<div class="chips" role="group" aria-label="${h(k)}">${l.join("")}</div>`, none = (k, more = "") => `<p class="none">${h(k)}${more}</p>`;
 const view = (name, tail = "") => `<div class="view" id="view"><div class="view-head"><h1 tabindex="-1">${h(name)}</h1><span class="muted" id="count"></span>${act("view:today", icon("back") + h("back"), "back")}</div>${tail}<div id="part"></div></div>`;
-const STATE = { blocked: ["alert", "amber"], waiting_human: ["people", ""], in_progress: ["turn", ""] }, fresh = s => s.last_read === today;
+const STATE = { blocked: ["alert", "amber"], waiting_human: ["people", ""], in_progress: ["turn", ""] };
+function fresh(s) { return s.last_read === today; }
 // A shell, and the part that follows the search: a typed letter never repaints the field
 const VIEWS = {
   all: () => [view("allTitle"), () => {

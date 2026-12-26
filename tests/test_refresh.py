@@ -357,6 +357,36 @@ def test_a_round_without_a_sign_is_taken_with_what_it_already_marked(place: Plac
     assert shown(place)["round"]["label"] == "Reading since 07:12: 1 of 4."
 
 
+def test_who_goes_on_reads_what_waited_for_a_login_and_what_failed(place: Place, clock: SimpleNamespace) -> None:
+    first, second = Round(place.root), Round(place.agent)
+    key = first.start()["round"]
+    first.mark(key, ["source-mail"], "read")
+    first.mark(key, ["source-payroll"], "login")
+    first.mark(key, ["source-photos"], "failed", reason="time")
+    clock.wait(minutes=30)
+    taken = second.start()
+    assert [row["id"] for row in taken["left"]] == ASKED[1:] and taken["done"] == ["source-mail"]
+    now = shown(place)
+    assert now["round"]["label"] == "Reading since 07:12: 1 of 4."
+    assert next(row["label"] for row in now["lines"] if row["id"] == "source-payroll").startswith("Needs your login.")
+    with pytest.raises(Refused, match="nobody said what happened with 3"):
+        second.finish(taken["round"])
+
+
+def test_the_login_that_a_round_of_today_waits_for_goes_on_with_that_round(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.root)
+    key = agent.start()["round"]
+    agent.mark(key, ["source-mail", "source-ledger"], "read")
+    agent.mark(key, ["source-photos"], "failed", reason="access")
+    agent.mark(key, ["source-payroll"], "login")
+    clock.wait(minutes=30)
+    taken = agent.start("source-payroll")
+    assert [row["id"] for row in taken["left"]] == ["source-payroll"] and taken["done"] == ASKED[:3]
+    agent.mark(taken["round"], ["source-payroll"], "read")
+    agent.finish(taken["round"])
+    assert shown(place)["round"]["label"] == "Checked 3 of 4 at 07:42. Nothing changed in your list. Not read: Photos, the access expired."
+
+
 def test_what_was_read_yesterday_is_read_again(place: Place, clock: SimpleNamespace) -> None:
     agent = Round(place.root)
     agent.mark(agent.start()["round"], ["source-mail"], "read")
@@ -420,6 +450,31 @@ def test_a_round_that_stopped_still_says_who_waits_for_a_login(begun: Begun, clo
     clock.wait(minutes=31)
     assert Status(begun.root).read()["round"]["label"] == (
         "No sign since 07:12. It began at 07:12 and got to 1 of 4. Payroll waits for your login in the conversation.")
+
+
+def test_a_round_with_every_answer_says_that_it_is_reviewed(begun: Begun) -> None:
+    begun.mark("mail", "photos", "ledger")
+    assert begun.shown()["round"]["label"] == "Reading since 07:12: 3 of 4."
+    begun.mark("payroll", state="login")
+    assert begun.shown()["round"]["label"] == (
+        "Read 3 of 4. Now under review, before it goes into the wiki. Payroll waits for your login in the conversation.")
+
+
+def test_a_sentence_does_not_say_that_a_source_is_a_source(begun: Begun) -> None:
+    begun.write(source("payroll", "Source - Payroll", "refresh_by: login\n"))
+    begun.mark("payroll", state="login")
+    payload = begun.shown()
+    assert payload["round"]["label"].endswith("1 of 4. Payroll waits for your login in the conversation.")
+    assert payload["round"]["not_read"][0]["title"] == "Source - Payroll"  # the title of the page stays whole
+
+
+def test_a_reading_in_part_is_not_called_good(begun: Begun, clock: SimpleNamespace) -> None:
+    begun.mark("ledger", state="failed", reason="time")
+    assert begun.label("ledger") == "Failed at 07:12: there was no time. Last reading, in part: on Tuesday, March 10."
+    begun.mark("ledger")
+    clock.wait(hours=1)
+    begun.mark("ledger", state="failed", reason="time")
+    assert begun.label("ledger") == "Failed at 08:12: there was no time. Last good reading: at 07:12."
 
 
 def test_a_round_that_read_nothing_does_not_say_that_nothing_changed(place: Place, clock: SimpleNamespace) -> None:
@@ -586,12 +641,28 @@ def test_a_proposal_that_was_discarded_goes_away(proposed: SimpleNamespace, cloc
         clock.wait(minutes=30)
         assert proposed.agent.start()["proposal"] is None
     assert codes(proposed.place) is None
+    if step == "propose":
+        proposed.agent.mark(proposed.key, ASKED, "read")
+        proposed.agent.finish(proposed.key)
+    if step != "start":  # what was discarded did not come in
+        assert shown(proposed.place)["round"]["label"] == "Checked 4 of 4 at 07:12. Nothing changed in your list."
 
 
 def test_a_round_may_end_before_its_proposal_is_integrated(proposed: SimpleNamespace) -> None:
     proposed.agent.mark(proposed.key, ASKED, "read")
     assert proposed.agent.finish(proposed.key)["proposal"]["branch"] == "wiki/round"
     assert codes(proposed.place) == {"new": ["boiler"], "changed": ["old-lamp"], "closed": []}
+    now = shown(proposed.place)["round"]  # nothing came in yet, and nobody says that nothing changed
+    assert (now["label"], now["counts"]) == ("Checked 4 of 4 at 07:12.", {"new": 0, "changed": 0, "closed": 0})
+    integrate(proposed.place)
+    git(proposed.place.root, "fetch", "--quiet")
+    assert shown(proposed.place)["round"]["label"] == "Checked 4 of 4 at 07:12. 1 changed and 1 is new."
+    assert proposed.agent.start()["proposal"] is None
+
+
+def test_a_round_that_begins_keeps_the_proposal_that_waits(proposed: SimpleNamespace) -> None:
+    proposed.agent.mark(proposed.key, ASKED, "read")
+    proposed.agent.finish(proposed.key)
     assert proposed.agent.start()["proposal"]["branch"] == "wiki/round"
 
 
