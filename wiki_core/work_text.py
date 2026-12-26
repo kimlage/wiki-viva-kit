@@ -12,6 +12,7 @@ NEEDS_SHOWN = 8
 TASKS_SHOWN = 4  # of each project
 READY_SHOWN = 6
 NEXT_SHOWN = 3
+QUIET_SHOWN = 20
 
 WORK_STRINGS: dict[str, dict[str, Any]] = {
     "en": {
@@ -262,6 +263,10 @@ class _Writer:
     def counted(self, key: str, count: int) -> str:
         return self.strings[f"{key}_one" if count == 1 else f"{key}_many"].format(count=count)
 
+    def first(self, rows: list[str], limit: int) -> list[str]:
+        """The first rows, and how many more there are."""
+        return rows if len(rows) <= limit else [*rows[:limit], self.counted("more_ready", len(rows) - limit)]
+
     def moment(self, iso: str) -> str:
         """The hour, for something of today; the day before it, for the rest."""
         at = dt.datetime.fromisoformat(iso)
@@ -300,11 +305,9 @@ class _Writer:
         else:
             self.lines += ["", self.strings["nothing_under_way" if self.was_read("agents") else "under_way_unknown"]]
         if quiet := [plain(row["title"]) for row in self.payload["projects"] if row["state"] == "quiet"]:
-            self.lines += ["", self.strings["quiet"].format(names=", ".join(quiet))]
+            self.lines += ["", self.strings["quiet"].format(names=", ".join(self.first(quiet, QUIET_SHOWN)))]
         if written := self.payload["under_way"]:
-            names = [link_text(row["title"], row["link"]) for row in written[:NEXT_SHOWN]]
-            if len(written) > NEXT_SHOWN:
-                names.append(self.counted("more_ready", len(written) - NEXT_SHOWN))
+            names = self.first([link_text(row["title"], row["link"]) for row in written], NEXT_SHOWN)
             self.lines += ["", self.strings["in_the_wiki"].format(names=", ".join(names))]
 
     def project(self, project: dict[str, Any]) -> list[str]:
@@ -352,12 +355,13 @@ class _Writer:
         self.section(self.strings["ready"].format(count=len(rows)), lines)
 
     def next(self) -> None:
-        if rows := self.payload["next"][:NEXT_SHOWN]:
-            self.section(self.strings["next"], [
-                _row(link_text(row["title"], row["link"]), self.moment(row["due"]) if row["due"] else "",
+        rows = [_row(link_text(row["title"], row["link"]), self.moment(row["due"]) if row["due"] else "",
                      self.strings["depends_on"].format(what=plain(row["depends_on"])) if row["depends_on"] else "")
-                for row in rows
-            ])
+                for row in self.payload["next"][:NEXT_SHOWN]]
+        if (more := len(self.payload["next"]) - NEXT_SHOWN) > 0:
+            rows.append(f"- {self.counted('more_ready', more)}")
+        if rows:
+            self.section(self.strings["next"], rows)
 
     def unread(self) -> None:
         for state, title in (("unread", "unread"), ("partial", "partly")):

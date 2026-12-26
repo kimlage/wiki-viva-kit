@@ -259,6 +259,15 @@ def test_two_things_that_were_resolved_with_the_same_receipt_are_two(desk: Desk)
     assert [(row["title"], row["kind"]) for row in desk.read()["done_today"]] == [("Hose", "proposal"), ("Rent", "wiki"), ("Water", "wiki")]
 
 
+def test_what_the_text_has_no_place_for_is_counted(desk: Desk) -> None:
+    desk.wiki = today(work=[action(f"Bed {index}", "open") for index in range(30)])
+    desk.threads = [task(f"plot-{index}", "", "idle") for index in range(25)]
+    payload = desk.read()
+    text = render_work(payload)
+    assert len(payload["next"]) == 30 and "[Bed 2]" in text and "[Bed 3]" not in text and "\n- and 27 more\n" in text
+    assert "Plot-19, and 5 more." in text and "Plot-20" not in text
+
+
 def test_the_text_has_all_that_holds_work_and_only_the_first_of_the_others(desk: Desk) -> None:
     desk.wiki = today(*(item(f"bill-{index}") for index in range(12)))
     text = render_work(desk.read())

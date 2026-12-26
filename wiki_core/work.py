@@ -33,7 +33,6 @@ WORK_SCHEMA_VERSION = "work.v1"
 # The programs of agents that this can read, by the name in ``work.agents``.
 AGENT_READERS: dict[str, Callable[..., Agents]] = {"t3-code": read_t3_code}
 KEEP_PROPOSALS = 60  # seconds that a service waits before it asks GitHub again
-NEXT = 20
 _ORDER = {state: place for place, state in enumerate(("working", "waiting", "delivered", "stuck", "failed", "done"))}
 _PROJECT_ORDER = {state: place for place, state in enumerate(("needs_you", "stuck", "working", "waiting", "quiet"))}
 
@@ -313,7 +312,7 @@ class _Work:
              "project": None, "waits_on": "person"}
             for item in self.today["items"] if item["code"] in others
         ]
-        return sorted(rows, key=lambda row: row["due"] or "9999")[:NEXT]
+        return sorted(rows, key=lambda row: row["due"] or "9999")
 
     def under_way(self) -> list[dict[str, Any]]:
         """What the wiki says that is in progress, with the day it was written. No agent may be at it now."""
