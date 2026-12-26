@@ -128,10 +128,14 @@ class Store:
             whole = set(found) == set(empty) and all(isinstance(found[name], dict) for name in ("marks", "good"))
             if not whole or not (found["round"] is None or _ROUND <= set(found["round"])):
                 raise ValueError
-            # A mark is read by the page every few seconds: one without a field would stop it there, and not here
-            if not all(isinstance(mark, dict) and _MARK <= set(mark) and isinstance(mark["at"], str) for mark in found["marks"].values()) \
-                    or not all(isinstance(moment, str) for moment in found["good"].values()):
+            # A mark is read by the page every few seconds: one that is not whole would stop it there, and not here
+            marks, round_ = found["marks"].values(), found["round"]
+            if not all(isinstance(mark, dict) and _MARK <= set(mark) and mark["state"] in STATES
+                       and (mark["reason"] is None or mark["reason"] in REASONS) for mark in marks):
                 raise ValueError
+            hours = [round_["started_at"], round_["sign_at"], round_["finished_at"] or round_["sign_at"]] if round_ else []
+            for moment in (*found["good"].values(), *(mark["at"] for mark in marks), *hours):
+                dt.datetime.fromisoformat(moment)
         except FileNotFoundError:
             return empty
         except (OSError, ValueError, TypeError) as error:
