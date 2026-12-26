@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from wiki_core.command_names import folder_of_the_wiki
 from wiki_core.context_selection import strict_json_loads
 from wiki_core.context_policy import load_policy, PolicyError
 from wiki_core.context_impact import assess_impact, report_review, ImpactError
@@ -32,7 +33,7 @@ def _composite_participants(path):
 
 def main():
     p=SafeArgumentParser(prog="wiki_context_flow.py", description=__doc__)
-    p.add_argument('--repo',help='wiki Git root; defaults to the current Git root')
+    p.add_argument('--repo',help='wiki Git root; defaults to the Git root of the wiki that `wiki` gave, or else of the current folder')
     p.add_argument('--approved-revision',required=True)
     p.add_argument('--manifest',choices=['wiki.config.yaml'],default='wiki.config.yaml')
     sub=p.add_subparsers(dest='command',required=True)
@@ -56,7 +57,7 @@ def main():
     args=p.parse_args()
     try:
         if args.repo is None:
-            found=subprocess.run([*local_git_command(Path.cwd()),'rev-parse','--show-toplevel'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=local_git_environment())
+            found=subprocess.run([*local_git_command(folder_of_the_wiki()),'rev-parse','--show-toplevel'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=local_git_environment())
             if found.returncode: raise PolicyError('current Git root unavailable')
             args.repo=found.stdout.decode('utf-8').strip()
             if not args.repo: raise PolicyError('current Git root unavailable')

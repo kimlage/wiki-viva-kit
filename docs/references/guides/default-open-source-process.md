@@ -356,6 +356,10 @@ memory-layer change. Documentation under configured `paths.references_root` can
 be maintained as reference material, but once memory pages change the log gate
 applies.
 
+A wiki can close its log with `approval.require_log_update: false`. Then a change of
+the memory asks for no entry, a contribution writes no line there, and the operation
+page does not link to it: the proof of each change is in its action and its PR.
+
 An old entry is never rewritten because a file that it cites was deleted or moved.
 The [check of the wiki](wiki-check.md#old-entries-stay-as-they-were-written) counts
 these citations apart, in the log and in the ingestion events, and only judges what

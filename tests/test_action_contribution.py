@@ -647,3 +647,58 @@ def test_github_checks_are_reobserved_before_merge_effect(tmp_path, monkeypatch,
         assert result['error'] == 'contribution_observation_unknown'
     else:
         assert result['status'] in {'waiting_ci_or_pr', 'waiting_pr_review', 'refused'}
+
+
+def close_log(root):
+    """A wiki that closed its log: the configuration says no change must update it."""
+    config = root / "wiki.config.yaml"
+    config.write_text(config.read_text() + "  require_log_update: false\n")
+    git(root, "commit", "-qam", "Synthetic wiki closes its log")
+
+
+def test_closed_log_gets_no_contribution_line_and_merges(tmp_path, monkeypatch):
+    """Issue #566: the contribution writes only the action and is read back without the log."""
+    p, request = fixture(tmp_path)
+    close_log(tmp_path)
+    request["files"][0]["base_commit"] = git(tmp_path, "rev-parse", "HEAD")
+    log = tmp_path / "memories/system/log.md"
+    out = call(tmp_path, "prepare", request, review=review(request))
+    assert out["status"] == "prepared", out
+    assert out["generated_paths"] == []
+    commit = out["proposal_commit"]
+    assert git(tmp_path, "diff", "--name-only", commit + "^", commit).splitlines() == [request["files"][0]["path"]]
+    assert port._blob(tmp_path, commit, "memories/system/log.md") == log.read_text() == "# Synthetic memory log\n"
+    again = call(tmp_path, "prepare", request, review=review(request))
+    assert again["idempotent"] and again["proposal_commit"] == commit
+    remote = tmp_path.parent / (tmp_path.name + "-remote.git")
+    subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+    git(tmp_path, "remote", "add", "origin", str(remote))
+    git(tmp_path, "push", "-q", "origin", commit + ":refs/heads/main")
+    pr = {"number": 1, "state": "MERGED", "headRefOid": commit, "baseRefName": "main",
+          "mergeCommit": {"oid": commit}}
+    reconcile_pr_identity(pr, out)
+    monkeypatch.setattr(port, "_repository", lambda *_: "example.test/synthetic/wiki")
+    monkeypatch.setattr(port, "_pr", lambda *_: pr)
+    git(tmp_path, "merge", "-q", "--ff-only", "origin/main")
+    done = call(tmp_path, "reconcile", request, pr=1)
+    assert done["canonical_body_adopted"] and done["generated_paths"] == []
+    assert [item["path"] for item in done["readback_files"]] == [request["files"][0]["path"]]
+
+
+def test_contribution_prepared_before_the_fix_still_validates_with_a_closed_log(tmp_path, monkeypatch):
+    """Issue #566: a candidate that already carries its log line stays valid in a closed-log wiki."""
+    p, request = fixture(tmp_path)
+    close_log(tmp_path)
+    request["files"][0]["base_commit"] = git(tmp_path, "rev-parse", "HEAD")
+    log_ref = "memories/system/log.md"
+    with monkeypatch.context() as old_kit:  # the kit before #566 always wrote the line
+        old_kit.setattr(port, "_log_ref", lambda *_: log_ref)
+        out = call(tmp_path, "prepare", request, review=review(request))
+    commit = out["proposal_commit"]
+    assert out["generated_paths"] == [log_ref]
+    assert port._generated_paths(tmp_path, commit) == [log_ref]
+    entry, _ = port._entry(tmp_path, commit, request["files"][0]["path"], request,
+                           out["material_sha256"], approved=commit)
+    assert entry["contribution"]["effect_key"] == request["effect_key"]
+    again = call(tmp_path, "prepare", request, review=review(request))
+    assert again["idempotent"] and again["proposal_commit"] == commit

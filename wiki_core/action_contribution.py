@@ -154,12 +154,24 @@ def _parent_policy(root: Path, parent: str) -> WikiConfig:
     return config
 
 
+def _log_ref(root: Path, config: WikiConfig) -> str | None:
+    """The memory log a new contribution annotates, or ``None`` where the wiki closed it.
+
+    With ``approval.require_log_update: false`` the proof of a contribution is the
+    action itself, so the log gets no line (kit issue #566).
+    """
+    if config.approval.get("require_log_update", True) is False:
+        return None
+    return WikiPaths(root, config).log_page.relative_to(root).as_posix()
+
+
 def _generated_paths(root: Path, commit: str) -> list[str]:
     """Describe the generated files of an already `_entry`-validated commit."""
     parent = _git(root, "rev-parse", commit + "^")
     config = _parent_policy(root, parent)
     log = WikiPaths(root, config).log_page.relative_to(root).as_posix()
-    return [log]
+    # A contribution prepared before its wiki closed the log still carries its line.
+    return [log] if log in _git(root, "diff", "--name-only", parent, commit).splitlines() else []
 
 
 def _entry(root: Path, commit: str, path: str, request: dict, material: str,
@@ -202,13 +214,17 @@ def _entry(root: Path, commit: str, path: str, request: dict, material: str,
         if metadata.get(field) != request[field]:
             raise ContributionError("candidate_reference_tampered")
     _review(request, material, metadata.get("review"))
-    expected_logs = {contribution_log_text(_blob(root, parent, log_ref), path, log_ref,
-                                          material, entry["at"], legacy=legacy)
-                     for legacy in (False, True)}
-    if _blob(root, commit, log_ref) not in expected_logs:
-        raise ContributionError("candidate_log_annotation_tampered")
-    allowed = [path, log_ref]
-    if _git(root, "diff", "--name-only", parent, commit).splitlines() != sorted(allowed):
+    changed = _git(root, "diff", "--name-only", parent, commit).splitlines()
+    if log_ref in changed or _log_ref(root, frozen_config):
+        expected_logs = {contribution_log_text(_blob(root, parent, log_ref), path, log_ref,
+                                              material, entry["at"], legacy=legacy)
+                         for legacy in (False, True)}
+        if _blob(root, commit, log_ref) not in expected_logs:
+            raise ContributionError("candidate_log_annotation_tampered")
+        allowed = [path, log_ref]
+    else:
+        allowed = [path]
+    if changed != sorted(allowed):
         raise ContributionError("proposal_exceeds_body_and_log_annotation")
     return entry, text
 
@@ -408,10 +424,10 @@ def _integration_source_check(root: Path, config: WikiConfig, commit: str, path:
         raise ContributionError("canonical_policy_changed: reconcile required")
     if _blob(root, canonical, path) != _blob(root, parent, path):
         raise ContributionError("canonical_action_changed: reconcile required")
-    log_ref = WikiPaths(root, config).log_page.relative_to(root).as_posix()
-    if (_blob(root, canonical, log_ref) != _blob(root, parent, log_ref)
-            or (root / log_ref).read_text() != _blob(root, parent, log_ref)):
-        raise ContributionError("canonical_or_worktree_log_changed: reconcile required")
+    for log_ref in _generated_paths(root, commit):
+        if (_blob(root, canonical, log_ref) != _blob(root, parent, log_ref)
+                or (root / log_ref).read_text() != _blob(root, parent, log_ref)):
+            raise ContributionError("canonical_or_worktree_log_changed: reconcile required")
     if (root / "wiki.config.yaml").read_text() != _blob(root, commit, "wiki.config.yaml"):
         raise ContributionError("policy_changed_since_prepare")
 
@@ -507,11 +523,13 @@ def _prepare(root: Path, config: WikiConfig, request: dict, review: dict | None,
     fm, _ = _parse_document(before)
     if fm.get("page_id") != request["task_ref"]["action_id"]:
         raise ContributionError("task_action_mismatch")
-    source_log_ref = WikiPaths(root, config).log_page.relative_to(root).as_posix()
-    source_log_path, _ = _contained_action_path(root, source_log_ref)
-    source_log = source_log_path.read_text()
-    if source_log != _blob(root, base, source_log_ref):
-        raise ContributionError("log_overlap_reconcile_required")
+    source_log_ref = _log_ref(root, config)
+    source_log_path, source_log = None, None
+    if source_log_ref:
+        source_log_path, _ = _contained_action_path(root, source_log_ref)
+        source_log = source_log_path.read_text()
+        if source_log != _blob(root, base, source_log_ref):
+            raise ContributionError("log_overlap_reconcile_required")
     policy = _blob(root, base, "wiki.config.yaml")
     if (root / "wiki.config.yaml").read_text() != policy:
         raise ContributionError("uncommitted_policy")
@@ -534,19 +552,21 @@ def _prepare(root: Path, config: WikiConfig, request: dict, review: dict | None,
             contribution={"material_sha256": material, "effect_key": request["effect_key"],
                           "task_ref": request["task_ref"], "run_ref": request["run_ref"],
                           "session_ref": request["session_ref"], "review": review})
-        log_ref = WikiPaths(scratch, load_config(scratch)).log_page.relative_to(scratch).as_posix()
-        fm_after, _ = _parse_document((scratch / path).read_text())
-        append_contribution_log(scratch, log_ref, path, material, fm_after["action_state_history"][-1]["at"])
-        expected_log = (scratch / log_ref).read_text()
+        log_ref = _log_ref(scratch, load_config(scratch))
+        generated = [log_ref] if log_ref else []
+        if log_ref:
+            fm_after, _ = _parse_document((scratch / path).read_text())
+            append_contribution_log(scratch, log_ref, path, material, fm_after["action_state_history"][-1]["at"])
+            expected_log = (scratch / log_ref).read_text()
         gates = _gates(scratch, load_config(scratch))
-        if (scratch / log_ref).read_text() != expected_log:
+        if log_ref and (scratch / log_ref).read_text() != expected_log:
             raise ContributionError("gate_modified_log_annotation")
         # Check commands may not silently modify the reviewed proposal.
         after = (scratch / path).read_bytes().decode("utf-8")
         if _sha(after) != receipt["after_sha256"]:
             raise ContributionError("gate_modified_proposal")
         changed = _git(scratch, "diff", "--name-only", base).splitlines()
-        allowed = [path, log_ref]
+        allowed = [path, *generated]
         if changed != sorted(allowed) or _git(scratch, "ls-files", "--others", "--exclude-standard"):
             raise ContributionError("gate_modified_other_paths")
         _git(scratch, "add", "--", *allowed)
@@ -555,11 +575,11 @@ def _prepare(root: Path, config: WikiConfig, request: dict, review: dict | None,
         # No model/audit work under these process-shared guards. Revalidate
         # HEAD, bytes and policy immediately before installing the proposal ref.
         with ExitStack() as locks:
-            for lock in ["contribution-ref:" + branch, path, source_log_ref]:
+            for lock in ["contribution-ref:" + branch, path, *([source_log_ref] if source_log_ref else [])]:
                 locks.enter_context(_action_file_lock(root, lock))
             if (_git(root, "rev-parse", "HEAD") != base or target.read_bytes().decode("utf-8") != before
                 or (root / "wiki.config.yaml").read_text() != policy
-                or source_log_path.read_text() != source_log):
+                or (source_log_path is not None and source_log_path.read_text() != source_log)):
                 raise ContributionError("source_changed_during_prepare")
             if _candidate(root, branch):
                 raise ContributionError("contribution_prepared_concurrently: reconcile")
@@ -569,7 +589,7 @@ def _prepare(root: Path, config: WikiConfig, request: dict, review: dict | None,
             "material_sha256": material, "after_sha256": receipt["after_sha256"],
             "receipt_id": receipt["receipt_id"], "gate_receipts": gates,
             "idempotent": False, "coverage": COVERAGE,
-            "generated_paths": [log_ref]}
+            "generated_paths": generated}
 
 
 def _repository(root: Path) -> str:
@@ -788,15 +808,15 @@ def _canonical_readback(root: Path, config: WikiConfig, pr: dict, path: str,
     # adoption comparison; the readback digest below remains the Git blob's.
     local = (p.returncode == 0 and _logical_eol(target.read_bytes().decode("utf-8")) == _logical_eol(current_text)
              and current_text == expected)
-    log_ref = WikiPaths(root, config).log_page.relative_to(root).as_posix()
-    expected_log = _blob(root, candidate, log_ref)
-    merged_log, current_log = _blob(root, merge, log_ref), _blob(root, remote_head, log_ref)
-    if merged_log != expected_log:
-        raise ContributionError("merged_log_readback_mismatch")
-    log_path, _ = _contained_action_path(root, log_ref)
-    local = local and current_log == expected_log and log_path.read_text() == current_log
-    readback_files = [{"path": path, "sha256": _sha(current_text)},
-                      {"path": log_ref, "sha256": _sha(current_log)}]
+    readback_files = [{"path": path, "sha256": _sha(current_text)}]
+    for log_ref in _generated_paths(root, candidate):
+        expected_log = _blob(root, candidate, log_ref)
+        merged_log, current_log = _blob(root, merge, log_ref), _blob(root, remote_head, log_ref)
+        if merged_log != expected_log:
+            raise ContributionError("merged_log_readback_mismatch")
+        log_path, _ = _contained_action_path(root, log_ref)
+        local = local and current_log == expected_log and log_path.read_text() == current_log
+        readback_files.append({"path": log_ref, "sha256": _sha(current_log)})
     return {"status": "adopted_in_checkout" if local else "waiting_worktree_adoption",
             "remote_merged": True, "source_commit": merge, "canonical_head": remote_head,
             "canonical_body_adopted": local, "readback_sha256": _sha(current_text),

@@ -152,3 +152,66 @@ def test_real_codes_stay_detected_next_to_identifiers(prefix, value):
 @pytest.mark.parametrize(("prefix", "value"), IDENTIFIER_SHAPED_CODES)
 def test_identifier_shaped_codes_are_a_documented_blind_spot(prefix, value):
     assert [f for f in scan_secrets(prefix + value) if f.kind == "access_code"] == []
+
+
+# Issue #532: lines of code, configuration and guides that read as codes before.
+# Joined at runtime, as above: the detector of an older kit takes each of them whole.
+FALSE_POSITIVES_532 = [prefix + value for prefix, value in [
+    ("inviteCode: ", "String!"), ("val inviteCode: ", "String"),
+    ("otp: ", "Email"), ("mfa_key: ", "SHA1"), ("OTP_KEY=", "Base32"), ("otp: ", "RFC6238"),
+    ("otp = ", "generateOtp()"), ("const otp = ", "Math.floor(Math.random() * 1e6)"),
+    ("invite_code = ", "InviteCode.objects.get(pk=1)"),
+    ("INVITE_CODE=", "YourCodeHere"), ("invite_code=", "changeme123"), ("invite_code=", "example123"),
+    ("verification_code: ", "6-digit"),
+    ("See https://docs.example.test/verify/", "install-v2-guide"),
+    ("https://docs.example.test/confirm/", "registration-2026"),
+    ("https://docs.example.test/invite/", "new-member-guide2"), ("https://docs.example.test/verify/", "set-up-2fa"),
+    ("inviteCode: ", "inviteCodeV2"), ("invite_code: ", "invite-code-v2"),
+]]
+
+
+@pytest.mark.parametrize("text", FALSE_POSITIVES_532)
+def test_code_config_and_guide_lines_are_not_access_codes(text):
+    assert scan_secrets(text) == []
+
+
+# Real codes beside each new rule stay detected (joined at runtime, as above).
+REAL_CODES_532 = [
+    ("otp: ", "QkZt" + "Wm", ""),            # mixed case without a run of three lowercase letters
+    ("invite_code = ", "X7K2" + "Q9", ";"),  # a code followed by neither `(` nor `.x`
+    ("Your verification code is ", "A1B2" + "C3", "."),  # the end of a sentence is no attribute
+    ("Join: https://example.test/invite/team-", "k7x9" + "q2m4", ""),  # a slug that carries a code
+    ("otp: ", "SHA" + "1X9", ""),            # a setting word with more than digits after it
+    ("otp: ", "SMS" + "482913", ""),         # and with more digits than a setting has
+    ("otp: ", "Abcd" + "Ef", ""),            # mixed case that is no camelCase
+    ("otp: ", "CODE" + "4829", ""),          # a word of the names with more than two digits
+    ("invite_token=", "a8F2" + "kQ9x", ".Zt3LmP0wR7"),  # the first part of a signed token
+    # An address has the code itself: no word, name or camelCase is left out there.
+    ("https://example.test/invite/", "Qwer" + "Tyuiop", ""), ("https://example.test/?code=", "Plan" + "Trees", ""),
+    ("https://example.test/verify/", "token-8f3k" + "2q9x7m", ""), ("https://example.test/?invite=", "code" + "K7X9Q2", ""),
+    ("https://example.test/join/", "acme-x7k2" + "-m9p4", ""), ("https://example.test/join/", "team-4829" + "1735", ""),
+    ("https://example.test/join/", "team-x7k2" + "-mpqr", ""),
+]
+
+
+@pytest.mark.parametrize(("prefix", "value", "suffix"), REAL_CODES_532)
+def test_real_codes_stay_detected_next_to_the_rules_of_532(prefix, value, suffix):
+    findings = scan_secrets(prefix + value + suffix)
+    assert findings and all(value not in f.excerpt for f in findings)
+
+
+# What each rule of #532 lets through, on purpose.
+LET_THROUGH_532 = [
+    ("otp: ", "Abc" + "def", ""),           # digitless mixed case that reads as a word
+    ("invite_code = ", "X7K2" + "Q9", "(1)"),  # a code right before `(`
+    ("https://example.test/invite/team-alpha-", "20" + "26", ""),  # a slug with less than 8 characters in the parts with a digit
+    ("otp: ", "sha" + "256", ""),           # a setting word and digits
+    ("otp: ", "6-" + "digit", ""),          # a description of the code
+    ("otp: ", "CODE" + "48", ""),           # a value with a word of the names of the fields
+]
+
+
+@pytest.mark.parametrize(("prefix", "value", "suffix"), LET_THROUGH_532)
+def test_what_the_rules_of_532_let_through(prefix, value, suffix):
+    assert [f for f in scan_secrets(prefix + value + suffix)
+            if f.kind in {"access_code", "individualized_access_link"}] == []

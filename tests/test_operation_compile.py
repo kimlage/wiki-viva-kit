@@ -823,3 +823,31 @@ def test_unavailable_consolidation_is_not_reported_as_zero(compile_mod, config, 
     assert 'Fontes aguardando consolidacao: indisponivel' in page
     assert 'Fontes aguardando consolidacao: 0' not in page
     assert 'synthetic private detail' not in page
+
+
+def test_build_page_has_no_log_link_where_the_wiki_closed_its_log(compile_mod, minimal_repo):
+    """Issue #566: with require_log_update false, the operation page sends no reader to the log."""
+    opened = compile_mod.WikiConfig(repo_id="acme-wiki", owner_label="Alex Doe", language="en")
+    closed = compile_mod.WikiConfig(repo_id="acme-wiki", owner_label="Alex Doe", language="en",
+                                    approval={"require_log_update": False})
+    log = "memories/system/log.md"
+    assert f"- Log: [{log}]" in compile_mod.build_page(minimal_repo, opened)
+    page = compile_mod.build_page(minimal_repo, closed)
+    assert f"[{log}]" not in page and "- Wiki: [memories/index.md]" in page
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_write_scores_the_recompile_only_with_karma_on(minimal_repo, enabled):
+    """Issue #513: with karma.enabled false, compiling the operation page writes no score event."""
+    import os
+    import subprocess
+
+    (minimal_repo / "wiki.config.yaml").write_text(
+        f"repo_id: acme-wiki\nowner_label: Alex Doe\nlanguage: en\nkarma:\n  enabled: {str(enabled).lower()}\n",
+        encoding="utf-8")
+    done = subprocess.run([sys.executable, "-B", str(COMPILE_PATH), "--write"], cwd=minimal_repo,
+                          capture_output=True, text=True,
+                          env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(minimal_repo)})
+    assert done.returncode == 0, done.stderr
+    assert (minimal_repo / "memories/operations.md").is_file()
+    assert (minimal_repo / "data/derived/wiki/score-events.jsonl").exists() is enabled
