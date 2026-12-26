@@ -2,7 +2,7 @@
 .rf{margin-bottom:14px;padding:10px 10px 10px 14px;border:1px solid var(--line2);border-radius:16px;background:var(--panel)}
 .rf-head,.rf-stale,.rf-item,.rf-line{display:flex;align-items:center;gap:12px}
 .rf-head{flex-wrap:wrap;min-height:44px}.rf-head p{flex:1 1 220px;min-width:0;line-height:1.35;overflow-wrap:anywhere}
-.rf-head>.i{flex:none;color:var(--t2)}.rf-head.silent>.i{color:var(--warn)}.rf-head.finished>.i{color:var(--ok)}
+.rf-head>.i{flex:none;color:var(--t2)}.rf-head.silent>.i,.rf-head.none>.i{color:var(--warn)}.rf-head.finished>.i{color:var(--ok)}
 .rf-head .cta{flex:none;gap:8px;background:var(--amber);color:var(--ink);border-color:var(--amber)}
 .rf-head .cta:hover{background:color-mix(in srgb,var(--amber) 86%,var(--tx))}
 .rf-on{flex:none;width:10px;height:10px;margin:0 4px;border-radius:50%;background:var(--ok);animation:rf-beat 1.6s ease-in-out infinite}

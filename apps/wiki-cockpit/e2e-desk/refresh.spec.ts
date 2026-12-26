@@ -208,12 +208,23 @@ test("one reason that many sources failed for is one line at the top", async ({ 
       label: "Failed at 07:14: the access expired. Last good reading: yesterday."
     }));
     round.failures = [{ reason: "access", ids: round.lines.map((line: { id: string }) => line.id), label: "The access expired: 12 sources were not read." }];
-    Object.assign(round.round, { state: "finished", label: "Checked 0 of 12 at 07:15. Nothing changed in your list. The access expired: 12 sources were not read." });
+    Object.assign(round.round, { state: "finished", reached: 0, label: "Checked 0 of 12 at 07:15. Nothing changed in your list. The access expired: 12 sources were not read." });
     round.proposal = null;
   }, "#/sources");
-  await expect(page.locator("#part .notice")).toHaveCount(1);
-  await expect(page.locator("#part .notice")).toHaveText("The access expired: 12 sources were not read.");
+  // The line of the round already says it, and nothing was read: a sign of warning, and the sentence once
+  await expect(page.locator("#rf .rf-head.none")).toBeVisible();
+  await expect(page.locator("#rf p[role=status]")).toContainText("The access expired: 12 sources were not read.");
+  await expect(page.locator("#part .notice")).toHaveCount(0);
   await expect(page.locator(".rf-line.off")).toHaveCount(12);
+  // Without it in the line, it is one line at the top
+  service.now((round) => {
+    round.lines = Array.from({ length: 12 }, (_, n) => ({ ...ROUND.lines[0], id: `source-${n}`, title: `Mailbox ${n + 1}`, with: [], state: "failed", reason: "access", label: "Failed." }));
+    round.failures = [{ reason: "access", ids: [], label: "The access expired: 12 sources were not read." }];
+    round.proposal = null;
+  });
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#part .notice")).toHaveText("The access expired: 12 sources were not read.");
 });
 
 test("a long title and one with HTML in it are only text", async ({ service }) => {

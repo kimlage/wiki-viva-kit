@@ -49,8 +49,8 @@ function withRefresh() {
       const said = body.round?.label;
       if (body.round?.state === "open") R.told = "";
       if (R.data && said && said !== R.data.round?.label) say(said);
-      Object.assign(R, { data: body, at: now(), off: "" });
-    } catch { R.off = now(); }
+      Object.assign(R, { data: body, at: new Date().toISOString(), off: "" });
+    } catch { R.off = new Date().toISOString(); }
     busy = false;
     if (S.data) render();
     plan();
@@ -74,11 +74,12 @@ function withRefresh() {
 
   /* The line of the round, at the top of the day and of the sources */
   function strip() {
-    if (!R.data) return `<p class="rf-stale">${icon("alert")}<span>${h("rfNone", { time: hour(R.off) })}</span></p>`;
-    const D = R.data, r = round(), st = r?.state, p = D.proposal, all = D.request?.all;
+    if (!R.data) return `<p class="rf-stale">${icon("alert")}<span>${h("rfNone", { time: hour(wall(R.off)) })}</span></p>`;
+    const D = R.data, r = round(), p = D.proposal, all = D.request?.all;
+    const st = r?.state === "finished" && !r.reached ? "finished none" : r?.state; // nothing read is no success
     const go = st === "open" ? "" : act("rfall", icon("turn") + h(st === "silent" ? "rfGoOn" : opens(all) ? "rfAll" : "rfCopyAll"), "cta");
-    const text = st === "open" || !R.told ? r?.label || `${reads()}.` : R.told, mark = st === "open" ? '<i class="rf-on"></i>' : icon(st === "silent" ? "alert" : st === "finished" ? "check" : "turn");
-    const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(R.off), at: hour(R.at) })}</span></p>` : "";
+    const text = st === "open" || !R.told ? r?.label || `${reads()}.` : R.told, mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|none/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
+    const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(wall(R.off)), at: hour(wall(R.at)) })}</span></p>` : "";
     const head = `<div class="rf-head ${st || ""}">${mark}<p role="status">${esc(text || "")}</p>${go}</div>`;
     if (!p || S.view !== "today") return head + stale;
     const rows = kinds.flatMap(k => arr(p[k]).map(i => [k, i])), open = S.open.rf, shown = open ? rows : rows.slice(0, SHOWN);
@@ -121,7 +122,8 @@ function withRefresh() {
       const group = (k, l) => { const html = l.map(line).join(""); return html && `<h2 class="label">${h(k)}</h2>${html}`; };
       const lines = arr(D.lines), out = arr(D.outside).filter(s => hit(s.title, s.why, s.reason)).map(s =>
         `<div class="source rf-line">${badge(s)}<span class="grow">${titled(s)}<span>${esc(dots(s.why, plain(s.reason || "")))}</span></span><span class="aside">${esc(s.label)}</span></div>`).join("");
-      const failed = arr(D.failures).map(f => box({ bad: true, title: f.label })).join("");
+      // What the line of the round already says is not said again below it
+      const failed = arr(D.failures).filter(f => !(D.round?.label || "").includes(f.label)).map(f => box({ bad: true, title: f.label })).join("");
       const html = failed + group("rfAgent", lines.filter(s => s.by !== "login")) + group("rfLogin", lines.filter(s => s.by === "login"))
         + (out && `<h2 class="label">${h("rfOutside")}</h2>${out}`);
       return [reads(), html || none("noMatch")];
