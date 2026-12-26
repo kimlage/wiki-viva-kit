@@ -29,15 +29,26 @@ def test_a_heading_gets_the_anchor_that_github_gives_it(heading: str, expected: 
     assert slug(heading) == expected
 
 
-def test_a_page_has_its_headings_in_order_the_ids_of_its_tags_and_nothing_inside_code() -> None:
+def test_a_page_has_its_headings_in_order_and_the_ids_of_its_tags() -> None:
     page = (
         "---\ntitle: '# not a heading'\n---\n"
         "# Beds\n\n## Water\n\n## Water\n\n### Water\n\n"
-        "Paths\n=====\n\nSeeds\n-----\n\n- a list item\n---\n\n"
-        '<a id="old-name"></a>\n<span name="Kept"></span>\n\n'
-        "```md\n# Inside a block\n```\n\n~~~\n## Also inside\n~~~\n"
+        "Paths\n=====\n\nSeeds\n-----\n\n| a | table |\n|---|---|\n\n***\n\n#hashtag\n\n"
+        '<a id="old-name"></a>\n<span name="Kept"></span>\n'
     )
     assert anchors(page) == {"beds", "water", "water-1", "water-2", "paths", "seeds", "old-name", "Kept"}
+
+
+@pytest.mark.parametrize("page", [
+    "> ## Retention policy\n", "- ## Retention policy\n", "1. First\n\n    ## Retention policy\n", "> - ## Retention policy ##\n",
+    "> Retention policy\n> ===\n",
+    # A block that opens beside the mark of its item, or that its quote ends, does not take what comes after it.
+    "- ```sh\n  run\n  ```\n\n## Retention policy\n", "> ```\n> run\n\n## Retention policy\n", "    ```\n\n## Retention policy\n",
+    # A line of code with the same name comes first: the heading keeps its name.
+    "```sh\n# Retention policy\n```\n\n## Retention policy\n",
+])
+def test_a_right_link_is_never_called_wrong(page: str) -> None:
+    assert missing("retention-policy", anchors(page)) == (False, None)
 
 
 def test_a_missing_section_comes_with_the_most_similar_one() -> None:

@@ -7,6 +7,10 @@ the page, so nobody sees that it is wrong.
 
 Use that asked for it: a section of a page changed its name, and the link to it from another page
 passed the whole check.
+
+A right link that is called wrong stops the work of somebody, and a name too many stops nobody. So
+a heading counts wherever its line may be one: in a quote, in an item of a list and also in a block
+of code, which is not read apart.
 """
 
 from __future__ import annotations
@@ -16,10 +20,9 @@ import unicodedata
 from difflib import get_close_matches
 from urllib.parse import unquote
 
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_ATX = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(?P<text>.*?))?(?:[ \t]+#+)?[ \t]*$")
-_SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
-_NOT_A_PARAGRAPH = re.compile(r"^\s*(?:$|#|>|[-*+][ \t]|\d{1,9}[.)][ \t]|\||<|```|~~~)")
+_IN_A_QUOTE_OR_AN_ITEM = re.compile(r"^(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*")
+_ATX = re.compile(r"^#{1,6}(?:[ \t]+(?P<text>.*?))?(?:[ \t]+#+)?[ \t]*$")
+_SETEXT = re.compile(r"^(?:=+|-+)[ \t]*$")
 _HTML_ID = re.compile(r"<[A-Za-z][^>]*?\s(?:id|name)\s*=\s*([\"'])(?P<id>[^\"']+)\1", re.IGNORECASE)
 _IMAGE_OR_LINK = re.compile(r"!?\[(?P<label>[^\]]*)\](?:\([^)]*\)|\[[^\]]*\])?")
 _AUTOLINK = re.compile(r"<(?P<url>[A-Za-z][\w+.-]*:[^<>\s]*)>")
@@ -59,29 +62,19 @@ def anchors(text: str) -> set[str]:
     start = 0
     if lines and lines[0] == "---" and "---" in lines[1:]:
         start = lines.index("---", 1) + 1
-    fence = ""
     previous = ""
     for line in lines[start:]:
-        opened = _FENCE.match(line)
-        if fence:
-            if opened and opened[1][0] == fence[0] and len(opened[1]) >= len(fence) and not line.strip()[len(opened[1]):].strip("`~"):
-                fence = ""
-            previous = ""
-            continue
-        if opened:
-            fence, previous = opened[1], ""
-            continue
         for tag in _HTML_ID.finditer(line):
             found.add(tag["id"])
+        line = _IN_A_QUOTE_OR_AN_ITEM.sub("", line)
         if heading := _ATX.match(line):
             add(slug(heading["text"] or ""))
             previous = ""
-            continue
-        if _SETEXT.match(line) and previous and not _NOT_A_PARAGRAPH.match(previous):
+        elif previous and _SETEXT.match(line):
             add(slug(previous.strip()))
             previous = ""
-            continue
-        previous = line
+        else:
+            previous = line
     return found
 
 
