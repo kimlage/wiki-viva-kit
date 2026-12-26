@@ -47,6 +47,8 @@ const test = base.extend<{ language: string; wiki: Wiki }>({
       };
       await use({ url, tell: tell as Wiki["tell"], open, show });
     } finally {
+      // The page may be asking for something at this moment, and a request that ends with the service is not a failure
+      await page.unrouteAll({ behavior: "ignoreErrors" });
       const ended = new Promise((done) => service.once("close", done));
       service.stdin.end();
       if (service.exitCode === null) await ended;
