@@ -302,20 +302,19 @@ def test_the_line_for_the_person(text: str, line: str) -> None:
     assert found == line and (rest == text) == (not line) and (not line or line.casefold() not in rest.casefold())
 
 
-@pytest.mark.parametrize("text", [
-    "nothing", "nothing for now.", "nothing; the tests are running", "nothing now; the picture is on its way", "none (the next one is mine)",
-    "nada; o teste das correções está na fila", "nada agora; a medida ainda está rodando.", "nada por enquanto, sigo daqui", "nada — espero o teste", "nada más, gracias",
-])
-def test_an_agent_that_needs_nothing_and_says_why_does_not_ask(text: str) -> None:
+@pytest.mark.parametrize("text", ["nothing", "None.", "nothing for now.", "nothing right now", "nada", "nada por enquanto.", "nada agora…", "nada más"])
+def test_an_agent_that_needs_nothing_does_not_ask(text: str) -> None:
     assert need_of_person(f"Done.\nI need you to: {text}", "I need you to:", "-", None) is None
 
 
 @pytest.mark.parametrize("text", [
-    "nothing works without the key: send it", "none of the pots came, choose others", "nada funciona sem a senha, mande de novo", "nada feito: escolha outro dia",
+    "nothing works here", "nothing works without the key: send it", "none of the pots came, choose others", "nada funciona hoje", "nada feito: escolha outro dia",
+    "nothing, but please approve the access in the browser", "none; you have to log in to GitHub first", "nada. Preciso que você aprove o pagamento",
+    "none, choose one of the two", "nada, mas escolha a cor", "nothing yet, answer the email from the bank",
 ])
 def test_what_only_begins_with_nothing_is_still_asked(text: str) -> None:
     found = need_of_person(f"Done.\nI need you to: {text}", "I need you to:", "-", None)
-    assert found and found.text.casefold() == text
+    assert found and found.text.casefold() == text.casefold()
 
 
 def test_the_wiki_chooses_how_the_lines_begin(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:

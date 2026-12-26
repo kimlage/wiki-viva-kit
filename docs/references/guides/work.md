@@ -81,7 +81,9 @@ one that another agent opened, it counts from the beginning. In a task, whoever 
 answer, and when it takes the result it has to repeat what is still needed.
 
 The line is one of the last five of the answer, because a program of agents may ask for a last
-line of its own. An answer such as «nothing» does not count.
+line of its own. «Nothing» or «nothing for now» does not count. An agent that needs nothing leaves the
+line out: with a remark after it, as in «nothing; the tests are running», the line is shown, because
+«nothing yet, answer the bank» is a request, and none may be lost.
 
 ## How each project looks
 
