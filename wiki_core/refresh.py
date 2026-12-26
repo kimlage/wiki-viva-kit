@@ -474,8 +474,11 @@ class Round:
         with self.store.change() as state:
             self._refuse_busy(state)  # another conversation may have begun meanwhile
             now, old = _now(), state["round"]
-            # What was read on another day, or a source that was asked for by its name, is read again.
-            goes_on = not only and self._from_today(old)
+            # What was read on another day, or a source that was asked for by its name, is read again. A round of today
+            # that only has that source left goes on, with all that it asked for.
+            left = self._waits_from_today(state)
+            goes_on = self._from_today(old) and (not only or bool(left) and set(left) <= set(asked))
+            asked = old["asked"] if goes_on and only else asked
             state["round"] = {
                 "id": old["id"] if goes_on else uuid.uuid4().hex, "key": uuid.uuid4().hex[:6],
                 "started_at": old["started_at"] if goes_on else now.isoformat(), "sign_at": now.isoformat(), "said": None,

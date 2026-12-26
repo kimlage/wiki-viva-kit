@@ -381,6 +381,20 @@ def test_one_source_does_not_take_the_place_of_a_round_that_stopped(place: Place
     assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
 
 
+def test_the_one_source_that_a_round_of_today_still_has_goes_on_with_that_round(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.root)
+    old = agent.start()["round"]
+    agent.mark(old, ["source-mail", "source-ledger", "source-payroll"], "read")
+    clock.wait(minutes=30)
+    taken = agent.start("source-photos")
+    assert [row["id"] for row in taken["left"]] == ["source-photos"] and taken["done"] == ["source-mail", "source-ledger", "source-payroll"]
+    assert shown(place)["round"]["label"] == "Reading since 07:12: 3 of 4."
+    agent.mark(taken["round"], ["source-photos"], "read")
+    agent.finish(taken["round"])
+    # Once every source has an answer, the one asked for by its name is read again
+    assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
+
+
 def test_two_that_begin_together_are_one_round(place: Place) -> None:
     environment = {**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(place.root), "PYTHONDONTWRITEBYTECODE": "1"}
     running = [subprocess.Popen([sys.executable, str(ROOT / "scripts/wiki_refresh.py"), "start", "--json"], env=environment,

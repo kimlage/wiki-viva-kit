@@ -64,7 +64,8 @@ these commands. `start` prints its guide, with the key of the round already in e
 **Only one conversation at a time.** A second `start` is refused while the first one gave a sign
 in the last 30 minutes. After that, the new one takes the round, with what was already marked
 today and with the open proposal, and the old one can mark nothing more. What was read on another
-day is read again.
+day is read again. With `--only`, a round of today that has only that source left goes on, and one that
+has others left is refused; when every source already has an answer, that one is read again alone.
 
 **Without the network nothing begins**, and what was marked stays. `finish` refuses while a source
 has no state, so each line ends with an hour or a reason.
