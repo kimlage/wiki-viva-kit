@@ -209,18 +209,21 @@ test("a round that began and ended behind another window brings the new list too
 
 test("what somebody was writing stays when a round changes or closes the item", async ({ service }) => {
   const page = await service.open(quiet, "#/item/glaze-delivery");
-  // A question about the old item closes, and its text waits in the free field until the new item comes
+  // An open question stays with its text, and once it closes the changed item takes no other
   await page.locator('#card [data-do="general:drop"]').click();
-  await page.locator("textarea#asked").fill("I bought it in another shop");
+  await page.locator("textarea#asked").fill("I bought it ");
   service.now(() => {});
   await page.clock.runFor(3_000);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#card .say").first()).toContainText("This changed in the proposal");
+  await page.keyboard.type("in another shop");
+  await expect(page.locator("textarea#asked")).toHaveValue("I bought it in another shop");
+  await page.locator('#card [data-do="close"]').click();
   await expect(page.locator("#card .rf-later")).toBeVisible();
-  await expect(page.locator("#asked")).toHaveCount(0);
+  await expect(page.locator("#asked, #card .answers")).toHaveCount(0);
   service.now(finished("Checked 6 of 6 at 07:40. 1 changed.", false));
   await until(page, async () => await page.locator("#card .rf-later").count() === 0);
-  await expect(page.locator("#asked")).toHaveCount(0);
-  await expect(page.locator("#free")).toHaveValue("I bought it in another shop");
+  await expect(page.locator("#card .answers")).toBeVisible();
   // The item leaves the list in the middle of a sentence: the card waits, and what comes after it is not for another item
   await page.locator("#free").fill("I already ");
   const day = structuredClone(DAY);
@@ -233,6 +236,34 @@ test("what somebody was writing stays when a round changes or closes the item", 
   await page.keyboard.type("paid it");
   await expect(page.locator("#free")).toHaveValue("I already paid it");
   await expect(page).toHaveURL(/#\/item\/glaze-delivery$/);
+});
+
+test("a proposal that waits after its round ended has the list read again, also when another reading was on its way", async ({ service }) => {
+  const page = await service.open(finished("Checked 6 of 6 at 07:40. 1 changed."), "#/item/glaze-delivery");
+  await expect(page.locator("#card .rf-later")).toBeVisible();
+  let reads = 0, free = () => {};
+  const day = structuredClone(DAY), item = day.items.find((each: { code: string }) => each.code === "glaze-delivery");
+  await page.route("**/today.json", async (route) => {
+    const list = JSON.stringify(day);
+    if (++reads === 2) await new Promise<void>((done) => { free = done; });
+    await route.fulfill({ body: list, contentType: "application/json" });
+  });
+  // To read the list is what asks the service for the download
+  await page.clock.runFor(121_000);
+  await expect.poll(() => reads).toBe(1);
+  // It comes in while a reading of before is on its way: that one brings the old list, and another one the new
+  await page.evaluate("void refresh()");
+  await expect.poll(() => reads).toBe(2);
+  item.question = "Did the glaze arrive on Friday?";
+  const before = service.reads();
+  service.now(finished("Checked 6 of 6 at 07:40. 1 changed.", false));
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => service.reads()).toBeGreaterThan(before);
+  free();
+  await until(page, async () => (await page.locator("#card").textContent())!.includes("on Friday?"));
+  await expect(page.locator("#card")).toContainText("Did the glaze arrive on Friday?");
+  await expect(page.locator("#card .rf-later")).toHaveCount(0);
 });
 
 test("a source that was read today counts as read, also when it has nothing new", async ({ service }) => {

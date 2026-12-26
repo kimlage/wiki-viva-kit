@@ -438,7 +438,7 @@ async function leave(take) {
 const byTime = () => Object.entries(S.marks).sort((a, b) => a[1].at < b[1].at ? -1 : 1);
 function choose(name, asks, general) {
   if (!asks) return answer(name);
-  S.panel = { name, asks, general }; render();
+  S.panel = { name, asks, general, item: S.by.get(S.key) }; render();
   focusOn($("#asked[type=time],textarea#asked") || $(".panel h3"));
   $(".panel").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
 }
@@ -456,11 +456,10 @@ async function refresh() {
   S.busy = true; S.readAt = Date.now();
   try {
     const next = await read(), was = S.key; S.offline = false;
-    // What somebody writes about may have left the list: the reading waits, without a loop
+    // What somebody writes about may have left the list: the reading waits
     if ((S.panel || S.drafts[was] && document.activeElement?.id === "free") && !arr(next.items).some(i => i?.code === was)) {
       S.readAt = 0; if (S.data.content) S.data.content.commit = next.content?.commit;
-    }
-    else { apply(next); if (!S.key && (was || !byTime()[0])) S.key = nextOpen(); }
+    } else { apply(next); if (!S.key && (was || !byTime()[0])) S.key = nextOpen(); }
   } catch { S.offline = true; }
   S.busy = false; render();
 }

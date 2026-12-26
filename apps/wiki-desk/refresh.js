@@ -27,15 +27,16 @@ Object.assign(DESK_STRINGS, {
 });
 
 function withRefresh() {
-  const was = { center, card, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const was = { center, card, answers, fresh, refresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
   const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
-  let timer, busy = false, last = 0;
+  let timer, reading, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
   const reads = () => { const c = R.data?.counts || {}; return t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0, lines: arr(R.data?.lines).length }); };
   const kind = code => kinds.find(k => arr(R.data?.proposal?.[k]).some(i => i.code === code));
 
   // A round has other hours once an agent began, went on or ended
   const hours = r => [r?.started_at, r?.sign_at, r?.finished_at].join();
+  refresh = () => reading ||= was.refresh().finally(() => { reading = null; });
 
   /* Asked only while somebody looks: every 10 seconds while a round reads or was just asked for, and every two minutes
      while it gives no sign or its proposal waits, because both end by themselves */
@@ -58,15 +59,14 @@ function withRefresh() {
       if (had && body.round?.finished_at && body.round.finished_at !== round()?.finished_at) R.ended = last;
       R.held = !body.proposal && !!had && (!!had.proposal || kinds.some(k => body.round?.counts?.[k])) && body.commit === had.commit && last - R.ended < ARRIVES;
       if (R.held) body.proposal = had.proposal;
-      if (had && (R.held || body.commit !== had.commit)) await refresh();
+      // While a proposal waits, to read the list is what asks for the download. A reading that began before may bring the old one
+      if (had && (R.held || body.commit !== had.commit || body.proposal && body.round?.state === "finished")) {
+        await reading;
+        await refresh();
+      }
       if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
       Object.assign(R, { data: body, at: new Date().toISOString(), off: "" });
-      if (S.panel && kind(S.key) === "changed") { // the question was about the old item: it closes, and its text waits in the free field
-        const text = $("textarea#asked")?.value;
-        if (text) S.drafts[S.key] = text;
-        S.panel = null;
-      }
     } catch { R.off = new Date().toISOString(); }
     busy = false;
     if (S.data) render();
@@ -121,12 +121,12 @@ function withRefresh() {
     paint("#rf", strip());
   };
 
-  /* A changed item waits for the wiki before it takes an answer */
+  /* A changed item waits for the wiki before it takes an answer. A question that is already open stays, with its text */
   card = i => {
     const k = kind(i.code), html = was.card(i), says = k && plain(news(k, R.data.proposal[k].find(x => x.code === i.code)));
     return k && k !== "new" ? html.replace('<div class="body">', `<div class="body">${banner(k === "closed" ? "check" : "alert", h(k === "closed" ? "rfClosedCard" : "rfChangedCard") + (says ? ` <b>${esc(says)}</b>` : ""), "", "amber")}`) : html;
   };
-  answers = i => kind(i.code) === "changed" ? `<p class="label asks rf-later">${h("rfLater")}</p>` : was.answers(i);
+  answers = i => kind(i.code) === "changed" && !S.panel ? `<p class="label asks rf-later">${h("rfLater")}</p>` : was.answers(i);
 
   /* A source without anything new has no other day on its page, and it was read today all the same */
   fresh = s => was.fresh(s) || arr(R.data?.lines).some(l => ["read", "unchanged", "written", "partial"].includes(l.state)

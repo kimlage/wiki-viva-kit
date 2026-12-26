@@ -21,7 +21,7 @@ another address. The scripts share one scope and load in this order:
 
 `index.html` does not name `answers.js`, the two files of the Work page or the two of the button: the
 service adds them, only when `today.answers` or `work.agents` is on, or when a source has `refresh_by`.
-`refresh.js` comes after `desk.js` and changes `center`, `card`, `answers`, `fresh` and the Sources view itself. The one function of each script, `withAnswers()` and
+`refresh.js` comes after `desk.js` and changes `center`, `card`, `answers`, `fresh`, `refresh` and the Sources view itself. The one function of each script, `withAnswers()` and
 `withWork()`, takes the place of some functions of `desk.js` by their names, right before the page
 starts. Whoever renames one of them changes these files too.
 

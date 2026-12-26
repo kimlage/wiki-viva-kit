@@ -396,6 +396,7 @@ def _round(state: dict[str, Any], lines: dict[str, dict[str, Any]], words: Words
     left = _left(state)
     marks = {name: state["marks"][name] for name in round_["asked"] if name not in left}
     reached = sum(mark["state"] in REACHED for mark in marks.values())
+    read = any(mark["state"] in REACHED and mark["state"] != "listed" for mark in marks.values())  # a list of files has nothing to review
     not_read = [{"id": name, "title": lines[name]["title"] if name in lines else name, "reason": mark["reason"] or "login"}
                 for name, mark in marks.items() if mark["state"] not in REACHED]
     asked, done = len(round_["asked"]), len(marks)
@@ -410,7 +411,7 @@ def _round(state: dict[str, Any], lines: dict[str, dict[str, Any]], words: Words
     else:
         name = "silent" if _silent(round_, words.now) else "open"
         said = [text["silent"].format(sign=words.since(sign), began=words.when(began), done=done, asked=asked) if name == "silent"
-                else text["reading" if left or not reached else "reviewing"].format(since=words.since(began), done=done, reached=reached, asked=asked)]
+                else text["reading" if left or not read else "reviewing"].format(since=words.since(began), done=done, reached=reached, asked=asked)]
         if waits := [bare(row["title"]) for row in not_read if row["reason"] == "login"]:
             said.append(text["waits_one" if len(waits) == 1 else "waits_many"].format(names=words.join(waits)))
     said += _not_read([row for row in not_read if name == "finished" or row["reason"] != "login"], text)
@@ -486,7 +487,7 @@ class Round:
         asked = [name for name, row in pages.lines.items() if not only or only in (name, *(other["id"] for other in row["with"]))]
         if not asked:
             raise Refused(f"no source that a round reads has this page_id: {only}")
-        if only and (waits := [name for name in self._waits_from_today(self.store.read()) if name not in asked]):
+        if only and (waits := [name for name in self._waits_from_today(self.store.read(), pages) if name not in asked]):
             raise Refused(runs_here(f"a round of today stopped before it read {', '.join(waits)}, and one source alone would leave "
                                     "this out. Go on with it first, with `wiki refresh start`"))
         with self.store.change() as state:
@@ -494,7 +495,7 @@ class Round:
             now, old = _now(), state["round"]
             # What was read on another day, or a source that was asked for by its name, is read again. A round of today
             # that only has that source left goes on, with all that it asked for.
-            left, wanted = self._waits_from_today(state), asked
+            left, wanted = self._waits_from_today(state, pages), asked
             missed = _missed(state) if self._from_today(old) else []
             goes_on = self._from_today(old) and (not only or set(left) <= set(asked) and bool(set(left + missed) & set(asked)))
             asked = [name for name in old["asked"] if name in pages.lines] if goes_on and only else asked
@@ -520,9 +521,9 @@ class Round:
     def _from_today(self, round_: dict[str, Any] | None) -> bool:
         return _open(round_) and self._day(round_["started_at"]) == self._day(_now().isoformat())
 
-    def _waits_from_today(self, state: dict[str, Any]) -> list[str]:
-        """What a round of today that stopped still has to read."""
-        return _left(state) if self._from_today(state["round"]) else []
+    def _waits_from_today(self, state: dict[str, Any], pages: Pages) -> list[str]:
+        """What a round of today that stopped still has to read, without a source that left the wiki."""
+        return [name for name in _left(state) if name in pages.lines] if self._from_today(state["round"]) else []
 
     def _still_there(self, revision: RevisionFolder, proposal: dict[str, Any] | None) -> tuple[dict[str, Any] | None, dict[str, int]]:
         """The proposal without what the approved branch already has, and how much of it was discarded with its branch."""

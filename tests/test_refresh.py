@@ -431,9 +431,10 @@ def test_the_one_source_that_a_round_of_today_still_has_goes_on_with_that_round(
     assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
 
 
-def test_a_source_that_left_the_wiki_leaves_the_round_that_goes_on(place: Place, clock: SimpleNamespace) -> None:
+@pytest.mark.parametrize("read", [["source-mail", "source-ledger", "source-photos"], ["source-mail", "source-ledger"]])
+def test_a_source_that_left_the_wiki_leaves_the_round_that_goes_on(place: Place, clock: SimpleNamespace, read: list[str]) -> None:
     agent = Round(place.root)
-    agent.mark(agent.start()["round"], ["source-mail", "source-ledger", "source-photos"], "read")
+    agent.mark(agent.start()["round"], read, "read")
     place.push(source("photos", "Photos"))
     clock.wait(minutes=30)
     taken = agent.start("source-payroll")
@@ -469,9 +470,11 @@ def test_a_round_with_every_answer_says_that_it_is_reviewed(begun: Begun) -> Non
         "Checked 3 of 4. Now under review, before it goes into the wiki. Payroll waits for your login in the conversation.")
 
 
-def test_a_round_that_reached_nothing_has_nothing_under_review(begun: Begun) -> None:
+def test_a_round_that_read_nothing_has_nothing_under_review(begun: Begun) -> None:
     begun.mark("mail", "photos", "ledger", "payroll", state="failed", reason="offline")
     assert begun.shown()["round"]["label"] == "Reading since 07:12: 4 of 4. No internet: 4 sources were not read."
+    begun.mark("mail", "photos", "ledger", "payroll", state="listed")
+    assert begun.shown()["round"]["label"] == "Reading since 07:12: 4 of 4."
 
 
 def test_a_sentence_does_not_say_that_a_source_is_a_source(begun: Begun) -> None:

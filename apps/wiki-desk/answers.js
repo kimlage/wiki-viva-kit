@@ -95,7 +95,7 @@ function withAnswers() {
     A.status = status; A.how = status?.how_to_read || A.how; clearTimeout(timer);
     // The service may have what seemed lost
     keepStuck(a => find(a.key) === a);
-    // Something is on its way, or the wiki is ahead of the list
+    // On its way, or the wiki is ahead of the list
     if (rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
   }
   read = async () => {
@@ -210,7 +210,7 @@ function withAnswers() {
   /* Answering and undoing */
   answer = (label, kind, value) => {
     if (verb(S.by.get(S.key)) === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
-    give({ label, [kind === "date" ? "day" : kind]: value });
+    give({ label, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read
   async function give({ label, day, time, text }, key = crypto.randomUUID(), i = S.by.get(S.key)) {
@@ -231,7 +231,7 @@ function withAnswers() {
       return $("#why")?.scrollIntoView({ block: "nearest" });
     }
     keepStuck(a => a.code !== sent.code);
-    // The service may already say it of these words
+    // The service may say it already
     if (!rows().some(a => a.code === sent.code && a.problem === code && words(a) === words(sent))) A.stuck.push({ ...sent, problem: code || "other" });
     S.panel = null; render(); say(texts("#news b").at(-1));
     if (held()) focusOn($("#news")); $("#news").scrollIntoView({ block: "center" });

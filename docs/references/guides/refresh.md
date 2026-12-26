@@ -128,7 +128,7 @@ item would look closed.
 - Every `label` is a sentence in the `language` of the wiki, ready to be shown.
 - `round` is `null` before the first one. Its `state` is `open`, `silent` after 30 minutes without
   a sign, or `finished`. An `open` one with nothing `left` is under review, and its `label` says so
-  when at least one source was reached. `counts` is what the round changed in the list of the day, with
+  when at least one source was read, and not only listed. `counts` is what the round changed in the list of the day, with
   the proposal that was already waiting when it began. At the end, it leaves out what is still in the
   proposal and what was discarded with its branch.
 - `last_read` is the day written on the page. `state` and `at` are what was marked on this

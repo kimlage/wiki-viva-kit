@@ -311,6 +311,24 @@ test("a sentence about an item that leaves the list goes on in its field, and th
   expect(await copied(page)).toBe("old-lamp: «I already paid it»");
 });
 
+test("an open question is about the item as it was read, also when the page reads a newer one", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await wiki.show("old-lamp", "Old lamp");
+  await page.locator('[data-do="general:drop"]').click();
+  await page.locator("textarea#asked").fill("nobody wants it");
+  await wiki.tell("replace", "Sell it or give it away?", "A museum asks for it.");
+  await arrived(page, wiki, "A museum asks for it.");
+  await comeBack(page, () => expect(page.locator("#card")).toContainText("A museum asks for it.", { timeout: 1000 }));
+  await expect(page.locator("textarea#asked")).toHaveValue("nobody wants it");
+  await page.locator("#card form[data-form=text] button").click();
+  await expect(news(page).locator("b")).toHaveText("The item changed. Your answer did not go in.");
+  // Whoever read the new one may confirm the same words, also before the list is read again
+  await news(page).locator('[data-do^="confirm:"]').click();
+  await expect(note(page)).toHaveText(SAVED);
+  await expect(news(page)).toHaveCount(0);
+});
+
 test("an answer that was not saved, of an item that left the list, goes nowhere else", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
