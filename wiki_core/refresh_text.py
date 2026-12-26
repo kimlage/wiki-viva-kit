@@ -61,7 +61,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         },
         "same_reason": "{reason}: {count} sources were not read.",
         "reading": "Reading since {since}: {done} of {asked}.",
-        "reviewing": "Read {reached} of {asked}. Now under review, before it goes into the wiki.",
+        "reviewing": "Checked {reached} of {asked}. Now under review, before it goes into the wiki.",
         "silent": "No sign since {sign}. It began {began} and got to {done} of {asked}.",
         "waits_one": "{names} waits for your login in the conversation.",
         "waits_many": "{names} wait for your login in the conversation.",
@@ -130,7 +130,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         },
         "same_reason": "{reason}: {count} fuentes no se leyeron.",
         "reading": "Leyendo desde {since}: {done} de {asked}.",
-        "reviewing": "Leí {reached} de {asked}. Ahora lo reviso, antes de ponerlo en la wiki.",
+        "reviewing": "Consulté {reached} de {asked}. Ahora lo reviso, antes de ponerlo en la wiki.",
         "silent": "Sin señal desde {sign}. Empezó {began} y llegó a {done} de {asked}.",
         "waits_one": "{names} espera que entres en la cuenta, en la conversación.",
         "waits_many": "{names} esperan que entres en la cuenta, en la conversación.",
@@ -199,7 +199,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         },
         "same_reason": "{reason}: {count} fontes não foram lidas.",
         "reading": "Lendo desde {since}: {done} de {asked}.",
-        "reviewing": "Li {reached} de {asked}. Agora reviso, antes de pôr na wiki.",
+        "reviewing": "Conferi {reached} de {asked}. Agora reviso, antes de pôr na wiki.",
         "silent": "Sem sinal desde {sign}. Começou {began} e chegou a {done} de {asked}.",
         "waits_one": "{names} espera seu login na conversa.",
         "waits_many": "{names} esperam seu login na conversa.",
@@ -275,8 +275,9 @@ It does not authorize paying, sending, deleting, publishing or entering an accou
 6. Once every line has a word, the desk says that you are reviewing. After 30 minutes without a
    sign, another conversation may take the round. While you review or wait, give one:
    `wiki refresh mark --round {key}`.
-7. Review and integrate by the rules of this wiki, and end the round. With nothing new there is no
-   pull request, and only this:
+7. Review and integrate by the rules of this wiki. When the review changes the list of the day, push it
+   and run the command of step 5 again before you integrate, or the desk counts what was there before.
+   Then end the round. With nothing new there is no pull request, and only this:
 
    wiki refresh finish --round {key}
 """

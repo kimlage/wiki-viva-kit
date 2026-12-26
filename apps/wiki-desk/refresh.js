@@ -53,15 +53,20 @@ function withRefresh() {
       const reply = await fetch("refresh.json", { cache: "no-store", signal: AbortSignal.timeout(3 * EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !/^wiki_refresh\.v1\b/.test(body?.schema_version || "")) throw new Error("service");
       const said = body.round?.label, had = R.data;
-      /* The round ended, and the list of this page is still the one of before, because the service downloads the wiki once
-         a minute. Until the new one comes, the items stay marked, and nobody answers one that already closed */
-      if (had && round()?.state !== "finished" && body.round?.state === "finished") R.ended = last;
-      R.held = !body.proposal && !!had?.proposal && body.commit === had.commit && last - R.ended < ARRIVES;
+      /* The round ended, and the list of this page may be the one of before, because the service downloads the wiki once a
+         minute. Until the new one comes, the items stay marked. An answer to one that closed is refused, and the page says so */
+      if (had && body.round?.finished_at && body.round.finished_at !== round()?.finished_at) R.ended = last;
+      R.held = !body.proposal && !!had && (!!had.proposal || kinds.some(k => body.round?.counts?.[k])) && body.commit === had.commit && last - R.ended < ARRIVES;
       if (R.held) body.proposal = had.proposal;
       if (had && (R.held || body.commit !== had.commit)) await refresh();
       if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
       Object.assign(R, { data: body, at: new Date().toISOString(), off: "" });
+      if (S.panel && kind(S.key) === "changed") { // the question was about the old item: it closes, and its text waits in the free field
+        const text = $("textarea#asked")?.value;
+        if (text) S.drafts[S.key] = text;
+        S.panel = null;
+      }
     } catch { R.off = new Date().toISOString(); }
     busy = false;
     if (S.data) render();

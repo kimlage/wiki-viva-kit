@@ -65,15 +65,18 @@ these commands. `start` prints its guide, with the key of the round already in e
 in the last 30 minutes. After that, the new one takes the round, with what was already read
 today and with the open proposal, and the old one can mark nothing more. What waited for a login or
 failed is read again, because the person may have entered the account meanwhile, and so is what was
-read on another day. With `--only`, a round of today that has only that source left, or that waits for
-its login, goes on, and one that has others left is refused; when every source was already read, that
-one is read again alone.
+read on another day.
+
+With `--only`, a round of today goes on when that source is the only one left, waits for a login or
+failed. While others are left, it is refused. A source that was already read begins another round,
+with it alone, also when another one waits for a login.
 
 **Without the network nothing begins**, and what was marked stays. `finish` refuses while a source
 has no state, so each line ends with an hour or a reason.
 
 **The last good reading stays.** When a source fails, its line also says when it was read well for
-the last time, or that the last reading was in part. A reading written later on the page, such as from another computer, is what counts.
+the last time, or that the last reading was in part. A reading written later on the page, such as
+from another computer, is what counts.
 
 A note is refused when it looks like it has a password, a code or a key. It has up to 120
 characters, and never the title or the words of a message.
@@ -87,8 +90,14 @@ has the [Update button](desk.md#the-state-of-the-sources) when at least one sour
 `new`, `changed` and `closed`. The comparison is with the commit where the branch began, so what
 others put in the approved branch meanwhile is not taken for a change of this round. An item
 leaves when the approved branch has the same version, or a later one of its own. When the branch is
-gone, it leaves with the next `start`, `proposal` or `finish`. What a person answered on the desk does not hide a change. The words of the item count,
-with its dates and its history; what was only checked again does not.
+gone, it leaves with the next `start`, `proposal` or `finish`. What a person answered on the desk does
+not hide a change. The words of the item count, with its dates and its history; what was only checked
+again does not.
+
+There is one proposal at a time. The list in the branch is read when `wiki refresh proposal` runs, so
+after a review that changes it, push and run the command again. When a round integrates two proposals,
+its end counts the last one. An item that others changed in the approved branch at the same time may
+count as closed.
 
 When the list in the branch has a new line that cannot be read, nothing is compared, because that
 item would look closed.
@@ -118,9 +127,10 @@ item would look closed.
 
 - Every `label` is a sentence in the `language` of the wiki, ready to be shown.
 - `round` is `null` before the first one. Its `state` is `open`, `silent` after 30 minutes without
-  a sign, or `finished`. An `open` one with nothing `left` is under review, and its `label` says so.
-  `counts` is what the round changed in the list of the day. At the end, it leaves out what is still in
-  the proposal and what was discarded with its branch.
+  a sign, or `finished`. An `open` one with nothing `left` is under review, and its `label` says so
+  when at least one source was reached. `counts` is what the round changed in the list of the day, with
+  the proposal that was already waiting when it began. At the end, it leaves out what is still in the
+  proposal and what was discarded with its branch.
 - `last_read` is the day written on the page. `state` and `at` are what was marked on this
   computer, or what the page says when `at` is `null`: `read`, `partial`, `due`, `never` or
   `blocked`.

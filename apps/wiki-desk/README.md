@@ -21,7 +21,7 @@ another address. The scripts share one scope and load in this order:
 
 `index.html` does not name `answers.js`, the two files of the Work page or the two of the button: the
 service adds them, only when `today.answers` or `work.agents` is on, or when a source has `refresh_by`.
-`refresh.js` comes after `desk.js` and changes `center`, `card`, `answers` and the Sources view itself. The one function of each script, `withAnswers()` and
+`refresh.js` comes after `desk.js` and changes `center`, `card`, `answers`, `fresh` and the Sources view itself. The one function of each script, `withAnswers()` and
 `withWork()`, takes the place of some functions of `desk.js` by their names, right before the page
 starts. Whoever renames one of them changes these files too.
 
@@ -43,7 +43,7 @@ exported file. The Work page also shows one `work.v1`, from `/work.json`.
   the page refuses any script it does not know.
 - A figure is chosen by the words of the item. Without a match it is abstract.
 - Together the files stay under 101 KB, with `answers.js` under 21 KB more, the Work page
-  under 70 KB more and `refresh.js` under 12 KB more. A wiki that does not use one of them does not load it.
+  under 70 KB more and `refresh.js` under 13.5 KB more. A wiki that does not use one of them does not load it.
 - The Work page paints again only what changed, because it does it every half a minute in front of
   somebody. Its figures are paused animations that the script moves eight times in a second: left to
   the browser, they would draw the whole page sixty times.

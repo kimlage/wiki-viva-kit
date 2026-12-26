@@ -144,14 +144,14 @@ test("an open round says how far it got, in its own words, and asks again every 
   for (const [n, at] of hours.slice(1).entries()) expect(at - hours[n]).toBeGreaterThanOrEqual(10_000);
   // Once it ends, the clock asks nothing more
   service.now(finished("Checked 6 of 6 at 07:40. Nothing changed in your list.", false));
-  await page.clock.runFor(10_500);
+  await until(page, async () => (await strip(page).locator("p[role=status]").textContent())!.startsWith("Checked"));
   await expect(strip(page).locator("p[role=status]")).toHaveText("Checked 6 of 6 at 07:40. Nothing changed in your list.");
   const ended = service.reads();
   await page.clock.runFor(120_000);
   expect(service.reads()).toBe(ended);
 });
 
-test("when the round ends the list is read again, and until it comes nobody answers an old item", async ({ service }) => {
+test("when the round ends the list is read again, and until it comes a changed item takes no answer", async ({ service }) => {
   const page = await service.open(undefined, "#/item/glaze-delivery"), asked: string[] = [];
   page.on("request", (request) => new URL(request.url()).pathname === "/today.json" && asked.push(request.url()));
   await expect(page.locator("#card .rf-later")).toBeVisible();
@@ -189,6 +189,50 @@ test("a proposal that was discarded at the end of a round is forgotten soon", as
   const ended = service.reads();
   await page.clock.runFor(120_000);
   expect(service.reads()).toBe(ended);
+});
+
+test("a round that began and ended behind another window brings the new list too", async ({ service }) => {
+  const page = await service.open(quiet, "#/item/glaze-delivery");
+  await hide(page, true);
+  await page.clock.runFor(600_000);
+  // The service has the end of the round, and did not download the wiki yet
+  const told = "Checked 5 of 6 at 07:28. 1 changed. Not read: Clinic portal, without your login.";
+  service.now((round) => { finished(told)(round); round.proposal = null; round.round.counts = { new: 0, changed: 1, closed: 0 }; });
+  await hide(page, false);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+  const day = structuredClone(DAY);
+  day.items.find((item: { code: string }) => item.code === "glaze-delivery").question = "Did the glaze arrive on Friday?";
+  await page.route("**/today.json", (route) => route.fulfill({ json: day }));
+  await until(page, async () => (await page.locator("#card").textContent())!.includes("on Friday?"));
+  await expect(page.locator("#card")).toContainText("Did the glaze arrive on Friday?");
+});
+
+test("what somebody was writing stays when a round changes or closes the item", async ({ service }) => {
+  const page = await service.open(quiet, "#/item/glaze-delivery");
+  // A question about the old item closes, and its text waits in the free field until the new item comes
+  await page.locator('#card [data-do="general:drop"]').click();
+  await page.locator("textarea#asked").fill("I bought it in another shop");
+  service.now(() => {});
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("#card .rf-later")).toBeVisible();
+  await expect(page.locator("#asked")).toHaveCount(0);
+  service.now(finished("Checked 6 of 6 at 07:40. 1 changed.", false));
+  await until(page, async () => await page.locator("#card .rf-later").count() === 0);
+  await expect(page.locator("#asked")).toHaveCount(0);
+  await expect(page.locator("#free")).toHaveValue("I bought it in another shop");
+  // The item leaves the list in the middle of a sentence: the card waits, and what comes after it is not for another item
+  await page.locator("#free").fill("I already ");
+  const day = structuredClone(DAY);
+  day.items = day.items.filter((item: { code: string }) => item.code !== "glaze-delivery");
+  await page.route("**/today.json", (route) => route.fulfill({ json: day }));
+  service.now((round) => { finished("Checked 6 of 6 at 07:50. 1 closed.", false)(round); round.commit = "9c8d7e6"; round.round.finished_at = "2026-03-18T07:50:00-03:00"; });
+  await page.clock.runFor(3_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(strip(page).locator("p[role=status]")).toHaveText("Checked 6 of 6 at 07:50. 1 closed.");
+  await page.keyboard.type("paid it");
+  await expect(page.locator("#free")).toHaveValue("I already paid it");
+  await expect(page).toHaveURL(/#\/item\/glaze-delivery$/);
 });
 
 test("a source that was read today counts as read, also when it has nothing new", async ({ service }) => {

@@ -431,6 +431,15 @@ def test_the_one_source_that_a_round_of_today_still_has_goes_on_with_that_round(
     assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
 
 
+def test_a_source_that_left_the_wiki_leaves_the_round_that_goes_on(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.root)
+    agent.mark(agent.start()["round"], ["source-mail", "source-ledger", "source-photos"], "read")
+    place.push(source("photos", "Photos"))
+    clock.wait(minutes=30)
+    taken = agent.start("source-payroll")
+    assert [row["id"] for row in taken["left"]] == ["source-payroll"] and taken["done"] == ["source-mail", "source-ledger"]
+
+
 def test_two_that_begin_together_are_one_round(place: Place) -> None:
     environment = {**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(place.root), "PYTHONDONTWRITEBYTECODE": "1"}
     running = [subprocess.Popen([sys.executable, str(ROOT / "scripts/wiki_refresh.py"), "start", "--json"], env=environment,
@@ -457,7 +466,12 @@ def test_a_round_with_every_answer_says_that_it_is_reviewed(begun: Begun) -> Non
     assert begun.shown()["round"]["label"] == "Reading since 07:12: 3 of 4."
     begun.mark("payroll", state="login")
     assert begun.shown()["round"]["label"] == (
-        "Read 3 of 4. Now under review, before it goes into the wiki. Payroll waits for your login in the conversation.")
+        "Checked 3 of 4. Now under review, before it goes into the wiki. Payroll waits for your login in the conversation.")
+
+
+def test_a_round_that_reached_nothing_has_nothing_under_review(begun: Begun) -> None:
+    begun.mark("mail", "photos", "ledger", "payroll", state="failed", reason="offline")
+    assert begun.shown()["round"]["label"] == "Reading since 07:12: 4 of 4. No internet: 4 sources were not read."
 
 
 def test_a_sentence_does_not_say_that_a_source_is_a_source(begun: Begun) -> None:
@@ -475,6 +489,13 @@ def test_a_reading_in_part_is_not_called_good(begun: Begun, clock: SimpleNamespa
     clock.wait(hours=1)
     begun.mark("ledger", state="failed", reason="time")
     assert begun.label("ledger") == "Failed at 08:12: there was no time. Last good reading: at 07:12."
+
+
+def test_a_blocked_page_that_was_read_in_part_says_so(begun: Begun) -> None:
+    begun.write(source("ledger", "Ledger", "refresh_by: agent\ningestion_state: partial\nlifecycle_state: blocked\nblocked_reason: the new address\n"))
+    assert begun.label("ledger").endswith("Last reading, in part: on Tuesday, March 10.")
+    begun.mark("ledger", state="failed", reason="access")
+    assert begun.label("ledger") == "Failed at 07:12: the access expired. Last reading, in part: on Tuesday, March 10."
 
 
 def test_a_round_that_read_nothing_does_not_say_that_nothing_changed(place: Place, clock: SimpleNamespace) -> None:
@@ -639,13 +660,23 @@ def test_a_proposal_that_was_discarded_goes_away(proposed: SimpleNamespace, cloc
         proposed.agent.finish(proposed.key)
     else:
         clock.wait(minutes=30)
-        assert proposed.agent.start()["proposal"] is None
+        taken = proposed.agent.start()
+        assert taken["proposal"] is None
+        proposed.key = taken["round"]
     assert codes(proposed.place) is None
-    if step == "propose":
+    if step != "finish":
         proposed.agent.mark(proposed.key, ASKED, "read")
         proposed.agent.finish(proposed.key)
-    if step != "start":  # what was discarded did not come in
-        assert shown(proposed.place)["round"]["label"] == "Checked 4 of 4 at 07:12. Nothing changed in your list."
+    # What was discarded did not come in
+    hour = "07:42" if step == "start" else "07:12"
+    assert shown(proposed.place)["round"]["label"] == f"Checked 4 of 4 at {hour}. Nothing changed in your list."
+
+
+def test_a_branch_that_the_remote_does_not_have_leaves_the_proposal_of_another(proposed: SimpleNamespace) -> None:
+    before = codes(proposed.place)
+    assert not proposed.agent.propose(proposed.key, "wiki/not-pushed")["there"]
+    assert codes(proposed.place) == before
+    assert Store("example").read()["round"]["counts"] == {"new": 1, "changed": 1, "closed": 0}
 
 
 def test_a_round_may_end_before_its_proposal_is_integrated(proposed: SimpleNamespace) -> None:
@@ -663,7 +694,13 @@ def test_a_round_may_end_before_its_proposal_is_integrated(proposed: SimpleNames
 def test_a_round_that_begins_keeps_the_proposal_that_waits(proposed: SimpleNamespace) -> None:
     proposed.agent.mark(proposed.key, ASKED, "read")
     proposed.agent.finish(proposed.key)
-    assert proposed.agent.start()["proposal"]["branch"] == "wiki/round"
+    taken = proposed.agent.start()
+    assert taken["proposal"]["branch"] == "wiki/round"
+    # It comes in during the round that found it waiting, and that one says so
+    proposed.agent.mark(taken["round"], ASKED, "unchanged")
+    integrate(proposed.place)
+    proposed.agent.finish(taken["round"])
+    assert shown(proposed.place)["round"]["label"] == "Checked 4 of 4 at 07:12. 1 changed and 1 is new."
 
 
 def test_to_compare_again_after_it_was_integrated_keeps_the_count(proposed: SimpleNamespace) -> None:

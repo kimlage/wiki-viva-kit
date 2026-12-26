@@ -456,8 +456,10 @@ async function refresh() {
   S.busy = true; S.readAt = Date.now();
   try {
     const next = await read(), was = S.key; S.offline = false;
-    // The item of an open question may have left the list: the reading waits for the person
-    if (S.panel && !arr(next.items).some(i => i?.code === was)) S.readAt = 0;
+    // What somebody writes about may have left the list: the reading waits, without a loop
+    if ((S.panel || S.drafts[was] && document.activeElement?.id === "free") && !arr(next.items).some(i => i?.code === was)) {
+      S.readAt = 0; if (S.data.content) S.data.content.commit = next.content?.commit;
+    }
     else { apply(next); if (!S.key && (was || !byTime()[0])) S.key = nextOpen(); }
   } catch { S.offline = true; }
   S.busy = false; render();

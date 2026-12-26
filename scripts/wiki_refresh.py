@@ -67,7 +67,7 @@ def _mark(args: argparse.Namespace) -> None:
 def _proposal(args: argparse.Namespace) -> None:
     found = Round(ROOT).propose(args.round, args.branch)
     if not found["there"]:
-        print(f"origin has no branch {found['branch']}, so the desk shows no proposal. Push the branch, if it was not integrated.")
+        print(f"origin has no branch {found['branch']}, so the desk does not show it. Push the branch, if it was not integrated.")
     elif not any(found["waits"].values()):
         print(f"The approved list of the day already has everything that is in {found['branch']}.")
     else:

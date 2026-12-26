@@ -286,6 +286,31 @@ test("to undo the answer of an item that left the list stays where the person is
   expect(await wiki.tell("kept")).not.toContain("sell it");
 });
 
+test("a sentence about an item that leaves the list goes on in its field, and the list is not read in a loop", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await wiki.show("old-lamp", "Old lamp");
+  await page.locator("#free").focus();
+  await page.keyboard.type("I already ");
+  const line = (await wiki.tell("page")).split("\n").find((each: string) => each.includes("`old-lamp`"));
+  await wiki.tell("replace", `${line}\n`, "");
+  const now = async () => (await page.request.get(`${wiki.url}today.json`)).json();
+  await expect.poll(async () => (await now()).items.map((item: { code: string }) => item.code)).not.toContain("old-lamp");
+  // The page knows that its list is an old one, and keeps it until the person ends
+  const { content } = await now();
+  await comeBack(page, () => expect.poll(() => page.evaluate("S.data.content.commit"), { timeout: 1000 }).toBe(content.commit));
+  let reads = 0;
+  page.on("request", (request) => { if (request.url() === `${wiki.url}today.json`) reads++; });
+  await page.waitForTimeout(8_000);
+  expect(reads).toBeLessThan(2);
+  await page.keyboard.type("paid it");
+  await expect(page.locator("#card-title")).toHaveText("Old lamp");
+  await page.keyboard.press("Enter");
+  await expect(news(page)).toContainText("The item left the list. Your answer did not go in.");
+  await news(page).locator('[data-do^="copyOne:"]').click();
+  expect(await copied(page)).toBe("old-lamp: «I already paid it»");
+});
+
 test("an answer that was not saved, of an item that left the list, goes nowhere else", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
