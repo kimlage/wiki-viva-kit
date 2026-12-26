@@ -363,7 +363,7 @@ What each `fix:` of a worktree asks: `fix:dirty_worktree`, commit or drop the ch
 A remote branch without a PR that an active site is served from gets
 `observe:publication_branch_active`, with the platform's setting as `evidence`; deleting
 it would take the site down. The local copy of that branch gets the same. A branch name such as `gh-pages` is not evidence. When the
-setting cannot be read, every remote branch without a PR gets
+setting cannot be read, every remote branch without a PR, and its local copy, gets
 `waiting:publication_unverified` instead of a `fix:`.
 
 The check never removes a worktree.

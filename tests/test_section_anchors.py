@@ -93,9 +93,13 @@ def test_a_right_link_is_never_called_wrong(page: str) -> None:
     ("## [Foo \\[bar\\]](x.md) on\n", "foo-bar-on"),
     ("## ![a [leaf]](leaf(1).svg) Beds\n", "-beds"),
     ("## Water use[^source]\n\n[^source]: A book.\n", "water-use1"),
-    ("Text[^a].\n\n## Second[^b] and[^a]\n", "second2-and1"),
+    ("Text[^a].\n\n## Second[^b] and[^a]\n\n[^a]: A.\n[^b]: B.\n", "second2-and1"),
     ("## A `[^n]` b\n", "a-n-b"),
     ("## List&lt;T&gt; and Map&lt;K, V&gt;\n", "listt-and-mapk-v"),
+    ("## List<T> and Map<K, V>\n", "list-and-mapk-v"),
+    ("## x[i][j] of [`a`](b.md)\n", "xij-of-a"),
+    ("Text `[^a-z]`[^a].\n\n## Second[^a]\n\n[^a]: A book.\n", "second1"),
+    ("```\n[^b]\n```\n\n## First[^a] and [^c]\n\n[^a]: A.\n[^b]: B.\n", "first1-and-c"),
 ])
 def test_a_link_to_a_heading_that_has_more_than_words_is_right(page: str, anchor: str) -> None:
     assert missing(anchor, anchors(page)) == (False, None)
@@ -106,6 +110,7 @@ def test_a_link_to_a_heading_that_has_more_than_words_is_right(page: str, anchor
     ("## Winter watering\n", "winterwatering", "winter-watering"),
     ("## Water\n\n## Water\n", "water-7", "water"),
     ("## `wiki use <version>`\n", "wiki-use-versions", "wiki-use-version"),
+    ("## Regex `[^a-z]`[^a]\n\n[^a]: A.\n", "regexes-a-z1", "regex-a-z1"),
 ])
 def test_a_wrong_link_is_named_with_the_right_anchor(page: str, anchor: str, closest: str) -> None:
     assert missing(anchor, anchors(page)) == (True, closest)
@@ -136,6 +141,12 @@ def test_a_missing_section_comes_with_the_most_similar_one() -> None:
     ("- a\n\nb\n\n    c\n", {5}),
     ("    ```\n\na\n", set()),
     ("a <!-- b -->\nc\n<!-- d\ne\nf --> g\nh\n", {4, 5}),
+    ("Write `<!--` to open a comment.\na\n\ntext <!-- open\nb\n\\<!-- c\nd\n", set()),
+    ("```md\n> ```\na\n    ```\nb\n```\nc\n", {1, 2, 3, 4, 5, 6}),
+    ("a[^1]\n\n[^1]: b\n\n    c\n", set()),
+    ("- > ```\n  > a\n\nb\n", {1, 2}),
+    ("- a\n  ```\n  b\n\nc\n", {2, 3, 4}),
+    ("1. a\n\n   ```\n   b\n   ```\n\n   c\n", {3, 4, 5}),
 ])
 def test_the_lines_of_code_and_of_comments_have_examples(page: str, lines: set[int]) -> None:
     assert example_lines(page) == lines

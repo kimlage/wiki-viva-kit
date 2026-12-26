@@ -8,8 +8,11 @@ unobserved owner stays explicitly unknown.
 """
 from __future__ import annotations
 
+import importlib.util
+import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -144,18 +147,20 @@ def test_owner_activity_input_is_bounded_and_filtered(tmp_path):
         check.load_owner_activity(tmp_path / "missing.json")
 
 
-def test_cli_rejects_unusable_owner_activity_without_echoing_it(tmp_path, capsys):
-    import importlib.util
-    import sys
+def _command():
     script = Path(__file__).resolve().parents[1] / "scripts" / "wiki_integration_check.py"
     if str(script.parent) not in sys.path:  # the script imports `_common` beside it (#531)
         sys.path.insert(0, str(script.parent))
     spec = importlib.util.spec_from_file_location("wiki_integration_check_cli_test", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_cli_rejects_unusable_owner_activity_without_echoing_it(tmp_path, capsys):
+    module = _command()
     bad = tmp_path / "activity.json"
     bad.write_text("SYNTHETIC-NOT-JSON", encoding="utf-8")
-    import sys
     argv = sys.argv
     sys.argv = ["wiki_integration_check.py", "--root", str(tmp_path), "--owner-activity", str(bad)]
     try:
@@ -192,7 +197,7 @@ def test_an_active_owner_gets_no_cleanup_order_and_keeps_the_condition(monkeypat
     ]
 
 
-def test_the_branch_of_an_active_owner_and_the_copy_of_a_site_are_not_leftover(monkeypatch, tmp_path):
+def test_the_branch_of_an_active_owner_and_the_copy_of_a_site_are_not_leftover(monkeypatch, tmp_path, capsys):
     """The branch gets the answer of its worktree, and deleting the local copy of a published branch is no task."""
     activity = {"thread:running-1": "active", "thread:finished-1": "ended"}
     worktrees = [MAIN, OWNED | {"path": "/tmp/live", "owner": "thread:running-1", "branch": "wiki/live"},
@@ -225,6 +230,17 @@ def test_the_branch_of_an_active_owner_and_the_copy_of_a_site_are_not_leftover(m
         ("site", "observe:publication_branch_active", None),
     ]
     assert result["proposals"][0]["status"] == "observe:worktree_owner_active"
+
+    # The same in text, where a branch without a folder in its answer has nothing after `at`.
+    module = _command()
+    observed = tmp_path / "owners.json"
+    observed.write_text(json.dumps(activity), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["wiki_integration_check.py", "--root", str(tmp_path), "--owner-activity", str(observed)])
+    assert module.main() == 0
+    said = capsys.readouterr().out.splitlines()
+    assert "observe:worktree_owner_active: wiki/live instead of fix:local_branch_without_pr" in said
+    assert ("observe:worktree_owner_active: wiki/live at /tmp/live owner thread:running-1 (active) "
+            "instead of fix:worktree_without_pr") in said
 
 
 def test_an_ended_owner_with_another_head_may_have_unique_work(monkeypatch, tmp_path):
