@@ -2390,8 +2390,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.installed_code and args.root is None:
         parser.error("--installed-code requires explicit --root")
     root = Path(args.root).absolute() if args.installed_code else Path(args.root or Path.cwd()).resolve()
-    serve(root, host=args.host, port=args.port, frontend=args.frontend, frame_origins=tuple(args.frame_origin), installed_code=args.installed_code)
+    installed_code = args.installed_code or _runs_from_another_folder(root)
+    if installed_code and not args.installed_code:
+        print("wiki web-server: this wiki has no copy of the kit, so its buttons run the commands of the program "
+              "(--installed-code)", flush=True)
+    serve(root, host=args.host, port=args.port, frontend=args.frontend, frame_origins=tuple(args.frame_origin),
+          installed_code=installed_code)
     return 0
+
+
+def _runs_from_another_folder(root: Path) -> bool:
+    """A wiki without a copy of the kit has no `scripts/` of its own: the buttons must run the program's.
+
+    That is the installed-code mode, which `--installed-code` asks for and which such a wiki gets without it.
+    """
+    from wiki_core.kit_files import CORE
+    code = _operator_code_root()
+    return not (root / CORE).is_file() and root != code and code not in root.parents and root not in code.parents
 
 
 if __name__ == "__main__":

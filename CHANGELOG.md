@@ -46,6 +46,8 @@
   mark of the encoding (BOM).
 - `wiki migrate-templates --operational-recipes` writes `wiki ingest` in the recipe of a source
   in a wiki without a copy of the kit, where `scripts/wiki_ingest.py` does not exist.
+- `wiki web-server` in a wiki without a copy of the kit starts in the installed-code mode by
+  itself, so that its buttons run the program's commands instead of failing.
 
 ## 9.4.0
 

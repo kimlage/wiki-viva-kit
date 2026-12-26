@@ -98,6 +98,8 @@ unavailable in installed-code mode: the cockpit disables its action and does
 not treat an older receipt as a current pass. The old receipt remains intact.
 A separately authorized and qualified operator must perform any required test
 validation; this unavailable gate does not establish a pass. This does not change
-permissions, enable jobs or make untrusted content safe. Default startup retains
+permissions, enable jobs or make untrusted content safe. A wiki without a copy of the kit
+(no `wiki_core/` of its own) has no `scripts/` for the buttons to run, so `wiki web-server`
+starts it in this mode without `--installed-code`, and says so. A wiki with its copy keeps
 the legacy coupled behavior. Read and review the actual code/content/frontend
 state before claiming an installed process is serving the intended versions.

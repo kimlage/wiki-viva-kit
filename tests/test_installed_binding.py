@@ -363,3 +363,24 @@ def test_installed_unavailable_gate_http_preserves_history(content, monkeypatch)
         assert history.read_bytes() == original
     finally:
         srv.close()
+
+
+def _main_with(monkeypatch, *argv):
+    """Run `wiki web-server` up to the start of its server, and say how it would start."""
+    from wiki_core.web import server
+    started = {}
+    monkeypatch.setattr(server, "serve", lambda root, **options: started.update(root=root, **options))
+    assert server.main(list(argv)) == 0
+    return started
+
+
+def test_a_wiki_without_the_copy_gets_the_installed_mode_without_asking(monkeypatch, tmp_path, capsys):
+    # The buttons called `python3 scripts/wiki_*.py` in the wiki, where there is no such file.
+    wiki = (tmp_path / "wiki").resolve(); wiki.mkdir(); (wiki / "wiki.config.yaml").write_text("repo_id: synthetic\n")
+    started = _main_with(monkeypatch, "--root", str(wiki))
+    assert (started["root"], started["installed_code"]) == (wiki, True)
+    assert "no copy of the kit" in capsys.readouterr().out
+    # A wiki with its own copy runs its own commands, as before.
+    (wiki / "wiki_core").mkdir(); (wiki / "wiki_core/__init__.py").write_text("")
+    assert _main_with(monkeypatch, "--root", str(wiki))["installed_code"] is False
+    assert capsys.readouterr().out == ""
