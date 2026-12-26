@@ -348,6 +348,24 @@ non-main worktree of an open proposal:
   infers activity from Git.
 - `fix:prunable_worktree`: a registered worktree whose folder is gone.
 
+An ended owner gets `fix:worktree_owner_ended` only when the head of its folder is the
+head of the proposal; otherwise it gets `waiting:compare_worktree_head`, because the
+folder may hold commits that are nowhere else. When the owner is observed active, a
+folder that is dirty, merged or without a PR gets `observe:worktree_owner_active`, with
+the other finding in `condition`, and never a `fix:`. Its branch gets the same.
+
+What each `fix:` of a worktree asks: `fix:dirty_worktree`, commit or drop the changes;
+`fix:merged_worktree_remaining`, remove the folder of a merged proposal;
+`fix:worktree_without_pr`, push and open the PR or remove the folder;
+`fix:worktree_owner_ended`, remove the folder, whose work is in the PR;
+`fix:prunable_worktree`, `git worktree prune`. Compare heads before any removal.
+
+A remote branch without a PR that an active site is served from gets
+`observe:publication_branch_active`, with the platform's setting as `evidence`; deleting
+it would take the site down. The local copy of that branch gets the same. A branch name such as `gh-pages` is not evidence. When the
+setting cannot be read, every remote branch without a PR, and its local copy, gets
+`waiting:publication_unverified` instead of a `fix:`.
+
 The check never removes a worktree.
 
 For a process failure, record its cause and the applicable rule or source on

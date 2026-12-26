@@ -413,3 +413,38 @@ def test_event_parser_rejects_unknown_kinds_bad_refs_and_unknown_fields() -> Non
         "subject_refs_invalid_ref",
         "subject_refs_required",
     } <= set(exc.value.errors)
+
+
+@pytest.mark.parametrize(
+    "instant,expected",
+    [
+        ("2026-07-11T12:00:00.1-03:00", "2026-07-11T15:00:00.100000Z"),
+        ("2026-07-11T12:00:00,25Z", "2026-07-11T12:00:00.250000Z"),
+        ("2026-07-11T12:00:00.12345+00:00", "2026-07-11T12:00:00.123450Z"),
+    ],
+)
+def test_temporal_value_reads_short_fractions_as_python_3_10_can(
+    monkeypatch: pytest.MonkeyPatch, instant: str, expected: str
+) -> None:
+    # Issue #152: Python 3.10's `datetime.fromisoformat` reads a fraction only
+    # with a dot and 3 or 6 digits. Hold the parser to that on any Python.
+    import datetime
+    import re
+    import types
+
+    from wiki_core import temporal
+
+    class Python310Datetime(datetime.datetime):
+        @classmethod
+        def fromisoformat(cls, text: str) -> datetime.datetime:
+            fraction = re.search(r"T\d{2}:\d{2}:\d{2}([.,]\d+)?", text)
+            if fraction and fraction.group(1) and not re.fullmatch(r"\.(\d{3}|\d{6})", fraction.group(1)):
+                raise ValueError(f"Invalid isoformat string: {text!r}")
+            return datetime.datetime.fromisoformat(text)
+
+    strict = types.SimpleNamespace(**{name: getattr(datetime, name) for name in dir(datetime)
+                                      if not name.startswith("__")})
+    strict.datetime = Python310Datetime
+    monkeypatch.setattr(temporal, "dt", strict)
+
+    assert parse_temporal_value(instant).value == expected

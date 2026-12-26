@@ -193,6 +193,36 @@ test("what stopped and what failed come first, with what can be done", async ({ 
   expect(text.length).toBeLessThan(140);
 });
 
+test("a conversation that works or stopped by itself is not quiet", async ({ service }) => {
+  const server = "thread:5d90", alone = (state: string, ended = "2026-03-18T16:31:00-03:00") => (work: Work) => Object.assign(project(work, server), { state, last_sign_at: ended });
+  const page = await service.open(alone("stuck"));
+  await expect(page.locator("#w-mid h1")).toHaveText("6 at work, 1 stopped");
+  await expect(page.locator(".w-small .w-pj")).toHaveCount(0);
+  await expect(isle(page, server).locator(".w-sum")).toHaveText("1 stopped");
+  await expect(isle(page, server).locator(".w-job").first()).toHaveText("The conversation itself, stopped");
+  // It opens the conversation, and nobody asks a task of that name to stop
+  await isle(page, server).locator("h2 button").click();
+  await page.locator(".w-task").first().click();
+  await expect(page.locator(".w-more")).toContainText("It failed, or it says that it works and gives no sign.");
+  await expect(page.locator(".w-task .w-st")).toContainText("Stopped");
+  await expect(page.locator(".w-more a")).toHaveText("Open the conversation");
+  await expect(page.locator(".w-more a")).toHaveAttribute("href", project(WORK, server).link);
+  service.now(alone("working", "2026-03-18T17:39:00-03:00"));
+  await page.clock.runFor(31_000);
+  await expect(page.locator(".w-hero .w-sum")).toHaveText("1 at work");
+  await expect(page.locator(".w-hero .w-hop")).toHaveCount(1);
+  service.now(alone("waiting"));
+  await page.clock.runFor(31_000);
+  await expect(page.locator(".w-hero .w-sum")).toHaveText("1 waiting");
+  await expect(page.locator(".w-more p")).toHaveText("It waits for something that runs, or for its turn.");
+  // What a task already tells is not told twice
+  service.now((work) => { project(work, CATALOG).tasks = [{ ...project(work, CATALOG).tasks[0], state: "delivered" }]; project(work, CATALOG).state = "waiting"; });
+  await page.goto(page.url().replace(/#.*/, "#/work"));
+  await page.clock.runFor(31_000);
+  await expect(isle(page, CATALOG).locator(".w-sum")).toHaveText("1 delivered, to be checked");
+  await expect(isle(page, server).locator(".w-sum")).toHaveText("Nothing at work");
+});
+
 test("a request opens the conversation with the text written, or is copied", async ({ service }) => {
   const page = await service.open(undefined, `#/work/project/${encodeURIComponent(GARDEN)}`);
   await expect(page.locator("#w-mid h1")).toHaveText("Garden app");
@@ -279,10 +309,10 @@ test("five projects with thirty tasks each still fit", async ({ service }) => {
   await expect(page.locator("#w-mid h1")).toHaveText("120 tasks at work, none stopped");
   for (const width of isPhone(page) ? [390, 320] : [page.viewportSize()!.width, 1280, 1100, 728]) {
     await page.setViewportSize({ width, height: 900 });
+    // The page fits its tasks again after the window tells it that it changed
+    await expect.poll(() => page.locator(".w-jobs").evaluateAll((all) => Math.max(...all.map((box) => box.scrollHeight))), String(width)).toBeLessThanOrEqual(66);
     expect(await wider(page), String(width)).toBeLessThanOrEqual(0);
     expect(await spilled(page), String(width)).toEqual([]);
-    const heights = await page.locator(".w-jobs").evaluateAll((all) => all.map((box) => box.scrollHeight));
-    expect(Math.max(...heights), String(width)).toBeLessThanOrEqual(66);
     expect(await isle(page).locator(".w-bot").count()).toBe(16);
   }
   if (isPhone(page)) return;

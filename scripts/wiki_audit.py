@@ -35,7 +35,7 @@ sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
 from wiki_core.append_only import (
-    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, is_past_record, lines_of,
+    APPEND_ONLY_PAGE_TYPES, Citation, already_there, citations_of_records, is_append_only, is_past_record, lines_of,
 )
 from wiki_core.traversal import (
     is_in_nested_git, nested_git_boundary_cache, reject_nested_git, repository_relative, wiki_markdown_files,
@@ -74,6 +74,8 @@ from wiki_core.page_types import (
 )
 from wiki_core.paths import WikiPaths, local_path_regex, top_level_roots
 from wiki_core.process_safety import ProcessSafetyError
+from wiki_core.section_anchors import (
+    Anchors as SectionAnchors, anchors as section_anchors, example_lines, in_an_example, missing as section_missing)
 from wiki_core.short_pages import short_text
 from wiki_core.source_config import config_ref_path
 from wiki_core.source_lifecycle import (
@@ -2359,16 +2361,28 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
     files = link_audit_files(config)
     known_paths = set(files)
     skills = str(config.paths["skills_root"]).rstrip("/") + "/"
+    sections: dict[str, SectionAnchors] = {}  # The anchors of each page that a link points into, read once.
     for rel in files:
         # A skill names the instructions of the wiki that uses it. A link would lead to the ones beside the skill.
         instruction = rel.startswith(skills) or is_context_instruction(rel, memory_prefix(config), known_paths)
         path = ROOT / rel
         text = _without_answers(_audit_read_text(path, errors="replace"))
+        as_written: bool | None = None
         for lineno, line in body_lines_without_frontmatter(text):
             for match in MARKDOWN_LINK_RE.finditer(line):
                 href = match.group(1)
                 if not local_link_target_exists(rel, href):
                     errors.append(f"{rel}:{lineno}: markdown link target does not exist: `{href}`")
+                elif "#" in href:
+                    if as_written is None:
+                        as_written = _keeps_its_links_as_written(path, config)
+                    lacks, closest = (False, None) if as_written else _missing_section(rel, href, sections)
+                    if lacks and (in_an_example(line, match.start()) or lineno in example_lines(text)):
+                        continue  # A link in a code or in a comment is written to be read, and leads nowhere.
+                    if closest:
+                        errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`; the closest is `#{closest}`")
+                    elif lacks:
+                        errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`")
 
             for match in INLINE_CODE_LOCAL_PATH_RE.finditer(line):
                 value = match.group(1)
@@ -2399,6 +2413,38 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
                     errors.append(
                         f"{rel}:{lineno}: local path must be a markdown link: `{value}`"
                     )
+
+
+# Pages that tell what happened on a day: what they point to was right on that day, and nobody rewrites them.
+DAY_RECORD_PAGE_TYPES = frozenset({"journal_entry", "meeting"})
+
+
+def _keeps_its_links_as_written(path: Path, config: WikiConfig) -> bool:
+    """The log, the ingestion events and the records of a day keep the sections they named."""
+    values, _errors = parse_frontmatter(path)
+    return (str(values.get("page_type") or "") in DAY_RECORD_PAGE_TYPES
+            or is_append_only(path, values, wiki_paths(config)))
+
+
+def _missing_section(rel: str, href: str, sections: dict[str, SectionAnchors]) -> tuple[bool, str | None]:
+    """Whether a link leads to a section that its Markdown page does not have, and the most similar one that it has."""
+    destination = href[1:-1] if href.startswith("<") and href.endswith(">") else href
+    page, _, anchor = destination.partition("#")
+    if page:
+        target = local_link_target_path(rel, page) if "?" not in page and not is_external_link(page) else None
+        if target is None or target.suffix.lower() != ".md" or not target.is_file():
+            return False, None
+        page = repository_relative(target, ROOT)
+        if page is None:
+            return False, None
+    else:
+        page = rel
+    if page not in sections:
+        try:
+            sections[page] = section_anchors(_audit_read_text(ROOT / page, errors="replace"))
+        except (OSError, ValueError):
+            return False, None
+    return section_missing(anchor, sections[page])
 
 
 def audit_obsidian_directory_links(warnings: list[str], config: WikiConfig) -> None:

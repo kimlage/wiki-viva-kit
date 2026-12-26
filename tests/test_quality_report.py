@@ -625,3 +625,41 @@ def test_operational_coverage_clean_when_edges_reciprocal(tmp_path: Path) -> Non
     assert summary["orphan_actions"] == 0
     assert summary["contexts_without_role"] == 0
     assert summary["role_responsibility_edge_mismatch"] == 0
+
+
+def test_the_ratchet_passes_same_or_better_and_fails_a_counter_that_grew(tmp_path: Path, monkeypatch, capsys) -> None:
+    """`wiki quality-report --snapshot` writes the ceiling and `--ratchet` holds the wiki to it."""
+    import scripts.wiki_quality_report as cli
+
+    _write(tmp_path / "memories/index.md", _page("root", "root_index", "Root", ""))
+    _write(tmp_path / "memories/example/index.md", _page("hub", "context_hub", "Hub", ""))
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(cli, "load_config", lambda root: WikiConfig())
+    baseline = "data/quality/quality-report-baseline.json"
+
+    assert cli.main(["--ratchet"]) == 2
+    assert f"ratchet baseline missing at {baseline}; create it with `--snapshot {baseline}`" in capsys.readouterr().err
+
+    assert cli.main(["--snapshot", baseline]) == 0
+    assert f"wrote ratchet snapshot {baseline}" in capsys.readouterr().out
+    written = json.loads((tmp_path / baseline).read_text(encoding="utf-8"))
+    assert set(written) == set(cli.RATCHET_DEFECT_COUNTERS)
+    before = written["low_information_density_pages"]
+    assert cli.main(["--ratchet"]) == 0
+
+    _write(tmp_path / "memories/example/short.md", _page("short", "context_note", "Short", ""))
+    capsys.readouterr()
+    assert cli.main(["--ratchet"]) == 1
+    said = capsys.readouterr().err
+    assert f"low_information_density_pages={before + 1} > baseline={before}" in said
+    assert f"refresh the baseline with `--snapshot {baseline}`" in said
+
+    # A better wiki passes, and a new ceiling makes the current one pass.
+    assert cli.main(["--snapshot", baseline, "--ratchet"]) == 0
+    (tmp_path / "memories/example/short.md").unlink()
+    assert cli.main(["--ratchet"]) == 0
+
+    (tmp_path / baseline).write_text("{not json", encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main(["--ratchet"]) == 2
+    assert f"cannot read ratchet baseline {baseline}" in capsys.readouterr().err

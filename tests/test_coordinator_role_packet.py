@@ -234,3 +234,22 @@ def test_the_copy_of_the_kit_does_not_take_the_role_from_anywhere_else(case, mon
     monkeypatch.setattr(kit_files, 'KIT_ROOT', root)
     with pytest.raises(ProtectedCoordinationError):
         role_in(root, alone)
+
+
+@pytest.mark.parametrize('kit', ['copy in another wiki', 'version without the role'])
+def test_another_wiki_with_a_copy_or_without_the_role_gives_no_role_of_the_kit(case, monkeypatch, tmp_path, kit):
+    """The copy of another wiki, called with `--root` for this one, is not the kit; a missing file is no crash."""
+    from wiki_core import kit_files
+    root, _base, target = case
+    text = target.read_text(encoding='utf-8')
+    git(root, 'rm', '-rq', '.skills')
+    alone = approve(root, 'synthetic removal of the role')
+    program = tmp_path / 'program'
+    (program / 'wiki_core').mkdir(parents=True)
+    if kit == 'copy in another wiki':
+        (program / 'kit.lock').write_text('managed_files: {}\n', encoding='utf-8')
+        (program / ROLE).parent.mkdir(parents=True)
+        (program / ROLE).write_text(text + '\nSynthetic local edit nobody approved.\n', encoding='utf-8')
+    monkeypatch.setattr(kit_files, 'KIT_ROOT', program)
+    with pytest.raises(ProtectedCoordinationError):
+        role_in(root, alone)

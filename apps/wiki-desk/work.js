@@ -53,11 +53,15 @@ Object.assign(DESK_STRINGS, {
 "st_waiting":["Waiting","Esperando","Esperando"],
 "st_delivered":["Delivered","Entregó","Entregou"],
 "st_stuck":["No sign","Sin señal","Sem sinal"],
+"st_talk":["Stopped","Detenida","Parada"],
 "st_failed":["Failed","Falló","Falhou"],
 "tell_working":["The agent is working.","El agente está trabajando.","O agente está trabalhando."],
 "tell_machine":["It runs by itself on the computer. The agent comes back when it ends.","Corre solo en el computador. El agente vuelve cuando acabe.","Roda sozinho no computador. O agente volta quando acabar."],
 "tell_waiting":["It waits for {what}.","Espera: {what}.","Espera: {what}."],
+"tell_line":["It waits for something that runs, or for its turn.","Espera algo que está en marcha, o su turno.","Espera algo que está rodando, ou a sua vez."],
 "tell_delivered":["The agent ended. The main conversation still has to check it.","El agente terminó. La conversación principal aún tiene que revisarlo.","O agente terminou. A conversa principal ainda vai conferir."],
+"theTalk":["The conversation itself","La propia conversación","A própria conversa"],
+"tell_talk":["It failed, or it says that it works and gives no sign.","Falló, o dice que trabaja y no da señal.","Falhou, ou diz que trabalha e não dá sinal."],
 "tell_stuck":["It says that it works, but it gives no sign and waits for nothing.","Dice que trabaja, pero no da señal y no espera nada.","Diz que trabalha, mas não dá sinal e não espera nada."],
 "tell_failed":["It stopped with an error.","Se detuvo con un error.","Parou com um erro."],
 "parts":["{done} of {total} parts ready","{done} de {total} partes listas","{done} de {total} partes prontas"],
@@ -175,6 +179,9 @@ function withWork() {
     W.projects = projects.map(p => {
       const drawing = /^\d /.test(p.figure || "") && p.figure, tasks = arr(p.tasks).filter(x => x.state !== "done");
       if (drawing) FRONT[drawing] = drawing;
+      // What the main conversation does by itself, when none of its tasks tells it
+      if (/working|stuck/.test(p.state) ? !tasks.some(x => x.state === p.state) : p.state === "waiting" && !tasks.length)
+        tasks.push({ id: p.id, own: true, title: t("theTalk"), kind: "agent", state: p.state, last_sign_at: p.last_sign_at, link: p.link });
       return {
         ...p, tasks: tasks.sort((a, b) => RANK[a.state] - RANK[b.state]), asked: arr(p.asked), name: p.title || "?", brief: p.short || p.title || "?",
         a: own(p) || `var(--tone${p.tone})`, hue: () => own(p) || color(p.tone), shape: drawing || ready.has(p.figure) && p.figure || subject(p.title, "", p.id)
@@ -263,7 +270,7 @@ function withWork() {
     return `<span class="w-path w-${esc(a.state)} ${old() ? "w-still" : ""}"><s aria-hidden="true">${[1, 2, 3].map(i => `<u class="${i <= done ? "w-f" : ""}"></u>`).join("")}</s>${h(`asked_${a.state}`)}${esc(more)}</span>`;
   }
   // An agent wrote the title, and the person sends the text: it cannot close its own quotes, nor be long enough to say something else
-  const cited = title => title.replace(/[«»"“”\s]+/g, " ").trim().slice(0, 80);
+  const cited = title => String(title ?? "").replace(/[«»"“”\s]+/g, " ").trim().slice(0, 80);
   // A conversation opens in its program. With a text, it opens with the text written, and nothing is sent
   const talks = url => /^t3code:\/\/threads\/[\w:.%~-]+\/[\w:.%~-]+$/.test(url || "");
   const talk = (url, html, cls, text = "") => talks(url) ? `<a class="${cls}" href="${esc(url)}${text && `?prompt=${esc(encodeURIComponent(text))}`}">${html}</a>`
@@ -331,8 +338,10 @@ function withWork() {
   // some-model-5-6-20260101 is Some Model 5.6
   const maker = name => name && name.replace(/\[.*|-\d{8}$/g, "").replace(/(\d)-(?=\d)/g, "$1.").replace(/[-_]/g, " ").replace(/\b(?:[b-df-hj-np-tv-z]+\b|[a-z])/g, s => s.toUpperCase());
   const facts = x => [maker(x.model), x.since && t("sinceWhen", { when: at(x.since) }), x.last_sign_at && t("lastSign", { when: ago(x.last_sign_at) })].filter(Boolean).join(", ");
+  // The service gives one state to a conversation that failed and to one without a sign
+  const stateOf = x => t(x.own && x.state === "stuck" ? "st_talk" : `st_${x.state}`);
   function job(p, x, few) {
-    const tail = x.state === "stuck" && x.last_sign_at ? `, ${t("noSign", { time: lasting(minutes(x.last_sign_at)) })}` : /stuck|failed/.test(x.state) ? `, ${low(t(`st_${x.state}`))}` : "";
+    const tail = !x.own && x.state === "stuck" && x.last_sign_at ? `, ${t("noSign", { time: lasting(minutes(x.last_sign_at)) })}` : /stuck|failed/.test(x.state) ? `, ${low(stateOf(x))}` : "";
     const time = !few && !old() && x.state === "working" && x.since ? `<time><span class="sr">${h("sinceWhen", { when: "" })}</span>${lasting(minutes(x.since))}</time>` : x.state === "waiting" && !few ? `<time>${low(h("st_waiting"))}</time>` : "";
     return act(`task:${x.id}`, `<span>${esc(x.title + tail)}</span>${time}${few ? `<small>${esc(facts(x))}</small>` : ""}`, `w-job w-${esc(x.state)}`, `data-key="${esc(x.id)}" title="${esc(facts(x))}"`);
   }
@@ -357,7 +366,7 @@ function withWork() {
   const crumb = others => `<div class="w-crumb">${act("up", icon("back") + h("back"), "back")}${others && W.order.length > 1 ? `<nav aria-label="${h("otherProjects")}">${act("beside:-1", icon("left"), "ico", `aria-label="${h("previousProject")}"`)}${act("beside:1", icon("right"), "ico", `aria-label="${h("nextProject")}"`)}</nav>` : ""}</div>`;
   const copyIcon = text => act(`copied:${text}`, icon(W.copied === text ? "check" : "copy"), `ico ${W.copied === text ? "w-ok" : ""}`, `aria-label="${h("copyThis", { text })}"`);
   function told(x) {
-    const text = x.state === "working" && x.kind === "machine" ? t("tell_machine") : t(`tell_${x.state}`, { what: x.waiting_for || t("command_waiting") });
+    const text = x.state === "working" && x.kind === "machine" ? t("tell_machine") : x.own && x.state === "stuck" ? t("tell_talk") : x.state === "waiting" && !x.waiting_for ? t("tell_line") : t(`tell_${x.state}`, { what: x.waiting_for });
     const more = [x.steps?.total > 1 && t("parts", x.steps), x.agents > 1 && many("agentsAt", x.agents)].filter(Boolean).join(", ");
     return `<p>${esc(text)}${more ? ` ${esc(cap(more))}.` : ""}</p>${x.said ? `<p>«${esc(x.said)}»</p>` : ""}`;
   }
@@ -365,8 +374,8 @@ function withWork() {
     const open = W.task === x.id, again = x.state === "failed", text = t(again ? "say_retry" : "say_stop", { title: cited(x.title) }), steps = x.steps?.total > 1 && x.steps;
     return `<li data-key="${esc(x.id)}">${act(`fold:${x.id}`, `${img(pic(kind(x), hueOf(p, x), 2.6, { off: !!old() || /stuck|waiting/.test(x.state) }))}<span><b>${esc(x.title)}</b><small>${esc([maker(x.model), x.since && t("sinceWhen", { when: at(x.since) })].filter(Boolean).join(", "))}</small>`
       + (steps ? `<span class="w-steps" role="img" aria-label="${h("parts", steps)}">${Array.from({ length: Math.min(steps.total, 24) }, (_, i) => `<i class="${i < Math.round(steps.done * Math.min(steps.total, 24) / steps.total) ? "w-f" : ""}"></i>`).join("")}</span>` : "")
-      + `</span><span class="w-st ${{ stuck: "amber", failed: "hot" }[x.state] || ""}">${h(`st_${x.state}`)}${x.last_sign_at ? `<small>${esc(ago(x.last_sign_at))}</small>` : ""}</span>`, "w-task", `aria-expanded="${open}"`)}`
-      + (open ? `<div class="w-more">${told(x)}<div class="w-acts">${talks(x.link) ? talk(x.link, icon("talk") + h("openTask"), "sec") : ""}${x.state === "delivered" ? "" : talk(p.link, icon("pen") + h(again ? "writeRetry" : "writeStop"), "sec", text) + copyIcon(text)}</div></div>` : "") + "</li>";
+      + `</span><span class="w-st ${{ stuck: "amber", failed: "hot" }[x.state] || ""}">${esc(stateOf(x))}${x.last_sign_at ? `<small>${esc(ago(x.last_sign_at))}</small>` : ""}</span>`, "w-task", `aria-expanded="${open}"`)}`
+      + (open ? `<div class="w-more">${told(x)}<div class="w-acts">${talks(x.link) ? talk(x.link, icon("talk") + h(x.own ? "openTalk" : "openTask"), "sec") : ""}${x.own || x.state === "delivered" ? "" : talk(p.link, icon("pen") + h(again ? "writeRetry" : "writeStop"), "sec", text) + copyIcon(text)}</div></div>` : "") + "</li>";
   }
   const asksFor = p => `<div class="w-ready"><p class="muted">${h("askNote")}</p><ul>${["status", "ready", "finish", "halt"].map(k => { const text = t(`say_${k}`); return `<li>${talk(p.link, esc(text), "w-say", text)}${copyIcon(text)}</li>`; }).join("")}</ul></div>`;
   function project(p) {

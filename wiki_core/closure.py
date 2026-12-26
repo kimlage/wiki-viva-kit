@@ -17,10 +17,13 @@ INGESTION_CLOSURE_REPORT_SCHEMA_VERSION = "wiki_ingestion_closure_report.v2"
 FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\n?", re.DOTALL)
 
 CANDIDATE_HEADINGS = {
-    "claims": {"Claims candidates", "Candidate claims", "Claims candidatos"},
-    "decisions": {"Candidate decisions", "Decisoes candidatas", "Decisões candidatas"},
-    "actions": {"Candidate actions", "Acoes candidatas", "Ações candidatas"},
+    "claims": {"Claims candidates", "Candidate claims", "Claims candidatos", "Afirmaciones candidatas"},
+    "decisions": {"Candidate decisions", "Decisoes candidatas", "Decisões candidatas", "Decisiones candidatas"},
+    "actions": {"Candidate actions", "Acoes candidatas", "Ações candidatas", "Acciones candidatas"},
 }
+
+# The line an event writes under a heading with nothing in it; it is not a candidate (#299).
+EMPTY_MARKERS = {"(none)", "(nenhum)", "(nenhuma)", "(ninguno)", "(ninguna)"}
 
 
 def _body(path: Path) -> str:
@@ -41,7 +44,8 @@ def _bullet_count_under_headings(text: str, headings: set[str]) -> int:
         if in_section and line.startswith("#"):
             in_section = False
         if in_section and line.lstrip().startswith(("- ", "* ")):
-            count += 1
+            if line.lstrip()[2:].strip().strip("_*").strip().lower() not in EMPTY_MARKERS:
+                count += 1
     return count
 
 

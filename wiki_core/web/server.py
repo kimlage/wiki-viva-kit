@@ -2390,8 +2390,34 @@ def main(argv: list[str] | None = None) -> int:
     if args.installed_code and args.root is None:
         parser.error("--installed-code requires explicit --root")
     root = Path(args.root).absolute() if args.installed_code else Path(args.root or Path.cwd()).resolve()
-    serve(root, host=args.host, port=args.port, frontend=args.frontend, frame_origins=tuple(args.frame_origin), installed_code=args.installed_code)
+    try:
+        serve(root, host=args.host, port=args.port, frontend=args.frontend, frame_origins=tuple(args.frame_origin),
+              installed_code=args.installed_code)
+    except FileNotFoundError as exc:
+        parser.exit(2, f"wiki web-server: there is no {exc.filename or 'such folder'}\n")
+    except ValueError as exc:
+        parser.exit(2, f"wiki web-server: {_what_to_do(str(exc))}\n")
     return 0
+
+
+_WHAT_TO_DO = {
+    "installed_frontend_not_distinct": (
+        "the folder of --frontend is inside the wiki or inside the program of the kit. The `dist` folder that "
+        "`npm run build` makes in a clone of the kit is refused: copy it to a folder outside both, and name that one"),
+    "installed_frontend_invalid": "the folder of --frontend is a link, or has one on its path: name the real folder",
+    "frontend must contain a built index.html": (
+        "the folder of --frontend has no index.html: run `npm run build` in apps/wiki-cockpit and name the result"),
+    "installed_roots_not_distinct": "the wiki and the program of the kit are in one folder: name a wiki outside it",
+    "installed_job_runner_unavailable": (
+        "with --installed-code the agents and the review of a source do not run. Start without it, or turn off "
+        "`codex.enabled`, `claude.enabled` and `admin.source_review_enabled` in wiki.config.yaml"),
+    "installed_content_root_invalid": "--root must be an existing folder whose path has no link: name the real folder",
+}
+
+
+def _what_to_do(code: str) -> str:
+    """One line that says what to change, in place of the code of a refusal."""
+    return _WHAT_TO_DO.get(code, code)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ from wiki_core.action_transition import (
     action_transition_diagnostics, _SUPPORT_FIELDS, contribution_log_text, append_contribution_log,
 )
 from wiki_core.config import WikiConfig, load_config
-from wiki_core.kit_files import CORE, KIT_ROOT
+from wiki_core.kit_files import CORE, KIT_ROOT, environment_for
 from wiki_core.paths import WikiPaths
 
 SCHEMA = "wiki_action_contribution.v1"
@@ -287,10 +287,7 @@ def _kit_scripts(root: Path) -> tuple[str, dict[str, str] | None]:
     """
     if (root / CORE).is_file():
         return "scripts", None
-    said = {"WIKI_INSTALLED_CONTENT_ROOT": str(root)}
-    if command := getattr(sys.modules.get("scripts._common"), "COMMAND", None):
-        said["WIKI_COMMAND"] = command  # With it, the messages name the commands as this person can call them.
-    return (KIT_ROOT / "scripts").as_posix(), {**os.environ, **said}
+    return (KIT_ROOT / "scripts").as_posix(), environment_for(root)
 
 
 def _gates(root: Path, config: WikiConfig, *, full_checks: bool = False,

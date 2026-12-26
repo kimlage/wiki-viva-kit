@@ -302,3 +302,19 @@ def test_a_script_of_the_wiki_finds_the_code_of_the_wiki_and_a_command_of_the_ki
             done = subprocess.run([sys.executable, str(program)], cwd=wiki, env={**env, SAID: str(wiki)},
                                   capture_output=True, text=True)
             assert "No module named 'garden_costs'" in done.stderr, (program, done.stdout, done.stderr)
+
+
+@pytest.mark.parametrize("flag", ["-c", "-", None])
+def test_code_with_no_file_gets_no_code_of_the_wiki_wherever_it_runs(tmp_path, flag):
+    """`python -c`, `python -` and code on the input have no file: the answer must not hang on the current folder."""
+    kit, wiki = tmp_path / "kit", _wiki(tmp_path / "alone")
+    _where(kit)
+    inside = kit / "docs"
+    inside.mkdir()
+    code = f"import sys\nsys.path.insert(0, {str(kit / 'scripts')!r})\nfrom _common import ROOT\nprint(str(ROOT) in sys.path)\n"
+    argv = [sys.executable] + ([flag, code] if flag == "-c" else [flag] if flag else [])
+    env = {**{k: v for k, v in os.environ.items() if k not in (SAID, "WIKI_COMMAND", "PYTHONPATH")}, SAID: str(wiki)}
+    for folder in (wiki, inside):
+        done = subprocess.run(argv, cwd=folder, env=env, capture_output=True, text=True,
+                              input=None if flag == "-c" else code)
+        assert (done.stdout, done.returncode) == ("False\n", 0), (folder, done.stderr)

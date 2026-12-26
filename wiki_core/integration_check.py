@@ -546,8 +546,13 @@ def load_owner_activity(path: Path) -> dict[str, str]:
         raise ValueError("owner activity is not JSON") from exc
 
 
-def _owner_finding(wt: dict, activity: dict[str, str] | None) -> dict:
-    """Classify a worktree owner declaration against the host observation."""
+def _owner_finding(wt: dict, activity: dict[str, str] | None, proposal_head: str | None = None) -> dict:
+    """Classify a worktree owner declaration against the host observation.
+
+    An ended owner's folder is only `fix:` when its head is the one of the
+    proposal, so its work is in the PR. A different head, or no proposal, may be
+    unique work: `waiting:compare_worktree_head` (kit issue #531).
+    """
     if not wt.get("locked"):
         # Declaration status only: an unlocked worktree may still be in use.
         return {"status": "warn:worktree_owner_undeclared", **wt}
@@ -555,10 +560,51 @@ def _owner_finding(wt: dict, activity: dict[str, str] | None) -> dict:
         return {"status": "warn:worktree_owner_unidentified", **wt}
     state = (activity or {}).get(wt["owner"], "unknown")
     if state == "ended":
-        return {"status": "fix:worktree_owner_ended", "owner_activity": state, **wt}
+        same = proposal_head is not None and wt.get("head") == proposal_head
+        return {"status": "fix:worktree_owner_ended" if same else "waiting:compare_worktree_head",
+                "owner_activity": state, "head_matches_proposal": same, **wt}
     if state == "active":
         return {"status": "observe:worktree_owner_active", "owner_activity": state, **wt}
     return {"status": "waiting:verify_worktree_owner", "owner_activity": "unknown", **wt}
+
+
+def _pages_config(root: Path, repo: str) -> dict | None:
+    """Read the platform's publication setting for the repository, read-only.
+
+    `None` means the platform publishes no site from it. Anything that cannot be
+    read raises, so that no branch is taken for leftover by guess (#508).
+    """
+    host, _, path = repo.partition("/")
+    try:
+        p = subprocess.run(["gh", "api", "--hostname", host, f"repos/{path}/pages"],
+                           cwd=root, text=True, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ContributionError("publication_unverified") from exc
+    if p.returncode:
+        if "HTTP 404" in p.stderr:
+            return None
+        raise ContributionError("publication_unverified")
+    try:
+        config = json.loads(p.stdout)
+    except json.JSONDecodeError as exc:
+        raise ContributionError("publication_unverified") from exc
+    if not isinstance(config, dict):
+        raise ContributionError("publication_unverified")
+    return config
+
+
+def _publication(config: dict | None) -> dict | None:
+    """The branch an active publication serves, with its evidence; a name alone is none."""
+    if not config or config.get("build_type") == "workflow":
+        return None
+    source = config.get("source") if isinstance(config.get("source"), dict) else {}
+    branch = source.get("branch")
+    if not isinstance(branch, str) or not branch:
+        return None
+    return {"branch": branch, "evidence": {
+        "provider": "github_pages", "build_type": config.get("build_type") or "legacy",
+        "source_branch": branch, "source_path": source.get("path"),
+        "status": config.get("status"), "html_url": config.get("html_url")}}
 
 
 def _worktrees(root: Path) -> list[dict]:
@@ -714,6 +760,8 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
         open_heads = {p.get("headRefName") for p in prs if p.get("state") == "OPEN" and own(p)}
         open_refs = {(p.get("headRefName"), p.get("headRefOid")) for p in prs if p.get("state") == "OPEN" and own(p)}
         closed_heads = {p.get("headRefName") for p in prs if p.get("state") == "MERGED" and own(p)} - open_heads
+        in_use = {w["branch"] for w in worktrees if w["branch"] and w.get("locked") and w.get("owner")
+                  and (owner_activity or {}).get(w["owner"]) == "active"}
         present = set(local) | set(remote) | {w["branch"] for w in worktrees}
         for pr, observation, destination_policy in zip(prs, proposals, closure_policies):
             if pr.get("state") == "CLOSED" and not pr.get("mergedAt"):
@@ -753,18 +801,35 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
                     observation["status"] = "waiting:verify_detached_worktree"
             if pr.get("state") == "MERGED" and own(pr) and pr.get("headRefName") in closed_heads & present:
                 observation["status"] = ("waiting:verify_branch_reuse" if number is not None
+                                         else "observe:worktree_owner_active" if pr.get("headRefName") in in_use
                                          else "fix:merged_branch_or_worktree_remaining")
             if pr.get("state") == "MERGED" and any(w.get("branch") is None and w.get("head") == pr.get("headRefOid") for w in worktrees):
                 observation["status"] = "waiting:verify_detached_worktree"
         # A filtered PR view cannot establish global inventory safely.
         hygiene = []
         if number is None:
-            for branch in local:
-                if branch != default and branch not in open_heads:
-                    hygiene.append({"status": "fix:merged_branch_remaining" if branch in closed_heads else "fix:local_branch_without_pr", "branch": branch})
-            for branch in remote:
-                if branch != default and branch not in open_heads:
-                    hygiene.append({"status": "fix:merged_branch_remaining" if branch in closed_heads else "fix:remote_branch_without_pr", "branch": branch})
+            unowned = [branch for branch in remote if branch != default and branch not in open_heads]
+            publication: dict | None = None
+            publication_known = True
+            if unowned:
+                # Deleting the branch a site is served from takes the site down (#508).
+                try:
+                    publication = _publication(_pages_config(root, repo))
+                except ContributionError:
+                    publication_known = False
+            leftover = [(branch, "fix:local_branch_without_pr") for branch in local
+                        if branch != default and branch not in open_heads]
+            for branch, without_pr in [*leftover, *((branch, "fix:remote_branch_without_pr") for branch in unowned)]:
+                status = "fix:merged_branch_remaining" if branch in closed_heads else without_pr
+                if publication and branch == publication["branch"]:
+                    hygiene.append({"status": "observe:publication_branch_active", "branch": branch,
+                                    "evidence": publication["evidence"]})
+                elif not publication_known and branch in unowned:
+                    hygiene.append({"status": "waiting:publication_unverified", "branch": branch})
+                elif branch in in_use:  # Its owner is working in it: what is left to clean stays as information (#531).
+                    hygiene.append({"status": "observe:worktree_owner_active", "branch": branch, "condition": status})
+                else:
+                    hygiene.append({"status": status, "branch": branch})
         action_findings, action_available = _action_findings(root, base, prs, repo)
         for pr, observation, destination_policy in zip(prs, proposals, closure_policies):
             if pr.get("state") in {"OPEN", "MERGED", "CLOSED"}:
@@ -778,10 +843,12 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
                     if observation["status"] == "integrable":
                         observation["status"] = "waiting:action_association"
         hygiene.extend(f for f in action_findings if f["status"] == "fix:action_stale")
+        open_oids = {p.get("headRefName"): p.get("headRefOid") for p in prs if p.get("state") == "OPEN" and own(p)}
         for wt in worktrees:
             if wt.get("prunable"):
                 hygiene.append({"status": "fix:prunable_worktree", **wt})
                 continue
+            before = len(hygiene)
             if wt["dirty"] is None:
                 hygiene.append({"status": "waiting:worktree_status", **wt})
             elif wt["dirty"]:
@@ -797,7 +864,12 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
                 # "owner=<thread>"` and removes the worktree after push. Whether
                 # that thread is active or ended comes only from the host's
                 # observation; without one, the owner stays unknown.
-                hygiene.append(_owner_finding(wt, owner_activity))
+                hygiene.append(_owner_finding(wt, owner_activity, open_oids.get(wt["branch"])))
+            # A running owner's folder is never a cleanup order: the condition stays as information (#531).
+            if (len(hygiene) > before and hygiene[-1]["status"].startswith("fix:") and wt.get("locked")
+                    and wt.get("owner") and (owner_activity or {}).get(wt["owner"]) == "active"):
+                hygiene[-1] = {**hygiene[-1], "status": "observe:worktree_owner_active",
+                               "owner_activity": "active", "condition": hygiene[-1]["status"]}
         return {"ok": True, "repository": repo, "base": base, "proposals": proposals, "hygiene": hygiene}
     except (ContributionError, OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         return {"ok": False, "status": "waiting:observation_unavailable"}

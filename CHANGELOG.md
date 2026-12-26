@@ -34,6 +34,35 @@
   item holds up, in `blocks`.
 - Take the control characters out of the text of `wiki today`. A page that has them, such as one
   that came from a message, could clean the terminal or hide a part of what is written.
+- Never tell to clean the worktree or the branch of an owner that is active, and ask to compare heads before
+  the one of an ended owner is removed (#531).
+- Never tell to delete the branch an active site is served from, and wait when the site setting
+  cannot be read (#508).
+- The closure report counts candidates under Spanish headings, and no longer counts `- (none)`
+  and its Portuguese and Spanish forms as a candidate (#299).
+- On Python 3.10, instants with a fraction of one, two, four or five digits, or with a comma,
+  are read instead of refused (#152).
+- A copy of the kit in one wiki, run with `--root` for another wiki, no longer gives that wiki
+  its own role file as the coordinator role of the kit.
+- Code run with `python -c`, `python -` or on the input no longer finds the wiki's own code
+  depending on the current folder.
+- `wiki action transition --body-file` refuses a text that starts with a header also after a
+  mark of the encoding (BOM).
+- `wiki migrate-templates --operational-recipes` writes `wiki ingest` in the recipe of a source
+  in a wiki without a copy of the kit, where `scripts/wiki_ingest.py` does not exist.
+- The buttons of `wiki web-server` run the program's commands in a wiki without a copy of the kit,
+  where they failed. Its own scripts, its tests and its agents run as before. The recipe of a
+  source that calls `wiki ingest` is not run by the button yet: run it in the terminal.
+- `wiki web-server` refuses a wrong `--frontend` or `--root` with one line that says what to do,
+  without a Python traceback; the guide says that the `dist` folder of a clone is refused.
+- `tools/drop_copy.py --texts` no longer repeats the name of a command when the link to its file
+  follows its call in parentheses.
+- `wiki pre-push` checks a branch that left an older `main` from where it left it, instead of the
+  whole tree, and a whitespace block says which `git diff --check` shows it, also in the first
+  push of a repository.
+- `wiki check` names a link to a section that its page does not have, with the most similar
+  section, except in the log, the ingestion events and the pages of a day. A link in a code or in
+  a comment is an example, and is not looked up.
 
 ## 9.4.0
 

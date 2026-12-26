@@ -37,6 +37,7 @@ from wiki_core.config import WikiConfig
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter
 from wiki_core.source_recipe import PLATFORMS, extract_recipe_mapping
 from wiki_core.source_schedule import infer_source_kind
+from wiki_core.kit_files import CORE
 
 # source_type (or a co-located hint) -> platform. Anything unmapped falls back
 # to "manual" (a valid platform meaning human-curated / no automated pull), with
@@ -305,10 +306,18 @@ def _operator_auth(platform: str) -> dict[str, Any]:
     }
 
 
+_INGEST_WITH_A_COPY = ("python3", "scripts/wiki_ingest.py")
+_INGEST_WITHOUT_A_COPY = ("wiki", "ingest")
+
+
 def operational_recipe_block(
-    config_values: dict[str, Any], linked_sources: list[dict[str, Any]]
+    config_values: dict[str, Any], linked_sources: list[dict[str, Any]], root: Path | None = None
 ) -> str:
-    """Build an executable recipe only from already-versioned source facts."""
+    """Build an executable recipe only from already-versioned source facts.
+
+    In a wiki without a copy of the kit (``root`` has no ``wiki_core``) there is no
+    ``scripts/wiki_ingest.py``: the recipe calls the installed command ``wiki ingest``.
+    """
     primary = linked_sources[0] if linked_sources else {}
     platform, _ = infer_platform({**config_values, **primary})
     locator, locator_is_todo = infer_locator(
@@ -379,8 +388,7 @@ def operational_recipe_block(
             ),
             "ingest": {
                 "argv": [
-                    "python3",
-                    "scripts/wiki_ingest.py",
+                    *(_INGEST_WITH_A_COPY if root is None or (root / CORE).is_file() else _INGEST_WITHOUT_A_COPY),
                     "--source",
                     "{path}",
                     "--context",
@@ -505,7 +513,7 @@ def _plan_source_config_page(
                 page_type="source_config",
                 add_frontmatter=additions,
                 replace_recipe_from=generated_scaffold,
-                replace_recipe_with=operational_recipe_block(values, linked_sources),
+                replace_recipe_with=operational_recipe_block(values, linked_sources, root),
                 notes=(
                     "promoted the untouched framework TODO scaffold to an operational recipe",
                 ),
@@ -520,7 +528,7 @@ def _plan_source_config_page(
             rel=rel,
             page_type="source_config",
             add_frontmatter=additions,
-            append_recipe=operational_recipe_block(values, linked_sources),
+            append_recipe=operational_recipe_block(values, linked_sources, root),
             notes=(
                 "generated selected streams from existing source_refs, targets, privacy and cadence",
             ),

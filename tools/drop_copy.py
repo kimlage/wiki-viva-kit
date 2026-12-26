@@ -312,19 +312,43 @@ def swaps_of(wiki: Wiki, version: Version, page: str, text: str) -> list[Swap]:
             after = name if folder in ("", ".") else name.replace("wiki ", f"wiki --root {folder} ", 1)
             found.append(Swap(match.start(), match[0], after, "call"))
 
+    code: tuple[re.Match[str], int] | None = None  # The piece of code just before, and where its changes start in found.
     for match in PIECE.finditer(text, header.end() if header else 0):
         line = text.rfind("\n", 0, match.start()) + 1
         if page in wiki.as_written and not match["path"]:  # A call, which stays.
             continue
         if match["block"] or match["code"]:
+            code = (match, len(found)) if match["code"] else None
             for inside in CALL.finditer(text, match.start(), match.end()):
                 call(inside, line)
         elif match["plain"]:
             call(match, line, "plain_")
         elif not text.startswith(LABELLED, match.end()) and not re.search(r"python[\d.]*[ \t]+\Z", text[max(0, match.start() - 40):match.start()]):
             if swap := _link(wiki, version, page, match):
+                if swap.kind == "name" and code and (joined := _beside_its_call(text, swap, match, *code, found)):
+                    del found[code[1]:]
+                    swap = joined
                 found.append(swap)
     return found
+
+
+def _beside_its_call(text: str, swap: Swap, link: re.Match[str], piece: re.Match[str], first: int,
+                     found: list[Swap]) -> Swap | None:
+    """A link to the file of a command, in parentheses right after the call of that command, goes with the parentheses.
+
+    Otherwise `` `python3 scripts/wiki_check.py` ([program](../scripts/wiki_check.py)) `` would say the name twice. The
+    call and the link become one change, so that each change can still be taken back by its own text.
+    """
+    name = re.search(r"`([^`]+)`\)?$", swap.after)
+    calls = found[first:]
+    opened = re.fullmatch(r"[ \t]*\(", text[piece.end():link.start()])
+    closed = re.match(r"[ \t]*\)", text[link.end():])
+    if not (name and calls and opened and closed
+            and any(call.after == name[1] or call.after.startswith(name[1] + " ") for call in calls)):
+        return None
+    end = link.end() + closed.end()
+    inside = [Swap(call.start - piece.start(), call.before, call.after, call.kind) for call in calls]
+    return Swap(piece.start(), text[piece.start():end], with_swaps(piece[0], inside), "name")
 
 
 def _file_of(name: str) -> str:

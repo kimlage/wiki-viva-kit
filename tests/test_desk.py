@@ -351,7 +351,7 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     # The answers have a limit of their own, and the page does not know the file: the service adds it.
     assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 21_000 and desk.ANSWERS_SCRIPT not in index
     work = ("work.js", "work.css")
-    assert sum((desk.APP / name).stat().st_size for name in work) < 70_000 and "work" not in index
+    assert sum((desk.APP / name).stat().st_size for name in work) < 71_000 and "work" not in index
     button = ("refresh.js", "refresh.css")
     assert (desk.APP / "refresh.js").stat().st_size <= 12_000 and "refresh" not in index
     for name in (*names, desk.ANSWERS_SCRIPT, *work, *button):
@@ -375,6 +375,11 @@ def test_the_work_page_has_its_own_words() -> None:
         assert len({tuple(sorted(re.findall(r"\{\w+\}", text))) for text in texts}) == 1, key
         base = re.sub(r"_(?:one|other)$", "", key)
         assert f'"{base}"' in code or any(key.startswith(prefix) for prefix in prefixes), f"{key} is not used"
+    # The page would show the name of a text that does not exist.
+    asked = {name for call in re.findall(r"\b[th]\(([^()`]*)", code) for name in re.findall(r"(?:^|[?:]\s*)\"(\w+)\"", call)}
+    assert len(asked) > 70 and not asked - (strings.keys() | _strings().keys())
+    counted = {f"{name}_{end}" for name in re.findall(r'\bmany\("(\w+)"', code) for end in ("one", "other")}
+    assert counted and not counted - (strings.keys() | _strings().keys())
 
 
 def test_the_button_has_its_own_words() -> None:

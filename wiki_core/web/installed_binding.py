@@ -7,6 +7,8 @@ import sys
 import threading
 from pathlib import Path
 
+from wiki_core.kit_files import environment_for
+
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _binding: tuple[Path, Path, tuple[int, int], str] | None = None
 _lock = threading.Lock()
@@ -139,10 +141,22 @@ def active(root: Path) -> bool:
     return True
 
 
+def of_the_program(root: Path, argv: list[str]) -> tuple[list[str], dict[str, str]] | None:
+    """The same command of the kit in the program that runs this, for a wiki that has no copy of the kit.
+
+    Nothing else changes in such a wiki: its own scripts, its tests and its agents run as in one with the copy.
+    """
+    script = Path(argv[1]) if len(argv) > 1 and argv[0] in {'python', 'python3'} else Path()
+    if script.parts != ('scripts', script.name) or script.name not in _SCRIPTS or os.path.lexists(root / script):
+        return None
+    return [sys.executable, str(_CODE_ROOT / script), *argv[2:]], environment_for(root)
+
+
 def command(root: Path, argv: list[str]) -> tuple[list[str], dict[str, str] | None]:
     """Translate allowlisted Python dispatch to isolated installed execution."""
     if not active(root):
-        return ([sys.executable, *argv[1:]] if argv and argv[0] in {'python', 'python3'} else argv), None
+        return (of_the_program(root, argv)
+                or (([sys.executable, *argv[1:]] if argv and argv[0] in {'python', 'python3'} else argv), None))
     if not argv or argv[0] not in {'python', 'python3', sys.executable}:
         from wiki_core.web.commands import GIT_ALLOWED
         if argv and argv[0] == "git" and tuple(argv[1:]) in GIT_ALLOWED:

@@ -54,8 +54,8 @@ def _page(name: str) -> str:
 
 def _text(file: Path) -> str:
     """The new text of the page, with one empty line after the header and one line end at the end, as in any page."""
-    text = file.read_text(encoding="utf-8")
-    if text.startswith("---\n"):
+    text = file.read_text(encoding="utf-8")  # Lines that end in "\r\n" are read as ending in "\n".
+    if text.removeprefix("\ufeff").startswith("---\n"):  # A mark of the encoding before the header hides nothing.
         raise ValueError(f"{file} starts with a header. It must have only the text after the header of the page")
     if not text.strip():
         raise ValueError(f"{file} is empty")

@@ -36,6 +36,12 @@ The [command reference](wiki/command-reference.md) has `wiki refresh`, which say
 source was last read and keeps the state of a round that reads them again. This change does
 not renew source dates.
 
+## [2026-12-25] The link to causal review leads to a section that exists
+
+The [gates and auditing](wiki/gates-and-audit.md) page linked a section of the freshness
+reference that the reference no longer has. The link now leads to the section that says
+causal receipts are retired. This change does not renew source dates.
+
 ## [2026-12-25] A command to list and change the actions
 
 The [command reference](wiki/command-reference.md) has `wiki action`, which lists the actions

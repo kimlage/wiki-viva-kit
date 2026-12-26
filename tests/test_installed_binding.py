@@ -363,3 +363,62 @@ def test_installed_unavailable_gate_http_preserves_history(content, monkeypatch)
         assert history.read_bytes() == original
     finally:
         srv.close()
+
+
+def _main_with(monkeypatch, *argv):
+    """Run `wiki web-server` up to the start of its server, and say how it would start."""
+    from wiki_core.web import server
+    started = {}
+    monkeypatch.setattr(server, "serve", lambda root, **options: started.update(root=root, **options))
+    assert server.main(list(argv)) == 0
+    return started
+
+
+def test_a_wiki_without_the_copy_runs_the_buttons_of_the_program_and_keeps_the_rest(monkeypatch, tmp_path):
+    # The buttons called `python3 scripts/wiki_*.py` in the wiki, where there is no such file.
+    monkeypatch.setattr(binding, '_binding', None)
+    monkeypatch.setattr(binding, '_legacy_sealed', False)
+    wiki = (tmp_path / "wiki").resolve(); wiki.mkdir(); (wiki / "wiki.config.yaml").write_text("repo_id: synthetic\n")
+    assert _main_with(monkeypatch, "--root", str(wiki)) == {
+        "root": wiki, "host": "127.0.0.1", "port": 8765, "frontend": None, "frame_origins": (), "installed_code": False}
+    program = Path(__file__).resolve().parents[1] / 'scripts'
+    wanted = ['python3', 'scripts/wiki_page_graph.py', '--check']
+    argv, env = binding.command(wiki, wanted)
+    assert argv == [sys.executable, str(program / 'wiki_page_graph.py'), '--check']
+    assert env['WIKI_INSTALLED_CONTENT_ROOT'] == str(wiki)
+    # With the name of the command, a message of the kit says `wiki …`, and not a file that this wiki does not have.
+    monkeypatch.setitem(sys.modules, 'scripts._common', Mock(COMMAND='/somewhere/wiki'))
+    assert binding.command(wiki, wanted)[1]['WIKI_COMMAND'] == '/somewhere/wiki'
+    monkeypatch.delitem(sys.modules, 'scripts._common')
+    shown = subprocess.run([*argv[:2], '--help'], cwd=wiki, env=env, capture_output=True, text=True, check=False)
+    assert shown.returncode == 0, shown.stderr
+    ran = Mock(return_value=subprocess.CompletedProcess([], 0, stdout='ok', stderr=''))
+    monkeypatch.setattr(gates.subprocess, 'run', ran)
+    assert gates.run_gate(wiki, WikiConfig(repo_id='synthetic'), 'wiki_audit')['ok']
+    assert ran.call_args.args[0] == [sys.executable, str(program / 'wiki_audit.py'), '--check']
+    assert ran.call_args.kwargs['env']['WIKI_INSTALLED_CONTENT_ROOT'] == str(wiki)
+    # Its own scripts, its tests and a script of the kit that it has run in the wiki, as before.
+    for own in (['python3', 'scripts/fetch_photos.py'], ['python3', '-m', 'pytest', 'tests/'], ['python3', 'scripts/../wiki_audit.py']):
+        assert binding.command(wiki, own) == ([sys.executable, *own[1:]], None)
+    (wiki / 'scripts').mkdir(); (wiki / 'scripts/wiki_page_graph.py').write_text('')
+    assert binding.command(wiki, wanted) == ([sys.executable, *wanted[1:]], None)
+
+
+def test_agents_with_installed_code_are_refused_with_what_to_do(monkeypatch, capsys):
+    from wiki_core.web import server
+    monkeypatch.setattr(server, "serve", Mock(side_effect=ValueError("installed_job_runner_unavailable")))
+    with pytest.raises(SystemExit) as stopped:
+        server.main(["--installed-code", "--root", "/a/wiki"])
+    assert stopped.value.code == 2 and "Start without it, or turn off `codex.enabled`" in capsys.readouterr().err
+
+
+def test_a_frontend_inside_a_root_is_refused_with_what_to_do(content, monkeypatch, capsys):
+    from wiki_core.web import server
+    nested = content / "dist"; nested.mkdir(); (nested / "index.html").write_text("synthetic")
+    monkeypatch.setattr(server, "CockpitServer", lambda *a, **k: pytest.fail("the server must not start"))
+    with pytest.raises(SystemExit) as stopped:
+        server.main(["--installed-code", "--root", str(content), "--frontend", str(nested)])
+    said = capsys.readouterr().err
+    assert stopped.value.code == 2 and "Traceback" not in said
+    assert said.startswith("wiki web-server: the folder of --frontend is inside") and "npm run build" in said
+    assert "copy it to a folder outside both" in said

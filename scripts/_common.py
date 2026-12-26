@@ -133,6 +133,8 @@ if str(CODE_ROOT) not in sys.path:
 def _is_a_program_of_the_kit() -> bool:
     """Whether what runs is of the kit: by the command `wiki`, or by a file in the folder of this code."""
     try:
+        if sys.argv[0] in ("", "-c", "-"):  # Code given in the call or on the input is no file, and has no folder.
+            return True
         return COMMAND is not None or CODE_ROOT in Path(sys.argv[0]).resolve().parents
     except (IndexError, OSError, RuntimeError):  # Nobody knows what runs, and it gets nothing more.
         return True

@@ -6,6 +6,14 @@ import pytest
 from wiki_core import integration_check as check
 
 HEAD = 'a' * 40
+
+
+@pytest.fixture(autouse=True)
+def no_site_setting_read(monkeypatch):
+    """No test asks the provider for its site setting; the ones about it supply their own."""
+    def refuse(root, repo):
+        raise check.ContributionError('publication_unverified')
+    monkeypatch.setattr(check, '_pages_config', refuse)
 BASE = 'b' * 40
 
 
@@ -94,6 +102,7 @@ def test_inventory_and_cleanup_observations_are_read_only(monkeypatch, tmp_path)
     monkeypatch.setattr(check, '_git', git)
     monkeypatch.setattr(check, 'policy', lambda root, base: {'gate': 'github_pr'})
     monkeypatch.setattr(check, '_ancestry', lambda *args: 'current')
+    monkeypatch.setattr(check, '_pages_config', lambda root, repo: None)
     monkeypatch.setattr(check, '_worktrees', lambda root: [
         {'path': '/main', 'branch': 'main', 'dirty': False},
         {'path': '/merged', 'branch': 'wiki/merged', 'dirty': False},
@@ -933,3 +942,58 @@ def test_failed_check_for_superseded_head_requires_reconciliation(monkeypatch, t
     monkeypatch.setattr(check, '_worktrees', lambda root: [])
     monkeypatch.setattr(check, '_action_findings', lambda *args: ([], True))
     assert check.inspect(tmp_path)['proposals'][0]['status'] == 'waiting:head_observation'
+
+
+def _branch_findings(monkeypatch, tmp_path, pages):
+    """Inventory with one open proposal and two remote branches without one (#508)."""
+    def git(root, *args):
+        if args[:3] == ('ls-remote', '--symref', 'origin'):
+            return 'ref: refs/heads/main\tHEAD\n' + BASE + '\tHEAD'
+        if args == ('ls-remote', '--heads', 'origin'):
+            return f'{BASE}\trefs/heads/main\n{HEAD}\trefs/heads/wiki/one\n{HEAD}\trefs/heads/gh-pages\n{HEAD}\trefs/heads/site'
+        return f'main\t{BASE}\nwiki/one\t{HEAD}'
+    def pages_config(root, repo):
+        assert repo == 'github.com/owner/repo'
+        if isinstance(pages, Exception):
+            raise pages
+        return pages
+    monkeypatch.setattr(check, '_repository', lambda root: 'github.com/owner/repo')
+    monkeypatch.setattr(check, '_gh', lambda root, *args: [candidate()])
+    monkeypatch.setattr(check, '_git', git)
+    monkeypatch.setattr(check, 'policy', lambda root, base: {'gate': 'github_pr'})
+    monkeypatch.setattr(check, '_ancestry', lambda *args: 'current')
+    monkeypatch.setattr(check, '_worktrees', lambda root: [{'path': '/main', 'branch': 'main', 'dirty': False}])
+    monkeypatch.setattr(check, '_pages_config', pages_config)
+    result = check.inspect(tmp_path)
+    assert result['ok']
+    return {x['branch']: x for x in result['hygiene'] if x.get('branch') in {'gh-pages', 'site'}}
+
+
+def test_the_branch_an_active_site_is_served_from_is_not_leftover(monkeypatch, tmp_path):
+    pages = {'build_type': 'legacy', 'status': 'built', 'html_url': 'https://owner.example.test/repo/',
+             'source': {'branch': 'site', 'path': '/'}}
+    findings = _branch_findings(monkeypatch, tmp_path, pages)
+    assert findings['site']['status'] == 'observe:publication_branch_active'
+    assert findings['site']['evidence'] == {'provider': 'github_pages', 'build_type': 'legacy',
+                                            'source_branch': 'site', 'source_path': '/', 'status': 'built',
+                                            'html_url': 'https://owner.example.test/repo/'}
+    assert findings['gh-pages']['status'] == 'fix:remote_branch_without_pr'
+
+
+def test_without_a_site_every_branch_without_a_proposal_stays_leftover(monkeypatch, tmp_path):
+    findings = _branch_findings(monkeypatch, tmp_path, None)
+    assert {b: f['status'] for b, f in findings.items()} == {'gh-pages': 'fix:remote_branch_without_pr',
+                                                             'site': 'fix:remote_branch_without_pr'}
+
+
+def test_an_unreadable_site_setting_waits_instead_of_guessing(monkeypatch, tmp_path):
+    findings = _branch_findings(monkeypatch, tmp_path, check.ContributionError('publication_unverified'))
+    assert {b: f['status'] for b, f in findings.items()} == {'gh-pages': 'waiting:publication_unverified',
+                                                             'site': 'waiting:publication_unverified'}
+
+
+def test_a_branch_named_like_a_site_is_not_evidence(monkeypatch, tmp_path):
+    # The site is built by a workflow: the platform names no branch, so `gh-pages` is just a name.
+    pages = {'build_type': 'workflow', 'status': 'built', 'source': {'branch': 'gh-pages', 'path': '/'}}
+    findings = _branch_findings(monkeypatch, tmp_path, pages)
+    assert findings['gh-pages']['status'] == 'fix:remote_branch_without_pr'
