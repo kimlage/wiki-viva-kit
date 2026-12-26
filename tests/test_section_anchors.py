@@ -1,0 +1,100 @@
+"""A link to a section of a page is checked against the sections that page has (synthetic pages only)."""
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from wiki_core.check_messages import explain  # noqa: E402
+from wiki_core.config import WikiConfig  # noqa: E402
+from wiki_core.section_anchors import anchors, missing, slug  # noqa: E402
+
+
+@pytest.mark.parametrize("heading, expected", [
+    ("Beds and paths", "beds-and-paths"),
+    ("Regas de inverno: água à noite", "regas-de-inverno-água-à-noite"),
+    ("Spring — the first week", "spring--the-first-week"),
+    ("What `wiki check` says (and why)", "what-wiki-check-says-and-why"),
+    ("**Bold** and _soft_ and [a link](other.md)", "bold-and-soft-and-a-link"),
+    ("snake_case stays", "snake_case-stays"),
+    ("2026-12-25, a Friday!", "2026-12-25-a-friday"),
+])
+def test_a_heading_gets_the_anchor_that_github_gives_it(heading: str, expected: str) -> None:
+    assert slug(heading) == expected
+
+
+def test_a_page_has_its_headings_in_order_the_ids_of_its_tags_and_nothing_inside_code() -> None:
+    page = (
+        "---\ntitle: '# not a heading'\n---\n"
+        "# Beds\n\n## Water\n\n## Water\n\n### Water\n\n"
+        "Paths\n=====\n\nSeeds\n-----\n\n- a list item\n---\n\n"
+        '<a id="old-name"></a>\n<span name="Kept"></span>\n\n'
+        "```md\n# Inside a block\n```\n\n~~~\n## Also inside\n~~~\n"
+    )
+    assert anchors(page) == {"beds", "water", "water-1", "water-2", "paths", "seeds", "old-name", "Kept"}
+
+
+def test_a_missing_section_comes_with_the_most_similar_one() -> None:
+    names = anchors("# Beds\n\n## Winter watering\n\n## Seeds\n")
+    assert missing("winter-watering", names) == (False, None)
+    assert missing("Winter-Watering", names) == (False, None)
+    assert missing("winter%2Dwatering", names) == (False, None)
+    assert missing("winter-water", names) == (True, "winter-watering")
+    assert missing("compost-heap", names) == (True, None)
+    # A link to a line, and an empty anchor, are not sections.
+    assert missing("L12-L20", names) == (False, None)
+    assert missing("", names) == (False, None)
+
+
+def _load_audit():
+    spec = importlib.util.spec_from_file_location("wiki_audit_sections", ROOT / "scripts" / "wiki_audit.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _page(page_type: str, body: str) -> str:
+    return f"---\npage_id: synthetic\npage_type: {page_type}\ntitle: Synthetic\n---\n{body}"
+
+
+def test_the_check_names_the_link_to_a_section_that_is_gone_and_leaves_records_as_written(tmp_path, monkeypatch):
+    audit = _load_audit()
+    beds, paths, journal, log = ("memories/garden/beds.md", "memories/garden/paths.md",
+                                 "memories/garden/journal-2026-12-24.md", "memories/system/log.md")
+    pages = {
+        paths: _page("context_note", "# Paths\n\n## Winter watering\n\n## Gravel\n"),
+        beds: _page("context_note", "# Beds\n\n## Soil\n\n"
+                    "See [watering](paths.md#winter-watering) and [the old name](paths.md#winter-water).\n"
+                    "Also [gravel](paths.md#Gravel), [soil](#soil), [nothing](#compost) and [a line](paths.md#L3).\n"
+                    "And [a file](../../docs/notes.txt#top).\n"),
+        journal: _page("journal_entry", "# Christmas eve\n\nWe used [the old name](paths.md#winter-water).\n"),
+        log: _page("system_log", "# Log\n\n- 2026-12-24: [the old name](../garden/paths.md#winter-water).\n"),
+    }
+    for rel, text in pages.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/notes.txt").write_text("plain\n", encoding="utf-8")
+    monkeypatch.setattr(audit, "ROOT", tmp_path)
+    monkeypatch.setattr(audit, "link_audit_files", lambda config: sorted(pages))
+    errors: list[str] = []
+    audit.audit_clickable_local_links(errors, WikiConfig())
+    assert errors == [
+        f"{beds}:10: markdown link section does not exist: `paths.md#winter-water`; the closest is `#winter-watering`",
+        f"{beds}:11: markdown link section does not exist: `#compost`",
+    ]
+
+    shown = explain(errors[0], language="en", memory_root="memories", read=lambda path: None)
+    assert (shown.path, shown.line, shown.code) == (beds, 10, "section_link_broken")
+    assert shown.what == "the link leads to a section that the page does not have: `paths.md#winter-water`"
+    assert shown.how.startswith("write `#winter-watering`, the section of that page with the most similar name")
+    shown = explain(errors[1], language="pt", memory_root="memories", read=lambda path: None)
+    assert shown.what == "o link leva a uma seção que a página não tem: `#compost`"
+    assert shown.how.startswith("escreva depois de `#` o nome de uma seção que a página tem")

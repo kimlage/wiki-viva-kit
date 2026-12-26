@@ -104,7 +104,7 @@ end of the answer names the ones that leave something off:
 | `wiki` | `secrets` | A password or an access key in a text file. Runs whatever the list says. |
 | `wiki` | `personal_data` | Personal data in a page that others can see, and a page opened to others without what that requires. Runs whatever the list says. |
 | `wiki` | `fields` | A header that cannot be read, a missing field, a wrong type or date, and a type of page with no template in the wiki or in the kit |
-| `wiki` | `links` | A link that leads nowhere, or a path that nobody can click |
+| `wiki` | `links` | A link that leads nowhere, a link to a section that its page does not have, or a path that nobody can click |
 | `wiki` | `references` | A field that names a page that does not exist or is of the wrong kind, and two pages with one identity |
 | `wiki` | `orphans` | A page that no other page leads to |
 | `wiki` | `actions` | A state that does not match its fields, and a change without its receipt |
@@ -145,6 +145,13 @@ of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` an
   value written as the path of a page of the memory, such as
   `memories/projects/greenhouse.md`, is a problem when the page does not exist. A name
   such as `decision-greenhouse` is not looked up there.
+
+`links` names a section as GitHub does: the words of the heading in small letters, without
+punctuation, with a dash for each space, and `-1`, `-2` after a heading that came before. An
+`id` or `name` in a tag is a section too. A link to a line, such as `#L12`, is not looked up.
+The answer names the section of that page with the most similar name. The log, the ingestion
+events and the pages of a day, of type `journal_entry` or `meeting`, keep the sections they
+named, as they keep the rest of what they say.
 
 All checks read the files as they are in the folder. What `git add` took from an
 older version of a file is not read.

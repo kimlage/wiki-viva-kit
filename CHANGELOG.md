@@ -54,6 +54,8 @@
   follows its call in parentheses.
 - `wiki pre-push` checks a branch that left an older `main` from where it left it, instead of the
   whole tree, and a whitespace block says which `git diff --check` shows it.
+- `wiki check` names a link to a section that its page does not have, with the most similar
+  section, except in the log, the ingestion events and the pages of a day.
 
 ## 9.4.0
 
