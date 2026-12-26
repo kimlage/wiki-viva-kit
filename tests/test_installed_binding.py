@@ -386,6 +386,10 @@ def test_a_wiki_without_the_copy_runs_the_buttons_of_the_program_and_keeps_the_r
     argv, env = binding.command(wiki, wanted)
     assert argv == [sys.executable, str(program / 'wiki_page_graph.py'), '--check']
     assert env['WIKI_INSTALLED_CONTENT_ROOT'] == str(wiki)
+    # With the name of the command, a message of the kit says `wiki …`, and not a file that this wiki does not have.
+    monkeypatch.setitem(sys.modules, 'scripts._common', Mock(COMMAND='/somewhere/wiki'))
+    assert binding.command(wiki, wanted)[1]['WIKI_COMMAND'] == '/somewhere/wiki'
+    monkeypatch.delitem(sys.modules, 'scripts._common')
     shown = subprocess.run([*argv[:2], '--help'], cwd=wiki, env=env, capture_output=True, text=True, check=False)
     assert shown.returncode == 0, shown.stderr
     ran = Mock(return_value=subprocess.CompletedProcess([], 0, stdout='ok', stderr=''))

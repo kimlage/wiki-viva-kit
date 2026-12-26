@@ -760,6 +760,8 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
         open_heads = {p.get("headRefName") for p in prs if p.get("state") == "OPEN" and own(p)}
         open_refs = {(p.get("headRefName"), p.get("headRefOid")) for p in prs if p.get("state") == "OPEN" and own(p)}
         closed_heads = {p.get("headRefName") for p in prs if p.get("state") == "MERGED" and own(p)} - open_heads
+        in_use = {w["branch"] for w in worktrees if w["branch"] and w.get("locked") and w.get("owner")
+                  and (owner_activity or {}).get(w["owner"]) == "active"}
         present = set(local) | set(remote) | {w["branch"] for w in worktrees}
         for pr, observation, destination_policy in zip(prs, proposals, closure_policies):
             if pr.get("state") == "CLOSED" and not pr.get("mergedAt"):
@@ -799,15 +801,13 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
                     observation["status"] = "waiting:verify_detached_worktree"
             if pr.get("state") == "MERGED" and own(pr) and pr.get("headRefName") in closed_heads & present:
                 observation["status"] = ("waiting:verify_branch_reuse" if number is not None
+                                         else "observe:worktree_owner_active" if pr.get("headRefName") in in_use
                                          else "fix:merged_branch_or_worktree_remaining")
             if pr.get("state") == "MERGED" and any(w.get("branch") is None and w.get("head") == pr.get("headRefOid") for w in worktrees):
                 observation["status"] = "waiting:verify_detached_worktree"
         # A filtered PR view cannot establish global inventory safely.
         hygiene = []
         if number is None:
-            for branch in local:
-                if branch != default and branch not in open_heads:
-                    hygiene.append({"status": "fix:merged_branch_remaining" if branch in closed_heads else "fix:local_branch_without_pr", "branch": branch})
             unowned = [branch for branch in remote if branch != default and branch not in open_heads]
             publication: dict | None = None
             publication_known = True
@@ -817,14 +817,19 @@ def inspect(root: Path, number: int | None = None, owner_activity: dict[str, str
                     publication = _publication(_pages_config(root, repo))
                 except ContributionError:
                     publication_known = False
-            for branch in unowned:
-                if not publication_known:
-                    hygiene.append({"status": "waiting:publication_unverified", "branch": branch})
-                elif publication and branch == publication["branch"]:
+            leftover = [(branch, "fix:local_branch_without_pr") for branch in local
+                        if branch != default and branch not in open_heads]
+            for branch, without_pr in [*leftover, *((branch, "fix:remote_branch_without_pr") for branch in unowned)]:
+                status = "fix:merged_branch_remaining" if branch in closed_heads else without_pr
+                if publication and branch == publication["branch"]:
                     hygiene.append({"status": "observe:publication_branch_active", "branch": branch,
                                     "evidence": publication["evidence"]})
+                elif not publication_known and branch in unowned:
+                    hygiene.append({"status": "waiting:publication_unverified", "branch": branch})
+                elif branch in in_use:  # Its owner is working in it: what is left to clean stays as information (#531).
+                    hygiene.append({"status": "observe:worktree_owner_active", "branch": branch, "condition": status})
                 else:
-                    hygiene.append({"status": "fix:merged_branch_remaining" if branch in closed_heads else "fix:remote_branch_without_pr", "branch": branch})
+                    hygiene.append({"status": status, "branch": branch})
         action_findings, action_available = _action_findings(root, base, prs, repo)
         for pr, observation, destination_policy in zip(prs, proposals, closure_policies):
             if pr.get("state") in {"OPEN", "MERGED", "CLOSED"}:

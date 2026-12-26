@@ -355,18 +355,16 @@ def check(root: Path, updates: str, deadline: float, push_url: str | None, insta
                     old = oid(root, deadline, git(root, deadline, 'merge-base', remote_main, new).decode().strip())
                 except (Blocked, UnicodeError):
                     pass
-        if old:
-            try:
-                git(root, deadline, 'diff', '--check', '--no-ext-diff', old, new, '--')
-            except Blocked as error:
-                if str(error) != 'check failed':
-                    raise
-                raise Blocked(f'`git diff --check {old[:12]} {new[:12]}` found a line with a space or a tab at its end, '
-                              'or a conflict mark: run it to see where') from None
-        else:
-            # Empty tree versus tip checks the entire initial tree.
-            empty = git(root, deadline, 'hash-object', '-t', 'tree', '--stdin', data=b'').decode().strip()
-            git(root, deadline, 'diff', '--check', '--no-ext-diff', empty, new, '--')
+        # Empty tree versus tip checks the entire initial tree.
+        since = old or git(root, deadline, 'hash-object', '-t', 'tree', '--stdin', data=b'').decode().strip()
+        try:
+            git(root, deadline, 'diff', '--check', '--no-ext-diff', since, new, '--')
+        except Blocked as error:
+            if str(error) != 'check failed':
+                raise
+            shown = old[:12] if old else since  # Git knows the empty tree only by its whole name.
+            raise Blocked(f'`git diff --check {shown} {new[:12]}` found a line with a space or a tab at its end, '
+                          'an empty line at the end of a file, or a conflict mark: run it to see where') from None
         scan_objects(root, deadline, raw_new, old, tuple(dict.fromkeys(b for b in (old, remote_main) if b)))
     if changes:
         commands = [command for _, new, _ in changes for command in quick_commands(root, new, deadline)]

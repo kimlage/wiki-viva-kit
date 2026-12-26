@@ -7,7 +7,9 @@ program, that wiki needs the ones that the program reads only in it, and ``left_
 
 from __future__ import annotations
 
+import os
 import re
+import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path, PurePath
 
@@ -23,6 +25,14 @@ IN_ANY_REPOSITORY = ("pyproject.toml", "scripts/README.md")
 # pack that does not have its own, and the skills that the policy of a context names. A copy is in use. The exception is the
 # role of a coordinator, which `wiki coordination` takes from the kit when the wiki has none.
 ONLY_IN_THE_WIKI = ("packs/", ".skills/", "LICENSE")
+
+
+def environment_for(root: Path) -> dict[str, str]:
+    """The environment for a command of this program that works on the wiki in ``root``, and not on the one it was called from."""
+    said = {"WIKI_INSTALLED_CONTENT_ROOT": str(root)}
+    if command := getattr(sys.modules.get("scripts._common"), "COMMAND", None):
+        said["WIKI_COMMAND"] = command  # With it, the messages name the commands as this person can call them.
+    return {**os.environ, **said}
 
 
 def ships(name: str) -> bool:

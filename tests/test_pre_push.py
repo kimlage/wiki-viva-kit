@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -631,3 +632,12 @@ def test_a_branch_from_an_older_main_is_checked_from_where_it_left_main(tmp_path
     result = subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/another'], cwd=root,
                             capture_output=True, text=True, timeout=12)
     assert result.returncode != 0 and '`git diff --check ' in result.stderr and 'run it to see where' in result.stderr
+
+
+def test_the_first_push_of_a_repository_says_which_check_found_a_space(tmp_path):
+    root = repo(tmp_path)
+    result = hook(root, '0' * 40, commit(root, 'a line with a space at its end \n'))
+    assert result.returncode != 0 and 'check failed' not in result.stderr
+    said = re.search(r'`git (diff --check \w+ \w+)`', result.stderr)
+    shown = subprocess.run(['git', *said[1].split()], cwd=root, capture_output=True, text=True, timeout=12)
+    assert shown.returncode != 0 and 'trailing whitespace' in shown.stdout
