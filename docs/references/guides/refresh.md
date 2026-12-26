@@ -77,8 +77,8 @@ characters, and never the title or the words of a message.
 
 ## What the desk may show
 
-The [desk](desk.md) serves the same payload at `GET /refresh.json`, and only reads it. The page
-of the desk does not show it yet.
+The [desk](desk.md) serves the same payload at `GET /refresh.json`, and only reads it. Its page
+has the [Update button](desk.md#the-state-of-the-sources) when at least one source has `refresh_by`.
 
 `proposal` has the items of the list of the day that are in the branch and not in the wiki yet:
 `new`, `changed` and `closed`. The comparison is with the commit where the branch began, so what
@@ -107,7 +107,8 @@ item would look closed.
    "state": "read", "at": "2026-03-18T07:15:00-05:00", "reason": null, "missing": null,
    "last_good": "2026-03-18T07:15:00-05:00", "label": "Read at 07:15."}],
  "outside": [{"id": "source-notes", "title": "Old notes", "url": "https://…", "last_read": "2025-11-02",
-   "reason_code": "archival", "reason": "", "label": "Read on Sunday, November 2."}],
+   "reason_code": "archival", "reason": "", "why": "It does not change any more", "label": "Read on Sunday, November 2."}],
+ "failures": [],
  "counts": {"sources": 8, "agent": 3, "login": 1, "outside": 3, "undeclared": 1},
  "request": {"all": {"text": "…", "link": "t3code://new?…"}, "one": {"text": "…", "link": "t3code://new?…"}}}
 ```
@@ -121,7 +122,9 @@ item would look closed.
 - `new` and `changed` have whole items, as in the [list of the day](today.md). `closed` has the
   `code`, the `title` and the `evidence`.
 - `reason_code` is `archival`, `on_demand`, `event`, `blocked`, `undeclared` or `declaration`,
-  which is a field to correct.
+  which is a field to correct. `why` says it in words, and `reason` adds what the page says, when
+  it says something.
+- `failures` has a reason that three or more sources failed for, with their `id`s and one `label`.
 
 ### The request
 

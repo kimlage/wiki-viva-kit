@@ -175,6 +175,9 @@ def test_the_sources_become_lines_and_the_others_say_why_they_stay_out(begun: Be
     assert [row["id"] for row in payload["lines"][0]["with"]] == ["source-letters"]
     assert {row["id"]: (row["reason_code"], row["reason"]) for row in payload["outside"]} == {
         "source-notes": ("archival", ""), "source-fair": ("event", "a new programme of the fair"), "source-museum": ("undeclared", "")}
+    assert {row["id"]: row["why"] for row in payload["outside"]} == {"source-notes": "It does not change any more",
+        "source-fair": "Only read when there is something new", "source-museum": "The page does not say who reads it"}
+    assert payload["failures"] == []
     assert payload["counts"] == {"sources": 8, "agent": 3, "login": 1, "outside": 3, "undeclared": 1}
     assert (payload["round"], payload["proposal"]) == (None, None)
     assert not begun.store.folder.exists()  # to look writes nothing
@@ -303,7 +306,13 @@ def test_what_was_read_later_on_another_computer_is_what_counts(begun: Begun, cl
 
 def test_a_reason_of_many_sources_is_said_once(begun: Begun) -> None:
     begun.mark("mail", "photos", "ledger", state="failed", reason="access")
-    assert begun.shown()["round"]["label"] == "Reading since 07:12: 3 of 4. The access expired: 3 sources were not read."
+    payload = begun.shown()
+    assert payload["round"]["label"] == "Reading since 07:12: 3 of 4. The access expired: 3 sources were not read."
+    # The page of the sources says it once too, at the top
+    assert payload["failures"] == [{"reason": "access", "ids": ["source-mail", "source-photos", "source-ledger"],
+                                    "label": "The access expired: 3 sources were not read."}]
+    begun.mark("mail", state="read")
+    assert begun.shown()["failures"] == []
 
 
 # --- two conversations --------------------------------------------------------

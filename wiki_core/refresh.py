@@ -294,7 +294,7 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
 
     lines = [_line(row, state, words, local) for row in pages.lines.values()]
     outside = [{**{name: row[name] for name in ("id", "title", "url", "last_read", "reason_code", "reason")},
-                "label": _by_page(row, words)} for row in pages.outside]
+                "why": words.text["outside"][row["reason_code"]], "label": _by_page(row, words)} for row in pages.outside]
     proposal = state["proposal"]
     if proposal:
         changes = {name: len(proposal[name]) for name in ("closed", "changed", "new")}
@@ -308,7 +308,7 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
         "schema_version": SCHEMA, "repo_id": pages.config.repo_id, "language": language,
         "now": now.isoformat(), "commit": pages.facts.commit or None,
         "round": _round(state, {row["id"]: row for row in lines}, words, local),
-        "proposal": proposal, "lines": lines, "outside": outside,
+        "proposal": proposal, "lines": lines, "outside": outside, "failures": _failures(lines, words.text),
         "counts": {
             "sources": sum(1 + len(row["with"]) for row in lines) + len(outside),
             "agent": sum(row["by"] == "agent" for row in lines), "login": sum(row["by"] == "login" for row in lines),
@@ -316,6 +316,14 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
         },
         "request": requests(language, has_copy=has_copy, repository=repository[1] if repository else ""),
     }
+
+
+def _failures(lines: list[dict[str, Any]], text: dict[str, Any]) -> list[dict[str, Any]]:
+    """A reason that many sources failed for, said once, as the round says it."""
+    failed = [row for row in lines if row["state"] == "failed" and row["reason"] in text["reasons"]]
+    return [{"reason": reason, "ids": ids, "label": text["same_reason"].format(reason=upper(text["reasons"][reason]), count=len(ids))}
+            for reason in dict.fromkeys(row["reason"] for row in failed)
+            if len(ids := [row["id"] for row in failed if row["reason"] == reason]) >= SAME_REASON]
 
 
 def _by_page(row: dict[str, Any], words: Words) -> str:
