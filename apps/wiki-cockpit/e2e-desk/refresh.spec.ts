@@ -385,16 +385,26 @@ test("what is new, changed and closed waits for the wiki, and a changed item tak
   await expect(page.locator("#card .say").first()).toHaveText("This changed in the proposal, and it is not in the wiki yet. The supplier wrote that the glaze leaves on Friday, not today.");
   await expect(page.locator("#card .rf-later")).toHaveText("You can answer it once it is in the wiki.");
   await expect(page.locator("#card .answers, #card #free")).toHaveCount(0);
-  // An answer that did not go in, because the item had changed, cannot be confirmed now either
+  // An answer that did not go in cannot be confirmed or sent again now either, also from the page of another item
+  await page.evaluate("S.codeOf = (key) => ({ x: 'glaze-delivery', y: 'paid-plan' })[key]");
   const refused = () => page.evaluate(() => {
     document.querySelector("#news")?.remove();
-    document.querySelector("#top")!.insertAdjacentHTML("beforebegin",
-      '<div id="news"><button data-do="confirm:x">Confirm</button><button data-do="discard:x">Discard</button></div>');
+    document.querySelector("#top")!.insertAdjacentHTML("beforebegin", `<div id="news"><button data-do="confirm:x">Confirm</button>
+      <button data-do="resend:x">Try again</button><button data-do="discard:x">Discard</button><button data-do="resend:y">Send the other one</button></div>`);
   });
-  await refused();
-  await page.clock.runFor(10_500);
-  await expect(page.locator('#news [data-do="discard:x"]')).toBeVisible();
-  await expect(page.locator('#news [data-do="confirm:x"]')).toBeHidden();
+  const waits = async () => {
+    await refused();
+    await page.clock.runFor(10_500);
+    await expect(page.locator('#news [data-do="discard:x"]')).toBeVisible();
+    await expect(page.locator('#news [data-do="resend:y"]')).toBeVisible();
+    await expect(page.locator('#news [data-do="confirm:x"]')).toBeHidden();
+    await expect(page.locator('#news [data-do="resend:x"]')).toBeHidden();
+  };
+  await waits();
+  await page.evaluate("DO.go('winter-coats')");
+  await expect(page.locator("#card .answers")).toBeVisible();
+  await waits();
+  await page.evaluate("DO.go('glaze-delivery')");
   // Once the approved wiki has it, the proposal does not, and the card takes answers again
   service.now((round) => { round.proposal = null; });
   await page.clock.runFor(3_000);

@@ -69,6 +69,7 @@ function withAnswers() {
   let session = "", timer;
   const stored = () => { try { session = localStorage.getItem(KEY) || ""; } catch { /* a private window */ } };
   const rows = () => A.status?.answers || [], all = () => rows().concat(A.stuck), find = key => all().find(a => a.key === key);
+  S.codeOf = key => find(key)?.code;
   const kept = () => rows().filter(a => a.state === "saved");
   const keepStuck = test => { A.stuck = A.stuck.filter(test); };
   const waits = a => /saved|undoing/.test(a.state), line = a => `${a.title}: ${words(a)}`;
@@ -102,7 +103,7 @@ function withAnswers() {
     await entered;
     for (;;) {
       const { turn } = A, day = await was.read(), status = await ask("answers.json").catch(e => { if (e.status === 404) return null; throw e; });
-      // Answered meanwhile: this one is old
+      // Answered meanwhile
       if (turn === A.turn) { take(status); return day; }
     }
   };
@@ -160,7 +161,7 @@ function withAnswers() {
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
-    // The answer just given is in the notice, with its undo
+    // The answer just given is in the notice
     const others = waiting.filter(a => a.key !== S.notice?.answer), lines = others.filter(a => a.state === "saved").map(line);
     if (lines.length > 3) lines.splice(3, 999, low(t("more", { n: lines.length - 3 })));
     const note = others.length && [t(lines.length ? "savedHeld" : "undoingHeld", { here: here() }), ...lines].join("\n");
@@ -250,7 +251,7 @@ function withAnswers() {
     i.comes_back = away && last.day > today && last.day;
     d.front = (away ? open : [a.code, ...open]).slice(0, A.size); apply(d);
   }
-  // The next reading says if the service is silent
+  // The next reading says if it is silent
   function fail({ code }, other) {
     const title = is(code) || other;
     if (title) { set("notice", { bad: true, title }); say(title); }

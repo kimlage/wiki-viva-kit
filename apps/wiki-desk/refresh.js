@@ -113,8 +113,8 @@ function withRefresh() {
   }
   center = () => {
     was.center();
-    // An answer that did not go in waits too: to confirm it is to answer
-    $$('#news [data-do^="confirm:"],#news [data-do^="resend:"]').forEach(b => { b.style.display = kind(S.key) === "changed" ? "none" : ""; });
+    // An answer that did not go in waits too, on the page of any item: to send it again is to answer
+    $$('#news [data-do^="confirm:"],#news [data-do^="resend:"]').forEach(b => { b.style.display = kind(S.codeOf?.(b.dataset.do.split(":")[1])) === "changed" ? "none" : ""; });
     let el = $("#rf");
     if (!(has() || R.off && !R.data) || !["today", "sources"].includes(S.view)) return el?.remove();
     if (!el) { el = Object.assign(document.createElement("div"), { id: "rf", className: "rf" }); $("#center").prepend(el); }
