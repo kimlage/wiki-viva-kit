@@ -26,6 +26,8 @@
   [Work](docs/references/guides/work.md).
 - Say in the payload of `wiki today` what a blocked action waits for, in `depends_on`, and what an
   item holds up, in `blocks`.
+- Take the control characters out of the text of `wiki today`. A page that has them, such as one
+  that came from a message, could clean the terminal or hide a part of what is written.
 
 ## 9.4.0
 

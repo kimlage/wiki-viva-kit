@@ -33,6 +33,11 @@ def ago(minutes: float) -> dt.datetime:
     return NOW - dt.timedelta(minutes=minutes)
 
 
+def _texts(value: Any) -> list[str]:
+    children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return [value] if isinstance(value, str) else [text for child in children for text in _texts(child)]
+
+
 def task(name: str, parent: str = "garden", status: str = "working", sign: float | None = 5, **more: Any) -> Thread:
     return Thread(name, more.pop("title", name.capitalize()), f"agents://{name}", parent, status=status,
                   last_sign_at=None if sign is None else ago(sign), **more)
@@ -327,9 +332,48 @@ def test_a_part_that_is_off_and_a_page_that_is_broken(desk: Desk) -> None:
 
 
 def test_a_secret_in_a_title_does_not_leave(desk: Desk) -> None:
-    desk.threads = [task("garden", "", title=f"Use {SECRET}"), task("kiln", title=f"Try {SECRET}", sign=99, waits_for=f"a command: {SECRET}")]
+    desk.threads = [task("garden", "", title=f"Use {SECRET}"), task("kiln", title=f"Try {SECRET}", sign=99, waits_for=f"a command: {SECRET}", model=SECRET)]
     payload = desk.read()
     assert SECRET not in json.dumps(payload) and payload["projects"][0]["tasks"][0]["waiting_for"] == STRINGS["hidden"]
+
+
+# The start of a new screen, a colour, a letter that takes the place of the one before it, a line written over another,
+# a bell, an empty character, and the same orders in one character.
+ORDERS = "\x1bc\x1b[31m\x08\r\x07\x00\x7f\x9b2J\x90\x85"
+CONTROL = {chr(code) for code in [*range(32), *range(127, 160)]} - {"\n"}
+
+
+def given(name: str) -> str:
+    return f"{name} \x1b[1mone{ORDERS}, two\x08\x08\x08"
+
+
+def test_no_text_from_outside_gives_orders_to_the_terminal(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk.wiki = today(item("rent", title=given("Rent"), question=given("Pay it")), work=[action(given("Plant"), "blocked", depends_on=given("Rain"))])
+    desk.threads = [
+        task("garden", "", title=given("Garden"), said=given("Said"), proposals=[Proposal(given("Hose"), "https://github.com/o/z/pull/1", "merged", ago(9))],
+             asked=[Asked(given("Asked"), ago(20), True, given("Answer"), ago(10))], questions=[Question(given("Question"), given("Why"), ago(5), given("Short"))]),
+        task("kiln", title=given("Kiln"), model=given("Model"), waits_for=given("Command"), sign=99, said=given("Said")),
+        task("pots", status="done", ended_at=ago(3), line=given("Line")), task("shed", "", "done", ended_at=ago(3), line=given("Shed"))]
+    gh(monkeypatch, {"data": {"r0": {"open": {"nodes": [pull(2, isDraft=False, updatedAt="2026-03-18T10:00:00Z", title=given("Gate"))]},
+                                     "merged": {"nodes": [pull(3, mergedAt="2026-03-18T10:00:00Z", title=given("Bench"))]}}}})
+    monkeypatch.setattr(work, "read_proposals", proposals.read_proposals)
+    payload = desk.read()
+    assert [row["state"] for row in payload["readers"]] == ["ok"] * 3
+    text = render_work(payload)
+    for name in ("Garden", "Question", "Hose", "Kiln", "Command", "Bench", "Shed", "Plant", "Rain", "Pay it"):
+        assert f"{name} one" in text, name
+    assert not CONTROL & set(text)
+    of_agents = [payload["projects"], payload["done_today"], payload["proposals"], payload["needs_you"][0]]
+    assert not (CONTROL | {"\n"}) & set("".join(_texts(of_agents)))
+
+
+def test_a_control_character_does_not_hide_a_secret_from_who_looks_for_it(desk: Desk) -> None:
+    broken = f"{SECRET[:9]}\x1b[0m\x08{SECRET[9:]}"
+    for cut in (brief, in_plain_words):
+        assert cut(f"It works now. The key is {broken} and nothing else.", "-") == "-"
+    assert line_for_person(f"For you: use {broken}", "For you:", "-")[0] == "-"
+    desk.threads = [task("garden", "", title=f"Use {broken}")]
+    assert desk.read()["projects"][0]["title"] == STRINGS["hidden"]
 
 
 @pytest.mark.parametrize("pulls", [[], Unread("proposals_slow"), OSError()])

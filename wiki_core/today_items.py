@@ -231,6 +231,22 @@ def own_label(link: Link) -> bool:
     return bool(role and role["own"])
 
 
+# The control characters of ASCII and of Latin-1, and the halves of a pair, which nothing can print. The end of a line is not here.
+_CONTROL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
+_TERMINAL_ORDER_RE = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")  # such as a colour, which has letters after the control character
+
+
+def without_controls(text: str) -> str:
+    """Text without what a terminal would obey, or would use to hide what is beside it. Only the end of a line stays.
+
+    All text that somebody else wrote passes here before it is shown, and before a secret is looked for in it.
+    """
+    if _CONTROL_RE.search(text) is None:
+        return text
+    text = re.sub(r"\r\n?|[\x0b\x0c\x85]", "\n", _TERMINAL_ORDER_RE.sub("", text)).replace("\t", " ")
+    return _CONTROL_RE.sub("", text)
+
+
 def plain_text(markdown: str) -> str:
     """Visible text only: a link is its label and code has no backticks."""
 
@@ -273,6 +289,7 @@ def rewrite_links(markdown: str, address) -> str:
 
 def markdown_href(href: str) -> str:
     """A destination that stays one clickable link, even with spaces in it."""
+    href = without_controls(href)
     balanced = href.count("(") == href.count(")") and not re.search(r"\([^()]*\(", href)
     return href if balanced and not re.search(r"[\s<>]", href) else f"<{re.sub(r'[<>]', '', href)}>"
 

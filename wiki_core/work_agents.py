@@ -15,7 +15,7 @@ from functools import reduce
 from typing import Any
 
 from wiki_core.detectors.secrets import scan_secrets
-from wiki_core.today_items import first_sentences, plain_text
+from wiki_core.today_items import first_sentences, plain_text, without_controls
 
 # A task that says it works and gives no sign for longer than this, without waiting for anything, is stuck.
 SILENT_AFTER = dt.timedelta(minutes=30)
@@ -107,13 +107,16 @@ class Unread(Exception):
 
 
 def visible(text: str, hidden: str) -> str:
-    """The text, or a notice in its place when it has an access secret."""
-    return hidden if text and scan_secrets(text) else text
+    """Text that somebody else wrote as it may be shown, on one line: no control character, and a notice in its place when it has an access secret."""
+    text = without_controls(text)
+    return hidden if text and scan_secrets(text) else " ".join(text.split())
 
 
-def _start(markdown: str) -> str:
-    """The first pages of a long message. It ends at the end of a line, so that no secret loses the half that shows what it is."""
-    return markdown if len(markdown) <= READ_LETTERS else markdown[:READ_LETTERS].rpartition("\n")[0]
+def _start(markdown: str, hidden: str) -> str:
+    """The first pages of a long message, or the notice. It ends at the end of a line, so that no secret loses the half that shows what it is."""
+    markdown = without_controls(markdown)
+    markdown = markdown if len(markdown) <= READ_LETTERS else markdown[:READ_LETTERS].rpartition("\n")[0]
+    return hidden if scan_secrets(markdown) else markdown
 
 
 def _lines(markdown: str) -> Iterator[str]:
@@ -129,21 +132,27 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit * 1.5 else f"{text[:limit].rsplit(' ', 1)[0]}…"
 
 
-def line_for_person(markdown: str, start: str, hidden: str) -> tuple[str, str]:
-    """The line that an agent leaves for the person at the end of an answer, without the words that ``start`` it, and the rest."""
+def _find_line(markdown: str, start: str) -> tuple[list[str], int, str]:
+    """The lines of an answer, the place of the one that its agent leaves for the person at the end, and what it says after ``start``."""
     start = start.rstrip(": ")
-    if start.casefold() not in markdown.casefold():
+    if start.casefold() in markdown.casefold():  # most answers do not have it, and to look at each line takes long
+        wanted, lines = re.compile(rf"{re.escape(start)}\s*:\s*(.+)", re.IGNORECASE), markdown.rstrip().splitlines()
+        for place in range(len(lines) - 1, max(-1, len(lines) - 1 - LAST_LINES), -1):
+            line = lines[place].strip()
+            found = wanted.match(plain_text(_BULLET_RE.sub("", line, count=1) if _BULLET_RE.match(line) else line))
+            if found and not _NOTHING_RE.fullmatch(found.group(1)):
+                return lines, place, found.group(1)
+    return [], -1, ""
+
+
+def line_for_person(markdown: str, start: str, hidden: str) -> tuple[str, str]:
+    """The line that an agent leaves for the person, without the words that ``start`` it, and the rest of the answer."""
+    markdown = without_controls(markdown)
+    lines, place, text = _find_line(markdown, start)
+    if place < 0:
         return "", markdown
-    wanted = re.compile(rf"{re.escape(start)}\s*:\s*(.+)", re.IGNORECASE)
-    lines = markdown.rstrip().splitlines()
-    for place in range(len(lines) - 1, max(-1, len(lines) - 1 - LAST_LINES), -1):
-        line = lines[place].strip()
-        found = wanted.match(plain_text(_BULLET_RE.sub("", line, count=1) if _BULLET_RE.match(line) else line))
-        if found and not _NOTHING_RE.fullmatch(found.group(1)):
-            text = visible(found.group(1), hidden)
-            text = _cut(text, LINE_LETTERS).rstrip(". ")
-            return text[:1].upper() + text[1:], "\n".join(lines[:place] + lines[place + 1:])
-    return "", markdown
+    text = _cut(visible(text, hidden), LINE_LETTERS).rstrip(". ")
+    return text[:1].upper() + text[1:], "\n".join(lines[:place] + lines[place + 1:])
 
 
 def _joined(first: str, second: str) -> str:
@@ -153,16 +162,16 @@ def _joined(first: str, second: str) -> str:
 
 def brief(markdown: str, hidden: str, limit: int = SAID_LETTERS) -> str:
     """The first sentences of a message. A secret is looked for before they are cut."""
-    markdown = _start(markdown)
-    if scan_secrets(markdown):
+    markdown = _start(markdown, hidden)
+    if markdown == hidden:
         return hidden
     return _cut(first_sentences(plain_text(reduce(_joined, _lines(markdown), "")) or plain_text(markdown), limit), limit)
 
 
 def in_plain_words(markdown: str, hidden: str, limit: int = SAID_LETTERS) -> str:
     """The first sentences of a message that anybody understands, or nothing when it has none."""
-    markdown = _start(markdown)
-    if scan_secrets(markdown):
+    markdown = _start(markdown, hidden)
+    if markdown == hidden:
         return hidden
     kept = ""
     for line in _lines(markdown):
@@ -195,6 +204,15 @@ def short_title(title: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def _make_visible(thread: Thread, hidden: str) -> None:
+    """Every text of a conversation, whatever its reader did. A long one was already searched for secrets before it was cut."""
+    rows = [(thread, ("title", "waits_for", "model", "line", "said")), *((row, ("text", "answer")) for row in thread.asked),
+            *((row, ("text", "why", "short")) for row in thread.questions), *((row, ("title",)) for row in thread.proposals)]
+    for row, names in rows:
+        for name in names:
+            setattr(row, name, visible(getattr(row, name), hidden))
+
+
 # --- what each one is doing ----------------------------------------------------
 
 
@@ -206,8 +224,7 @@ class Tree:
         self.threads = {thread.id: thread for thread in threads}
         self.below: dict[str, list[Thread]] = {}
         for thread in self.threads.values():
-            # The longer texts already come without secrets, because they were searched before they were cut.
-            thread.title, thread.waits_for = (visible(text, strings["hidden"]) for text in (thread.title, thread.waits_for))
+            _make_visible(thread, strings["hidden"])
             if thread.parent:
                 self.below.setdefault(thread.parent, []).append(thread)
         self._states: dict[str, tuple[str, str]] = {}

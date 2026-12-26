@@ -96,7 +96,8 @@ an open question. If not, it is `working`, `waiting`, `stuck` or `quiet`, in thi
 The text of a conversation is private. It goes to the screen of whoever ran the command,
 and nowhere else: no file, no record, no index. A message about an error has only the name
 of the error. A text with an access key in it is replaced by «(hidden: it has an access
-key)», before it is cut or shown.
+key)», before it is cut or shown. Control characters are taken out before that, because they can
+clean a terminal, or hide a part of what is written.
 
 GitHub gets the names of the repositories, and nothing of the conversations or the pages.
 

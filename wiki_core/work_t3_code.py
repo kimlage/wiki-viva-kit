@@ -420,6 +420,7 @@ def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | No
     try:
         with closing(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True, timeout=0.2)) as connection:
             connection.row_factory = sqlite3.Row
+            connection.text_factory = lambda text: text.decode("utf-8", "ignore")  # half of an emoji is not a file that cannot be read
             connection.set_progress_handler(lambda: time.monotonic() > last, 2000)
             connection.execute("PRAGMA query_only = 1")
             connection.execute("BEGIN")  # everything is of one moment, and it ends in a moment, because the file is in use

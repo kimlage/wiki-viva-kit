@@ -240,6 +240,14 @@ def test_no_question_walks_a_whole_table(t3: T3, monkeypatch: pytest.MonkeyPatch
     assert any("thread_type_idx" in step for step in cards), cards
 
 
+def test_half_of_an_emoji_does_not_take_the_rest_with_it(t3: T3) -> None:
+    """A program that cuts a text by its length may leave half of a pair, which is not text that can be read or printed."""
+    t3.task("garden", "kiln", "Fire the kiln \ud83d")
+    t3.item("garden", "user_input_request", "waiting", 5, questions=[{"question": "Blue or green? \ud83d"}])
+    found = Tree(t3.read().values(), NOW, STRINGS).threads
+    assert (found["kiln"].title, found["garden"].questions[0].text, t3.missing) == ("Fire the kiln", "Blue or green?", "")
+
+
 # --- projects and tasks -----------------------------------------------------------
 
 
