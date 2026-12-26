@@ -27,6 +27,17 @@ const finished = (label: string, proposal = true): Change => (round) => {
 const opened = (page: Page) => page.evaluate(() => (window as unknown as { opened: string[] }).opened);
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 const isPhone = (page: Page) => page.viewportSize()!.width <= 640;
+const shade = (page: Page, name: string) => page.evaluate((key) => {
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.color = `var(${key})`;
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}, name);
+const hide = (page: Page, hidden: boolean) => page.evaluate((value) => {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
 const strip = (page: Page) => page.locator("#rf");
 const button = (page: Page) => page.locator('#rf [data-do="rfall"]');
 
@@ -134,6 +145,17 @@ test("an open round says how far it got, in its own words, and asks again every 
   expect(service.reads()).toBe(ended);
 });
 
+test("a quick look away does not stop an open round", async ({ service }) => {
+  const page = await service.open();
+  await expect(strip(page).locator("p").first()).toHaveText(ROUND_OPEN);
+  await hide(page, true);
+  await page.clock.runFor(500);
+  await hide(page, false);
+  const before = service.reads();
+  await page.clock.runFor(10_500);
+  await expect.poll(service.reads).toBeGreaterThan(before);
+});
+
 test("without a round nothing is asked by the clock, only when the person comes back", async ({ service }) => {
   const page = await service.open(quiet);
   await expect(button(page)).toBeVisible();
@@ -151,6 +173,61 @@ test("a round without a sign offers to continue", async ({ service }) => {
   await expect(button(page)).toHaveText("Continue");
 });
 
+test("a round that read all the time behind another window shows its end, and not the request", async ({ service }) => {
+  const page = await service.open(finished("Checked 6 of 6 yesterday at 07:40. Nothing changed in your list.", false));
+  await page.evaluate(() => { (window as unknown as { leaves: boolean }).leaves = true; });
+  await button(page).click();
+  await page.clock.runFor(2_000);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(isPhone(page)
+    ? "The request is copied: paste it in a new conversation of T3 Code." : "Send the request in T3 Code.");
+  // Before it is sent, the old end is no sign that it went well
+  await expect(page.locator("#rf .rf-head > .i")).toHaveCSS("color", await shade(page, "--t2"));
+  await hide(page, true);
+  await page.clock.runFor(600_000);
+  const told = "Checked 5 of 6 at 07:55. 1 closed. Not read: Clinic portal, without your login.";
+  service.now((round) => { finished(told, false)(round); round.round.started_at = "2026-03-18T07:21:00-03:00"; round.round.finished_at = "2026-03-18T07:55:00-03:00"; });
+  await hide(page, false);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+  await expect(page.locator("#rf .rf-head > .i")).toHaveCSS("color", await shade(page, "--ok"));
+});
+
+test("a request that was never sent is forgotten after half an hour", async ({ service }) => {
+  const page = await service.open(quiet);
+  await button(page).click();
+  await page.clock.runFor(2_000);
+  await expect(strip(page).locator("p[role=status]")).toContainText("copied");
+  await page.clock.runFor(1_815_000);
+  await expect(strip(page).locator("p[role=status]")).toHaveText("The button reads 8 of 11 sources, in 6 readings.");
+});
+
+test("a round without a sign, or with a proposal that waits, is asked about every two minutes", async ({ service }) => {
+  const page = await service.open(silent);
+  await expect(button(page)).toHaveText("Continue");
+  service.now(finished("Checked 6 of 6 at 07:40. 1 closed."));
+  await page.clock.runFor(121_000);
+  await expect(strip(page).locator("p[role=status]")).toHaveText("Checked 6 of 6 at 07:40. 1 closed.");
+  await expect(page.locator("#rf .rf-prop")).toBeVisible();
+  service.now(finished("Checked 6 of 6 at 07:40. 1 closed.", false));
+  await page.clock.runFor(121_000);
+  await expect(page.locator("#rf .rf-prop")).toHaveCount(0);
+  const ended = service.reads();
+  await page.clock.runFor(300_000);
+  expect(service.reads()).toBe(ended);
+});
+
+test("one source tells beside it what to do, and has no button while a round reads", async ({ service }) => {
+  const page = await service.open(quiet, "#/sources");
+  const line = page.locator(".rf-line").nth(5);
+  await line.locator('[data-do^="rfone:"]').click();
+  await page.clock.runFor(2_000);
+  await expect(line).toContainText("the request is copied", { ignoreCase: true });
+  await expect(strip(page).locator("p")).toHaveText("");
+  service.now(() => {});
+  await page.clock.runFor(10_500);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(ROUND_OPEN);
+  await expect(page.locator('.rf-line [data-do^="rfone:"]')).toHaveCount(0);
+});
+
 test("the end of a round with news, and without", async ({ service }) => {
   const told = "Checked 5 of 6 at 07:40. 1 closed, 1 changed and 1 is new. Not read: Clinic portal, without your login.";
   let page = await service.open(finished(told));
@@ -166,13 +243,13 @@ test("what is new, changed and closed waits for the wiki, and a changed item tak
   const rows = page.locator("#rf .rf-prop li");
   await expect(page.locator("#rf .rf-prop > p")).toHaveText(ROUND.proposal.label);
   await expect(rows).toHaveText([
-    /^New\s*Fix the garden bench before the open day.*not in the wiki yet$/,
-    /^Changed\s*Chase the glaze delivery\s*not in the wiki yet$/,
-    /^Closed\s*Take the winter coats to the cleaner\s*not in the wiki yet$/
+    /^New\s*Fix the garden bench before the open day\s*Fix the bench yourself, or ask the carpenter\?$/,
+    /^Changed\s*Chase the glaze delivery\s*The supplier wrote that the glaze leaves on Friday, not today\.$/,
+    /^Closed\s*Take the winter coats to the cleaner\s*The cleaner sent the receipt at 07:05\.$/
   ]);
   await expect(rows.nth(0).locator("button")).toHaveCount(0);
   await rows.nth(1).locator("button").click();
-  await expect(page.locator("#card .say").first()).toHaveText("This changed in the proposal, and it is not in the wiki yet.");
+  await expect(page.locator("#card .say").first()).toHaveText("This changed in the proposal, and it is not in the wiki yet. The supplier wrote that the glaze leaves on Friday, not today.");
   await expect(page.locator("#card .rf-later")).toHaveText("You can answer it once it is in the wiki.");
   await expect(page.locator("#card .answers, #card #free")).toHaveCount(0);
   // Once the approved wiki has it, the proposal does not, and the card takes answers again
@@ -185,7 +262,7 @@ test("what is new, changed and closed waits for the wiki, and a changed item tak
 
 test("each source says its last reading and has its own button; the others come at the end with the reason", async ({ service }) => {
   const page = await service.open(undefined, "#/sources");
-  await expect(page.locator("#count")).toHaveText("The button reads 8 of 11 sources");
+  await expect(page.locator("#count")).toHaveText("The button reads 8 of 11 sources, in 6 readings");
   await expect(page.locator("#part h2.label")).toHaveText(["An agent reads", "Your login is needed", "This button does not read"]);
   const email = page.locator(".rf-line").first();
   await expect(email).toContainText("Read at 07:15. With Phone messages and Team chat.");
@@ -208,11 +285,11 @@ test("one reason that many sources failed for is one line at the top", async ({ 
       label: "Failed at 07:14: the access expired. Last good reading: yesterday."
     }));
     round.failures = [{ reason: "access", ids: round.lines.map((line: { id: string }) => line.id), label: "The access expired: 12 sources were not read." }];
-    Object.assign(round.round, { state: "finished", reached: 0, label: "Checked 0 of 12 at 07:15. Nothing changed in your list. The access expired: 12 sources were not read." });
+    Object.assign(round.round, { state: "finished", reached: 0, label: "Checked 0 of 12 at 07:15. The access expired: 12 sources were not read." });
     round.proposal = null;
   }, "#/sources");
   // The line of the round already says it, and nothing was read: a sign of warning, and the sentence once
-  await expect(page.locator("#rf .rf-head.none")).toBeVisible();
+  await expect(page.locator("#rf .rf-head > .i")).toHaveCSS("color", await shade(page, "--warn"));
   await expect(page.locator("#rf p[role=status]")).toContainText("The access expired: 12 sources were not read.");
   await expect(page.locator("#part .notice")).toHaveCount(0);
   await expect(page.locator(".rf-line.off")).toHaveCount(12);

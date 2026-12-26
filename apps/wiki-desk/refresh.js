@@ -23,31 +23,37 @@ Object.assign(DESK_STRINGS, {
 "rfLogin":["Your login is needed","Necesitan que entres en la cuenta","Precisam do seu login"],
 "rfOutside":["This button does not read","Este botón no lee","Este botão não lê"],
 "rfWith":["With {names}.","Con {names}.","Com {names}."],
-"rfCount":["The button reads {n} of {total} sources","El botón lee {n} de {total} fuentes","O botão lê {n} de {total} fontes"]
+"rfCount":["The button reads {n} of {total} sources, in {lines} readings","El botón lee {n} de {total} fuentes, en {lines} lecturas","O botão lê {n} de {total} fontes, em {lines} leituras"]
 });
 
 function withRefresh() {
-  const was = { center, card, answers, sources: VIEWS.sources }, EVERY = 1e4, ASKED = 18e5, LEFT = 1500, SHOWN = 5;
-  const R = { data: null, at: "", off: "", asked: 0, told: "" };
+  const was = { center, card, answers, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, LEFT = 1500, SHOWN = 5;
+  const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "" };
   let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
-  const reads = () => { const c = R.data?.counts || {}; return t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0 }); };
+  const reads = () => { const c = R.data?.counts || {}; return t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0, lines: arr(R.data?.lines).length }); };
   const kind = code => kinds.find(k => arr(R.data?.proposal?.[k]).some(i => i.code === code));
 
-  /* Asked every 10 seconds only while a round reads, or was just asked for, and somebody looks */
+  // A round has other hours once an agent began, went on or ended
+  const hours = r => [r?.started_at, r?.sign_at, r?.finished_at].join();
+
+  /* Asked only while somebody looks: every 10 seconds while a round reads or was just asked for, and every two minutes
+     while it gives no sign or its proposal waits, because both end by themselves */
   const plan = () => {
     clearTimeout(timer);
-    if (!document.hidden && (round()?.state === "open" || Date.now() - R.asked < ASKED)) timer = setTimeout(look, EVERY);
+    const soon = round()?.state === "open" || Date.now() - R.asked < ASKED;
+    if (!document.hidden && (soon || round()?.state === "silent" || R.data?.proposal)) timer = setTimeout(look, soon ? EVERY : SLOW);
   };
   async function look() {
     clearTimeout(timer);
     if (busy) return;
     busy = true; last = Date.now();
+    if (last - R.asked >= ASKED) R.told = "";
     try {
       const reply = await fetch("refresh.json", { cache: "no-store", signal: AbortSignal.timeout(3 * EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !/^wiki_refresh\.v1\b/.test(body?.schema_version || "")) throw new Error("service");
       const said = body.round?.label;
-      if (body.round?.state === "open") R.told = "";
+      if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
       Object.assign(R, { data: body, at: new Date().toISOString(), off: "" });
     } catch { R.off = new Date().toISOString(); }
@@ -55,15 +61,15 @@ function withRefresh() {
     if (S.data) render();
     plan();
   }
-  const again = () => { if (!document.hidden && Date.now() - last > 2e3) look(); };
+  const again = () => { if (!document.hidden) Date.now() - last > 2e3 ? look() : plan(); }; // hiding the window stopped the clock
 
   /* The request: T3 Code opens with it written, and the person sends it. Where the link does not open, it is copied */
   const one = id => { const r = R.data?.request?.one; return r && { text: r.text.replaceAll("{source}", id), link: r.link.replaceAll("{source}", encodeURIComponent(id)) }; };
   const opens = r => !phone() && /^t3code:\/\//.test(r?.link || "");
   const tell = text => { R.told = text; say(text); render(); };
-  async function ask(r) {
+  async function ask(r, id = "") {
     if (!r?.text) return;
-    R.asked = Date.now(); plan();
+    Object.assign(R, { asked: Date.now(), one: id, was: hours(round()) }); plan();
     if (!opens(r)) { if (await copy(r.text)) tell(t("rfCopiedHere")); return; }
     let left = false;
     const gone = () => { left = true; }, off = () => { removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone); };
@@ -72,19 +78,22 @@ function withRefresh() {
     setTimeout(async () => { off(); if (left) tell(t("rfSend")); else if (await copy(r.text)) tell(t("rfCopied")); }, LEFT);
   }
 
+  const news = (k, i) => (k === "new" ? i.question : k === "changed" ? i.why : i.evidence) || "";
+
   /* The line of the round, at the top of the day and of the sources */
   function strip() {
     if (!R.data) return `<p class="rf-stale">${icon("alert")}<span>${h("rfNone", { time: hour(wall(R.off)) })}</span></p>`;
-    const D = R.data, r = round(), p = D.proposal, all = D.request?.all;
-    const st = r?.state === "finished" && !r.reached ? "finished none" : r?.state; // nothing read is no success
-    const go = st === "open" ? "" : act("rfall", icon("turn") + h(st === "silent" ? "rfGoOn" : opens(all) ? "rfAll" : "rfCopyAll"), "cta");
-    const text = st === "open" || !R.told ? r?.label || `${reads()}.` : R.told, mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|none/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
+    const D = R.data, r = round(), st0 = r?.state, p = D.proposal, all = D.request?.all;
+    const told = st0 !== "open" && !R.one && R.told, bad = !r?.reached || arr(r.not_read).some(s => s.reason !== "login");
+    const st = told ? "" : st0 === "finished" && bad ? "missed" : st0; // a source that failed is no success
+    const go = st0 === "open" ? "" : act("rfall", icon("turn") + h(st0 === "silent" ? "rfGoOn" : opens(all) ? "rfAll" : "rfCopyAll"), "cta");
+    const text = told || r?.label || (S.view === "today" ? `${reads()}.` : ""), mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|missed/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
     const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(wall(R.off)), at: hour(wall(R.at)) })}</span></p>` : "";
     const head = `<div class="rf-head ${st || ""}">${mark}<p role="status">${esc(text || "")}</p>${go}</div>`;
     if (!p || S.view !== "today") return head + stale;
     const rows = kinds.flatMap(k => arr(p[k]).map(i => [k, i])), open = S.open.rf, shown = open ? rows : rows.slice(0, SHOWN);
     const items = shown.map(([k, i]) => {
-      const name = `<b>${esc(plain(i.title || i.code))}</b>`, sub = `<span>${esc(dots(k === "new" && plain(i.question || ""), t("rfOut")))}</span>`;
+      const name = `<b>${esc(plain(i.title || i.code))}</b>`, sub = `<span>${esc(plain(news(k, i)) || t("rfOut"))}</span>`;
       const body = `<em class="rf-tag ${k}">${h(k === "new" ? "rfNew" : k === "changed" ? "rfChanged" : "rfClosed")}</em><span class="grow">${name}${sub}</span>`;
       return `<li>${k !== "new" && S.by.has(i.code) ? act(`go:${i.code}`, body, "rf-item") : `<div class="rf-item">${body}</div>`}</li>`;
     }).join("");
@@ -100,8 +109,8 @@ function withRefresh() {
 
   /* A changed item waits for the wiki before it takes an answer */
   card = i => {
-    const k = kind(i.code), html = was.card(i);
-    return k && k !== "new" ? html.replace('<div class="body">', `<div class="body">${banner(k === "closed" ? "check" : "alert", h(k === "closed" ? "rfClosedCard" : "rfChangedCard"), "", "amber")}`) : html;
+    const k = kind(i.code), html = was.card(i), says = k && plain(news(k, R.data.proposal[k].find(x => x.code === i.code)));
+    return k && k !== "new" ? html.replace('<div class="body">', `<div class="body">${banner(k === "closed" ? "check" : "alert", h(k === "closed" ? "rfClosedCard" : "rfChangedCard") + (says ? ` <b>${esc(says)}</b>` : ""), "", "amber")}`) : html;
   };
   answers = i => kind(i.code) === "changed" ? `<p class="label asks rf-later">${h("rfLater")}</p>` : was.answers(i);
 
@@ -116,8 +125,8 @@ function withRefresh() {
       const line = s => {
         const with_ = arr(s.with).map(source), bad = ["failed", "login", "blocked"].includes(s.state) || s.by === "login" && s.state !== "read";
         if (!hit(s.title, s.label, ...with_)) return "";
-        return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<span class="grow">${titled(s)}<span>${esc([s.label, with_.length && t("rfWith", { names: join(with_) })].filter(Boolean).join(" "))}</span></span>`
-          + (r ? act(`rfone:${s.id}`, h(opens(r) ? "rfOne" : "rfCopyOne"), "mini") : "") + "</div>";
+        return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<span class="grow">${titled(s)}<span>${esc(R.told && R.one === s.id ? R.told : [s.label, with_.length && t("rfWith", { names: join(with_) })].filter(Boolean).join(" "))}</span></span>`
+          + (r && round()?.state !== "open" ? act(`rfone:${s.id}`, h(opens(r) ? "rfOne" : "rfCopyOne"), "mini") : "") + "</div>";
       };
       const group = (k, l) => { const html = l.map(line).join(""); return html && `<h2 class="label">${h(k)}</h2>${html}`; };
       const lines = arr(D.lines), out = arr(D.outside).filter(s => hit(s.title, s.why, s.reason)).map(s =>
@@ -130,7 +139,7 @@ function withRefresh() {
     }];
   };
 
-  Object.assign(DO, { rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id)) });
+  Object.assign(DO, { rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else again(); });
   addEventListener("focus", again);
   look();

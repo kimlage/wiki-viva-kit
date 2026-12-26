@@ -317,17 +317,18 @@ When a page of a source says who reads it with `refresh_by`, the page of the des
    sends nothing. Where the link does not open, as on a phone, the request is copied, and the
    button and what the page says after it tell that.
 2. A line tells the round in the words of the payload: how far it got, who waits for a login,
-   **Continue** when it gives no sign, and its end.
+   **Continue** when it gives no sign, and its end. The end has a sign of warning when a source
+   failed or none was read.
 3. On the day, what is in the proposal and not in the wiki yet is marked **New**, **Changed** or
-   **Closed**. A changed item takes no answer until it is in the wiki. The mark leaves when the
+   **Closed**, with what is new in it. A changed item takes no answer until it is in the wiki. The mark leaves when the
    approved branch has the same item.
 4. **Sources** has each line with its last reading, the ones read together with it and **Update
-   this one**. A reason that many sources failed for is one line at the top. The sources that the
+   this one**, which leaves while a round reads. A reason that many sources failed for is one line at the top. The sources that the
    button does not read come at the end, with the reason.
 
-The page asks again every 10 seconds only while a round reads, or for 30 minutes after a tap, and
-only while the window is in sight. Otherwise it asks when it opens and when the person comes back to
-it. Neither opening the page nor a new day reads a source. When the service does not answer, the
+The page asks again only while the window is in sight: every 10 seconds while a round reads, or for
+30 minutes after a tap, and every two minutes while a round gives no sign or its proposal is not in
+the wiki yet. Otherwise it asks when it opens and when the person comes back to it. Neither opening the page nor a new day reads a source. When the service does not answer, the
 last answer stays, with its hour. A wiki without `refresh_by` does not load the button, and its page
 is the same.
 
