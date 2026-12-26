@@ -34,7 +34,7 @@
   item holds up, in `blocks`.
 - Take the control characters out of the text of `wiki today`. A page that has them, such as one
   that came from a message, could clean the terminal or hide a part of what is written.
-- Never tell to clean the worktree of an owner that is active, and ask to compare heads before
+- Never tell to clean the worktree or the branch of an owner that is active, and ask to compare heads before
   the one of an ended owner is removed (#531).
 - Never tell to delete the branch an active site is served from, and wait when the site setting
   cannot be read (#508).
@@ -58,9 +58,11 @@
 - `tools/drop_copy.py --texts` no longer repeats the name of a command when the link to its file
   follows its call in parentheses.
 - `wiki pre-push` checks a branch that left an older `main` from where it left it, instead of the
-  whole tree, and a whitespace block says which `git diff --check` shows it.
+  whole tree, and a whitespace block says which `git diff --check` shows it, also in the first
+  push of a repository.
 - `wiki check` names a link to a section that its page does not have, with the most similar
-  section, except in the log, the ingestion events and the pages of a day.
+  section, except in the log, the ingestion events and the pages of a day. A link in a code or in
+  a comment is an example, and is not looked up.
 
 ## 9.4.0
 

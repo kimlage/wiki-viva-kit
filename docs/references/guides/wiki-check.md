@@ -148,7 +148,9 @@ of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` an
 
 `links` names a section as GitHub does: the words of the heading in small letters, without
 punctuation, with a dash for each space, and `-1`, `-2` after a heading that came before. An
-`id` or `name` in a tag is a section too. A link to a line, such as `#L12`, is not looked up.
+`id` or `name` in a tag is a section too. A heading with more than words, such as a code, a tag,
+a link, an image or an emoji, is compared only by its letters and numbers. A link to a line, such
+as `#L12`, and a link written in a code or in a comment are not looked up.
 The answer names the section of that page with the most similar name. The log, the ingestion
 events and the pages of a day, of type `journal_entry` or `meeting`, keep the sections they
 named, as they keep the rest of what they say.

@@ -7,6 +7,8 @@ import sys
 import threading
 from pathlib import Path
 
+from wiki_core.kit_files import environment_for
+
 _CODE_ROOT = Path(__file__).resolve().parents[2]
 _binding: tuple[Path, Path, tuple[int, int], str] | None = None
 _lock = threading.Lock()
@@ -147,8 +149,7 @@ def of_the_program(root: Path, argv: list[str]) -> tuple[list[str], dict[str, st
     script = Path(argv[1]) if len(argv) > 1 and argv[0] in {'python', 'python3'} else Path()
     if script.parts != ('scripts', script.name) or script.name not in _SCRIPTS or os.path.lexists(root / script):
         return None
-    return ([sys.executable, str(_CODE_ROOT / script), *argv[2:]],
-            {**os.environ, 'WIKI_INSTALLED_CONTENT_ROOT': str(root)})
+    return [sys.executable, str(_CODE_ROOT / script), *argv[2:]], environment_for(root)
 
 
 def command(root: Path, argv: list[str]) -> tuple[list[str], dict[str, str] | None]:

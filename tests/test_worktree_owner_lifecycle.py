@@ -192,6 +192,41 @@ def test_an_active_owner_gets_no_cleanup_order_and_keeps_the_condition(monkeypat
     ]
 
 
+def test_the_branch_of_an_active_owner_and_the_copy_of_a_site_are_not_leftover(monkeypatch, tmp_path):
+    """The branch gets the answer of its worktree, and deleting the local copy of a published branch is no task."""
+    activity = {"thread:running-1": "active", "thread:finished-1": "ended"}
+    worktrees = [MAIN, OWNED | {"path": "/tmp/live", "owner": "thread:running-1", "branch": "wiki/live"},
+                 OWNED | {"path": "/tmp/merged", "owner": "thread:running-1", "branch": "wiki/merged"},
+                 OWNED | {"path": "/tmp/left", "owner": "thread:finished-1", "branch": "wiki/left"}]
+    _inventory(monkeypatch, tmp_path, worktrees, activity=activity)
+    merged = {"number": 2, "url": "https://example.test/pull/2", "state": "MERGED", "headRefOid": HEAD, "baseRefOid": BASE,
+              "headRefName": "wiki/merged", "baseRefName": "main", "mergedAt": "2026-01-02T00:00:00Z",
+              "headRepositoryOwner": {"login": "owner"}, "isCrossRepository": False}
+    branches = ("wiki/live", "wiki/merged", "wiki/left", "site")
+
+    def git(root, *args):
+        if args[:3] == ("ls-remote", "--symref", "origin"):
+            return "ref: refs/heads/main\tHEAD\n" + BASE + "\tHEAD"
+        if args == ("ls-remote", "--heads", "origin"):
+            return "\n".join(f"{HEAD}\trefs/heads/{name}" for name in branches[2:]) + f"\n{BASE}\trefs/heads/main"
+        return "\n".join(f"{name}\t{HEAD}" for name in branches) + f"\nmain\t{BASE}"
+
+    monkeypatch.setattr(check, "_git", git)
+    monkeypatch.setattr(check, "_gh", lambda root, *args: [merged])
+    monkeypatch.setattr(check, "_pages_config", lambda root, repo: {"build_type": "legacy", "source": {"branch": "site"}})
+    result = check.inspect(tmp_path, owner_activity=activity)
+    found = [(item["branch"], item["status"], item.get("condition")) for item in result["hygiene"] if "path" not in item]
+    assert found == [
+        ("wiki/live", "observe:worktree_owner_active", "fix:local_branch_without_pr"),
+        ("wiki/merged", "observe:worktree_owner_active", "fix:merged_branch_remaining"),
+        ("wiki/left", "fix:local_branch_without_pr", None),
+        ("site", "observe:publication_branch_active", None),
+        ("wiki/left", "fix:remote_branch_without_pr", None),
+        ("site", "observe:publication_branch_active", None),
+    ]
+    assert result["proposals"][0]["status"] == "observe:worktree_owner_active"
+
+
 def test_an_ended_owner_with_another_head_may_have_unique_work(monkeypatch, tmp_path):
     """Issue #531: an unpushed commit in an ended owner's folder is not a cleanup order."""
     findings = _inventory(monkeypatch, tmp_path, [

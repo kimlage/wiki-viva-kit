@@ -28,13 +28,19 @@ from urllib.parse import unquote
 _IN_A_QUOTE_OR_AN_ITEM = re.compile(r"^(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*[ \t]*")
 _ATX = re.compile(r"^#{1,6}(?:[ \t]+(?P<text>.*?))?(?:[ \t]+#+)?[ \t]*$")
 _SETEXT = re.compile(r"^(?:=+|-+)[ \t]*$")
+_FENCE = re.compile(r"(?P<mark>`{3,}|~{3,})(?P<after>.*)$")
+_ITEM = re.compile(r" {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)")
 _LINES_OF_A_TITLE = 8  # A title written with a line below it may have more than one line. This many are enough.
 _HTML_HEADING = re.compile(r"<h([1-6])\b[^<>]*>(?P<text>.{0,2000}?)</h\1\s*>", re.IGNORECASE | re.DOTALL)
 _HTML_TAG = re.compile(r"<[A-Za-z][^<>]*>")
 _HTML_ID = re.compile(r"\s(?:id|name)\s*=\s*(?:\"([^\"]+)\"|'([^']+)'|([^\s\"'>]+))", re.IGNORECASE)
 _CODE = re.compile(r"(?<!`)(`+)(?!`)(?P<code>.+?)(?<!`)\1(?!`)")
-_IMAGE = re.compile(r"!\[(?P<label>[^\]]*)\](?:\([^)]*\)|\[[^\]]*\])?")
-_LINK = re.compile(r"\[(?P<label>[^\]]*)\](?:\([^)]*\)|\[[^\]]*\])?")
+# A label may have brackets in it, and an address may have parentheses: `[Mercury](https://a.example/Mercury_(planet))`.
+_LABEL = r"\[(?P<label>(?:[^\[\]\\]|\\.|\[[^\[\]]*\])*)\]"
+_ADDRESS = r"(?:\((?:[^()\\]|\\.|\([^()]*\))*\)|\[[^\[\]]*\])?"
+_IMAGE = re.compile("!" + _LABEL + _ADDRESS)
+_LINK = re.compile(_LABEL + _ADDRESS)
+_NOTE = re.compile(r"\[\^(?P<label>[^\[\]\s]+)\](?!:)")
 _AUTOLINK = re.compile(r"<(?P<url>[A-Za-z][\w+.-]*:[^<>\s]*)>")
 _TAG_OR_COMMENT = re.compile(r"<!--.*?-->|</?[A-Za-z][^>]*>")
 _EMPHASIS = re.compile(r"(?<![\w\\])(?:\*{1,3}|_{1,3}|~~)|(?:\*{1,3}|_{1,3}|~~)(?![\w])")
@@ -95,16 +101,23 @@ def anchors(text: str) -> Anchors:
     names: set[str] = set()
     letters: set[str] = set()
     times: dict[str, int] = {}
+    notes: dict[str, str] = {}  # The number that a reader sees in place of `[^label]`, which is part of the name.
+    for note in _NOTE.finditer(text):
+        notes.setdefault(note["label"], str(len(notes) + 1))
 
     def add(heading: str, *, sure: bool = True) -> None:
         sure = sure and _is_plain(heading)
-        names.add(slug(heading))
+        with_notes = _NOTE.sub(lambda note: notes[note["label"]], heading)
+        names.add(slug(with_notes))
         readings = {_letters(heading)} if sure else {
             _letters(heading), _letters(html.unescape(heading)),
-            *(_letters(_seen(heading, tags=tags, images=images)) for tags, images in product((False, True), repeat=2))}
+            *(_letters(_seen(one, tags=tags, images=images))
+              for one, tags, images in product((heading, with_notes), (False, True), (False, True)))}
         for reading in readings:
             name = reading
             while name in times:
+                if name != reading:  # GitHub counts only the headings of one name, so this may be the name of this one.
+                    letters.add(name)
                 times[reading] += 1
                 name = f"{reading}{times[reading]}"
             times[name] = 0
@@ -134,6 +147,53 @@ def anchors(text: str) -> Anchors:
     for tag in _HTML_TAG.finditer(body):
         names.update(next(filter(None, found)) for found in _HTML_ID.findall(tag[0]))
     return Anchors(frozenset(names), frozenset(letters))
+
+
+_CODE_OR_COMMENT = re.compile(_CODE.pattern + r"|<!--.*?(?:-->|$)")
+
+
+def in_an_example(line: str, start: int) -> bool:
+    """Whether what starts there in a line is inside a code or a comment."""
+    return any(span.start() < start < span.end() for span in _CODE_OR_COMMENT.finditer(line))
+
+
+def example_lines(text: str) -> set[int]:
+    """The numbers of the lines in a block of code or in a comment, where a link is written and leads nowhere.
+
+    A line with four spaces is code only after an empty line and out of a list, because in a list it is its text.
+    """
+    found: set[int] = set()
+    fence = ""  # Only a mark as long as this one, or longer, closes the block.
+    quoted = comment = after_empty = in_list = in_code = False
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = _IN_A_QUOTE_OR_AN_ITEM.sub("", raw)
+        mark = _FENCE.match(line)
+        if fence and quoted and not raw.lstrip().startswith(">"):
+            fence = ""  # The quote ended, and the block in it too.
+        deep = raw.startswith(("    ", "\t")) and not in_list
+        if fence:
+            found.add(number)
+            if mark and mark["mark"].startswith(fence) and not mark["after"].strip():
+                fence = ""
+        elif comment:
+            found.add(number)
+            comment = "-->" not in line
+        elif not raw.strip():
+            after_empty = True
+            continue
+        elif deep:
+            in_code = in_code or after_empty
+            if in_code:
+                found.add(number)
+        elif mark and "`" not in mark["after"]:
+            fence, quoted = mark["mark"], raw.lstrip().startswith(">")
+            found.add(number)
+        else:
+            in_code = False
+            in_list = bool(_ITEM.match(raw)) or in_list and (raw[0] in " \t" or not after_empty)
+            comment = "<!--" in line and "-->" not in line.rpartition("<!--")[2]
+        after_empty = False
+    return found
 
 
 def missing(anchor: str, page: Anchors) -> tuple[bool, str | None]:

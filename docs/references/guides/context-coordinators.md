@@ -352,7 +352,7 @@ An ended owner gets `fix:worktree_owner_ended` only when the head of its folder 
 head of the proposal; otherwise it gets `waiting:compare_worktree_head`, because the
 folder may hold commits that are nowhere else. When the owner is observed active, a
 folder that is dirty, merged or without a PR gets `observe:worktree_owner_active`, with
-the other finding in `condition`, and never a `fix:`.
+the other finding in `condition`, and never a `fix:`. Its branch gets the same.
 
 What each `fix:` of a worktree asks: `fix:dirty_worktree`, commit or drop the changes;
 `fix:merged_worktree_remaining`, remove the folder of a merged proposal;
@@ -362,7 +362,7 @@ What each `fix:` of a worktree asks: `fix:dirty_worktree`, commit or drop the ch
 
 A remote branch without a PR that an active site is served from gets
 `observe:publication_branch_active`, with the platform's setting as `evidence`; deleting
-it would take the site down. A branch name such as `gh-pages` is not evidence. When the
+it would take the site down. The local copy of that branch gets the same. A branch name such as `gh-pages` is not evidence. When the
 setting cannot be read, every remote branch without a PR gets
 `waiting:publication_unverified` instead of a `fix:`.
 

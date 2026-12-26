@@ -74,7 +74,8 @@ from wiki_core.page_types import (
 )
 from wiki_core.paths import WikiPaths, local_path_regex, top_level_roots
 from wiki_core.process_safety import ProcessSafetyError
-from wiki_core.section_anchors import Anchors as SectionAnchors, anchors as section_anchors, missing as section_missing
+from wiki_core.section_anchors import (
+    Anchors as SectionAnchors, anchors as section_anchors, example_lines, in_an_example, missing as section_missing)
 from wiki_core.short_pages import short_text
 from wiki_core.source_config import config_ref_path
 from wiki_core.source_lifecycle import (
@@ -2376,8 +2377,8 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
                     if as_written is None:
                         as_written = _keeps_its_links_as_written(path, config)
                     lacks, closest = (False, None) if as_written else _missing_section(rel, href, sections)
-                    if lacks and _is_an_example(text, lineno, line, match.start()):
-                        continue
+                    if lacks and (in_an_example(line, match.start()) or lineno in example_lines(text)):
+                        continue  # A link in a code or in a comment is written to be read, and leads nowhere.
                     if closest:
                         errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`; the closest is `#{closest}`")
                     elif lacks:
@@ -2423,17 +2424,6 @@ def _keeps_its_links_as_written(path: Path, config: WikiConfig) -> bool:
     values, _errors = parse_frontmatter(path)
     return (str(values.get("page_type") or "") in DAY_RECORD_PAGE_TYPES
             or is_append_only(path, values, wiki_paths(config)))
-
-
-CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
-CODE_BLOCK_MARK_RE = re.compile(r"[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:`{3,}[^`]*$|~{3})")
-
-
-def _is_an_example(text: str, lineno: int, line: str, start: int) -> bool:
-    """Whether what starts there is code, in the line or in a block: a link written to be read, that leads nowhere."""
-    if any(span.start() < start < span.end() for span in CODE_SPAN_RE.finditer(line)):
-        return True
-    return sum(bool(CODE_BLOCK_MARK_RE.match(above)) for above in lines_of(text)[:lineno - 1]) % 2 == 1
 
 
 def _missing_section(rel: str, href: str, sections: dict[str, SectionAnchors]) -> tuple[bool, str | None]:
