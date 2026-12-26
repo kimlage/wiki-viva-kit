@@ -83,8 +83,8 @@ of the desk does not show it yet.
 `proposal` has the items of the list of the day that are in the branch and not in the wiki yet:
 `new`, `changed` and `closed`. The comparison is with the commit where the branch began, so what
 others put in the approved branch meanwhile is not taken for a change of this round. An item
-leaves when the approved branch has the same version, or a later one of its own, or when the branch
-is gone. What a person answered on the desk does not hide a change. The words of the item count,
+leaves when the approved branch has the same version, or a later one of its own. When the branch is
+gone, it leaves with the next `start`, `proposal` or `finish`. What a person answered on the desk does not hide a change. The words of the item count,
 with its dates and its history; what was only checked again does not.
 
 When the list in the branch has a new line that cannot be read, nothing is compared, because that

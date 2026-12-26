@@ -836,13 +836,15 @@ def build_page(root: Path, config: WikiConfig, *, generated_at: dt.datetime | No
     # Resume links: labels are the repo-relative paths, targets are relative to
     # the cockpit page's directory — both derived from the configured layout.
     page_dir = paths.operation_page.parent
-    resume_targets = (
+    # A wiki that closed its log (`require_log_update: false`) sends no reader there.
+    log_open = config.approval.get("require_log_update", True) is not False
+    resume_targets = tuple(target for target in (
         ("link_wiki", paths.memory_root / "index.md"),
         ("link_log", paths.log_page),
         ("link_operational_pass", paths.operational_pass_page),
         ("link_coverage", root / config.paths["wiki_coverage_page"]),
         ("link_coverage_meth", root / str(config.coverage["coverage_matrix_page"])),
-    )
+    ) if log_open or target[0] != "link_log")
     lines += ["", s["h_links"], ""]
     for label_key, target_path in resume_targets:
         from wiki_core.markdown_link_roles import declare_link_role
@@ -897,15 +899,17 @@ def main() -> int:
     if args.write:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page, encoding="utf-8")
-        # Stewardship: recompiling the cockpit generates a score-event (idempotent per day).
+        # Stewardship: recompiling the cockpit generates a score-event (idempotent per day),
+        # only where karma is on: with `karma.enabled: false` nothing is scored (kit issue #513).
         # event_type is FROZEN ledger vocabulary (score-events.jsonl); do not localize.
-        record_event(
-            paths.derived_root / "score-events.jsonl",
-            event_type="recompilar_pagina_antiga",
-            actor=config.owner_label,
-            context=config.default_context,
-            dedup_key=f"recompile-cockpit:{dt.date.today().isoformat()}",
-        )
+        if config.karma_enabled:
+            record_event(
+                paths.derived_root / "score-events.jsonl",
+                event_type="recompilar_pagina_antiga",
+                actor=config.owner_label,
+                context=config.default_context,
+                dedup_key=f"recompile-cockpit:{dt.date.today().isoformat()}",
+            )
         print(rel_target)
         return 0
     print(page)

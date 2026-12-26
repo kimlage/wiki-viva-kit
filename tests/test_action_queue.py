@@ -219,3 +219,22 @@ def test_pointer_module_command_runs_from_consumer_checkout(tmp_path):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     assert result.returncode == 0, result.stderr
     assert 'action queue valid: 2 active action(s)' in result.stdout
+
+
+def test_the_base_has_the_actions_of_every_collection_and_of_no_other_folder(tmp_path):
+    """Review of #561: a nested folder of a context counts; a folder that only holds the word in its name does not."""
+    setup_repo(tmp_path)
+    deep = tmp_path / 'memories/ctx/actions/sub/deep.md'
+    other = tmp_path / 'memories/transactions/paid.md'
+    for path, page_id in ((deep, 'deep'), (other, 'paid')):
+        path.parent.mkdir(parents=True)
+        path.write_text(f'---\npage_type: action\npage_id: {page_id}\ntitle: {page_id}\naction_state: open\n'
+                        'next_action: work\n---\n\n# Action\n', encoding='utf-8')
+    git(tmp_path, 'add', '.')
+    git(tmp_path, 'commit', '-qm', 'nested and other')
+    rows, errors = read_queue(tmp_path, base='HEAD')
+    assert errors == [] and [row['page_id'] for row in rows] == ['a', 'b', 'deep']
+    deep.unlink()
+    other.unlink()
+    _, errors = read_queue(tmp_path, base='HEAD')
+    assert errors == ['memories/ctx/actions/sub/deep.md: action missing from current inventory']

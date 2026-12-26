@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 
 import pytest
@@ -187,6 +188,22 @@ def test_a_version_has_only_the_files_of_its_list_and_cannot_be_changed(computer
     listed = computer.run("help", folder=garden).stdout
     assert re.search(r"^wiki where +Say what this command works on\.$", listed, re.MULTILINE)
     assert "wiki other-hook " in listed and "only-here" not in listed
+
+
+def test_the_next_download_takes_away_what_a_stopped_one_left(computer, garden):
+    """Issue #567: a `.new-` folder older than a day goes, and one that a download writes in now stays."""
+    old, young, other = (computer.versions / f".new-{name}" for name in ("stopped1", "running2", "notes-of-dana"))
+    for folder in (old, young, other):
+        write(folder, {"scripts/wiki_where.py": "print()\n"})
+    for path in (*old.rglob("*"), old):  # A download stopped after it closed its files to changes.
+        path.chmod(0o555 if path.is_dir() else 0o444)
+    two_days_ago = time.time() - 2 * 24 * 60 * 60
+    for folder in (old, other):
+        os.utime(folder, (two_days_ago, two_days_ago))
+    assert computer.run("use", "v1.2.0", folder=garden).returncode == 0
+    assert computer.run("where", folder=garden).returncode == 0
+    assert not old.exists() and young.is_dir()
+    assert sorted(entry.name for entry in computer.versions.iterdir() if entry.name.startswith(".new-")) == [other.name, young.name]
 
 
 def test_nothing_runs_when_the_version_is_not_that_commit(kit, computer, garden):

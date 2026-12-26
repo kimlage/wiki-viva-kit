@@ -1,0 +1,76 @@
+"""Issue #555: archiving a proposal never rewrites an entry that was already written."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PROPOSAL = "memories/system/ingestion/2026-01-08-almanac.md"
+ARCHIVED = "memories/system/ingestion/archive/2026-01-08-almanac.md"
+OLD_LINE = "The [proposal](ingestion/2026-01-08-almanac.md) waits for a review."
+EVENT_LINE = "Read in the [proposal](../2026-01-08-almanac.md)."
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+
+
+def write(root: Path, rel: str, text: str) -> None:
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).write_text(text, encoding="utf-8")
+
+
+def synthetic_wiki(root: Path) -> None:
+    write(root, "wiki.config.yaml", "repo_id: synthetic-almanac\ncontexts: example\n")
+    write(root, PROPOSAL, "---\npage_id: almanac-proposal\ngate_state: rejected\n---\n\n"
+          "# Almanac\n\nSee the [log](../log.md).\n")
+    write(root, "memories/system/log.md", "---\npage_id: log\npage_type: system_log\n"
+          f"related_pages:\n  - {PROPOSAL}\n---\n\n# Log\n\n## [2026-01-08] Read the almanac\n\n"
+          f"{OLD_LINE}\nAlso cited as {PROPOSAL}.\n")
+    write(root, "memories/system/ingestion/events/2026-01-09-other.md",
+          "---\npage_id: other-event\npage_type: ingestion_event\n"
+          f"related_pages:\n  - {PROPOSAL}\n---\n\n# Other event\n\n{EVENT_LINE}\n")
+    write(root, "memories/example/index.md", "---\npage_id: example-hub\n---\n\n"
+          "# Example\n\nThe [almanac](../system/ingestion/2026-01-08-almanac.md) was rejected.\n")
+    git(root, "init", "-q", "-b", "main")
+    git(root, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.test", "add", ".")
+    git(root, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.test",
+        "commit", "-qm", "synthetic base")
+
+
+def test_archive_keeps_log_entries_and_events_and_updates_the_rest(tmp_path):
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    synthetic_wiki(wiki)
+    event = "memories/system/ingestion/events/2026-01-09-other.md"
+    event_before = (wiki / event).read_text()
+    done = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/wiki_archive.py"), "--apply"],
+                          capture_output=True, text=True, cwd=wiki,
+                          env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(wiki)})
+    assert done.returncode == 0, done.stderr
+    assert (wiki / ARCHIVED).is_file() and not (wiki / PROPOSAL).exists()
+    log = (wiki / "memories/system/log.md").read_text()
+    # The entries stay as they were written; the header says what is true today.
+    assert OLD_LINE in log and f"Also cited as {PROPOSAL}." in log
+    assert log.split("\n---\n", 1)[0].endswith(f"related_pages:\n  - {ARCHIVED}")
+    # An event that stays where it is keeps its text and its header.
+    assert (wiki / event).read_text() == event_before
+    # An ordinary page follows the move, and so do the relative links of the moved page.
+    assert "(../system/ingestion/archive/2026-01-08-almanac.md)" in (wiki / "memories/example/index.md").read_text()
+    assert "[log](../../log.md)" in (wiki / ARCHIVED).read_text()
+    assert "memories/system/log.md" in done.stderr and "entry" in done.stderr
+
+
+def test_only_a_wiki_with_an_open_log_is_told_to_write_in_it(tmp_path):
+    """Issue #566: a wiki that closed its log is not sent there."""
+    for name, more in (("open", ""), ("closed", "approval: {require_log_update: false}\n")):
+        wiki = tmp_path / name
+        wiki.mkdir()
+        synthetic_wiki(wiki)
+        write(wiki, "wiki.config.yaml", (wiki / "wiki.config.yaml").read_text() + more)
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/wiki_archive.py"), "--apply"],
+                              capture_output=True, text=True, cwd=wiki,
+                              env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(wiki)})
+        assert done.returncode == 0 and ("Add an entry to memories/system/log.md" in done.stderr) == (name == "open"), done.stderr

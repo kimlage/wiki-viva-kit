@@ -316,8 +316,9 @@ def test_a_second_conversation_is_refused_while_the_first_gives_signs(place: Pla
     clock.wait(minutes=29)
     first.mark(key, note="in review")
     clock.wait(minutes=29)
-    with pytest.raises(Refused, match=r"since 07:12, and gave a sign at 07:41\."):
+    with pytest.raises(Refused, match=r"since 07:12, and gave a sign at 07:41\.") as refused:
         second.start()
+    assert key not in str(refused.value)  # with it, the second one would write in the round of the first
     with pytest.raises(Refused, match="another conversation took this round"):
         second.mark("000000", ["source-ledger"], "read")
     now = Status(place.root).read()["round"]
@@ -360,6 +361,17 @@ def test_only_one_source(place: Place, clock: SimpleNamespace) -> None:
     assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
 
 
+def test_one_source_does_not_take_the_place_of_a_round_that_stopped(place: Place, clock: SimpleNamespace) -> None:
+    agent = Round(place.root)
+    agent.mark(agent.start()["round"], ["source-mail"], "read")
+    clock.wait(minutes=30)
+    with pytest.raises(Refused, match="stopped before it read source-photos, source-ledger, source-payroll"):
+        agent.start("source-mail")
+    assert [row["id"] for row in agent.start()["left"]] == ASKED[1:]
+    clock.wait(days=1)
+    assert [row["id"] for row in agent.start("source-mail")["left"]] == ["source-mail"]
+
+
 def test_two_that_begin_together_are_one_round(place: Place) -> None:
     environment = {**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(place.root), "PYTHONDONTWRITEBYTECODE": "1"}
     running = [subprocess.Popen([sys.executable, str(ROOT / "scripts/wiki_refresh.py"), "start", "--json"], env=environment,
@@ -396,11 +408,14 @@ def test_a_file_that_cannot_be_read_is_never_written_over(begun: Begun) -> None:
     begun.mark("mail")
     file = begun.store.file
     assert (stat.S_IMODE(file.stat().st_mode), stat.S_IMODE(file.parent.stat().st_mode)) == (0o600, 0o700)
-    file.write_text('{"round": ', encoding="utf-8")
-    for do in (begun.round.start, lambda: begun.mark("mail"), begun.shown):
-        with pytest.raises(Refused, match="move it to begin again"):
-            do()
-    assert file.read_text(encoding="utf-8") == '{"round": '
+    without_key = json.loads(file.read_text(encoding="utf-8"))
+    del without_key["round"]["key"]
+    for broken in ('{"round": ', json.dumps(without_key), '{"round": [], "marks": {}, "good": {}, "proposal": null}'):
+        file.write_text(broken, encoding="utf-8")
+        for do in (begun.round.start, lambda: begun.mark("mail"), begun.shown):
+            with pytest.raises(Refused, match="move it to begin again"):
+                do()
+        assert file.read_text(encoding="utf-8") == broken
 
 
 @pytest.mark.parametrize(("state", "extra", "why"), [

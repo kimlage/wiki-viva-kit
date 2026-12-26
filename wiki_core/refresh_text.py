@@ -256,7 +256,8 @@ It does not authorize paying, sending, deleting, publishing or entering an accou
    `unchanged`. A note is a short sentence of yours: no title and no words of a message.
 5. After each group of sources, write what is new in the pages, with its evidence and the new day of
    the reading, and in the list of the day. A login or a doubt goes to the item that already has it.
-   Commit in a branch, push it with a draft pull request, and show it on the desk:
+   Work in a branch, in a worktree of your own when the rules of the wiki ask for one, push it with
+   a draft pull request, and show it on the desk:
 
    wiki refresh proposal --round {key} --branch <branch>
 

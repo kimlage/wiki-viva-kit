@@ -79,6 +79,8 @@ def _inventory(documents: dict[str, str], *, allow_legacy: bool = False,
         page_id = fm.get('page_id')
         state = fm.get('action_state')
         if allow_legacy and 'action_state' not in fm:
+            # A copy: ``parsed`` keeps this header for the inventory of the base too, where the same text
+            # must stay without the state read from its body. Without it, an error of the base is lost.
             fm = dict(fm)
             state = resolve_action_state(fm, legacy_state=legacy_action_state_from_body(body)).state
             fm['action_state'] = state

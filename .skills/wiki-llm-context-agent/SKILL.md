@@ -23,13 +23,33 @@ and are not inspected by generic audit or consolidation scans. Inspect their
 bound request, results and event through the protected stages; a green generic
 check does not prove the protected source was read or incorporated.
 
+## Start with the local commands
+
+These work in any wiki. From the wiki root, with the folder of the context:
+
+```sh
+wiki ingest --folder FOLDER --source path/to/source.md --context CONTEXT
+wiki llm-context-pass --record-result result.json --folder FOLDER --source path/to/source.md --context CONTEXT
+wiki consolidate --source SOURCE_ID --request REQUEST_PATH --emit-event --source-ref SOURCE_PAGE_ID --candidate PAGE
+wiki llm-context-pass --folder FOLDER --source path/to/source.md --context CONTEXT --check
+```
+
+The first prepares the request, the agent reads it and the second records one result
+per chunk, the third writes the event and the last says what is still pending. The
+[bounded ingestion guide](../../docs/references/guides/bounded-ingestion.md#working-tree-folder-entry)
+has the details.
+
+The protected stages of `wiki coordination --source-stage` are only for a wiki whose
+`wiki.config.yaml` has a `context_access` block with the read lists; elsewhere they refuse.
+
 ## Flow
 
 1. Start with the validated task packet and the authorized folder. Read the
    applicable instructions, context index and selected bodies. Missing or
    omitted context remains a coverage gap; links and packet hashes do not
    grant access or prove the agent read the content.
-2. For an approved folder-policy source, use the `prepare` stage through the
+2. Where `context_access` gives the read lists, for an approved folder-policy
+   source, use the `prepare` stage through the
    existing trusted host or the trusted-local-operator interface in
    `wiki coordination`. Select the
    source, current policy revision, entry folder/index, explicit context inputs,
