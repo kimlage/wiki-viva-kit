@@ -119,3 +119,52 @@ def test_legacy_rules_do_not_cross_repository_or_symlink_boundaries(tmp_path):
     (other / "context.yaml").write_text("policy: {deny: {read: [self]}}\n")
     (root / "linked").symlink_to(other, target_is_directory=True)
     assert legacy_access_problem(root, WikiConfig()) is None
+
+
+@pytest.mark.parametrize("folder", ["data/raw/export", "data/raw/Exportac\u0327a\u0303o"])
+@pytest.mark.parametrize("original", ["policy: {deny: {read: [other]}}\n", "policy: [unclosed\n"])
+def test_an_ignored_original_is_never_opened_nor_taken_for_a_rule(wiki, monkeypatch, folder, original):
+    from scripts import wiki_audit
+    from wiki_core.check import report_to_dict, run_check
+    from wiki_core.config import load_config
+    from wiki_core.ingest import run
+
+    ignored = folder + "/context.yaml"
+    wiki.write(".gitignore", "/data/raw/\n")
+    for name in ("AGENTS.md", "index.md", "leaf.txt"):
+        wiki.write("work/" + name, "Synthetic\n")
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.commit()
+    wiki.write(ignored, original)
+    opened, original_open = [], Path.open
+
+    def watched(path, *args, **kwargs):
+        opened.append(path.name)
+        return original_open(path, *args, **kwargs)
+
+    def intake():
+        return run(str(wiki.path / "work/leaf.txt"), "garden", wiki.path, load_config(wiki.path),
+                   entry_folder="work", write=False, record_score=False)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", watched)
+        assert wiki.check()["ok"], wiki.text
+        assert intake().context_error_code is None
+        assert "wiki.config.yaml" in opened and "context.yaml" not in opened
+
+    # A rule that Git tracks counts, even below an ignored folder.
+    rule = "data/raw/kept/context.yaml"
+    wiki.write(rule, "policy: {deny: {read: [other]}}\n")
+    subprocess.run(["git", "add", "-f", rule], cwd=wiki.path, check=True)
+    report = report_to_dict(run_check(wiki_audit))
+    assert [row["code"] for row in report["errors"]] == ["legacy_denial"] and report["pages_read"] == 0
+    assert intake().context_error_code == "legacy_access_denied"
+
+
+def test_rules_are_not_skipped_when_git_cannot_tell_what_it_ignores(tmp_path):
+    from wiki_core.config import WikiConfig, legacy_access_problem
+    (tmp_path / "context.yaml").write_text("owner: Synthetic\n")
+    assert legacy_access_problem(tmp_path, WikiConfig()) is None
+    (tmp_path / ".git").mkdir()
+    problem = legacy_access_problem(tmp_path, WikiConfig())
+    assert problem and "could not be checked safely" in problem[0]

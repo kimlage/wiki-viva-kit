@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 
+import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -642,18 +644,35 @@ def _access_denied(access: object) -> bool:
     return isinstance(access, dict) and any(_has_denial(context) for context in access.values())
 
 
-def legacy_access_problem(root: Path, config: WikiConfig) -> tuple[str, str] | None:
-    """Stop before ordinary reads. This migration check grants no access."""
+def _policy_manifests(root: Path) -> list[Path]:
+    """Every ``context.yaml`` that can hold this wiki's own rules.
+
+    The old manifests could also live below the root, never behind a link or in
+    another repository. A file that Git ignores is an original or a build
+    output, so it is not opened. One tracked below an ignored folder counts.
+    """
+    from wiki_core.git_env import local_git_tree
     from wiki_core.traversal import wiki_files
 
+    found = [path for path in wiki_files(root, wiki_root=root, suffix="context.yaml") if path.name == "context.yaml"]
+    if not found or not os.path.lexists(root / ".git"):
+        return found
+
+    def composed(name: str) -> str:
+        # On macOS, Git composes the accents of a name that the folder decomposes.
+        return unicodedata.normalize("NFC", name)
+
+    listing = local_git_tree(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--",
+                             ":(glob)**/context.yaml")
+    ignored = {composed(os.fsdecode(name)) for name in listing.split(b"\0")}
+    return [path for path in found if composed(path.relative_to(root).as_posix()) not in ignored]
+
+
+def legacy_access_problem(root: Path, config: WikiConfig) -> tuple[str, str] | None:
+    """Stop before ordinary reads. This migration check grants no access."""
     if not config.legacy_denial:
         try:
-            # The old manifests could also live below the root. Only read
-            # regular manifests in this wiki, never links or nested checkouts.
-            for path in wiki_files(root, wiki_root=root, suffix="context.yaml"):
-                if path.name == "context.yaml" and _has_denial(_load_yaml_mapping(path)):
-                    break
-            else:
+            if not any(_has_denial(_load_yaml_mapping(path)) for path in _policy_manifests(root)):
                 return None
         except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
             # Report traversal errors separately. Never include a manifest's
