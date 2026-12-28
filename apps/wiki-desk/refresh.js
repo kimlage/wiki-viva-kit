@@ -71,7 +71,7 @@ function withRefresh() {
   const again = () => { if (!document.hidden) Date.now() - last > 2e3 ? look() : plan(); }; // hiding the window stopped the clock
 
   /* The request: T3 Code opens with it written, and the person sends it. Where the link does not open, it is copied */
-  const one = id => { const r = R.data?.request?.one; return r && { text: r.text.replaceAll("{source}", id), link: r.link.replaceAll("{source}", encodeURIComponent(id)) }; };
+  const one = id => { const r = typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,120}$/.test(id) && R.data?.request?.one; return r && { text: r.text.replaceAll("{source}", id), link: r.link.replaceAll("{source}", encodeURIComponent(id)) }; };
   const opens = r => !phone() && /^t3code:\/\//.test(r?.link || "");
   const tell = text => { R.told = text; say(text); render(); };
   async function ask(r, id = "") {
@@ -147,7 +147,7 @@ function withRefresh() {
         const more = n > 2 ? `<details><summary>${h("rfMore", { n })}</summary>${esc(names)}</details>` : "";
         const label = told || [s.label, !more && n && t("rfWith", { names })].filter(Boolean).join(" ");
         return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<div class="grow">${titled(s)}<span>${esc(label)}</span>${more}</div>`
-          + (r && round()?.state !== "open" ? act(`rfone:${s.id}`, h(opens(r) ? "rfOne" : "rfCopyOne"), "mini") : "") + "</div>";
+          + (one(s.id) && round()?.state !== "open" ? act(`rfone:${s.id}`, h(opens(r) ? "rfOne" : "rfCopyOne"), "mini") : "") + "</div>";
       };
       const group = (k, l) => { const html = l.map(line).join(""); return html && `<h2 class="label">${h(k)}</h2>${html}`; };
       const lines = arr(D.lines), out = arr(D.outside).filter(s => hit(s.title, s.why, s.reason)).map(s =>

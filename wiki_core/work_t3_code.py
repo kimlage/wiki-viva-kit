@@ -18,18 +18,21 @@ import sqlite3
 import time
 from collections.abc import Collection, Mapping
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from wiki_core.work_agents import (
-    OPEN, Agents, Asked, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person, visible,
+    LAST_LINES, OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person, visible,
 )
 from wiki_core.work_proposals import proposal
+from wiki_core.work_text import WORK_STRINGS
 
 # The deadline is the only limit to how many conversations, levels of tasks and needs are read, because it says so when it cuts.
 SECONDS = 1.8
 ASKED = 5  # how many requests of the person are read in each conversation
+COMMENT_ROWS = 40  # recent human messages, independently of the five requests shown
 SAID_ROWS = 8
 LONG_MESSAGE = 200
 COMMAND_LETTERS = 80
@@ -48,7 +51,7 @@ COLUMNS = {
 _ACTIVE_RUNS = "('queued', 'preparing', 'starting', 'running', 'waiting')"
 _OPEN_ITEMS = "('pending', 'running', 'waiting')"
 _REQUESTS = ("user_input_request", "approval_request", "secret_request", "link_request")
-_CITATION_RE = re.compile(r"\[[^\[\]]*\]\((t3-citation://[^\s()]*)\)")
+_CITATION_RE = re.compile(r"\[[^\[\]]*\]\((t3-citation://(?:[^\s()]|\([^()\s]*\))*)\)")
 
 
 def _field(name: str, column: str = "payload_json") -> str:
@@ -86,6 +89,7 @@ class _Reader:
         self.connection, self.strings, self.day = connection, strings, _written(day)
         self.environment = environment
         self.threads: dict[str, Thread] = {}
+        self.updated: dict[str, str] = {}
         self.runs: dict[str, sqlite3.Row] = {}  # the run that each conversation has now
         self.results: dict[str, str] = {}  # what each task that ended brought
         self.helpers: list[Thread] = []  # the open ones that a model opened by itself
@@ -119,6 +123,7 @@ class _Reader:
             f"SELECT run_id, thread_id, status, requested_at FROM {_P}runs WHERE status IN {_ACTIVE_RUNS} ORDER BY ordinal")}
         for row in rows:
             key = row["thread_id"]
+            self.updated[key] = row["updated_at"]
             if row["relation"] and not (row["relation"] == "fork" and not row["side"]):
                 thread = Thread(key, row["title"], self.link(key), row["parent"] or row["root"] or "", status="working")
                 if key in self.runs:
@@ -307,33 +312,77 @@ class _Reader:
         if row is not None:
             self.say(thread, row["text"], moment(row["created_at"]))
 
-    def read_needs(self, thread: Thread, since: str) -> None:
-        """What an agent wrote that it needs from the person, in what it said after ``since``, or in all of it."""
-        start = self.strings["needs_line"]
-        for row in self.rows(
-                f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ? AND role = 'assistant'"
-                f" AND streaming = 0 AND instr(lower({_field('text')}), lower(?)) ORDER BY created_at, message_id",
-                # SQLite only knows the small letters of ASCII, so it looks for the start until there, and the rest is seen here.
-                (thread.id, since, re.match(r"[ -~]*", start.rstrip(": "))[0])):
-            need = need_of_person(row["text"], start, self.strings["hidden"], moment(row["created_at"]))
-            if need and all(need.text.casefold() != one.text.casefold() for one in thread.questions):
-                thread.questions.append(need)
-
-    def last_request(self, thread: Thread) -> str:
-        """When something was last said to a conversation, by the person or by the agent that opened it."""
-        rows = self.rows(f"SELECT created_at FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
+    def words_key(self, thread: Thread) -> tuple:
+        """Use both message indexes. An agent can speak after the last reply or finish streaming."""
+        latest = self.rows(f"SELECT message_id, updated_at FROM {_P}messages WHERE thread_id = ? AND streaming = 0"
+                           " ORDER BY created_at DESC, message_id DESC LIMIT 1", (thread.id,))
+        user = self.rows(f"SELECT message_id, updated_at FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
                          " ORDER BY updated_at DESC, message_id DESC LIMIT 1", (thread.id,))
-        return rows[0]["created_at"] if rows else ""
+        return (thread.parent, self.updated.get(thread.id), tuple(self.runs.get(thread.id, ())),
+                tuple(latest[0]) if latest else (), tuple(user[0]) if user else ())
+
+    def read_needs(self, thread: Thread, requests: list[sqlite3.Row]) -> None:
+        """Keep interactive cards independent. Closing lines supersede earlier closing lines only."""
+        starts = tuple(dict.fromkeys([self.strings["needs_line"], *(words["needs_line"] for words in WORK_STRINGS.values())]))
+        prefixes = [(start.rstrip(": ").casefold(), start) for start in starts]
+        people = [row["created_at"] for row in reversed(requests)]
+        since = people[-1] if people else ""
+        thread.last_person = moment(since)
+        # Search the decoded text within the same window as the human messages.
+        start_at = people[0] if len(people) == (ASKED if thread.parent else COMMENT_ROWS) else ""
+        needs = []
+        for row in self.connection.execute(
+                f"SELECT created_at, json_extract(payload_json, '$.text') AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ?"
+                " AND role = 'assistant' AND streaming = 0"
+                " ORDER BY created_at, message_id", (thread.id, start_at)):
+            at = row["created_at"]
+            for line in (row["text"] or "").rstrip().splitlines()[-LAST_LINES:]:
+                folded = line.casefold()
+                for prefix, start in prefixes:
+                    if prefix not in folded:
+                        continue
+                    need = need_of_person(line, start, self.strings["hidden"], moment(at))
+                    if not need:
+                        continue
+                    if at > since:
+                        needs.append(need)
+                    elif reply := next((t for t in people if t > at), None):
+                        if len(set(need.codes)) == 1:
+                            thread.replies[need.codes[0]] = moment(reply)
+                        elif not need.codes and not need.text.endswith("…") and need.text != self.strings["hidden"]:
+                            thread.text_replies[need.text] = moment(reply)
+                    break
+        if needs:
+            latest = needs.pop()
+            latest.earlier = needs
+            thread.closing = latest
+            thread.questions.append(latest)
 
     def requests(self, thread: Thread) -> list[sqlite3.Row]:
         """The last things that the person asked in a conversation, the newest first. Most messages "from the user" are of other agents,
         and one such as ``/compact`` is for the program."""
-        text = f"trim(coalesce({_field('text')}, ''), char(9, 10, 13, 32))"
-        return self.rows(
-            f"SELECT run_id, created_at, {text} AS text FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
-            f" AND {_field('createdBy')} = 'user' AND {_field('notification')} IS NULL"
+        text = "trim(coalesce(json_extract(payload_json, '$.text'), ''), char(9, 10, 13, 32))"
+        rows = self.rows(
+            f"SELECT run_id, created_at, {text} AS text, json_array_length(payload_json, '$.attachments') AS files FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
+            " AND streaming = 0 AND json_extract(payload_json, '$.createdBy') = 'user' AND json_extract(payload_json, '$.notification') IS NULL"
             f" AND NOT ({text} GLOB '/?*' AND substr({text}, 2) NOT GLOB '*[^-_:a-zA-Z0-9]*')"
-            " ORDER BY updated_at DESC, message_id DESC LIMIT ?", (thread.id, ASKED))
+            " ORDER BY updated_at DESC, message_id DESC LIMIT ?", (thread.id, COMMENT_ROWS if not thread.parent else ASKED))
+        people = []
+        for row in rows:
+            text, at = row["text"], moment(row["created_at"])
+            if not at or (not text and not row["files"]) or text.startswith("[T3 Code:") or ("t3-citation://" in text and not _uncited(text).strip()):
+                continue
+            people.append(row)
+            if "t3-citation://" not in text:
+                continue
+            for match in _CITATION_RE.finditer(text):
+                quote, comment = _citation(match)
+                if quote and comment.strip():
+                    hidden = self.strings["hidden"]
+                    passage, words = visible(quote, hidden), visible(comment, hidden)
+                    if hidden not in (passage, words):
+                        thread.comments.append(Comment(passage, words, at))
+        return sorted(people, key=lambda row: row["created_at"], reverse=True)
 
     def read_asked(self, thread: Thread, requests: list[sqlite3.Row]) -> None:
         """What the person asked, and how each turn that took one of the requests ended."""
@@ -342,7 +391,7 @@ class _Reader:
             f"SELECT {_field('questions')} AS questions FROM {_P}turn_items WHERE thread_id = ? AND type = 'user_input_request'"
             " AND status = 'completed' ORDER BY +ordinal DESC LIMIT 30", (thread.id,)) if row["questions"]]
         starts = {str(card[0].get("question"))[:60]: len(card) for card in cards if card and card[0].get("question")}
-        for row in requests:
+        for row in requests[:ASKED]:
             text, at = row["text"], moment(row["created_at"])
             if at is None:
                 continue
@@ -422,15 +471,24 @@ class _Prices:
         return self.found.get(model or "", {})
 
 
+@lru_cache(maxsize=1)
+def _price_table(file: Path, modified: int) -> _Prices:
+    """The multi-megabyte rate table can be reused until the file changes. No messages are cached."""
+    return _Prices(file)
+
+
+def _citation(match: re.Match[str]) -> tuple[str, str]:
+    query = parse_qs(urlsplit(match.group(1)).query)
+    return " ".join(query.get("text", [])), " ".join(query.get("comment", []))
+
+
 def _uncited(text: str) -> str:
     """A passage that the person marked is a long address. What they wrote about it is inside."""
-    def said(match: re.Match[str]) -> str:
-        return f"\n{' '.join(parse_qs(urlsplit(match.group(1)).query).get('comment', []))}\n"
-
-    return _CITATION_RE.sub(said, text)
+    return _CITATION_RE.sub(lambda match: f"\n{_citation(match)[1]}\n", text)
 
 
-def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | None = None, seconds: float = SECONDS) -> Agents:
+def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | None = None,
+                seconds: float = SECONDS, known: Mapping[str, Thread] | None = None) -> Agents:
     """The conversations that are open, with what was done since ``day``. Raises :class:`Unread` when nothing can be read."""
     file = file or data_file()
     if not file.is_file():
@@ -454,42 +512,57 @@ def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | No
             reader.read_signs()
             missing = "agents_words"  # what the answer can go without, when the time ends first
             try:
-                _read_words(reader)
+                _read_words(reader, known or {})
                 missing = "agents_spent"
-                _read_spent(reader, _Prices(file.parent / "usage-model-rates.json"))
-                missing = ""
-            except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):
-                pass
+                rates = file.parent / "usage-model-rates.json"
+                _read_spent(reader, _price_table(rates, rates.stat().st_mtime_ns if rates.is_file() else 0))
+                missing = "" if reader.environment else "agents_links"
+            except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError) as error:
+                if time.monotonic() >= last or getattr(error, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_INTERRUPT", 9):
+                    missing = "agents_partial_timeout"
             return Agents(list(reader.threads.values()), missing)
     except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):  # its message may have a piece of a conversation
         raise Unread("agents_slow" if time.monotonic() > last else "agents_failed") from None
 
 
-def _read_words(reader: _Reader) -> None:
+def _read_words(reader: _Reader, known: Mapping[str, Thread]) -> None:
     threads = [thread for thread in reader.threads.values() if thread.kind == "agent" and thread.status != "done"]
     projects = [thread for thread in threads if not thread.parent]
     tasks = [thread for thread in threads if thread.parent and thread.status in OPEN]
-    requests = {}
-    # What waits for the person comes before every other word, in all the conversations, because the time may end.
-    for thread in [*projects, *(thread for thread in reader.beside if thread.id not in reader.threads)]:
-        requests[thread.id] = reader.requests(thread)
-        reader.read_needs(thread, max((row["created_at"] for row in requests[thread.id]), default=""))
-        if thread.parent and thread.questions:  # one beside another, at rest, is a task only when it waits for the person
+    requests, keys = {}, {}
+    # Reuse only the words of an unchanged conversation. The task state, open cards
+    # and proposals are always read again. Never keep a partially read exchange.
+    beside = [thread for thread in reader.beside if thread.id not in reader.threads]
+    for thread in [*projects, *beside, *tasks]:
+        key = reader.words_key(thread)
+        before = known.get(thread.id)
+        if before and before.words_key == key:
+            for field in ("asked", "line", "said", "said_at", "last_person", "replies", "text_replies", "comments", "closing"):
+                setattr(thread, field, getattr(before, field))
+            if thread.closing:
+                thread.questions.append(thread.closing)
+        else:
+            requests[thread.id] = reader.requests(thread)
+            reader.read_needs(thread, requests[thread.id])
+        keys[thread.id] = key
+        if thread.id not in reader.threads and thread.questions:
             thread.status = "resting"
             reader.threads[thread.id] = thread
             reader.add_parents(thread)
-    for thread in tasks:
-        reader.read_needs(thread, reader.last_request(thread))
     reader.read_proposals([thread.id for thread in threads])
     for thread in projects:
         if thread.status == "idle":
             reader.read_failure(thread)
-        reader.read_asked(thread, requests[thread.id])
+        if thread.id in requests:
+            reader.read_asked(thread, requests[thread.id])
     for key, thread in reader.threads.items():
         if key in reader.results:
             reader.say(thread, reader.results[key], thread.ended_at)
     for thread in [*projects, *tasks, *(thread for thread in reader.threads.values() if thread.status == "done" and not thread.parent)]:
-        reader.read_words(thread)
+        if thread.id in requests or thread.status == "done":
+            reader.read_words(thread)
+    for thread in [*projects, *tasks, *beside]:
+        thread.words_key = keys[thread.id]
 
 
 def _read_spent(reader: _Reader, prices: _Prices) -> None:

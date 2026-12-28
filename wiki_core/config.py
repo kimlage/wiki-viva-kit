@@ -289,7 +289,7 @@ def _validated_action_queue(raw_value: Any) -> dict[str, str]:
 
 def _validated_work(raw_value: Any) -> dict[str, Any]:
     """Strict `work:` parsing (see docs/references/guides/work.md): a typo would leave a part unread."""
-    from wiki_core.project_looks import validated_projects
+    from wiki_core.project_looks import validated_areas, validated_projects
     from wiki_core.work_proposals import REPOSITORY_RE
 
     work = dict(WikiConfig().work)
@@ -322,7 +322,8 @@ def _validated_work(raw_value: Any) -> dict[str, Any]:
             work[name] = start
     if work["ready_line"] and work["ready_line"] == work["needs_line"]:
         raise ValueError("config: work.ready_line and work.needs_line have to be different")
-    work["projects"] = validated_projects(raw_value.get("projects"))
+    work["areas"] = validated_areas(raw_value.get("areas"))
+    work["projects"] = validated_projects(raw_value.get("projects"), work["areas"])
     return work
 
 
@@ -456,6 +457,7 @@ class WikiConfig:
             "needs_line": "",
             # The name, the short name, the color and the figure of each main conversation. See wiki_core/project_looks.py.
             "projects": (),
+            "areas": (),
         }
     )
     # Methodology-coverage gate targets (wiki_check_methodology_coverage.py).
@@ -621,7 +623,20 @@ def load_config(root: Path) -> WikiConfig:
     path = root / "wiki.config.yaml"
     if not path.exists():
         return WikiConfig()
-    return config_from_mapping(_load_yaml_mapping(path))
+    from wiki_core.project_looks import ProjectError
+
+    try:
+        return config_from_mapping(_load_yaml_mapping(path))
+    except ProjectError as error:
+        # Only reparse for marks on a rejected configuration.
+        node = yaml.compose(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
+        for key in ("work", error.section):
+            node = next((value for name, value in node.value if name.value == key), node)
+        if error.index is not None and isinstance(node, yaml.SequenceNode):
+            node = node.value[error.index]
+            if error.key and isinstance(node, yaml.MappingNode):
+                node = next((key for key, value in node.value if key.value == error.key), node)
+        raise ValueError(f"{path.name}:{node.start_mark.line + 1}: {error}") from None
 
 
 def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:

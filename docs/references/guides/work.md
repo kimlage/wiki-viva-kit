@@ -77,8 +77,12 @@ they have to do: `I need you to: choose the plants that go first`.
 `For you:` is the title of a task that ended and what its project says. Without it, the title is
 the one that the task had. `I need you to:` waits for the person until they say something in that
 conversation, and then it goes away by itself. In a conversation where they never spoke, such as
-one that another agent opened, it counts from the beginning. In a task, whoever opened it can also
-answer, and when it takes the result it has to repeat what is still needed.
+one that another agent opened, it counts from the beginning. Only a message created by the
+person counts, including in a child conversation. A notification, command or agent handoff
+does not answer a request. The newest closing line after that message is current. The other
+lines remain in `earlier` in chronological order. Pending interactive cards keep their own
+identity. A closing line that cites a list code in backticks joins the item. Its `link`
+opens the conversation and `list_link` opens the page with the original `list_question`.
 
 The line is one of the last five of the answer, because a program of agents may ask for a last
 line of its own. «Nothing» or «nothing for now» does not count. An agent that needs nothing leaves the
@@ -101,7 +105,7 @@ work:
 ```
 
 The projects come in the order of this list, so that each one is always in the same place.
-Only `conversation` is required. The [desk](desk.md) chooses what is missing: a figure by the
+A legacy entry only needs `conversation`. The [desk](desk.md) chooses what is missing: a figure by the
 words of the title, and a color by the id of the conversation, so that both are the same every
 day. The ready figures are `book`, `box`, `calendar`, `camera`, `car`, `coin`, `cube`, `flame`,
 `folder`, `gem`, `hammer`, `hat`, `heart`, `house`, `key`, `letter`, `lock`, `microphone`,
@@ -111,6 +115,68 @@ A figure can also be a drawing of the wiki, in blocks: the depth and then the ro
 each one with 11 blocks. `l` is the color of the project, `m` a darker one, `d` the darkest, `h`
 a light, `w` white, `n` black and a dot is empty. A number repeats the letter after it, and `3*`
 the row. This is a stack of cards: `2 3*..7l.. 7*..l5wl.. 11m`.
+
+## Projects across the desk
+
+Give a project a stable `id` to group several conversations, pages and sources. List
+areas in display order. Here the same conversation works on both projects.
+
+```yaml
+work:
+  areas:
+    - {id: home, name: Home}
+  projects:
+    - id: garden
+      name: Garden
+      area: home
+      contexts: [garden]
+      paths: [memories/garden]
+      conversations: [shared, planting]
+      sources: [source-seeds]
+    - id: tools
+      name: Tools
+      area: home
+      paths: [memories/garden/tools]
+      conversations: [shared]
+      repositories: [example/tools]
+      items: [repair-spade]
+```
+
+The project of a cited list code comes first. Then come configured item or source ids,
+the repository of a proposal, the deepest matching folder, context and finally a unique
+conversation. Paths are relative to the wiki and match whole segments. The folder of
+the daily list alone says nothing about the subject. A tie or lack of evidence gives
+`null`. Use ids or addresses for conversations. The singular `conversation` also accepts
+a unique title. Each project can still have a short name, color or drawing.
+Project repositories classify proposals already read. Only `work.repositories` adds
+repositories to the GitHub reader. With no projects configured, contexts supply the catalog.
+
+`/today.json` and `/work.json` share `project_catalog`, ordered `areas`, and the `project_id`
+on individual objects. Today also has the alias `project`. Work keeps `projects` as the
+conversation tree and existing `project` values as conversation ids. Use `project_id` to join.
+The examples below show the legacy fields so saved files still work.
+
+Today and Work build the queue from the same page, agent and proposal readings on each
+request. Pages carry their own configuration. The agent reading is reused for five
+seconds. While it is refreshed, the previous result keeps its time and a partial status.
+A new local day clears old readings. It never waits for T3 or starts a GitHub request.
+Requests linked to items that were put aside appear in `set_aside` with both links and
+stay outside the open count. When several conversations cite the same code, `origins`
+keeps their individual links and questions in one row. Sum `counts.overdue`, `today`,
+`tomorrow`, `week`, `later` and `no_date` to get `total`. Windows count once, by opening
+when still ahead. Unmatched agent requests have no date. The original `open` and `undated`
+counts cover only the list. Check `agents.state` on Today and `readers` on Work for gaps.
+The standalone `wiki today` reads only pages.
+
+A `maybe_answered` hint has `at` and a conversation `link`. It records a later human message
+in the asking conversation or a comment attached to a quote of that question. The quoted
+passage and the person's comment are separate. Neither changes the list. A project match
+alone never supplies evidence. If an item has only a start day, the hint needs a later day.
+The reader examines up to 40 recent human messages per main conversation for comments
+and five per child, and shows the last five requests. It retains the first human reply
+after a closing request in that window. Without a code the full question must match
+a single list item. A citation must identify one code
+or contain one complete, unambiguous question. Similar wording is insufficient. A missing hint cannot establish that nobody replied.
 
 ## When a task is stopped
 
@@ -216,7 +282,9 @@ A link such as `t3code://threads/…` opens the conversation in T3 Code, from an
 T3 Code has no public way to ask for this from outside, so the reader opens the file where it
 keeps the conversations, `~/.t3/userdata/statev2.sqlite`, or the same in the folder of
 `T3CODE_HOME`. It opens it for reading only, uses the indexes that are there and stops after
-1.8 seconds. What waits for the person is read before the other messages. On a busy computer, or
+1.8 seconds in the command or five seconds in the background on the desk.
+Today never waits for this read. Work waits up to 1.5 seconds for a first result.
+What waits for the person is read before the other messages. On a busy computer, or
 after a long time without use, some messages may be left out: the reader is then `partial`, and
 the next reading is faster.
 
