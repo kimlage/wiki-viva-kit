@@ -492,6 +492,24 @@ test("each source says its last reading and has its own button; the others come 
   await expect(page.locator(".rf-line")).toHaveCount(1);
 });
 
+test("a long group of sources opens on demand and its names remain searchable", async ({ service }) => {
+  const page = await service.open((round) => {
+    round.lines[0].with = Array.from({ length: 13 }, (_, i) => ({ title: "Mailbox " + (i + 1), id: "mail-" + i }));
+  }, "#/sources");
+  const group = page.locator(".rf-line details");
+  await expect(group.locator("summary")).toHaveText("With 13 more");
+  await expect(group).not.toHaveAttribute("open");
+  await group.locator("summary").press("Enter");
+  await expect(group).toHaveAttribute("open");
+  await expect(group).toContainText("Mailbox 1, Mailbox 2");
+  await expect(group).toContainText("Mailbox 13");
+  await group.locator("summary").click();
+  await expect(group).not.toHaveAttribute("open");
+  await page.locator("#sq").fill("mailbox 13");
+  await expect(page.locator(".rf-line")).toHaveCount(1);
+  await expect(group).toBeVisible();
+});
+
 test("one reason that many sources failed for is one line at the top", async ({ service }) => {
   const page = await service.open((round) => {
     round.lines = Array.from({ length: 12 }, (_, n) => ({

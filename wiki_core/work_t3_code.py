@@ -51,8 +51,18 @@ _REQUESTS = ("user_input_request", "approval_request", "secret_request", "link_r
 _CITATION_RE = re.compile(r"\[[^\[\]]*\]\((t3-citation://[^\s()]*)\)")
 
 
-def _field(name: str) -> str:
-    return f"CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.{name}') END"
+def _field(name: str, column: str = "payload_json") -> str:
+    return f"CASE WHEN json_valid({column}) THEN json_extract({column}, '$.{name}') END"
+
+
+def _description(row: sqlite3.Row) -> str:
+    """Some providers put the command itself in the description when no title was given."""
+    text = (row["description"] or "").strip()
+    if text == str(row["command"] or "").strip() or re.match(
+        r"^(?:[A-Za-z_]\w*=|(?:~|\.{0,2})/|#!|(?:bash|sh|zsh|cd|env|export|git|npm|python3?|sudo)\s|\S+\s+--?\w)", text
+    ):
+        return ""
+    return text
 
 
 def _pending(column: str) -> str:
@@ -225,7 +235,7 @@ class _Reader:
             if run is not None and run["status"] == "queued":
                 thread.waits_for = self.strings["queue"]
         for row in self.rows(
-                f"SELECT thread_id, run_id, type, updated_at, {_field('description')} AS description,"
+                f"SELECT thread_id, run_id, type, updated_at, {_field('description')} AS description, {_field('command')} AS command,"
                 f" CASE WHEN type IN {_REQUESTS} THEN payload_json END AS request FROM {_P}turn_items"
                 f" WHERE thread_id IN ({_marks(alive)}) AND status IN {_OPEN_ITEMS} ORDER BY updated_at", alive):
             thread, run = found[row["thread_id"]], self.runs.get(row["thread_id"])
@@ -233,14 +243,18 @@ class _Reader:
                 thread.questions.append(self._question(row["type"], json.loads(row["request"]), row["updated_at"]))
             # Items of a turn that ended may stay open for ever, so only the ones of the current turn count.
             elif run is not None and row["run_id"] == run["run_id"] and row["type"] in ("command_execution", "dynamic_tool"):
-                thread.waits_for = self._command(row["description"])
+                thread.waits_for = self._command(_description(row))
         for row in self.rows(
-                f"SELECT p.thread_id, json_extract(t.value, '$.description') AS description, json_extract(t.value, '$.itemId') AS item,"
+                f"SELECT p.thread_id, json_extract(t.value, '$.description') AS description,"
+                f" coalesce(json_extract(t.value, '$.command'), {_field('command', 'i.payload_json')}) AS command,"
+                f" {_field('startedAt', 'i.payload_json')} AS started,"
+                f" json_extract(t.value, '$.itemId') AS item,"
                 f" json_extract(t.value, '$.taskId') AS task, json_extract(t.value, '$.awaited') AS awaited FROM {_P}provider_threads p, json_each(p.payload_json, '$.pendingBackgroundTasks') t"
-                f" WHERE {_pending('payload_json')} AND p.thread_id IN ({_marks(alive)})", alive):
+                f" LEFT JOIN {_P}turn_items i ON i.turn_item_id = json_extract(t.value, '$.itemId') AND i.thread_id = p.thread_id"
+                f" WHERE {_pending('p.payload_json')} AND p.thread_id IN ({_marks(alive)})", alive):
             thread = found[row["thread_id"]]
             if row["awaited"]:  # else, the agent left it running and goes on without it
-                thread.waits_for = thread.waits_for or self._command(row["description"])
+                thread.waits_for = thread.waits_for or self._command(_description(row))
             elif row["item"] is None:
                 # A helper left it, and T3 Code does not say which one. Any of them may be waiting for it.
                 for helper in self.helpers:
@@ -257,11 +271,10 @@ class _Reader:
 
     def _add_machine(self, project: Thread, row: sqlite3.Row) -> None:
         """A command that a main conversation left running is work, even with no agent beside it."""
-        started = self.rows(f"SELECT {_field('startedAt')} AS at FROM {_P}turn_items WHERE turn_item_id = ?", (row["item"],))
         key = f"{project.id}#{row['task'] or row['item']}"
-        title = brief(row["description"] or "", self.strings["hidden"], COMMAND_LETTERS).rstrip(".") or self.strings["command"]
+        title = brief(_description(row), self.strings["hidden"], COMMAND_LETTERS).rstrip(".") or self.strings["machine"]
         self.threads[key] = Thread(key, title, project.link, project.id, kind="machine", status="working",
-                                   since=moment(started[0]["at"]) if started else None)
+                                   since=moment(row["started"]))
 
     def _question(self, kind: str, request: dict[str, Any], updated_at: str) -> Question:
         hidden, why = self.strings["hidden"], str(request.get("reason") or request.get("prompt") or "")

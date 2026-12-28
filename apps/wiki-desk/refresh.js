@@ -1,5 +1,4 @@
-/* The button that asks an agent to read the sources again, and the round until its end. Loaded after desk.js, only when
-   a source says who reads it, to change some of its functions. It sends nothing: the person sends the request. */
+/* Ask for a reading. Only the person sends the request. */
 "use strict";
 Object.assign(DESK_STRINGS, {
 "rfAll":["Update","Actualizar","Atualizar"],
@@ -22,6 +21,7 @@ Object.assign(DESK_STRINGS, {
 "rfAgent":["An agent reads","Un agente lee","Um agente lê"],
 "rfLogin":["Your login is needed","Necesitan que entres en la cuenta","Precisam do seu login"],
 "rfOutside":["This button does not read","Este botón no lee","Este botão não lê"],
+"rfMore":["With {n} more","Con {n} más","Com mais {n}"],
 "rfWith":["With {names}.","Con {names}.","Com {names}."],
 "rfCount":["The button reads {n} of {total} sources, in {lines} readings","El botón lee {n} de {total} fuentes, en {lines} lecturas","O botão lê {n} de {total} fontes, em {lines} leituras"]
 });
@@ -41,8 +41,7 @@ function withRefresh() {
   // A retry or a new round needs a reading that starts after the request. Concurrent retries share that next one.
   const readAgain = async () => { await reading; return refresh(); };
 
-  /* Asked only while somebody looks: every 10 seconds while a round reads or was just asked for, and every two minutes
-     while it gives no sign or its proposal waits, because both end by themselves */
+  // Poll only while visible, more slowly for a silent round or a pending proposal.
   const plan = () => {
     clearTimeout(timer);
     const soon = round()?.state === "open" || R.held || Date.now() - R.asked < ASKED;
@@ -149,7 +148,10 @@ function withRefresh() {
       const line = s => {
         const with_ = arr(s.with).map(source), bad = ["failed", "login", "blocked"].includes(s.state) || s.by === "login" && s.state !== "read";
         if (!hit(s.title, s.label, ...with_)) return "";
-        return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<span class="grow">${titled(s)}<span>${esc(R.told && R.one === s.id ? R.told : [s.label, with_.length && t("rfWith", { names: join(with_) })].filter(Boolean).join(" "))}</span></span>`
+        const told = R.one === s.id && R.told, n = with_.length, names = join(with_);
+        const more = n > 2 ? `<details><summary>${h("rfMore", { n })}</summary>${esc(names)}</details>` : "";
+        const label = told || [s.label, !more && n && t("rfWith", { names })].filter(Boolean).join(" ");
+        return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<div class="grow">${titled(s)}<span>${esc(label)}</span>${more}</div>`
           + (r && round()?.state !== "open" ? act(`rfone:${s.id}`, h(opens(r) ? "rfOne" : "rfCopyOne"), "mini") : "") + "</div>";
       };
       const group = (k, l) => { const html = l.map(line).join(""); return html && `<h2 class="label">${h(k)}</h2>${html}`; };
