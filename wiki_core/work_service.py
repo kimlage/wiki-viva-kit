@@ -28,12 +28,13 @@ class _Part:
         self.keep = keep
         self._last: _Reading | None = None
         self._at, self._busy, self._failed = 0.0, False, False
-        self._order, self._day = 0, None
+        self._order, self._since, self._day = 0, 0, None  # of the reading in use, and where its day began
         self._change = threading.Condition()
 
     def put(self, reading: _Reading, order: int = 0) -> None:
         with self._change:
-            if order and order < self._order:
+            # A reading of the day before that ends late is not of this day, whatever else is being read.
+            if order and (order < self._order or order < self._since and reading.at.date() != self._day):
                 return
             if not order and self._last and reading.at < self._last.at:
                 return
@@ -47,7 +48,7 @@ class _Part:
     def begin(self, read: Callable[[], _Reading], day: dt.date) -> None:
         with self._change:
             if self._day != day:
-                self._day, self._order = day, next(_order)
+                self._day, self._since = day, next(_order)
                 if self._last and self._last.at.date() != day:
                     self._last = None
             keep = min(self.keep, KEEP_FAILURE) if self._failed else self.keep
@@ -82,10 +83,12 @@ class WorkService(WorkReader):
         super().__init__(*args)
         self._pages, self._agents, self._pulls = _Part(KEEP_PAGES), _Part(SHARED), _Part(KEEP_PROPOSALS)
 
-    def _parts(self):
+    def _parts(self, own: _Reading | None = None):
         # A new configuration gets new parts. Late workers can only publish to their old ones.
         with self._pages._change:
             pages = self._pages.get(0)
+            if own and not (pages and pages.value):
+                pages = own
             config = getattr(pages.value, "config", self.config) if pages else self.config
             if config != self.config:
                 self.config, self.strings = config, _strings(config)
@@ -104,13 +107,14 @@ class WorkService(WorkReader):
         order = next(_order)
         payload = self.today()
         now = dt.datetime.fromisoformat(payload["now"])
-        self._pages.put(self._wiki(self.strings, now, lambda: payload), order)
+        own = self._wiki(self.strings, now, lambda: payload)
+        self._pages.put(own, order)
         if "project_catalog" not in payload:
             return payload
-        return self._view(now).day_payload()
+        return self._view(now, own=own).day_payload()
 
-    def _view(self, now: dt.datetime, until: float = 0) -> _Work:
-        pages, config, strings, agents, pulls = self._parts()
+    def _view(self, now: dt.datetime, until: float = 0, own: _Reading | None = None) -> _Work:
+        pages, config, strings, agents, pulls = self._parts(own)
         now = now.astimezone(owner_zone(config.today["timezone"]))
         day = now.replace(hour=0, minute=0, second=0, microsecond=0)
         if config.work["agents"] != "off":
@@ -121,7 +125,7 @@ class WorkService(WorkReader):
                 agents.get(until - time.monotonic(), fresh=True)
             pulls.get(until - time.monotonic())
         # Today may have finished while Work waited. Select inputs again after the wait.
-        pages, config, strings, agents, pulls = self._parts()
+        pages, config, strings, agents, pulls = self._parts(own)
         reason = strings["reasons"]["on_its_way"]
         late = _Reading("unread", reason, now)
         found = _agents(config, strings, now, day) if config.work["agents"] == "off" else agents.get(0, updating=reason)

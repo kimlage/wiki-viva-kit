@@ -340,3 +340,51 @@ def test_round_two_completion_expiry_and_midnight(place, monkeypatch):
     place.settle()
     place.pages.value = today(now=(NOW + dt.timedelta(days=1)).isoformat(), project_catalog=[], areas=[])
     assert place.read(1440)["counts"]["open"] == 0
+
+
+@pytest.mark.parametrize("before", ["nothing", "an older list", "the day before"])
+def test_the_first_work_page_never_discards_the_list_that_today_is_reading(place, before):
+    """Today has its pages and did not hand them over yet when Work asks for the same day for the first time."""
+    old = {**place.pages.value, "project_catalog": [], "areas": []}
+    new = {**old, "resolved": [{"title": "New", "closed_at": "2026-03-18", "evidence": ""}]}
+    if before != "nothing":
+        first = NOW - dt.timedelta(days=1) if before == "the day before" else NOW
+        place.reader.today = lambda: {**old, "now": first.isoformat()}
+        place.reader.list_of_the_day()
+        if before == "the day before":
+            place.reader.read(first)
+    ready, go, later = threading.Event(), threading.Event(), threading.Event()
+
+    def pages() -> dict[str, Any]:
+        if not ready.is_set():
+            ready.set()
+            assert go.wait(5)
+            return new
+        assert later.wait(5)
+        return new
+
+    place.reader.today = pages
+    shown = []
+    today = threading.Thread(target=lambda: shown.append(place.reader.list_of_the_day()))
+    today.start()
+    assert ready.wait(5)
+    place.reader._pages.begin(lambda: place.reader._wiki(place.reader.strings, NOW, pages), NOW.date())
+    go.set()
+    today.join(5)
+    assert shown and shown[0]["resolved"] == new["resolved"]
+    assert [row["title"] for row in place.read()["done_today"] if row["title"] in ("Rent", "New")] == ["New"]
+    later.set()
+    place.settle()
+
+
+def test_today_answers_with_its_own_pages_when_the_day_turned_meanwhile(place):
+    """The list was read before midnight, and somebody asked for the new day before it was shown."""
+    payload = {**place.pages.value, "project_catalog": [], "areas": []}
+    real = place.reader._pages.put
+
+    def put(reading, order=0):
+        place.reader._pages.begin(lambda: work._Reading("unread", "later", NOW + dt.timedelta(days=1)), (NOW + dt.timedelta(days=1)).date())
+        real(reading, order)
+
+    place.reader.today, place.reader._pages.put = lambda: payload, put
+    assert place.reader.list_of_the_day()["resolved"] == payload["resolved"]
