@@ -1039,6 +1039,27 @@ def test_a_key_that_leaves_something_off_is_named(wiki, key):
     assert any(f"`{key}` ({', '.join(names)})" in note for note in report["not_checked"]), wiki.text
 
 
+@pytest.mark.parametrize(("language", "reason", "how"), [
+    ("en", "this copy is behind", "update the copy and run the check again"),
+    ("es", "esta copia está atrasada", "actualice la copia y repita la verificación"),
+    ("pt", "esta cópia está atrás", "atualize a cópia e rode a verificação de novo"),
+])
+def test_a_copy_behind_main_stops_impact_without_a_configuration_error(wiki, language, reason, how, capsys):
+    wiki.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [impact]")
+    wiki.commit()
+    git(wiki.path, "switch", "-q", "main")
+    wiki.commit("Main moved on")
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(wiki.path, "switch", "-q", "wiki/change")
+    report = wiki.check()
+    assert not report["ok"] and not report["complete"] and not report["errors"], wiki.text
+    assert _stopped(report).keys() == {"impact"}
+    assert reason in _stopped(report)["impact"] and "origin/main" in wiki.text and how in wiki.text
+    assert not capsys.readouterr().err
+    git(wiki.path, "rebase", "-q", "origin/main")
+    assert wiki.check()["ok"], wiki.text
+
+
 def test_the_uses_of_what_changed_can_be_asked_for(wiki):
     wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [impact]")
     report = wiki.check()
