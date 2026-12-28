@@ -17,8 +17,8 @@ On a Mac, `wiki desk --install` can replace the app in place without reading the
   operator may read the whole checkout. An ordinary audit can open any file in its inventory.
   A folder, a revision or a profile does not limit access.
 - **Review.** Check which pages a change affects during review. Drop the impact ledger
-  checks and use `wiki page-graph --check` for links. Retire old benchmark, export and
-  scheduling jobs. Use `wiki find` to locate evidence. Check the
+  checks. `wiki check` still finds broken links and pages that nothing links to. Retire old
+  benchmark, export and scheduling jobs. Use `wiki find` to locate evidence. Check the
   [full list of removed commands](../guides/lean-core-upgrade.md#commands-to-retire)
   for scripts and integrations that need changes.
 

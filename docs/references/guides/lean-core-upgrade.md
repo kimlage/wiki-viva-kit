@@ -149,8 +149,9 @@ and can require a fresh reading of unchanged material. Keep old receipts.
 
 Remove `impact` from `check.run` when convenient. An old entry is ignored.
 The audit no longer accepts `--only impact`, `--only impact_closure`,
-`--query-*`, `--freshness-*` or `--documentary-only`. Replace
-`wiki page-graph --check --impact --base REF` with `wiki page-graph --check`.
+`--query-*`, `--freshness-*` or `--documentary-only`. Drop
+`wiki page-graph --check --impact --base REF`. `wiki check` finds broken links
+and pages that nothing links to.
 Remove `freshness_reviews` from new proposal reviews. Check dependencies
 during review and keep existing dates. The cockpit retains its source queue.
 
