@@ -6,6 +6,7 @@ import os
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -146,6 +147,37 @@ def cleanup(stage: Path, label: str) -> None:
         raise ValueError(f"could not finish cleanup; files remain in {stage}") from error
 
 
+def check_shortcuts(desktop: Path, previous: Path | None, app: Path | None, shortcut: bool) -> bool:
+    """Check access and collisions before staging anything. glob() hides permission errors."""
+    linked = False
+    try:
+        try:
+            entries = list(checked(desktop).iterdir())
+        except FileNotFoundError:
+            return False
+        if previous:
+            for link in entries:
+                try:
+                    points_here = stat.S_ISLNK(link.lstat().st_mode) and desktop / link.readlink() == previous
+                except FileNotFoundError:
+                    continue
+                if points_here:
+                    if link.name == previous.name:
+                        linked = True
+                    elif previous != app:
+                        print(f"Another shortcut points to {previous}: {link}", file=sys.stderr)
+        if app and (linked or shortcut) and not (linked and previous == app):
+            link = desktop / app.name
+            try:
+                link.lstat()
+            except FileNotFoundError:
+                return linked
+            raise ValueError(f"the shortcut would replace {link}")
+    except PermissionError:
+        raise ValueError("macOS denied access to the Desktop folder.") from None
+    return linked
+
+
 def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
     """Only a whole bundle in the top of the staging directory is restorable."""
     app = find(folder, label, repo)
@@ -155,12 +187,15 @@ def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
         old = find(stage, label, repo)
         if old:
             previous = folder / old.name
+            linked = (stage / "linked").exists()
+            if linked:
+                check_shortcuts(desktop, previous, app or previous, False)
             if not app:
                 if checked(previous).exists():
                     raise ValueError(f"cannot restore {old}; {previous} is occupied")
                 app = old.rename(previous)
             run(REGISTER, "-f", app)
-            if (stage / "linked").exists():
+            if linked:
                 move_link(desktop, previous, app)
         cleanup(stage, label)
     return app
@@ -192,7 +227,7 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
         raise ValueError("invalid repo_id or port for the Mac app")
     home = checked(Path.home())
     label = "org.wikiviva.desk." + repo.replace("_", "-5f-")
-    desktop = checked(home / "Desktop")
+    desktop = home / "Desktop"
     folders = application_folders(home)
     existing = [app for folder in folders if (app := recover(folder, label, repo, desktop))]
     if len(existing) > 1:
@@ -206,17 +241,8 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     if app and app.exists() and app != previous:
         raise ValueError(f"another app already uses {app}")
     linked = False
-    if previous:
-        for link in desktop.glob("*"):
-            if link.is_symlink() and (desktop / link.readlink()) == previous:
-                if link.name == previous.name:
-                    linked = True
-                elif previous != app:
-                    print(f"Another shortcut points to {previous}: {link}", file=sys.stderr)
-    if app and (linked or shortcut):
-        link = desktop / app.name
-        if not (linked and previous == app) and (link.is_symlink() or link.exists()):
-            raise ValueError(f"the shortcut would replace {link}")
+    if shortcut or (previous and previous != app):
+        linked = check_shortcuts(desktop, previous, app, shortcut)
     stage = folder / f".{label}.install"
     stage.mkdir(mode=0o700, parents=True)
     (stage / ".owner").write_text(f"{label}\n{previous.name if previous else ''}\n{app.name if app else ''}\n", encoding="utf-8")

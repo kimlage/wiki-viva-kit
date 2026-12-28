@@ -311,6 +311,62 @@ def packages(sandbox, monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+def test_reinstall_in_place_never_accesses_desktop(sandbox, packages, monkeypatch):
+    setup_app(sandbox)
+    desktop = sandbox / "Desktop"
+    shortcut = desktop / packages.name
+    old_link = shortcut.lstat()
+
+    def guard(method):
+        def checked(path, *args, **kwargs):
+            if path == desktop or desktop in path.parents:
+                pytest.fail(f"unexpected Desktop access via {method.__name__}")
+            return method(path, *args, **kwargs)
+        return checked
+
+    with monkeypatch.context() as patch:
+        for name in ("stat", "lstat", "glob", "iterdir", "open", "readlink"):
+            patch.setattr(Path, name, guard(getattr(Path, name)))
+        desk_mac.install(sandbox.parent, 41231, shortcut=False, remove=False)
+
+    assert plistlib.loads((packages / "Contents/Info.plist").read_bytes())["DeskPort"] == 41231
+    assert shortcut.readlink() == packages and shortcut.lstat().st_ino == old_link.st_ino
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("operation", ["first shortcut", "shortcut", "rename", "uninstall"])
+def test_denied_desktop_read_leaves_app_and_shortcut_alone(sandbox, packages, monkeypatch, capsys, operation):
+    desktop = sandbox / "Desktop"
+    desktop.mkdir()
+    link = desktop / packages.name
+    if operation != "first shortcut":
+        setup_app(sandbox)
+        original = packages.stat()
+    if operation == "rename":
+        (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+
+    def denied(path):
+        if path == desktop:
+            raise PermissionError("synthetic private detail")
+        return iterdir(path)
+
+    iterdir = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", denied)
+    args = ["--uninstall"] if operation == "uninstall" else ["--install"]
+    if "shortcut" in operation:
+        args.append("--shortcut")
+    assert desk.main(args, root=sandbox.parent) == 2
+    message = capsys.readouterr().err
+    assert "macOS denied access to the Desktop folder" in message and "private detail" not in message
+    if operation == "first shortcut":
+        assert not packages.exists() and not link.is_symlink()
+    else:
+        assert packages.stat().st_ino == original.st_ino and link.readlink() == packages
+    assert not packages.with_name("New Desk.app").exists()
+    assert not (packages.parent / ".org.wikiviva.desk.sample.install").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
 def test_broken_unrelated_app_and_custom_link(sandbox, packages, capsys):
     bad = packages.parent / "Other.app/Contents/Info.plist"
     bad.parent.mkdir(parents=True)
