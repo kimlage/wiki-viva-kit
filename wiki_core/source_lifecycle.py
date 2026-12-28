@@ -16,12 +16,21 @@ attempt receipts.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from wiki_core.detectors import scan_text
 from wiki_core.frontmatter import parse_frontmatter
+
+
+# A source id is also an unquoted command argument and part of a launch URL.
+SOURCE_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,120}")
+
+
+def valid_source_id(value: Any) -> bool:
+    return isinstance(value, str) and SOURCE_ID.fullmatch(value) is not None
 
 
 SOURCE_LIFECYCLE_STATES: tuple[str, ...] = (

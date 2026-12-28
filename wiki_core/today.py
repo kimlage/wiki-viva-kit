@@ -48,7 +48,7 @@ HANDLE_WITHIN_DAYS = 2
 ERROR_CODES = frozenset({
     "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unparsed_answer", "unclosed_code",
     "doubtful_year", "missing_code", "duplicate_code", "missing_list", "unreadable_list", "unreadable_page",
-    "unreadable_action", "secret_hidden",
+    "unreadable_action", "secret_hidden", "invalid_source_id",
 })
 _BAND = {"overdue": 0, "today": 0, "tomorrow": 1, "week": 2, "later": 3, "undated": 4}
 _PRIORITY = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
@@ -845,6 +845,7 @@ class _Today:
     # -- sources ---------------------------------------------------------------
 
     def sources(self) -> list[dict[str, Any]]:
+        from wiki_core.source_lifecycle import valid_source_id
         from wiki_core.source_schedule import infer_source_kind
         from wiki_core.web.source_groups import build_source_groups_payload
 
@@ -854,7 +855,10 @@ class _Today:
             values, _body = self.pages.parsed(rel)
             if rel in self.pages.broken or not values:
                 self.warn("unreadable_page", rel)
-            page_id = str(values.get("page_id") or Path(rel).stem)
+            page_id = values.get("page_id")
+            if not valid_source_id(page_id):
+                self.warn("invalid_source_id", rel, self.pages.line_of(rel, "page_id"))
+                continue
             platform = str(values.get("platform") or "")
             known.append({
                 "source_id": page_id, "platform": platform,
@@ -1101,9 +1105,15 @@ def build_today(root: Path, *, with_sources: bool = True, **options: Any) -> dic
     return _read(lambda today: today.build(with_sources=with_sources), root, **options)
 
 
-def build_sources(root: Path, **options: Any) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+def build_sources(root: Path, *, warnings: list[dict[str, Any]] | None = None, **options: Any) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Each one of the ``sources`` of the same payload, with the header of its page, which also has its ``path``."""
-    return _read(lambda today: [(row, today.source_headers[row["page_id"]]) for row in today.sources()], root, **options)
+    def read(today):
+        sources = [(row, today.source_headers[row["page_id"]]) for row in today.sources()]
+        if warnings is not None:
+            warnings.extend(today.warnings)
+        return sources
+
+    return _read(read, root, **options)
 
 
 def build_revision_today(revision: RevisionFolder, **options: Any) -> dict[str, Any]:

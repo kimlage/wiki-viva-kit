@@ -80,6 +80,7 @@ from wiki_core.short_pages import short_text
 from wiki_core.source_config import config_ref_path
 from wiki_core.source_lifecycle import (
     source_lifecycle_diagnostics,
+    valid_source_id,
     source_lifecycle_transition_diagnostics,
 )
 from wiki_core.today import page_addresses
@@ -1590,6 +1591,8 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
         # before unrelated date/shape early exits can hide the actionable field.
         if str(values.get("page_type") or "") == "source":
             structured_values = parse_yaml_frontmatter(path)
+            if not valid_source_id(structured_values.get("page_id")):
+                errors.append(f"{rel}: invalid source page_id (use 1-121 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit)")
             for diagnostic in source_lifecycle_diagnostics(structured_values):
                 target = errors if diagnostic.severity == "error" else warnings
                 target.append(f"{rel}: {diagnostic.message}")

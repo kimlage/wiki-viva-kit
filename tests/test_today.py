@@ -1231,3 +1231,17 @@ def test_the_answers_of_the_guide_can_be_read() -> None:
     assert cancel.answered.text and handled.handled.links and later.answered.leaves_until
     for words in ANSWER_WORDS.values():
         assert all(f"`{word}`" in GUIDE.read_text(encoding="utf-8") for word in words)
+
+
+@pytest.mark.parametrize("bad", ["-option", "a b", "a\nb", "a&b", "a;echo", "A", "a" * 122, "", 12])
+def test_only_safe_source_ids_can_be_refreshed(wiki: Wiki, bad) -> None:
+    from wiki_core.refresh import read_pages
+
+    wiki.source("bad", page_id=json.dumps(bad), refresh_by="agent")
+    wiki.source("good", page_id="a.0_-" + "a" * 116, refresh_by="agent")
+    payload = wiki.today()
+    assert problems(payload) == [("invalid_source_id", "bad.md")]
+    assert payload["warnings"][0]["line"] == 3
+    pages = read_pages(wiki.root, FACTS, now=NOW)
+    assert pages.warnings == payload["warnings"]
+    assert list(pages.lines) == [row["page_id"] for row in payload["sources"]] == ["a.0_-" + "a" * 116]

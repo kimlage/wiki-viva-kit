@@ -67,13 +67,15 @@ class Pages:
     facts: RepositoryFacts
     lines: dict[str, dict[str, Any]]
     outside: list[dict[str, Any]]
+    warnings: list[dict[str, Any]]
 
 
 def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
     """Read the pages of the sources. Each line is one of them, with the ones that are read together with it."""
     config = load_config(folder)
     words, rows = strings(config.language), {}
-    for found, header in build_sources(folder, config=config, repository=facts, **options):
+    warnings = []
+    for found, header in build_sources(folder, config=config, repository=facts, warnings=warnings, **options):
         row = without_secrets(found, config.language)
         by, together = (str(header.get(name) or "").strip() for name in ("refresh_by", "refresh_with"))
         sync = header.get("sync") if isinstance(header.get("sync"), dict) else {}
@@ -100,7 +102,7 @@ def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
         else:
             outside.append({**row, **_why_outside(row)})
     order = lambda row: (_PRIORITY.get(row["priority"], 2), row["last_read"] or "", row["title"].casefold())  # noqa: E731
-    return Pages(config, facts, {row["id"]: row for row in sorted(lines.values(), key=order)}, outside)
+    return Pages(config, facts, {row["id"]: row for row in sorted(lines.values(), key=order)}, outside, warnings)
 
 
 def _why_outside(row: dict[str, Any]) -> dict[str, str]:
@@ -330,7 +332,7 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
         "schema_version": SCHEMA, "repo_id": pages.config.repo_id, "language": language,
         "now": now.isoformat(), "commit": pages.facts.commit or None,
         "round": _round(state, {row["id"]: row for row in lines}, words, local, out),
-        "proposal": proposal, "lines": lines, "outside": outside, "failures": _failures(lines, words.text),
+        "warnings": pages.warnings, "proposal": proposal, "lines": lines, "outside": outside, "failures": _failures(lines, words.text),
         "counts": {
             "sources": sum(1 + len(row["with"]) for row in lines) + len(outside),
             "agent": sum(row["by"] == "agent" for row in lines), "login": sum(row["by"] == "login" for row in lines),
