@@ -642,7 +642,13 @@ def real_wiki(tmp_path: Path) -> Path:
 
 def test_the_example_has_the_fields_that_the_reader_of_the_day_writes(real_wiki: Path) -> None:
     day = build_today(real_wiki, now=datetime.datetime(2026, 3, 18, 7))
-    assert _fields(desk.file_reader(EXAMPLE)()) == _fields(day)
+    # The frozen file also exercises clients with data from before the optional project fields.
+    extra = {".areas", ".project_catalog"}
+    extra.update(f".project_catalog[].{key}"
+                 for key in ("id", "name", "area", "short", "color", "figure"))
+    extra.update(f".{name}[].{key}" for name in ("items", "work", "sources", "resolved") for key in ("project", "project_id"))
+    extra.update(f".counts.{key}" for key in ("today", "tomorrow", "week", "later", "no_date", "total"))
+    assert _fields(desk.file_reader(EXAMPLE)()) | extra == _fields(day)
 
 
 def _git(root: Path, *args: str) -> str:
@@ -701,3 +707,60 @@ def test_the_desk_and_the_command_show_the_same_list(repository: Path, tmp_path:
     shown = _parts(target.read_text(encoding="utf-8"))[0]
     assert wiki_today.main(["--root", str(repository), "--ref", "main", "--now", shown["now"], "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == shown
+
+
+@pytest.mark.parametrize("field", ["lines", "outside", "with"])
+def test_review_saved_refresh_rejects_bad_ids(tmp_path, field):
+    path = tmp_path / "refresh.json"
+    bad = [{"id": "Mail Folder"}]
+    path.write_text(json.dumps({"schema_version": desk.REFRESH_SCHEMA,
+                                **({"lines": [{"id": "ok", "with": bad}]} if field == "with" else {field: bad})}))
+    with pytest.raises(desk.DeskError):
+        desk.file_reader(path, desk.REFRESH_SCHEMA)()
+
+
+def test_review_button_rejects_invalid_source_ids():
+    import shutil
+
+    if not shutil.which("node"):
+        pytest.skip("requires Node")
+    source = (desk.APP / "refresh.js").read_text()
+    one = next(line for line in source.splitlines() if "const one = id =>" in line)
+    code = 'const R = {data:{request:{one:{text:"--only {source}",link:"{source}"}}}};' + one
+    script = r"""
+    for (const bad of ['Mail Folder', 'mail\n', '-arg', 'a&b', 'a'.repeat(122), null])
+      if (one(bad)) throw Error('accepted invalid id');
+    if (one('source-mail').text !== '--only source-mail') throw Error('rejected a valid id');
+    """
+    subprocess.run(["node", "-e", code + script], check=True)
+
+
+def test_round_two_config_travels_with_revision(repository, monkeypatch):
+    from wiki_core import work
+    from wiki_core.work_agents import Thread, Agents, Question
+
+    cfg = repository / "wiki.config.yaml"
+    original = cfg.read_text()
+    calls = []
+    def agents(*args):
+        calls.append(True)
+        return Agents([Thread("garden", "Garden", questions=[Question("Choose?", "", None)])])
+    monkeypatch.setitem(work.AGENT_READERS, "t3-code", agents)
+    with RevisionFolder(repository, "main") as rev:
+        reader = None
+        for key, mode in (("red", "t3-code"), ("blue", "t3-code"), ("green", "off")):
+            cfg.write_text(original + f"\nwork:\n  agents: {mode}\n  proposals: off\n  projects: [{{id: {key}, conversations: [garden]}}]\n")
+            _git(repository, "commit", "-qam", key)
+            reader = reader or work.wiki_work(repository, rev, desk.wiki_reader(repository, rev), desk.WorkService)
+            before = len(calls)
+            reader.list_of_the_day()
+            if mode != "off":
+                reader._agents.get(5, fresh=True)
+            day = reader.list_of_the_day()
+            data = reader.read()
+            assert day["project_catalog"] == data["project_catalog"]
+            if mode == "off":
+                assert len(calls) == before and data["projects"] == []
+            else:
+                assert data["projects"][0]["project_id"] == key
+                assert next(r for r in day["needs_you"] if r["project"])["project_id"] == key

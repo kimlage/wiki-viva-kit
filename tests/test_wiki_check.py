@@ -1861,3 +1861,10 @@ def test_the_groups_that_run_beside_the_others_have_known_checks():
     assert len(names) == len(set(names)) and set(names) < CHECKS.keys()
     guide = (ROOT / "docs/references/guides/wiki-check.md").read_text(encoding="utf-8")
     assert f"In a wiki with {check.LARGE_WIKI} pages or more" in guide
+
+
+def test_check_rejects_a_source_id_that_could_change_the_refresh_command(wiki):
+    path = "memories/sources/almanac.md"
+    wiki.swap(path, "page_id: source-almanac", "page_id: 'source-almanac;exit'")
+    wiki.commit()
+    assert any(row["path"] == path and row["code"] == "page_id_invalid" for row in wiki.check()["errors"])

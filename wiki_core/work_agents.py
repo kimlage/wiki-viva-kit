@@ -40,6 +40,15 @@ _FOR_NOW = (r"(?:(?:right|for)\s+now|now|yet|today|more|else|needed|(?:from|for)
 _NOTHING_RE = re.compile(rf"\W*(?:{_NOTHING}(?:\s+{_FOR_NOW})?\W*)?", re.IGNORECASE)
 
 
+@dataclass(frozen=True)
+class Comment:
+    """What the person wrote and the passage they attached it to, kept apart."""
+
+    quote: str
+    text: str
+    at: dt.datetime
+
+
 @dataclass
 class Asked:
     """Something that the person asked in a conversation."""
@@ -59,6 +68,7 @@ class Question:
     why: str
     since: dt.datetime | None
     short: str = ""
+    earlier: list[Question] = field(default_factory=list, kw_only=True)
     codes: tuple[str, ...] = ()  # what it has between backticks, such as the code of an item of the list of the day
 
 
@@ -93,6 +103,12 @@ class Thread:
     said_at: dt.datetime | None = None
     asked: list[Asked] = field(default_factory=list)
     questions: list[Question] = field(default_factory=list)
+    comments: list[Comment] = field(default_factory=list)
+    last_person: dt.datetime | None = None
+    text_replies: dict[str, dt.datetime] = field(default_factory=dict)
+    replies: dict[str, dt.datetime] = field(default_factory=dict)
+    closing: Question | None = None  # separate from live interactive cards
+    words_key: tuple = ()  # version of the conversation and its last messages
     proposals: list[Proposal] = field(default_factory=list)
     spent: tuple[float, bool] | None = None  # today, in any unit, to compare the projects, and whether it has everything
 

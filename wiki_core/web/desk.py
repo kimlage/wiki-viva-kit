@@ -1,8 +1,7 @@
 """Serve the desk: a local page with what waits for the owner.
 
 The page is in ``apps/wiki-desk`` and shows one ``wiki_today.v1`` payload. The
-service reads the wiki again for every request, from a folder or from a Git
-revision. It listens on this computer only and answers GET for a fixed list of
+service rechecks the folder or Git revision on every request. It listens on this computer only and answers GET for a fixed list of
 addresses. ``/work.json`` has the ``work.v1`` payload of :mod:`wiki_core.work`, with
 what the agents of this computer are doing, and the Work page shows it when the wiki
 has ``work.agents`` on. ``--export`` puts the page and the payload in one file that opens
@@ -15,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime as dt
 import errno
 import hashlib
 import http.client
@@ -42,7 +42,9 @@ from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.refresh import SCHEMA as REFRESH_SCHEMA, Status
 from wiki_core.revision_folder import RevisionFolder
-from wiki_core.today import build_revision_today, build_today
+from wiki_core.source_lifecycle import valid_source_id
+from wiki_core.today import TodayPayload, build_today, owner_zone, repository_facts
+from wiki_core.today_dates import in_zone
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
 from wiki_core.web.desk_clone import GitProblem
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
@@ -102,9 +104,19 @@ def file_reader(path: Path, schema: str = "wiki_today.v1") -> Reader:
         name = str(payload.get("schema_version", payload.get("schema"))) if isinstance(payload, dict) else ""
         if not re.match(rf"{re.escape(schema)}\b", name):
             raise DeskError(f"{path.name} is not a {schema} file")
+        if schema == REFRESH_SCHEMA:
+            for group in ("lines", "outside"):
+                rows = payload.get(group, [])
+                if not isinstance(rows, list) or not all(_safe_source(row) for row in rows):
+                    raise DeskError(f"{path.name}: invalid refresh source id in {group}")
         return payload
 
     return read
+
+
+def _safe_source(row: Any) -> bool:
+    return (isinstance(row, dict) and valid_source_id(row.get("id")) and isinstance(row.get("with", []), list)
+            and all(isinstance(child, dict) and valid_source_id(child.get("id")) for child in row.get("with", [])))
 
 
 def wiki_reader(root: Path, revision: RevisionFolder | None = None, lock: threading.Lock | None = None) -> Reader:
@@ -114,9 +126,22 @@ def wiki_reader(root: Path, revision: RevisionFolder | None = None, lock: thread
     revision.refresh()  # a wrong name stops here, and the first request does not wait for the pages
     lock = lock or threading.Lock()
 
+    # A read-only revision has no pending local answers. Recheck Git on every
+    # request, and rebuild when the pages, addresses or deadline minute change.
+    last = payload = None
+
     def read() -> dict[str, Any]:
+        nonlocal last, payload
         with lock:
-            return build_revision_today(revision)
+            folder = revision.refresh()
+            facts = repository_facts(revision.root, revision.commit)
+            config = load_config(folder)
+            now = in_zone(dt.datetime.now(dt.timezone.utc), owner_zone(config.today["timezone"]))
+            version = revision.commit, facts, now.replace(second=0, microsecond=0)
+            if last != version:
+                payload = build_today(folder, config=config, repository=facts, now=now)
+                last = version
+            return TodayPayload({**payload, "now": now.isoformat(timespec="seconds")}, config)
 
     return read
 

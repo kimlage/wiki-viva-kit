@@ -188,6 +188,7 @@ def test_the_three_parts_come_together(desk: Desk) -> None:
     assert (garden["id"], garden["state"], garden["spent"], garden["seen_at"]) == ("garden", "working", {"share": 0.75, "complete": True}, "2026-03-18T13:50:00+00:00")
     assert (shed["state"], shed["spent"], shed["tasks"]) == ("quiet", {"share": 0.25, "complete": False}, [])
     assert garden["tasks"][0] == {
+        "project": None, "project_id": None,
         "id": "kiln", "title": "Fire the kiln", "full_title": "Front 1: fire the kiln", "link": "agents://kiln", "kind": "agent", "state": "working",
         "since": "2026-03-18T14:16:00+00:00", "last_sign_at": "2026-03-18T14:55:00+00:00", "ended_at": None, "model": "model-a", "waiting_for": None,
         "agents": 1, "steps": {"done": 1, "total": 3}, "said": None,
@@ -233,6 +234,7 @@ def test_everything_that_waits_for_the_person_with_what_holds_work_first(desk: D
     assert payload["needs_you_counts"] == {"blocking": 4, "other": 4} and payload["desk_due"] == 4
     assert rows[1]["short"] == "Rent" and rows[1]["due_date"] == "2026-03-18" and rows[1]["open"] == "https://shop.example/rent"
     assert rows[4] == {
+        "project_id": None, "maybe_answered": None, "earlier": [],
         "question": "Pay the lease?", "short": "The lease", "why": "It ends today.", "link": "https://wiki.example/lease", "since": "2026-03-10", "project": None,
         "blocks": None, "blocking": False, "code": "lease", "due": "since Monday", "due_date": "2026-03-16", "open": "https://shop.example/lease"}
 
@@ -332,7 +334,7 @@ def test_what_comes_next_and_what_it_depends_on(desk: Desk) -> None:
     payload = desk.read()
     assert [(row["title"], row["depends_on"], row["waits_on"]) for row in payload["next"]] == [
         ("The quote", "Dana", "person"), ("Prune", None, "date"), ("Paint", None, "agent"), ("Plant", "the rain", "work")]
-    assert payload["under_way"] == [{"title": "Dig", "next_step": "Dig", "link": "https://wiki.example/Dig", "updated_at": "2026-03-17", "area": "Garden"}]
+    assert payload["under_way"] == [{"title": "Dig", "next_step": "Dig", "link": "https://wiki.example/Dig", "updated_at": "2026-03-17", "area": "Garden", "project": None, "project_id": None}]
 
 
 # --- when something cannot be read -----------------------------------------------------
@@ -575,7 +577,7 @@ def configured(folder: Path, body: str) -> WikiConfig:
 ])
 def test_the_configuration(tmp_path: Path, body: str, expected: dict[str, Any]) -> None:
     assert configured(tmp_path, body).work == {
-        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", "projects": (), **expected}
+        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", "projects": (), "areas": (), **expected}
 
 
 @pytest.mark.parametrize(("value", "message"), [
@@ -631,3 +633,134 @@ def test_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     for folder in (tmp_path / "gone", tmp_path / "memories"):
         with pytest.raises(SystemExit):
             wiki_work.main(["--root", str(folder)])
+
+
+@pytest.mark.parametrize("invalid", ["paths: [../escape]", "paths: [/absolute]", "id: Bad", "area: unknown", "items: a", "repositories: [invalid]"])
+def test_project_errors_include_the_yaml_line(tmp_path, invalid):
+    with pytest.raises(ValueError, match=r"wiki.config.yaml:5: .*work.projects"):
+        configured(tmp_path, "work:\n  projects:\n    - {id: desk, " + invalid + "}\n")
+
+
+def test_shared_conversations_and_conflicting_subjects_are_not_defaults():
+    from wiki_core.project_looks import project_for
+
+    rows = [{"id": "a", "items": ["lamp"], "contexts": ["art"], "conversations": ["both"]},
+            {"id": "b", "repositories": ["org/tools"], "paths": ["home/tools"], "conversations": ["both"]}]
+    assert project_for(rows, conversation="both") is None
+    assert project_for(rows, paths=["home/toolset"], context="art") == "a"
+    assert project_for(rows, paths=["home/tools/box"], context="art") == "b"
+    assert project_for(rows, repository="Org/Tools", context="art") == "b"
+    assert project_for(rows, items=["lamp"], repository="Org/Tools") == "a"
+    assert project_for(rows, cited=["b"], items=["lamp"]) == "b"
+    assert project_for(rows, cited=["a", "b"], context="art") is None
+
+
+def test_a_code_and_its_request_share_both_origins_and_one_count(desk: Desk):
+    desk.wiki = today(item("pot", project_id="clay"))
+    desk.config.work["projects"] = ({"id": "green", "conversations": ["garden"]}, {"id": "clay", "repositories": ["o/r"]})
+    old = Question("First draft", "", ago(50))
+    desk.threads = [task("garden", "", questions=[Question("Order pot?", "", ago(20), codes=("pot",), earlier=[old])]),
+                    task("kiln", proposals=[Proposal("Plans", "https://github.com/o/r/pull/3", "merged", ago(10))])]
+    payload = desk.read()
+    [row] = payload["needs_you"]
+    assert (row["project"], row["project_id"], row["code"]) == ("garden", "clay", "pot")
+    assert row["list_link"] == "https://wiki.example/pot" and row["link"] == "agents://garden"
+    assert row["list_question"] == "Pay the pot?" and row["earlier"][0]["question"] == "First draft"
+    assert payload["counts"]["today"] == payload["counts"]["total"] == 1
+    assert payload["projects"][0]["tasks"][0]["project_id"] == "green"
+    assert payload["projects"][0]["proposals"][0]["project_id"] == payload["done_today"][0]["project_id"] == "clay"
+
+
+def test_only_a_reply_to_the_request_or_its_own_quote_is_evidence(desk: Desk):
+    from wiki_core.work_agents import Comment
+
+    desk.wiki = today(*(item(code, project_id="same") for code in ("pot", "gate", "lamp", "seeds")))
+    desk.threads = [task("garden", "", last_person=ago(1)),
+                    task("kiln", replies={"pot": ago(20)}, last_person=ago(20),
+                         comments=[Comment("Pay the gate?", "Yes", ago(15)),
+                                   Comment("Pay the lamp?", "No", ago(60 * 24 * 10))])]
+    rows = {row["code"]: row["maybe_answered"] for row in desk.read()["needs_you"]}
+    assert rows["pot"] == {"at": "2026-03-18T14:40:00+00:00", "link": "agents://kiln"}
+    assert rows["gate"] == {"quote": "Pay the gate?", "comment": "Yes", "at": "2026-03-18T14:45:00+00:00", "link": "agents://kiln"}
+    assert rows["lamp"] is rows["seeds"] is None
+
+
+def test_multiline_project_error_points_to_the_bad_field(tmp_path):
+    with pytest.raises(ValueError, match=r"wiki.config.yaml:7: .*paths relative"):
+        configured(tmp_path, "work:\n  projects:\n    - id: test\n      name: Test\n      paths: [../escape]\n")
+
+
+def test_review_catalog_when_wiki_fails(desk: Desk):
+    desk.config.work.update(areas=({"id": "area", "name": SECRET},), projects=({"id": "a", "name": SECRET},))
+    desk.wiki = ValueError()
+    assert SECRET not in json.dumps(desk.read())
+
+
+def test_review_exact_quote_and_unique_code(desk: Desk):
+    from wiki_core.work_agents import Comment
+
+    question = "Can we reserve the main hall for the red team at the annual spring meeting next Friday?"
+    desk.wiki = today(item("red", question=question), item("lease", question="Approve the lease?"), item("fee"))
+    desk.threads = [task("garden", "", comments=[
+        Comment(question.replace("red", "blue"), "Yes", ago(20)),
+        Comment("Budget. Approve the lease?", "Yes", ago(18)),
+        Comment("Unpay the fee?", "No", ago(15)),
+        Comment("Choose `fee` or `red`?", "No", ago(12)),
+    ])]
+    assert [r["code"] for r in desk.read()["needs_you"] if r["maybe_answered"]] == ["lease"]
+    desk.threads[0].comments = [Comment("Approve the lease? See `fee`", "Yes", ago(5))]
+    assert [r["code"] for r in desk.read()["needs_you"] if r["maybe_answered"]] == ["fee"]
+
+
+def test_review_code_beats_text_and_shared_child_beats_parent(desk: Desk):
+    desk.config.work["projects"] = ({"id": "a", "conversations": ["garden", "kiln"]}, {"id": "b", "conversations": ["kiln"]})
+    desk.threads = [task("garden", "", questions=[Question("Pay pot?", "", ago(15), codes=("pot",))]), task("kiln")]
+    desk.wiki = today(item("red", question="Pay pot?", project_id="a"), item("pot", project_id="b"))
+    for _ in range(2):
+        data = desk.read()
+        assert [r["code"] for r in data["needs_you"] if r["project"]] == ["pot"]
+        assert data["projects"][0]["tasks"][0]["project_id"] is None
+        desk.wiki["items"].reverse()
+
+
+def test_a_helper_of_a_helper_belongs_to_the_project_of_the_conversation_above_them(desk: Desk):
+    """And a shared conversation in the middle says that nobody knows, instead of asking the ones above it."""
+    asks = [Question("Which glaze?", "", ago(15))]
+    desk.threads = [task("garden", ""), task("kiln"), task("glaze", "kiln", questions=asks)]
+    desk.config.work["projects"] = ({"id": "a", "conversations": ["garden"]}, {"id": "b", "conversations": ["pond"]})
+    assert [row["project_id"] for row in desk.read()["needs_you"]] == ["a"]
+    desk.config.work["projects"] = ({"id": "a", "conversations": ["garden", "kiln"]}, {"id": "b", "conversations": ["kiln"]})
+    assert [row["project_id"] for row in desk.read()["needs_you"]] == [None]
+    # Two that say to have opened each other.
+    desk.threads = [task("garden", ""), task("kiln", "glaze"), task("glaze", "kiln", questions=asks)]
+    desk.config.work["projects"] = ({"id": "b", "conversations": ["pond"]},)
+    assert all(row["project_id"] is None for row in desk.read()["needs_you"])
+
+
+def test_review_put_aside_keeps_both_origins_out_of_open_count(desk: Desk):
+    desk.wiki = today(item("later"), counts={"open": 0}, snoozed=["later"])
+    desk.threads = [task("garden", "", questions=[Question("Choose", "", ago(15), codes=("later",))])]
+    data = desk.read()
+    assert data["counts"]["total"] == 0 and not data["needs_you"]
+    [row] = data["set_aside"]
+    assert (row["code"], row["link"], row["list_link"]) == ("later", "agents://garden", "https://wiki.example/later")
+
+
+@pytest.mark.parametrize("section, key", [("areas", "id"), ("projects", "id"), ("projects", "conversation")])
+def test_round_two_secret_ids_are_refused_without_echo(tmp_path, section, key):
+    value = SECRET.lower()
+    row = {key: "t3code://threads/env/" + value if key == "conversation" else value, "name": "Plants"}
+    with pytest.raises(ValueError) as error:
+        configured(tmp_path, "work: " + json.dumps({section: [row]}))
+    assert value not in str(error.value)
+
+
+@pytest.mark.parametrize("opened", [0, 1])
+def test_round_two_one_code_keeps_all_conversations(desk, opened):
+    desk.wiki = today(item("pot"), counts={"open": opened})
+    desk.threads = [task(name, "", questions=[Question("Approve?", "", NOW, codes=("pot",))]) for name in ("garden", "house")]
+    data = desk.read()
+    assert len(data["needs_you"]) == data["counts"]["total"] == opened
+    [row] = data["needs_you"] + data["set_aside"]
+    assert row["code"] == "pot" and row["list_link"] == "https://wiki.example/pot"
+    assert {source["link"] for source in row["origins"]} == {"agents://garden", "agents://house"}
