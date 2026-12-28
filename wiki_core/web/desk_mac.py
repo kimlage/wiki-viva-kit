@@ -45,6 +45,24 @@ def applications(home: Path) -> Path:
     return home / "Applications"
 
 
+def make_icon(icon: Path, output: Path, icons: Path) -> None:
+    """Keep custom artwork for each pixel size, including in a supplied icon family."""
+    if icon.suffix.lower() == ".icns":
+        run("/usr/bin/iconutil", "-c", "iconset", icon, "-o", icons)
+        shutil.copyfile(icon, output)
+        return
+    icons.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            pixels = size * scale
+            source = icon
+            if icon == SOURCE / "icon.svg" and pixels in (16, 32):
+                source = checked(SOURCE / f"icon-{pixels}.svg")
+            run("/usr/bin/sips", "-s", "format", "png", "-z", str(pixels), str(pixels), source, "--out",
+                icons / f"icon_{size}x{size}{suffix}.png")
+    run("/usr/bin/iconutil", "-c", "icns", icons, "-o", output)
+
+
 def build(app: Path, settings: dict, icon: Path) -> None:
     contents = app / "Contents"
     resources = contents / "Resources"
@@ -56,14 +74,7 @@ def build(app: Path, settings: dict, icon: Path) -> None:
     for module in ("connect", "state"):
         shutil.copyfile(checked(Path(__file__).with_name(f"desk_{module}.py")), resources / f"{module}.py")
     run("/usr/bin/swiftc", *(checked(SOURCE / f) for f in ("main.swift", "Window.swift", "Links.swift", "Destination.swift")), "-o", binary)
-    icons = app.parent / "Desk.iconset"
-    icons.mkdir()
-    for size in (16, 32, 128, 256, 512):
-        for scale, suffix in ((1, ""), (2, "@2x")):
-            pixels = str(size * scale)
-            run("/usr/bin/sips", "-s", "format", "png", "-z", pixels, pixels, icon, "--out",
-                icons / f"icon_{size}x{size}{suffix}.png")
-    run("/usr/bin/iconutil", "-c", "icns", icons, "-o", resources / "Desk.icns")
+    make_icon(icon, resources / "Desk.icns", app.parent / "Desk.iconset")
     run("/usr/bin/codesign", "--force", "--sign", "-", app)
     run("/usr/bin/codesign", "--verify", "--strict", app)
 
@@ -116,8 +127,8 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     icon = SOURCE / "icon.svg"
     if config.desk_app["icon"]:
         relative = Path(config.desk_app["icon"])
-        if relative.is_absolute() or relative.suffix.lower() != ".png":
-            raise ValueError("desk_app.icon must be a PNG in the wiki")
+        if relative.is_absolute() or relative.suffix.lower() not in {".png", ".icns"}:
+            raise ValueError("desk_app.icon must be a PNG or ICNS file in the wiki")
         icon = root / relative
     if not checked(icon).is_file():
         raise ValueError(f"missing icon: {icon}")

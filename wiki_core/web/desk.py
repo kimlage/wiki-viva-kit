@@ -397,6 +397,10 @@ def _browser(url: str, address: str) -> None:
             subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", APP.parent / "wiki-desk-mac/browser.js"],
                            input=url, text=True, capture_output=True, check=True, timeout=30)
             return
+        except subprocess.CalledProcessError as error:
+            if error.returncode == 77:
+                raise DeskError(f"allow browser control in System Settings > Privacy & Security > Automation; "
+                                f"open {address} to read") from None
         except (OSError, subprocess.SubprocessError):
             pass
     raise DeskError(f"could not identify or open your browser; open {address} to read, or set BROWSER and try again")

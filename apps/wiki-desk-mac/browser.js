@@ -5,7 +5,7 @@ function choose(processes) {
   visible.sort((a, b) => a.started - b.started);
   if (!processes.length) return "launch";
   if (!visible.length || (visible.length > 1 && visible[0].started === visible[1].started)) return "unknown";
-  return String(visible[0].pid);
+  return processes.length === 1 ? "open" : String(visible[0].pid);
 }
 
 function send(pid, type, url) {
@@ -16,7 +16,10 @@ function send(pid, type, url) {
   if (url) event.setParamDescriptorForKeyword(D.descriptorWithString(url), code("----"));
   const error = Ref();
   event.sendEventWithOptionsTimeoutError(3, 10, error);
-  if (error[0] && !error[0].isNil()) throw Error("Browser unavailable");
+  if (error[0] && !error[0].isNil()) {
+    if (Number(error[0].code) === -1743) { ObjC.import("stdlib"); $.exit(77); }
+    throw Error("Browser unavailable");
+  }
 }
 
 function run(args) {
@@ -36,10 +39,11 @@ function run(args) {
   if (target === "unknown") throw Error("No identifiable personal browser");
   const url = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(
     $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile, $.NSUTF8StringEncoding));
-  if (target === "launch") {
+  if (target === "launch" || target === "open") {
     const task = $.NSTask.alloc.init;
     task.launchPath = "/usr/bin/open";
-    task.arguments = ["-n", "-a", ObjC.unwrap(app.path), url];
+    const args = ["-a", ObjC.unwrap(app.path), url];
+    task.arguments = target === "launch" ? ["-n"].concat(args) : args;
     task.launch;
     task.waitUntilExit;
     if (task.terminationStatus !== 0) throw Error("Cannot start browser");

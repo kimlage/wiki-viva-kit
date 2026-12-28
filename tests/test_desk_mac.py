@@ -106,6 +106,11 @@ def test_browser_override_or_fail_closed(monkeypatch):
     with pytest.raises(desk.DeskError, match=address) as refusal:
         desk._browser("file:///private/page", address)
     assert "private" not in str(refusal.value)
+    def denied(*args, **kwargs):
+        raise subprocess.CalledProcessError(77, args)
+    monkeypatch.setattr(subprocess, "run", denied)
+    with pytest.raises(desk.DeskError, match="Privacy & Security > Automation"):
+        desk._browser("file:///private/page", address)
     monkeypatch.setenv("BROWSER", "chosen")
     seen = []
     class Browser:
@@ -124,6 +129,7 @@ def test_two_browsers():
                                         "--choose", json.dumps(processes)], text=True).strip()
     human = dict(regular=True, pid=100, command="Chrome", started=1)
     later = dict(human, pid=50, started=2)
+    assert choose(human) == "open"
     assert choose(later, human) == "100"
     assert choose() == "launch"
     assert choose(dict(human, regular=False)) == "unknown"
@@ -193,6 +199,17 @@ def test_mac_app_with_an_existing_service(tmp_path, monkeypatch):
         for new in (True, False):
             desk_mac.install(place.root, port, shortcut=True, remove=False)
             assert link.is_symlink()
+            contents = binary.parents[1]
+            info = plistlib.loads((contents / "Info.plist").read_bytes())
+            assert info["CFBundleVersion"] == info["CFBundleShortVersionString"] == __version__
+            assert info["CFBundleLocalizations"] == ["en"]
+            icon = (contents / "Resources/Desk.icns").read_bytes()
+            if new:
+                (place.root / "custom.icns").write_bytes(icon)
+                with (place.root / "wiki.config.yaml").open("a", encoding="utf-8") as file:
+                    file.write("desk_app: {icon: custom.icns}\n")
+            else:
+                assert icon == (place.root / "custom.icns").read_bytes()
             check(new)
         for session in (home / ".local/state/wiki-desk/example/sessions").iterdir():
             session.write_text("0")

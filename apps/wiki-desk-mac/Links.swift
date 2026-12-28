@@ -20,8 +20,11 @@ extension Desk {
                     try input.fileHandleForWriting.close()
                     process.waitUntilExit()
                     if process.terminationStatus == 0 { return }
-                } catch {}
-                DispatchQueue.main.async { self.warning() }
+                    let denied = process.terminationStatus == 77
+                    DispatchQueue.main.async { self.warning(denied) }
+                } catch {
+                    DispatchQueue.main.async { self.warning() }
+                }
             }
         case .system:
             if !workspace.open(url) { warning() }
@@ -38,9 +41,15 @@ extension Desk {
         }
     }
 
-    func warning() {
+    func warning(_ denied: Bool = false) {
         let alert = NSAlert()
         alert.messageText = words("This link could not be opened.", "No se pudo abrir el enlace.", "Não foi possível abrir o link.")
+        if denied {
+            alert.informativeText = words(
+                "Allow browser control in System Settings → Privacy & Security → Automation.",
+                "Permite controlar el navegador en Ajustes del Sistema → Privacidad y seguridad → Automatización.",
+                "Permita controlar o navegador em Ajustes do Sistema → Privacidade e Segurança → Automação.")
+        }
         alert.beginSheetModal(for: window)
     }
 

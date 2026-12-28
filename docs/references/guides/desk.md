@@ -28,7 +28,8 @@ Double-click **Wiki Viva** on the desktop. The app has its own dark window and i
 session. Closing the window keeps the app running. Click the Dock icon to bring it back. The
 number on that icon counts the items in the overdue and today groups of the queue. Use ⌘R to
 reload, ⌘[ to go back, ⌘+ and ⌘− to zoom, ⌘0 to reset and ⌘Q to quit. The menus follow the
-language of the wiki.
+language of the wiki. Use ⌘H to hide the app and ⌘M to minimize its window. **About**
+shows the kit version installed with the app.
 
 The command compiles Swift locally and signs the app ad hoc. It prints the location, normally
 `/Applications/Wiki Viva.app`, or `~/Applications/Wiki Viva.app` without write access. Omit
@@ -49,7 +50,8 @@ open outside. The app opens ordinary PDFs, images, audio, video, plain text and 
 system viewers. Other local files are shown in Finder. Unsupported addresses get a warning.
 
 To change the name and icon before installation, set these optional fields in `wiki.config.yaml`.
-Use a square PNG, ideally 1024 by 1024, inside the wiki.
+Use a square PNG, ideally 1024 by 1024, or a complete ICNS file inside the wiki. ICNS
+keeps the individual drawings for each size.
 
 ```yaml
 desk_app:
@@ -68,8 +70,12 @@ For a windowless check as the owner, use the installed path printed by the comma
 "/Applications/Wiki Viva.app/Contents/MacOS/Desk" --check
 ```
 
-The JSON reports `title`, `can_answer`, `badge`, `renewed`, `errors` and `elapsed_ms`. The check
-loads the actual page and may renew the session. It submits no answer. A read-only desk can
+The check builds the same window and menus without making them visible. Its JSON reports
+`app_version`, `page_version`, `contract_version`, `title`, `can_answer`, `badge`, `renewed`,
+`errors` and `elapsed_ms`. `page_shown` means the window contains the page rather than the
+connection panel. If the service has a different or missing window contract, the loaded page
+stays usable and the badge and answer status are null. Page errors remain on the page.
+The check may renew the session. It submits no answer. A read-only desk can
 load successfully with `can_answer: false`. A connection or page failure exits nonzero.
 For tests use a synthetic wiki, a separate home and port, and set `CFFIXED_USER_HOME` to that
 home too so macOS keeps WebKit data separate.
@@ -245,9 +251,11 @@ conversation. «Do it for me» and an item that is only the page of an action ar
 copied too, because an agent takes them from the conversation.
 
 An app or browser session lasts 90 days. A plain browser visit without a session only
-reads and copies. On macOS, `--open` respects `BROWSER` first. Otherwise it targets the oldest
-regular process of the default browser without a test profile, automation, remote debugging
-or headless flags. If the browser is closed it starts a new instance. If it cannot identify
+reads and copies. On macOS, `--open` respects `BROWSER` first. Otherwise, with a single
+personal browser process, it uses the standard Mac open command. With several processes
+it targets the oldest regular one without a test profile, automation, remote debugging
+or headless flags. This may require approval in **System Settings → Privacy & Security →
+Automation**. If the browser is closed it starts a new instance. If it cannot identify
 the right process, it gives the plain address for reading and withholds the sign-in page.
 
 ### What it needs

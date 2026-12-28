@@ -14,6 +14,7 @@ another address. The scripts share one scope and load in this order:
 | `strings.js` | Every text of the interface, in English, Spanish and Portuguese |
 | `text.js` | Escaping, links, Markdown, days and hours |
 | `figures.js` | Icons, block figures and the ground, drawn by code |
+| `native.js` | The versioned window adapter, served only to the Mac app |
 | `answers.js` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts |
 | `work.js`, `work.css` | The page of [what the agents are doing](../../docs/references/guides/desk.md#what-the-agents-are-doing), with its texts |
 | `desk.js` | The state, the views, the copying and the keyboard |
@@ -27,6 +28,21 @@ starts. Whoever renames one of them changes these files too.
 
 It shows one `wiki_today.v1` payload, from `/today.json` or from inside the
 exported file. The Work page also shows one `work.v1`, from `/work.json`.
+
+## Keeping installed Mac windows compatible
+
+The service adds `native.js` before `desk.js` for a `WikiVivaDesk/` user agent. The app
+may be older than the page. Keep the two calls to `wikiVivaDesk.update()` at render and
+`wikiVivaDesk.update("reading")` on a load error. When the page changes, update the adapter
+here, including the click handler for local links. The app never reads the DOM or the
+page's internal state.
+
+Contract 1 exposes `window.wikiVivaDesk.version`, `.kit` and `.wake()`. Messages to the
+`desk` WebKit handler carry the version, kit, title, `canAnswer`, `badge` and a short
+`error` code or null. Link requests carry only the version, kit and address. Keep errors
+free of page content. A missing or unknown contract leaves the loaded page in place
+without a badge. The service and window tests are in `tests/test_desk.py` and
+`tests/test_desk_mac.py`.
 
 ## Rules of the page
 
