@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from tests.test_wiki_check import TOLD, clean, wiki  # noqa: F401
+from tests.test_wiki_check import TOLD, clean, git, wiki  # noqa: F401
 
 from wiki_core.validation import safe_path, strict_json_loads, strict_metadata
 
@@ -170,7 +170,7 @@ def test_a_tracked_rule_counts_when_git_spells_its_folder_in_another_way(wiki):
     wiki.write(rule, "policy: {deny: {read: [self/leaf.txt]}}\n")
     for command in (["config", "core.precomposeunicode", "false"], ["add", "-f", ".gitignore", rule],
                     ["commit", "-qm", "Synthetic rule"], ["config", "core.precomposeunicode", "true"]):
-        subprocess.run(["git", *command], cwd=wiki.path, check=True)
+        git(wiki.path, *command)
     assert [path.name for path in _policy_manifests(wiki.path)] == ["context.yaml"]
     problem = legacy_access_problem(wiki.path, load_config(wiki.path))
     assert problem and "cannot enforce" in problem[0]
