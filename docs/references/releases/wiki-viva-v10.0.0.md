@@ -23,7 +23,7 @@ On a Mac, `wiki desk --install` can replace the app in place without reading the
   for scripts and integrations that need changes.
 
 On 2026-12-28, the tracked Python files under `wiki_core/` and `scripts/` contained
-99,539 lines at v9.6.0 and 85,588 after the two rounds of removals (`2267c6f0`). This counts
+99,539 lines at v9.6.0 and 85,588 after the two rounds of removals (`9b10504e`). This counts
 comments and blank lines and excludes tests, apps, tools and the launcher.
 
 ## Upgrading
@@ -41,7 +41,9 @@ wiki check
 
 Keep each wiki's `llm.prompt_versions.context_deep_read` unchanged. If absent, it still
 defaults to v4. Ordinary requests from v1 through v6 keep their identity. For a recorded
-reading, use its original source, folder, context, index and limits. For example:
+reading, use its original source, folder, context, index and limits. Repeat the same
+`--profile` and every `--repo` selection if you used them. This example uses the
+default profile and no external files.
 
 ```sh
 wiki llm-context-pass --source memories/garden/beds.md --folder memories/garden --context garden --check
@@ -88,8 +90,10 @@ Review and merge the upgrade before cleanup. Restart any running desk with the u
 wiki. If you use the [Mac app](../guides/desk.md#the-mac-app), quit and reinstall it from
 the permanent wiki folder.
 
-**5. Optional cleanup.** Skip this if other systems use receipt IDs. On a separate clean
-branch from the updated approved version, preview the removal of old same-state receipts:
+**5. Optional cleanup.** Skip this if other systems use receipt IDs. On Windows, only
+the preview (`--dry-run`) works. Skip cleanup or use macOS or Linux to apply it.
+Start a separate clean branch from the updated approved version. Review the preview
+before removing old same-state receipts.
 
 ```sh
 wiki action compact-receipts --dry-run
