@@ -82,6 +82,11 @@ def _transition(args: argparse.Namespace) -> int:
             print("ERROR: merge the pending action change first or finish it with the previous version",
                   file=sys.stderr)
             return 1
+        if getattr(exc, "code", "") == "action_base_unavailable":
+            print("ERROR: this copy lacks the main branch or its history, so an earlier action change may be pending. "
+                  "Run git fetch origin main:refs/remotes/origin/main, with --unshallow in a shallow copy, "
+                  "or finish the change with the previous version", file=sys.stderr)
+            return 1
         allowed = getattr(exc, "allowed_next_states", ())
         print(f"ERROR: {exc}" + (f". It can go to: {', '.join(allowed)}" if allowed else ""), file=sys.stderr)
         return 1

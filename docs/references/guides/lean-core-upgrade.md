@@ -23,6 +23,17 @@ for v1–v7 chains.
 ## Switching versions during a proposal
 
 Before switching to version 10, merge the action changes in open proposals.
+If one stayed open, the command refuses to edit that action and leaves the page as it was.
+Merge the change, or finish it with the previous version.
+
+The command compares the action with the main branch. In a copy without that branch or
+its history, it also refuses to edit an action with older receipts. Bring the branch first:
+
+```sh
+git fetch origin main:refs/remotes/origin/main
+```
+
+Add `--unshallow` in a shallow copy. A folder without Git needs nothing.
 
 ## Optional one-time cleanup
 
