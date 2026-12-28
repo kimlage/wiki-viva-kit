@@ -18,6 +18,7 @@ import sqlite3
 import time
 from collections.abc import Collection, Mapping
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -298,19 +299,20 @@ class _Reader:
     def read_needs(self, thread: Thread, requests: list[sqlite3.Row]) -> None:
         """Keep interactive cards independent. Closing lines supersede earlier closing lines only."""
         starts = tuple(dict.fromkeys([self.strings["needs_line"], *(words["needs_line"] for words in WORK_STRINGS.values())]))
-        # SQLite lower() folds ASCII only. Check the complete prefix in Python.
-        prefixes = [re.match(r"[ -~]*", start.rstrip(": "))[0] for start in starts]
-        contains = " OR ".join("instr(lower(text), lower(?))" for _ in starts)
+        prefixes = [(start.rstrip(": ").casefold(), start) for start in starts]
         since = requests[0]["created_at"] if requests else ""
         thread.last_person = moment(since)
         # The preceding exchange can still explain a list item after the person replied.
         previous = requests[1]["created_at"] if len(requests) > 1 else ""
         needs = []
-        for row in self.rows(
-                f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ?"
-                f" AND role = 'assistant' AND streaming = 0 AND ({contains}) ORDER BY created_at, message_id",
-                (thread.id, previous, *prefixes)):
-            for start in starts:
+        # Stream the indexed range. A conversation with no human messages can have a long history.
+        for row in self.connection.execute(
+                f"SELECT created_at, json_extract(payload_json, '$.text') AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ?"
+                " AND role = 'assistant' AND streaming = 0 ORDER BY created_at, message_id", (thread.id, previous)):
+            text = (row["text"] or "").casefold()
+            for prefix, start in prefixes:
+                if prefix not in text:
+                    continue
                 need = need_of_person(row["text"], start, self.strings["hidden"], moment(row["created_at"]))
                 if need:
                     if row["created_at"] > since:
@@ -326,23 +328,27 @@ class _Reader:
     def requests(self, thread: Thread) -> list[sqlite3.Row]:
         """The last things that the person asked in a conversation, the newest first. Most messages "from the user" are of other agents,
         and one such as ``/compact`` is for the program."""
-        text = f"trim(coalesce({_field('text')}, ''), char(9, 10, 13, 32))"
+        text = "trim(coalesce(json_extract(payload_json, '$.text'), ''), char(9, 10, 13, 32))"
         rows = self.rows(
             f"SELECT run_id, created_at, {text} AS text FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
-            f" AND streaming = 0 AND {_field('createdBy')} = 'user' AND {_field('notification')} IS NULL"
+            " AND streaming = 0 AND json_extract(payload_json, '$.createdBy') = 'user' AND json_extract(payload_json, '$.notification') IS NULL"
             f" AND NOT ({text} GLOB '/?*' AND substr({text}, 2) NOT GLOB '*[^-_:a-zA-Z0-9]*')"
             " ORDER BY updated_at DESC, message_id DESC LIMIT ?", (thread.id, COMMENT_ROWS if not thread.parent else ASKED))
         people = []
         for row in rows:
             text, at = row["text"], moment(row["created_at"])
-            if not at or text.startswith("[T3 Code:") or not _uncited(text).strip() and text:
+            if not at or text.startswith("[T3 Code:") or ("t3-citation://" in text and not _uncited(text).strip()):
                 continue
             people.append(row)
+            if "t3-citation://" not in text:
+                continue
             for match in _CITATION_RE.finditer(text):
                 quote, comment = _citation(match)
                 if quote and comment.strip():
                     hidden = self.strings["hidden"]
-                    thread.comments.append(Comment(visible(quote, hidden), visible(comment, hidden), at))
+                    passage, words = visible(quote, hidden), visible(comment, hidden)
+                    if hidden not in (passage, words):
+                        thread.comments.append(Comment(passage, words, at))
         return sorted(people, key=lambda row: row["created_at"], reverse=True)[:ASKED]
 
     def read_asked(self, thread: Thread, requests: list[sqlite3.Row]) -> None:
@@ -432,6 +438,12 @@ class _Prices:
         return self.found.get(model or "", {})
 
 
+@lru_cache(maxsize=1)
+def _price_table(file: Path, modified: int) -> _Prices:
+    """The multi-megabyte rate table can be reused until the file changes. No messages are cached."""
+    return _Prices(file)
+
+
 def _citation(match: re.Match[str]) -> tuple[str, str]:
     query = parse_qs(urlsplit(match.group(1)).query)
     return " ".join(query.get("text", [])), " ".join(query.get("comment", []))
@@ -468,7 +480,8 @@ def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | No
             try:
                 _read_words(reader)
                 missing = "agents_spent"
-                _read_spent(reader, _Prices(file.parent / "usage-model-rates.json"))
+                rates = file.parent / "usage-model-rates.json"
+                _read_spent(reader, _price_table(rates, rates.stat().st_mtime_ns if rates.is_file() else 0))
                 missing = "" if reader.environment else "agents_links"
             except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError) as error:
                 if time.monotonic() >= last or getattr(error, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_INTERRUPT", 9):

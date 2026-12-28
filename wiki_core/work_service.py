@@ -96,10 +96,11 @@ class WorkService(WorkReader):
             return payload
 
     def readings(self, now: dt.datetime, day: dt.datetime) -> dict[str, _Reading]:
-        until = time.monotonic() + PATIENCE
+        start = time.monotonic()
+        until = start + PATIENCE
         self._pulls.begin(lambda: self._read_proposals(self.config, self.strings, now, day), day.date())
         shared = self._shared
-        if shared and until - PATIENCE - shared[0] < SHARED and shared[1].at.date() == day.date():
+        if shared and start - shared[0] < SHARED and shared[1].at.date() == day.date():
             _, pages, agents = shared
             late = _Reading("unread", self.strings["reasons"]["on_its_way"], now)
             return {"wiki": pages, "proposals": self._pulls.get(until - time.monotonic()) or late, "agents": agents}
@@ -110,7 +111,7 @@ class WorkService(WorkReader):
         pages, pulls = (part.get(until - time.monotonic()) or late for part in (self._pages, self._pulls))
         return {"wiki": pages, "proposals": pulls, "agents": agents}
 
-    def _read_agents(self, now, day):
+    def _read_agents(self, now: dt.datetime, day: dt.datetime) -> _Reading:
         agents = _agents(self.config, self.strings, now, day)
         if agents.value:
             self._complete(agents.value)

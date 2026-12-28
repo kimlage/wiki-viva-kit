@@ -683,3 +683,15 @@ def test_only_a_reply_to_the_request_or_its_own_quote_is_evidence(desk: Desk):
     assert rows["pot"] == {"at": "2026-03-18T14:40:00+00:00", "link": "agents://kiln"}
     assert rows["gate"] == {"quote": "Pay the gate?", "comment": "Yes", "at": "2026-03-18T14:45:00+00:00", "link": "agents://kiln"}
     assert rows["lamp"] is rows["seeds"] is None
+
+
+def test_long_citation_needs_distinctive_passages_and_the_original_numbers():
+    question = work._words("Could we reserve the large room on floor 2 for a full day for the entire garden design team?")
+    assert work._quoted(question, work._words("Plans. Could we reserve the large room on floor 2 for one day for the entire garden design team?"))
+    assert not work._quoted(question, work._words("Could we reserve the large room on floor 4 for a full day for the entire garden design team?"))
+    assert not work._quoted(question, work._words("Could the garden team meet in room 2?"))
+
+
+def test_multiline_project_error_points_to_the_bad_field(tmp_path):
+    with pytest.raises(ValueError, match=r"wiki.config.yaml:7: .*paths relative"):
+        configured(tmp_path, "work:\n  projects:\n    - id: test\n      name: Test\n      paths: [../escape]\n")

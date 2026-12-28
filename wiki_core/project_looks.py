@@ -60,6 +60,8 @@ def _wrong(row: Any) -> str:
     from wiki_core.work_proposals import REPOSITORY_RE
     from wiki_core.source_lifecycle import valid_source_id
 
+    if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) for name in row.get("contexts", ())):
+        return "use context slugs such as garden-tools in contexts"
     if "id" in row and not _ID.fullmatch(str(row["id"])):
         return "use a lowercase id such as garden-tools"
     if any(not REPOSITORY_RE.fullmatch(name) for name in row.get("repositories", ())):
@@ -83,6 +85,7 @@ class ProjectError(ValueError):
 
     def __init__(self, section: str, index: int | None, problem: str) -> None:
         self.section, self.index = section, index
+        self.key = next((key for key in FIELDS if re.search(rf"\b{key}\b", problem)), None)
         where = f"[{index}]" if index is not None else ""
         super().__init__(f"config: invalid work.{section}{where}: {problem}")
 
@@ -144,12 +147,12 @@ def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(),
         return context or None
     best, matches = (0, 0), set()
     for row in rows:
-        if any(code in row.get("items", ()) for code in items) or source and source in row.get("sources", ()):
+        if items and any(code in row.get("items", ()) for code in items) or source and source in row.get("sources", ()):
             rank = 5, 0
         elif repository and repository.lower() in (name.lower() for name in row.get("repositories", ())):
             rank = 4, 0
-        elif depth := max((folder.count("/") + 1 for folder in row.get("paths", ())
-                           if any(path == folder or path.startswith(folder + "/") for path in paths)), default=0):
+        elif paths and (depth := max((folder.count("/") + 1 for folder in row.get("paths", ())
+                           if any(path == folder or path.startswith(folder + "/") for path in paths)), default=0)):
             rank = 3, depth
         elif context and context in row.get("contexts", ()):
             rank = 2, 0

@@ -634,6 +634,8 @@ def load_config(root: Path) -> WikiConfig:
             node = next((value for name, value in node.value if name.value == key), node)
         if error.index is not None and isinstance(node, yaml.SequenceNode):
             node = node.value[error.index]
+            if error.key and isinstance(node, yaml.MappingNode):
+                node = next((key for key, value in node.value if key.value == error.key), node)
         raise ValueError(f"{path.name}:{node.start_mark.line + 1}: {error}") from None
 
 
