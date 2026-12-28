@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import re
-import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -648,8 +647,9 @@ def _policy_manifests(root: Path) -> list[Path]:
     """Every ``context.yaml`` that can hold this wiki's own rules.
 
     The old manifests could also live below the root, never behind a link or in
-    another repository. A file that Git ignores is an original or a build
-    output, so it is not opened. One tracked below an ignored folder counts.
+    another repository. A file that the ignore rules of the repository leave out
+    is an original or a build output, so it is not opened. One tracked below an
+    ignored folder counts.
     """
     from wiki_core.git_env import local_git_tree
     from wiki_core.traversal import wiki_files
@@ -658,14 +658,20 @@ def _policy_manifests(root: Path) -> list[Path]:
     if not found or not os.path.lexists(root / ".git"):
         return found
 
-    def composed(name: str) -> str:
-        # On macOS, Git composes the accents of a name that the folder decomposes.
-        return unicodedata.normalize("NFC", name)
+    def listed(*selection: str) -> set[tuple[int, int]]:
+        """The files themselves: Git and the folder can spell one name in two ways."""
+        files = set()
+        for name in local_git_tree(root, "ls-files", *selection, "--exclude-standard", "-z", "--",
+                                   ":(glob)**/context.yaml").split(b"\0")[:-1]:
+            try:
+                state = os.lstat(root / os.fsdecode(name))
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # Tracked, and not in this folder.
+            files.add((state.st_dev, state.st_ino))
+        return files
 
-    listing = local_git_tree(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--",
-                             ":(glob)**/context.yaml")
-    ignored = {composed(os.fsdecode(name)) for name in listing.split(b"\0")}
-    return [path for path in found if composed(path.relative_to(root).as_posix()) not in ignored]
+    left_out = listed("--others", "--ignored") - listed("--cached", "--others")
+    return [path for path in found if ((state := os.lstat(path)).st_dev, state.st_ino) not in left_out]
 
 
 def legacy_access_problem(root: Path, config: WikiConfig) -> tuple[str, str] | None:
