@@ -56,7 +56,6 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_ingest.py](../../../scripts/wiki_ingest.py) | Prepare working-tree compatibility ingestion; new approved-v1 flags are refused |
 | [wiki_ingestion_closure_report.py](../../../scripts/wiki_ingestion_closure_report.py) | Report ingestion closure |
 | [wiki_input_stage.py](../../../scripts/wiki_input_stage.py) | Compile the input stage |
-| [wiki_insight_job.py](../../../scripts/wiki_insight_job.py) | Gather signals for an insight |
 | [wiki_llm_context_pass.py](../../../scripts/wiki_llm_context_pass.py) | Assemble/check delegated LLM context |
 | [wiki_migrate_templates.py](../../../scripts/wiki_migrate_templates.py) | Migrate page templates |
 | [wiki_migration_inventory.py](../../../scripts/wiki_migration_inventory.py) | Inventory template migration needs |
@@ -71,7 +70,6 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_pack.py](../../../scripts/wiki_pack.py) | Validate/operate experience packs |
 | [wiki_pack_adopt.py](../../../scripts/wiki_pack_adopt.py) | Explicit repeat-safe C3 adoption of an installed pack version |
 | [wiki_page_graph.py](../../../scripts/wiki_page_graph.py) | Check graph reachability and impact |
-| [wiki_performance.py](../../../scripts/wiki_performance.py) | Plan, run and verify fail-closed performance evidence |
 | [wiki_pr_summary.py](../../../scripts/wiki_pr_summary.py) | Summarize a PR |
 | [wiki_quadrant_contract.py](../../../scripts/wiki_quadrant_contract.py) | Print the AQAL quadrant contract |
 | [wiki_integral_map.py](../../../scripts/wiki_integral_map.py) | Generate or check one anchor integral map |
@@ -127,7 +125,6 @@ python3 scripts/wiki_find.py "pending decisions" --context system
 # Approved source stage payloads and limits: see bounded ingestion guide.
 python3 scripts/wiki_coordination.py --root REPO --context-id CONTEXT --approved-revision APPROVED_SHA --source-stage prepare < STAGE.json
 python3 scripts/wiki_sync_from_kit.py --kit . --consumer /path/to/consumer --dry-run
-python3 scripts/wiki_performance.py plan --profile cycle1 --out /tmp/wiki-performance-plan.json
 python3 scripts/wiki_check.py
 ```
 
@@ -145,8 +142,3 @@ installed pack. It delegates changes to the bounded declarative upgrade and
 validates the bundle and receipts before an unchanged replay; it never installs
 a missing pack or transforms user-authored content. See the
 [Personal Finance upgrade guide](../../../docs/references/guides/personal-finance-locale-upgrade.md).
-
-`wiki_performance.py` uses only deterministic public-synthetic fixtures. The
-`standard`, `stress` and `soak` profiles remain inert unless the exact plan SHA
-and explicit heavy-run authorization are both supplied; evidence is written
-outside the Git subject.

@@ -155,9 +155,8 @@ and the gate is the GitHub PR described in [pr-governance.md](pr-governance.md).
   fixing a metadata field, closing an action) generates an append-only event that feeds a karma
   of 8 dimensions and the context vitality. There is no person-versus-person ranking.
   See [karma-gamification.md](karma-gamification.md).
-- **Perceptive layer.** Beyond the factual consolidated body, the system has an
-  Information -> Insight cycle: journal/relations map and a job that gathers signals already
-  existing and opens an insight PROPOSAL (status `candidato`, i.e. candidate) for the PR review gate.
+- **Perceptive layer.** The journal and relationship map help the reviewer connect
+  observations with the sources of a proposed insight.
   See [perceptual-layer-insight.md](perceptual-layer-insight.md).
 - **Review gate by PR.** `main` is the approved wiki; `wiki/*` branches are living
   proposals; each PR shows sources, changed pages, privacy risks, validations
@@ -185,7 +184,6 @@ below carry the detail and the links to each module.
 | ingest | Chain the deterministic steps end to end into one `run` | Yes |
 | gate | Proposal state machine, history, rebase/supersede | Yes |
 | score | 8-dimension karma, vitality, append-only events | Yes |
-| insight | Gather signals and emit a skeleton insight proposal | Yes (signals only) |
 | quality | Density, repetition, integration closure, hierarchy-parent and operational-coverage telemetry | Yes |
 | okf | Export/check/import-preview/visualize Open Knowledge Format v0.1 bundles | Yes |
 | deep read | The interpretive read of each chunk | No (delegated to the agent) |
@@ -251,7 +249,7 @@ Also exposed by [wiki_extract_text.py](../../../scripts/wiki_extract_text.py).
 SQLite with FTS5 over the chunks (`build_index`), offers `check_index` for
 statistics, and `search` by BM25 relevance with `sanitize_fts_query` (which escapes
 tokens so as not to break the FTS5 MATCH). It is the retrieval layer used by the
-ingestion and by the insight job. Exposed by
+ingestion pipeline. Exposed by
 [wiki_build_index.py](../../../scripts/wiki_build_index.py).
 
 ### detectors (secrets, PII, entities)
@@ -273,7 +271,7 @@ regexes. Three detectors compose `scan_text`/`scan_file`:
   boundary.
 
 Every `Finding` carries an already-redacted `excerpt` — never the raw secret. The detectors
-are consumed by the pipeline, by the insight job and by the
+are consumed by the pipeline and by the
 [wiki_audit.py](../../../scripts/wiki_audit.py).
 
 ### llm (delegated context pass)
@@ -328,17 +326,6 @@ half-life), qualitative badges and journey levels. The log is append-only
 0-100 of context health — with no global ranking. Exposed by
 [wiki_score.py](../../../scripts/wiki_score.py); see
 [karma-gamification.md](karma-gamification.md).
-
-### insight (Information -> Insight)
-
-[wiki_core/insight/job.py](../../../wiki_core/insight/job.py) closes the
-perceptive cycle deterministically: it gathers signals already existing (score events,
-indexed chunks, memory pages that mention a theme), assembles a context PACKAGE
-and emits a skeleton insight PROPOSAL with `status_epistemologico:
-candidato` (candidate). It does not write canonical memory and does not call a model — the synthesis is the agent's,
-the promotion is by PR. Exposed by
-[wiki_insight_job.py](../../../scripts/wiki_insight_job.py); see
-[perceptual-layer-insight.md](perceptual-layer-insight.md).
 
 ### okf (Open Knowledge Format interoperability)
 

@@ -13,7 +13,7 @@ stale_after_days: 90
 sources_policy: documentacao_do_proprio_sistema
 gate: github_pr
 sensitive_data_policy: private_sensitive_allowed
-purpose: "Document the perceptive layer (journal, map, infographic) and the insight job that emits proposals for the PR review gate without writing canonical memory."
+purpose: "Document the perceptive layer (journal, map, infographic) and the review of proposed insights."
 moc_parent: memories/system/wiki/index.md
 related_pages:
   - memories/system/wiki/index.md
@@ -127,114 +127,10 @@ consent + PR.
 
 ## The Information -> Insight cycle
 
-Manual promotion (the journal's `## Promote?` section) covers the case where the author
-**already knows** what they want to promote. The **insight job** covers the other case: when the
-signal is scattered across events, chunks and pages and no one has yet formulated the
-read. The job closes the Information -> Insight cycle by gathering the evidence and
-proposing — never deciding — an insight.
-
-The cycle turns scattered information into a reviewable insight without ever letting
-the deterministic job decide truth: the job gathers signals and opens a candidate
-proposal, the agent synthesizes the read, and only a human promotes it through the PR
-gate into canonical memory.
-
-```mermaid
-flowchart LR
-    Signals["Scattered signals: events, chunks, pages"]
-    Job["Insight job (deterministic): gather + package"]
-    Candidate["Candidate proposal (status candidato)"]
-    Agent(["Agent: synthesize the reading"])
-    Gate{"PR gate (human)"}
-    Memory[("Canonical memory")]
-
-    Signals --> Job --> Candidate --> Agent --> Gate
-    Gate -->|promoted| Memory
-    Gate -->|not yet| Candidate
-```
-
-The honesty rule is absolute:
-[wiki_core/insight/job.py](../../../wiki_core/insight/job.py) **never calls a
-model** and **never writes canonical memory**. It gathers deterministic signals,
-assembles a context package and emits a skeleton proposal. The synthesis (the read
-itself) is delegated to the agent that runs the repo; the promotion to memory passes through PR.
-It is the same architecture as the LLM pass of the ingestion, documented in
-[ingestion-process.md](../ingestion-process.md): the Python code is
-deterministic and honest about its limits; the interpretive intelligence lives
-in the agent, behind the repository's PR review gate.
-
-### What the job gathers
-
-The `run` function in [wiki_core/insight/job.py](../../../wiki_core/insight/job.py),
-triggered by the CLI [wiki_insight_job.py](../../../scripts/wiki_insight_job.py),
-receives a `--theme` and a `--context` and joins three sources of signal already existing:
-
-- **Score events** — read from the karma event trail and filtered by the
-  context; the job also computes the total karma of the context. The scoring and the
-  karma mechanics are in [karma-gamification.md](karma-gamification.md).
-- **Indexed chunks** — searches the text index for the theme; each excerpt is
-  truncated and flagged if it contains a secret. PII is allowed in a private repo, but
-  secrets are flagged (`has_secret`), consistent with the detection described in
-  [gates-and-audit.md](gates-and-audit.md).
-- **Memory pages** — a scan of [memories/](../../index.md) for pages
-  that mention the theme, returning the relative paths.
-
-### What the job produces
-
-With `--theme` and `--context` defined, the job writes two **derived and
-gitignored** artifacts (in [data/derived/wiki/insight-jobs/](../../../data/derived/wiki/insight-jobs/), under the derived area
-configured in [wiki.config.yaml](../../../wiki.config.yaml) and ignored by
-git):
-
-1. **Insight package** (`insight_request`, JSON) — contains the theme, the context,
-   a `prompt` for the agent, the list of expected `proposal_fields` and all the
-   `evidence` gathered (events, karma, chunks, pages). The prompt itself instructs:
-   "NEVER write canonical memory; declare uncertainty honestly; do not invent
-   evidence."
-2. **Skeleton proposal** (Markdown) — a `page_type: insight` page with
-   `status: candidato`, `status_epistemologico: candidato` (candidate) and
-   `gate: github_pr`, with `## Reading`, `## Gathered evidence`, `## Uncertainty`
-   and `## Possible action` sections. The interpretive fields come with "To be
-   filled by the agent"; only the counted evidence comes pre-filled.
-
-The fields the proposal must contain are fixed in `INSIGHT_PROPOSAL_FIELDS`:
-title, reading (the read in one sentence), evidence (list of chunk/page/event),
-uncertainty, possible_action and status_epistemologico — this last one always
-`candidato` until the PR review gate.
-
-The `--dry-run` flag computes everything in memory without writing anything, useful for inspecting
-how much evidence exists about a theme before opening a proposal.
-
-```sh
-# Gather evidence and emit package + proposal (derived artifacts, gitignored)
-python3 scripts/wiki_insight_job.py --theme "honesty gate" --context system
-
-# Only inspect the evidence, without writing artifacts
-python3 scripts/wiki_insight_job.py --theme "reconciliation" --context example --dry-run
-```
-
-### Who closes the cycle
-
-The complete cycle has three distinct roles, and none of them accumulates too much
-power:
-
-1. **The job** (deterministic Python) gathers signals and opens the proposal. It does not decide
-   truth, does not call a model, does not touch canonical memory.
-2. **The agent** that runs the repo reads the package, synthesizes the insight in the fields of the
-   proposal and declares uncertainty. It interprets, but does not publish.
-3. **The independent reviewer** reviews the proposal before promotion to memory via PR, under the
-   auditing described in [gates-and-audit.md](gates-and-audit.md) and the flow
-   of [git-approvals.md](../git-approvals.md).
-
-A candidate only becomes canonical truth when it crosses the PR. Until then, it is
-exactly what the name says: a candidate.
-
-## How this looks in the cockpit
-
-The perceptive layer and the insight job appear in the daily operation through the cockpit in
-[operations.md](../../operations.md), and the living hub of the layer is
-[index.md](../perception/index.md). The cycle does not replace the manual perception of the
-journal; it complements it, giving an honest way to transform scattered signal
-into a reviewable proposal.
+Use the [journal and relationship map](../perception/index.md) to find an
+observation worth testing. Search for the underlying pages with `wiki find`.
+Cite the evidence and any disagreement in the proposal. Keep the interpretation
+separate from the observed facts until the proposal passes review.
 
 ## Related
 
@@ -243,7 +139,6 @@ into a reviewable proposal.
 - Hub of the perceptive layer: [index.md](../perception/index.md).
 - Journal template: [journal.md](../../../docs/references/templates/wiki/journal.md).
 - Relations map template: [relationship-map.md](../../../docs/references/templates/wiki/relationship-map.md).
-- Insight job (code): [job.py](../../../wiki_core/insight/job.py) and CLI [wiki_insight_job.py](../../../scripts/wiki_insight_job.py).
 - Same architecture in the ingestion (LLM pass): [ingestion-process.md](../ingestion-process.md).
 - Gates, auditing and secret detection: [gates-and-audit.md](gates-and-audit.md).
 - Karma and scoring: [karma-gamification.md](karma-gamification.md).

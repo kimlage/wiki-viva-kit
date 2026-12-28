@@ -46,13 +46,11 @@ This matrix tracks what the kit implements of the
 | Operation page (cockpit) | implemented | [memories/operations.md](../operations.md), [scripts/wiki_operation_compile.py](../../scripts/wiki_operation_compile.py) |
 | Gamification with karma | implemented | [wiki_core/score/](../../wiki_core/score/README.md); 8-dimension karma, append-only |
 | Perceptive layer | implemented | [memories/system/perception/](perception/index.md) (real journal + map); coverage requires use |
-| Information -> Insight cycle | implemented | [scripts/wiki_insight_job.py](../../scripts/wiki_insight_job.py) (proposal for the PR review gate) |
 | Audit + coverage in CI | implemented | [scripts/wiki_audit.py](../../scripts/wiki_audit.py), [scripts/wiki_check_methodology_coverage.py](../../scripts/wiki_check_methodology_coverage.py) |
 
 ## Overall status
 
-- The kit runs end to end: ingestion, gate, score (karma), cockpit, perceptive layer,
-  and insight job, with a blocking audit in CI.
+- The kit runs end to end: ingestion, gate, score (karma), cockpit and perceptive layer, with a blocking audit in CI.
 - The contexts and the owner are configurable; no context is hardcoded in the code.
 
 ## Related

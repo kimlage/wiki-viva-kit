@@ -165,13 +165,7 @@ changes, the reviewer verifies the new head and the affected delta.
 Configure each consumer through `wiki.config.yaml`; no context, owner or memory
 root may be hardcoded in shared core.
 
-## Keep the operating core small
+## Evidence for core changes
 
-- Technical documentation edits use [scoped freshness](docs/references/freshness-impact.md),
-  exact changed paths and a reviewed rationale. Never renew source dates merely
-  because documentation was edited. Do not recreate documentary hash dossiers.
-- Generic Python suites, demo fixtures and public browser journeys are maintained
-  and tested in this kit. Consumer sync copies runtime and shared contracts;
-  consumers retain their domain checks and native operator integration tests.
-- The public static demo is built and checked here. Consumers serve the cockpit
-  through their operator, whose live runtime configuration supplies the snapshot.
+Cite the command, page or failure that prompted a core change, with its date.
+Remove anything that no wiki has used for 60 days.
