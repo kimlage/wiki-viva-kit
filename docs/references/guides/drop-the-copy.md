@@ -191,8 +191,9 @@ is only for a pack without its own.
 `wiki check` looks at the links of `.skills/` as in any other page, and refuses one to a file
 that is gone. Put in its place the address on GitHub, in the version in use.
 
-The default deep-read prompt works with the installed commands. If the wiki
-pins an earlier prompt, update it after switching to a kit that ships v7.
+Finish pending readings and consolidate their events before changing prompts.
+Without a pin the default stays at v4, which names scripts in a local copy.
+To use installed commands, select v7 after switching to a kit that ships it.
 
 ```yaml
 llm:

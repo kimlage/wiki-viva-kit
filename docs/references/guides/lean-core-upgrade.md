@@ -105,7 +105,10 @@ into a global scan for a restricted caller.
   `WIKI_COORDINATION_*` settings, packet and source-stage options of
   `wiki coordination`, and protected packet and preflight requests. The
   operator index and dialogue remain. The cockpit reports the protected
-  capability as unavailable.
+  capability as retired. The response to `wiki coordination --profile NAME`
+  keeps `coordination_context_required` and drops the `migration` object.
+  Update clients to check that no task content is returned and that
+  `runtime_connected` and `execution_ready` remain false.
 - Remove `--context-*` selections from restricted audit, input-stage and
   methodology jobs by retiring the jobs. These flags fail before execution.
   Retire private tests importing the removed policy and packet modules.
@@ -115,10 +118,23 @@ into a global scan for a restricted caller.
   Keep original captures, dates, receipts, results and events. No page
   migration is required. Historical protected caches stay separate and
   are excluded from generic scans. Finish outstanding protected stages with
-  the earlier kit. Set `llm.prompt_versions.context_deep_read` to `v7`
-  if your wiki pins a prompt with old recording instructions. New requests
-  use the new prompt identity. Keep historical results with their original
-  requests.
+  the earlier kit.
+
+## Finish ordinary readings before changing prompts
+
+Without an explicit `llm.prompt_versions.context_deep_read` the default stays
+at v4. Upgrading with the same version keeps the identity of ordinary folder
+requests from v1 through v6. Record pending results with their original
+source, context, folder, index and limits. Use the exact retained request
+with `--request`. Follow the [local commands](bounded-ingestion.md) even if an
+older prompt also describes a retired route.
+
+Before selecting a different prompt, finish each pending reading and close
+its event. Check the selected source with `wiki llm-context-pass --check`
+using its original selectors, then run `wiki consolidate --check`. This also
+applies to wikis using the implicit v4 default. Choose v7 explicitly for
+the new recording instructions. Changing versions creates a new request
+and can require a fresh reading of unchanged material. Keep old receipts.
 
 ## Reviewing changes
 

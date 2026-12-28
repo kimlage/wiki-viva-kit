@@ -801,7 +801,10 @@ def build_context_request(
             "The agent running the repo performs the deep read of each chunk with "
             "result_exists=false and produces an object matching result_required_keys "
             "(cache_key = the chunk's). "
-            "Use the original source, folder and context when recording the result. "
+            # The complete instructions are part of the retained folder request ID.
+            + ("Use the original source, folder and context when recording the result. "
+               if prompt_version == "v7" else
+               "Record via the working-tree compatibility command in the prompt. ")
             + ("Use the selected repository_context as explicit interpretation evidence; "
                "do not infer that any unselected repository files were read. "
                if repository_context is not None else "")
