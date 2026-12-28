@@ -23,22 +23,22 @@ and [GoogleCloudPlatform/knowledge-catalog](https://github.com/GoogleCloudPlatfo
 ## Included
 
 - New deterministic OKF interop core:
-  [okf.py](../../../wiki_core/okf.py).
+  `okf.py`.
 - New CLIs:
-  - [wiki_okf_export.py](../../../scripts/wiki_okf_export.py): exports the
+  - `wiki_okf_export.py`: exports the
     configured memory tree as an Open Knowledge Format v0.1 bundle;
-  - [wiki_okf_check.py](../../../scripts/wiki_okf_check.py): validates OKF v0.1
+  - `wiki_okf_check.py`: validates OKF v0.1
     conformance with permissive broken-link warnings;
-  - [wiki_okf_import.py](../../../scripts/wiki_okf_import.py): previews importing
+  - `wiki_okf_import.py`: previews importing
     an OKF bundle back into a Wiki Viva tree, dry-run only;
-  - [wiki_okf_visualize.py](../../../scripts/wiki_okf_visualize.py): writes a
+  - `wiki_okf_visualize.py`: writes a
     local, dependency-free HTML viewer for an OKF bundle.
 - The exporter preserves rich Wiki Viva structure by keeping internal
   `page_type`, `page_id`, context, tags, privacy and source metadata as OKF
   extension fields. Reserved `index.md` and `log.md` source pages are moved to
   `_wiki_viva_reserved/` concept pages while generated OKF indexes satisfy the
   v0.1 reserved-file contract.
-- Unit tests in [test_okf.py](../../../tests/test_okf.py) cover reserved-page
+- Unit tests in `test_okf.py` cover reserved-page
   export, conformance checking, import preview and visualization output.
 
 ## Why it matters

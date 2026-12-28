@@ -57,10 +57,6 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_migrate_templates.py](../../../scripts/wiki_migrate_templates.py) | Migrate page templates |
 | [wiki_new.py](../../../scripts/wiki_new.py) | Scaffold a canonical page |
 | [wiki_new_ingest.py](../../../scripts/wiki_new_ingest.py) | Scaffold an ingestion proposal |
-| [wiki_okf_check.py](../../../scripts/wiki_okf_check.py) | Validate an OKF bundle |
-| [wiki_okf_export.py](../../../scripts/wiki_okf_export.py) | Export an OKF bundle |
-| [wiki_okf_import.py](../../../scripts/wiki_okf_import.py) | Preview an OKF import |
-| [wiki_okf_visualize.py](../../../scripts/wiki_okf_visualize.py) | Build an OKF viewer |
 | [wiki_operation_compile.py](../../../scripts/wiki_operation_compile.py) | Compile the daily cockpit |
 | [wiki_operational_pass.py](../../../scripts/wiki_operational_pass.py) | Compile sources/actions/contexts |
 | [wiki_pack.py](../../../scripts/wiki_pack.py) | Validate/operate experience packs |

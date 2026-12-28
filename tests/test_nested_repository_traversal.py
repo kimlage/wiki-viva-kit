@@ -14,7 +14,6 @@ from wiki_core.index import build_index, index_pages
 from wiki_core.paths import WikiPaths
 from wiki_core.repository_reader import RepositoryReader
 from wiki_core.traversal import wiki_markdown_files
-from wiki_core.okf import _all_markdown
 from wiki_core.source_manifest import sha256_directory_listing
 from wiki_core.web.source_operations import _inventory_raw_path
 from scripts.wiki_llm_context_pass import _chunks_for_query
@@ -40,7 +39,6 @@ def test_node_stays_visible_and_child_git_file_and_dir_are_pruned(tmp_path):
     assert wiki_markdown_files(tmp_path) == [node / 'index.md', tmp_path / 'outside.md']
     assert wiki_markdown_files(node / 'one') == [node / 'one' / 'nested.md']
     assert wiki_markdown_files(node / 'one', wiki_root=tmp_path) == []
-    assert _all_markdown(node / 'one', tmp_path) == []
     assert wiki_markdown_files(tmp_path / '..' / tmp_path.name, wiki_root=tmp_path) == []
 
 

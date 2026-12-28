@@ -2,7 +2,7 @@
 
 Generators may replace their own disposable trees, but they must never infer
 that an arbitrary directory is disposable merely because the caller supplied
-its path.  This module provides one contract for snapshot, deploy and OKF
+its path.  This module provides one contract for snapshot and deploy
 outputs:
 
 * the resolved target stays below the repository root (and is never the root);

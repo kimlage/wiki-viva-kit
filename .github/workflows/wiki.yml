@@ -64,12 +64,6 @@ jobs:
           test -n "$BASE_SHA"
           python3 scripts/wiki_page_graph.py --check --impact --base "$BASE_SHA" > /tmp/wiki-page-graph-impact.json
           python3 -m json.tool /tmp/wiki-page-graph-impact.json
-      - name: OKF interop smoke
-        run: |
-          python3 scripts/wiki_okf_export.py --out tmp/okf-ci --clean
-          python3 scripts/wiki_okf_check.py --bundle tmp/okf-ci --check
-          python3 scripts/wiki_okf_visualize.py --bundle tmp/okf-ci --out tmp/okf-ci/viz.html
-          python3 scripts/wiki_okf_import.py --bundle tmp/okf-ci --context system --dry-run
       - name: Wiki and public-export audits
         run: |
           # Both invocations are read-only; keep logs separate and wait for both
