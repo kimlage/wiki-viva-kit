@@ -222,7 +222,7 @@ def _record_results(paths: WikiPaths, payload_path: str, *, allow_unrequested: b
             'Protected artifacts require bound dispatch.'), 'requested-input', owner)
     if preserve_existing:
         try:
-            from wiki_core.context_selection import strict_json_loads
+            from wiki_core.validation import strict_json_loads
             if payload_path == '-':
                 raw = sys.stdin.read(2_000_001)
                 if len(raw.encode('utf-8')) > 2_000_000:

@@ -78,7 +78,7 @@ def local_request_path(paths, request: dict) -> Path:
 def load_local_request(paths, path: Path, *, max_bytes: int = MAX_LOCAL_REQUEST_BYTES, read_bytes=None) -> dict:
     """Read one explicitly selected request; its identity does not grant access."""
     import os
-    from wiki_core.context_selection import strict_json_loads
+    from wiki_core.validation import strict_json_loads
     from wiki_core.traversal import require_wiki_path
     if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or max_bytes <= 0:
         raise ValueError('local request budget unavailable')
@@ -171,7 +171,7 @@ def enforce_request_budget(request: dict, *, context_max_bytes=DEFAULT_CONTEXT_M
 
 def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
     """Do not echo denied paths, source text, credentials or parser diagnostics."""
-    from wiki_core.context_packet import blocker
+    from wiki_core.validation import blocker
     if not isinstance(exc, ContextRequestBlocked) and "byte budget" in str(exc).casefold():
         exc = ContextRequestBlocked("context_budget_exceeded", "Required context cannot fit its explicit byte budget; choose an authorized narrower stage or revise the budget.")
     if isinstance(exc, ContextRequestBlocked):
@@ -365,7 +365,7 @@ def write_result(cache_dir: Path, result: dict[str, object], *, preserve_existin
         except FileExistsError:
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
                 raise ValueError('existing result unavailable; preserved') from None
-            from wiki_core.context_selection import strict_json_loads
+            from wiki_core.validation import strict_json_loads
             with path.open('rb') as stream:
                 existing = strict_json_loads(stream.read(2_000_001).decode('utf-8'))
             if json.dumps(existing, sort_keys=True, ensure_ascii=False, allow_nan=False) != \
@@ -474,7 +474,7 @@ def read_matching_result(cache_dir: Path, request: dict, row: dict, *, root: Pat
 def local_entry_selection(root: Path, folder: str | None, index_path: str | None, *,
                           cwd: Path, approved_revision: str | None, policy_context: str | None):
     """Resolve explicit selection or a nested cwd; no access is granted."""
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
     from wiki_core.repo_read import contains_access_secrets
     if contains_access_secrets([folder, index_path]):
         raise ValueError('context selection unavailable')
@@ -523,7 +523,7 @@ def validate_local_entry_source(root: Path, source: str) -> str:
 
 def _folder_documents(root: Path, folder: str, index_path: str | None, max_bytes: int) -> list[dict]:
     """Read a physical instruction chain and one local index, without grants."""
-    from wiki_core.context_policy import safe_path, within
+    from wiki_core.validation import safe_path, within
     from wiki_core.detectors import scan_text
     from wiki_core.repo_read import contains_access_secrets
     from wiki_core.traversal import require_wiki_path
@@ -693,7 +693,7 @@ def ingestion_block_context(root: Path, config, input_context: dict,
     if repo_selections is not None and entry_folder is None:
         raise ValueError('repository selection requires a context folder')
     if entry_folder is not None:
-        from wiki_core.context_policy import safe_path
+        from wiki_core.validation import safe_path
         repos = _repo_selections(root, repo_selections, expected_documents)
         selected = _folder_documents(root, entry_folder, entry_index, context_max_bytes)
         selected_index = selected[-1]['path']

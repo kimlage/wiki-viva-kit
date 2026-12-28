@@ -265,7 +265,7 @@ def _normative_metadata_unchanged(root, source, approved, head):
     import stat
     import subprocess
     from pathlib import Path
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
     source=safe_path(source)
     def git(*args):
         return subprocess.run([*local_git_command(root),'--literal-pathspecs',*args],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=local_git_environment())

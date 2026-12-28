@@ -410,9 +410,9 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
         # A declaration may point outside memory_root. Resolve only exact Git
         # regular-file metadata: this creates an edge, never read authority.
         import subprocess
-        from wiki_core.context_policy import safe_path, PolicyError
+        from wiki_core.validation import safe_path, ValidationError
         try: ref=safe_path(ref)
-        except PolicyError: return []
+        except ValidationError: return []
         if normative_revision is not None and (not isinstance(normative_revision,str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',normative_revision)):
             return []
         args=(['ls-tree','-z',normative_revision,'--',ref] if normative_revision else ['ls-files','--stage','-z','--',ref])
@@ -666,7 +666,7 @@ def information_requirements(values: dict, resolve, *, resolve_normative=None) -
                 not isinstance(entry.get('entry_folder'), str) or not isinstance(entry.get('entry_index'), str)):
             raise ValueError('authority format requires a folder receipt')
         if 'authority_format' in entry:
-            from wiki_core.context_policy import safe_path
+            from wiki_core.validation import safe_path
             safe_path(entry['entry_folder'], allow_root=True)
             safe_path(entry['entry_index'])
         if 'source_kind' in entry and (entry['source_kind'] != 'mandatory' or entry.get('use') != 'normative' or entry['fields'] != ['*'] or entry['temporal'] != 'current' or 'consumed_revision' not in entry or dynamic):

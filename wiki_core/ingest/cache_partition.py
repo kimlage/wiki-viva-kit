@@ -10,7 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from wiki_core.context_policy import safe_path
+from wiki_core.validation import safe_path
 from wiki_core.repository_reader import canonical_path
 from wiki_core.traversal import is_protected_artifact
 

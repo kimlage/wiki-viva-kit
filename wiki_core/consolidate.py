@@ -46,7 +46,7 @@ _SOURCE_V2 = re.compile(r"source-v2-([0-9a-f]{64})-([a-z0-9][a-z0-9-]{0,47})-([0
 def _compare_selected_inputs(root, *, source_page, candidates, repo_root, identity,
                              revision, repo_path, entry_folder, source_file, entry_index):
     """Validate the complete explicit selection before opening any body."""
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
     from wiki_core.llm.context_pass import validate_local_entry_source
     from wiki_core.repo_read import contains_access_secrets, remote_identity
     from wiki_core.repository_reader import canonical_path
@@ -115,7 +115,7 @@ def compare_selected_repo(root: Path, paths: WikiPaths, request: dict, *, source
     This diagnostic records no decision, changes no pages, and does not prove
     that an interpretation consumed the selected file or grant host access.
     """
-    from wiki_core.context_selection import _metadata, strict_json_loads
+    from wiki_core.validation import strict_metadata, strict_json_loads
     from wiki_core.llm.context_pass import is_local_folder_request, _folder_documents, validate_local_entry_source
     from wiki_core.repo_read import (contains_access_secrets, remote_identity,
                                     _prepare_repo_read, _read_prepared_repo)
@@ -133,7 +133,7 @@ def compare_selected_repo(root: Path, paths: WikiPaths, request: dict, *, source
     if (package.get('entry_folder') != entry_folder
             or (entry_index is not None and package.get('entry_index') != entry_index)):
         raise ValueError('selected folder context changed')
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
     retained_index = safe_path(package.get('entry_index'))
     if not require_wiki_path(root, retained_index).is_file():
         raise ValueError('selected folder context changed')
@@ -218,7 +218,7 @@ def compare_selected_repo(root: Path, paths: WikiPaths, request: dict, *, source
         text = raw.decode('utf-8')
         if contains_access_secrets(text):
             raise ValueError('comparison unavailable')
-        metadata.append(_metadata({'text': text}))
+        metadata.append(strict_metadata({'text': text}))
     source = metadata[0]
     locator = source.get('source_locator')
     if (source.get('page_type') != 'source' or source.get('platform') != 'repo'
@@ -761,7 +761,7 @@ def _page_catalog(root: Path, config: WikiConfig, candidates: list[str] | None =
             raise ValueError('candidate documents require explicit candidates')
         files = sorted(wiki_markdown_files(memory_root, wiki_root=root)) if memory_root.is_dir() else []
     else:
-        from wiki_core.context_policy import safe_path
+        from wiki_core.validation import safe_path
         from wiki_core.repo_read import contains_access_secrets
         from wiki_core.traversal import require_wiki_path
         if len(candidates) > 128 or contains_access_secrets(candidates):
@@ -784,7 +784,7 @@ def _page_catalog(root: Path, config: WikiConfig, candidates: list[str] | None =
         if candidates is None:
             fm = _read_frontmatter(md)
         else:
-            from wiki_core.context_selection import _metadata
+            from wiki_core.validation import strict_metadata
             from wiki_core.repo_read import contains_access_secrets
             from wiki_core.traversal import require_wiki_path
             ref = md.relative_to(root).as_posix()
@@ -810,7 +810,7 @@ def _page_catalog(root: Path, config: WikiConfig, candidates: list[str] | None =
             text = raw.decode('utf-8')
             if contains_access_secrets(text):
                 raise ValueError('candidate unavailable')
-            fm = _metadata({'text': text})
+            fm = strict_metadata({'text': text})
         page_id = str(fm.get("page_id") or "")
         if not page_id:
             if candidates is not None:

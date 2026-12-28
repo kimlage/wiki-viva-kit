@@ -3030,7 +3030,7 @@ def audit_consolidation(errors: list[str], warnings: list[str], config: WikiConf
                 # only for the exact derived pointer, never a materialized queue.
                 history_rel = config.action_queue.get("history_page") if isinstance(config.action_queue, dict) else None
                 try:
-                    from wiki_core.context_policy import safe_path
+                    from wiki_core.validation import safe_path
                     if pointer_errors(ROOT, paths):
                         raise ValueError("invalid pointer")
                     history_rel = safe_path(history_rel)

@@ -159,7 +159,7 @@ def require_wiki_path(root: Path, relative: str) -> Path:
     The supplied root is trusted and may itself be relative. This does not
     authorize access or protect against a concurrent filesystem replacement.
     """
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
     relative = safe_path(relative, allow_root=True)
     if is_protected_artifact(Path(relative)):
         raise ValueError('protected_artifact_requires_bound_dispatch')

@@ -92,7 +92,7 @@ def _repo_path(root: Path, value: str, reads=None) -> Path | None:
             relative = path.relative_to(root)
         except ValueError:
             raise RuntimeError('selected path unavailable') from None
-        from wiki_core.context_policy import safe_path
+        from wiki_core.validation import safe_path
         try:
             if safe_path(relative.as_posix()) != relative.as_posix():
                 raise ValueError('noncanonical')

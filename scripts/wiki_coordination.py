@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 from _common import ROOT
-from wiki_core.context_selection import strict_json_loads
+from wiki_core.validation import strict_json_loads
 from wiki_core.cli_errors import SafeArgumentParser
 from wiki_core.context_policy import revision
 from wiki_core.config import load_config

@@ -270,7 +270,7 @@ def _validated_check(raw_value: Any) -> dict[str, list[str]]:
 
 def _validated_action_queue(raw_value: Any) -> dict[str, str]:
     """Accept only a safe explicit history-page binding for the derived queue."""
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
 
     if raw_value is None:
         return {}
@@ -342,7 +342,7 @@ def _validated_today(raw_value: Any) -> dict[str, Any]:
     The section only says where requests to the owner live and how to show them.
     A typo here would hide a request, so unknown keys and unusable values fail.
     """
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
 
     today = dict(WikiConfig().today)
     if raw_value in (None, {}, ""):
