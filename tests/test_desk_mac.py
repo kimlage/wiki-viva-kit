@@ -437,12 +437,26 @@ def test_expire_wake_and_answer_in_one_window(trial, manual):
 def test_external_desk_restart_and_takeover(trial):
     """Drop a real external desk while its WebKit window stays open."""
     import time
-    from test_desk_service import running
+    from contextlib import contextmanager
 
     place, port, binary, main = trial
+    # A local folder keeps the port hand-off independent of Git sync time.
+    (place.root / ".git").rename(place.base / "git-away")
+    (place.root / "wiki.config.yaml").write_text(place.config(answers="false"))
+
+    @contextmanager
+    def external():
+        cmd = [sys.executable, desk_mac.KIT / "scripts/wiki_desk.py", "--root", place.root, "--port", str(port)]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as process:
+            try:
+                assert process.stdout.readline().startswith("Desk, read only:")
+                yield process
+            finally:
+                process.kill()
+
     # Pause the test build after the first page has loaded, then use the production reconnect path.
     hook = """
-        guard canAnswer == true else { exit(10) }
+        guard canAnswer == false && errors.isEmpty else { exit(10) }
         print("connected"); fflush(stdout)
         guard readLine() != nil else { exit(11) }
         let lost = ProcessInfo.processInfo.systemUptime
@@ -458,7 +472,7 @@ def test_external_desk_restart_and_takeover(trial):
     main.write_text(main.read_text().replace(anchor, anchor + hook))
     desk_mac.install(place.root, port, shortcut=False, remove=False)
     for restart in (True, False):
-        with running(place, port):
+        with external():
             app = subprocess.Popen([binary, "--check"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             assert app.stdout.readline().strip() == "connected"
         with app:
@@ -466,13 +480,13 @@ def test_external_desk_restart_and_takeover(trial):
             app.stdin.flush()
             if restart:
                 time.sleep(5)
-                with running(place, port) as external:
+                with external() as owner:
                     result, _ = app.communicate(timeout=55)
-                    assert result.split()[:2] == ["ready", "external"]
-                    assert external.poll() is None and probe(port, "example") == "ready"
+                    assert result.split()[:2] == ["readonly", "external"]
+                    assert owner.poll() is None and probe(port, "example") == "readonly"
             else:
                 result, _ = app.communicate(timeout=55)
-                assert result.split()[:2] == ["ready", "child"]
+                assert result.split()[:2] == ["readonly", "child"]
                 assert float(result.split()[2]) >= 20
                 assert probe(port, "example") == "down"
             assert app.returncode == 0
