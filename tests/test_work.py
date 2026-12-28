@@ -188,6 +188,7 @@ def test_the_three_parts_come_together(desk: Desk) -> None:
     assert (garden["id"], garden["state"], garden["spent"], garden["seen_at"]) == ("garden", "working", {"share": 0.75, "complete": True}, "2026-03-18T13:50:00+00:00")
     assert (shed["state"], shed["spent"], shed["tasks"]) == ("quiet", {"share": 0.25, "complete": False}, [])
     assert garden["tasks"][0] == {
+        "project": None, "project_id": None,
         "id": "kiln", "title": "Fire the kiln", "full_title": "Front 1: fire the kiln", "link": "agents://kiln", "kind": "agent", "state": "working",
         "since": "2026-03-18T14:16:00+00:00", "last_sign_at": "2026-03-18T14:55:00+00:00", "ended_at": None, "model": "model-a", "waiting_for": None,
         "agents": 1, "steps": {"done": 1, "total": 3}, "said": None,
@@ -233,6 +234,7 @@ def test_everything_that_waits_for_the_person_with_what_holds_work_first(desk: D
     assert payload["needs_you_counts"] == {"blocking": 4, "other": 4} and payload["desk_due"] == 4
     assert rows[1]["short"] == "Rent" and rows[1]["due_date"] == "2026-03-18" and rows[1]["open"] == "https://shop.example/rent"
     assert rows[4] == {
+        "project_id": None, "maybe_answered": None, "earlier": [],
         "question": "Pay the lease?", "short": "The lease", "why": "It ends today.", "link": "https://wiki.example/lease", "since": "2026-03-10", "project": None,
         "blocks": None, "blocking": False, "code": "lease", "due": "since Monday", "due_date": "2026-03-16", "open": "https://shop.example/lease"}
 
@@ -332,7 +334,7 @@ def test_what_comes_next_and_what_it_depends_on(desk: Desk) -> None:
     payload = desk.read()
     assert [(row["title"], row["depends_on"], row["waits_on"]) for row in payload["next"]] == [
         ("The quote", "Dana", "person"), ("Prune", None, "date"), ("Paint", None, "agent"), ("Plant", "the rain", "work")]
-    assert payload["under_way"] == [{"title": "Dig", "next_step": "Dig", "link": "https://wiki.example/Dig", "updated_at": "2026-03-17", "area": "Garden"}]
+    assert payload["under_way"] == [{"title": "Dig", "next_step": "Dig", "link": "https://wiki.example/Dig", "updated_at": "2026-03-17", "area": "Garden", "project": None, "project_id": None}]
 
 
 # --- when something cannot be read -----------------------------------------------------
@@ -651,3 +653,33 @@ def test_shared_conversations_and_conflicting_subjects_are_not_defaults():
     assert project_for(rows, items=["lamp"], repository="Org/Tools") == "a"
     assert project_for(rows, cited=["b"], items=["lamp"]) == "b"
     assert project_for(rows, cited=["a", "b"], context="art") is None
+
+
+def test_a_code_and_its_request_share_both_origins_and_one_count(desk: Desk):
+    desk.wiki = today(item("pot", project_id="clay"))
+    desk.config.work["projects"] = ({"id": "green", "conversations": ["garden"]}, {"id": "clay", "repositories": ["o/r"]})
+    old = Question("First draft", "", ago(50))
+    desk.threads = [task("garden", "", questions=[Question("Order pot?", "", ago(20), codes=("pot",), earlier=[old])]),
+                    task("kiln", proposals=[Proposal("Plans", "https://github.com/o/r/pull/3", "merged", ago(10))])]
+    payload = desk.read()
+    [row] = payload["needs_you"]
+    assert (row["project"], row["project_id"], row["code"]) == ("garden", "clay", "pot")
+    assert row["list_link"] == "https://wiki.example/pot" and row["link"] == "agents://garden"
+    assert row["list_question"] == "Pay the pot?" and row["earlier"][0]["question"] == "First draft"
+    assert payload["counts"]["today"] == payload["counts"]["total"] == 1
+    assert payload["projects"][0]["tasks"][0]["project_id"] == "green"
+    assert payload["projects"][0]["proposals"][0]["project_id"] == payload["done_today"][0]["project_id"] == "clay"
+
+
+def test_only_a_reply_to_the_request_or_its_own_quote_is_evidence(desk: Desk):
+    from wiki_core.work_agents import Comment
+
+    desk.wiki = today(*(item(code, project_id="same") for code in ("pot", "gate", "lamp", "seeds")))
+    desk.threads = [task("garden", "", last_person=ago(1)),
+                    task("kiln", previous_need=Question("Choose", "", ago(30), codes=("pot",)), last_person=ago(20),
+                         comments=[Comment("Pay the gate?", "Yes", ago(15)),
+                                   Comment("Pay the lamp?", "No", ago(60 * 24 * 10))])]
+    rows = {row["code"]: row["maybe_answered"] for row in desk.read()["needs_you"]}
+    assert rows["pot"] == {"at": "2026-03-18T14:40:00+00:00", "link": "agents://kiln"}
+    assert rows["gate"] == {"quote": "Pay the gate?", "comment": "Yes", "at": "2026-03-18T14:45:00+00:00", "link": "agents://kiln"}
+    assert rows["lamp"] is rows["seeds"] is None

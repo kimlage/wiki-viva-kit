@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from wiki_core.work import KEEP_PROPOSALS, WorkReader, _agents, _Reading
+from wiki_core.work import KEEP_PROPOSALS, WorkReader, _agents, _Reading, _Work
 from wiki_core.work_agents import Agents, Thread
 
 KEEP_PAGES = 120  # seconds before the pages are read again. A reading of the desk for its own list counts too
@@ -82,6 +82,7 @@ class WorkService(WorkReader):
         self._one = threading.Lock()
         self._shown: tuple[float, dict[str, Any]] | None = None
         self._pages, self._pulls = _Part(KEEP_PAGES), _Part(KEEP_PROPOSALS)
+        self._shared: tuple[float, _Reading, _Reading] | None = None
         self._known: dict[str, Thread] = {}
 
     def read(self, now: dt.datetime | None = None) -> dict[str, Any]:
@@ -97,14 +98,23 @@ class WorkService(WorkReader):
     def readings(self, now: dt.datetime, day: dt.datetime) -> dict[str, _Reading]:
         until = time.monotonic() + PATIENCE
         self._pulls.begin(lambda: self._read_proposals(self.config, self.strings, now, day), day.date())
-        agents = _agents(self.config, self.strings, now, day)
-        if agents.value:
-            self._complete(agents.value)
+        shared = self._shared
+        if shared and until - PATIENCE - shared[0] < SHARED and shared[1].at.date() == day.date():
+            _, pages, agents = shared
+            late = _Reading("unread", self.strings["reasons"]["on_its_way"], now)
+            return {"wiki": pages, "proposals": self._pulls.get(until - time.monotonic()) or late, "agents": agents}
+        agents = self._read_agents(now, day)
         # After the agents, and not beside them: both need the processor, and the agents have a deadline.
         self._pages.begin(lambda: self._wiki(self.strings, now, self.today), day.date())
         late = _Reading("unread", self.strings["reasons"]["on_its_way"], now)
         pages, pulls = (part.get(until - time.monotonic()) or late for part in (self._pages, self._pulls))
         return {"wiki": pages, "proposals": pulls, "agents": agents}
+
+    def _read_agents(self, now, day):
+        agents = _agents(self.config, self.strings, now, day)
+        if agents.value:
+            self._complete(agents.value)
+        return agents
 
     def _complete(self, found: Agents) -> None:
         """The words that a busy computer left no time for are the ones of the reading before, so that nothing comes and goes."""
@@ -126,5 +136,20 @@ class WorkService(WorkReader):
     def list_of_the_day(self) -> dict[str, Any]:
         """The list for the first page of the desk, which is read again every time. It serves here too."""
         payload = self.today()
-        self._pages.put(self._wiki(self.strings, dt.datetime.fromisoformat(payload["now"]), lambda: payload))
-        return payload
+        now = dt.datetime.fromisoformat(payload["now"])
+        pages = self._wiki(self.strings, now, lambda: payload)
+        self._pages.put(pages)
+        if "project_catalog" not in payload or self.config.work["agents"] == "off":
+            return payload
+        # Share the local reading with Work. Opening Today never starts a GitHub request.
+        with self._one:
+            agents = self._read_agents(now, now.replace(hour=0, minute=0, second=0, microsecond=0))
+            readings = {"agents": agents, "wiki": pages, "proposals": _Reading("off", "", now)}
+            rows, counts = _Work(self.config, self.strings, now, readings).requests()
+            hints = {row["code"]: row["maybe_answered"] for row in rows if row["code"]}
+            merged = {**payload, "counts": counts, "needs_you": rows,
+                      "agents": {"state": agents.state, "reason": agents.reason, "read_at": agents.at.isoformat()},
+                      "items": [{**item, "maybe_answered": hints.get(item["code"])} for item in payload["items"]]}
+            self._shown = None
+            self._shared = (time.monotonic(), replace(pages, value=merged), agents) if agents.value else None
+            return merged

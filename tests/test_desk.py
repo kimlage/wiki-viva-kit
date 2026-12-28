@@ -605,7 +605,13 @@ def real_wiki(tmp_path: Path) -> Path:
 
 def test_the_example_has_the_fields_that_the_reader_of_the_day_writes(real_wiki: Path) -> None:
     day = build_today(real_wiki, now=datetime.datetime(2026, 3, 18, 7))
-    assert _fields(desk.file_reader(EXAMPLE)()) == _fields(day)
+    # The frozen file also exercises clients with data from before the optional project fields.
+    extra = {".areas", ".projects", ".project_catalog"}
+    extra.update(f".{name}[].{key}" for name in ("projects", "project_catalog")
+                 for key in ("id", "name", "area", "short", "color", "figure"))
+    extra.update(f".{name}[].{key}" for name in ("items", "work", "sources", "resolved") for key in ("project", "project_id"))
+    extra.update(f".counts.{key}" for key in ("today", "tomorrow", "week", "later", "no_date", "total"))
+    assert _fields(desk.file_reader(EXAMPLE)()) | extra == _fields(day)
 
 
 def _git(root: Path, *args: str) -> str:

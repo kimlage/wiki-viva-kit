@@ -21,11 +21,11 @@ from pathlib import Path
 from typing import Any
 
 from wiki_core.config import WikiConfig, load_config
-from wiki_core.project_looks import look_of
+from wiki_core.project_looks import catalog, look_of, project_for
 from wiki_core.revision_folder import RevisionFolder
-from wiki_core.today import build_revision_today, build_today, owner_zone
+from wiki_core.today import build_revision_today, build_today, owner_zone, request_counts
 from wiki_core.today_dates import in_zone, normalized
-from wiki_core.work_agents import OPEN, Agents, Proposal, Thread, Tree, Unread, short_title
+from wiki_core.work_agents import OPEN, Agents, Proposal, Thread, Tree, Unread, codes_in, short_title
 from wiki_core.work_proposals import EACH, origin_repository, read_proposals
 from wiki_core.work_t3_code import read_agents as read_t3_code
 from wiki_core.work_text import work_strings
@@ -143,6 +143,8 @@ class _Work:
         found = readings["agents"].value
         self.tree = Tree(found.threads if found else [], now, strings)
         self.today = readings["wiki"].value
+        self.rules = config.work["projects"]
+        self.codes = {item["code"]: item.get("project_id") for item in self.waiting}
         self.proposals: list[Proposal] = readings["proposals"].value or []
 
     def iso(self, moment: dt.datetime | None) -> str | None:
@@ -155,7 +157,7 @@ class _Work:
         projects.sort(key=lambda row: _PROJECT_ORDER[row["state"]])
         self._share(projects)
         apart = [proposal for proposal in self.proposals if proposal.link not in linked]
-        needs_you = self.needs_you()
+        needs_you, counts = self.requests()
         blocking = sum(row["blocking"] for row in needs_you)
         return {
             "schema": WORK_SCHEMA_VERSION,
@@ -164,6 +166,9 @@ class _Work:
             "readers": [{"id": name, "state": reading.state, "read_at": self.iso(reading.at), "reason": reading.reason}
                         for name, reading in self.readings.items()],
             "projects": projects,
+            "project_catalog": self.today["project_catalog"] if self.today and "project_catalog" in self.today else catalog(self.rules, {}),
+            "areas": list(self.config.work["areas"]),
+            "counts": counts,
             "needs_you": needs_you,
             "needs_you_counts": {"blocking": blocking, "other": len(needs_you) - blocking},
             "desk_due": sum(item["due"]["bucket"] in ("overdue", "today", "tomorrow") for item in self.waiting) if self.today else None,
@@ -190,8 +195,17 @@ class _Work:
             linked |= rows.keys()
         return linked
 
-    def proposal(self, proposal: Proposal) -> dict[str, Any]:
-        return {"title": proposal.title, "link": proposal.link, "state": proposal.state, "at": self.iso(proposal.at)}
+    def assignment(self, thread: Thread | None = None, *, codes=(), repository="") -> str | None:
+        cited = [self.codes[code] for code in codes if self.codes.get(code)]
+        key = project_for(self.rules, cited=cited, items=codes, repository=repository,
+                          conversation=thread.id if thread else "", title=thread.title if thread and not thread.parent else "")
+        if key is None and thread and thread.parent and not cited:
+            return project_for(self.rules, conversation=thread.parent)
+        return key
+
+    def proposal(self, proposal: Proposal, thread: Thread | None = None) -> dict[str, Any]:
+        key = self.assignment(thread, codes=codes_in(proposal.title), repository=_place(proposal.link).removeprefix("https://github.com/"))
+        return {"project": key, "project_id": key, "title": proposal.title, "link": proposal.link, "state": proposal.state, "at": self.iso(proposal.at)}
 
     def look(self, thread: Thread) -> dict[str, Any]:
         return look_of(self.config.work["projects"], thread.id, thread.title)
@@ -206,6 +220,7 @@ class _Work:
         proposals = sorted(thread.proposals, key=lambda one: one.at or self.now, reverse=True)
         look = self.look(thread)
         return {
+            "project_id": self.assignment(thread),
             "id": thread.id, "title": self.name(thread), "short": look.get("short"), "link": thread.link,
             "color": look.get("color"), "figure": look.get("figure"), "place": self.config.work["projects"].index(look) + 1 if look else None,
             "state": self.tree.project_state(thread),
@@ -215,7 +230,7 @@ class _Work:
             "spent": thread.spent,
             "asked": self.asked(thread, [task for _row, task in tasks]),
             "tasks": rows,
-            "proposals": [self.proposal(proposal) for proposal in proposals],
+            "proposals": [self.proposal(proposal, thread) for proposal in proposals],
         }
 
     def _share(self, projects: list[dict[str, Any]]) -> None:
@@ -225,7 +240,9 @@ class _Work:
 
     def task(self, thread: Thread) -> dict[str, Any]:
         state, waits_for = self.tree.state(thread)
+        key = self.assignment(thread, codes=codes_in(thread.title))
         return {
+            "project": key, "project_id": key,
             # A task that ended is told by the line that its agent wrote for the person, when there is one.
             "id": thread.id, "title": state in ("delivered", "done") and thread.line or short_title(thread.title),
             "full_title": thread.title, "link": thread.link,
@@ -245,6 +262,7 @@ class _Work:
                     and (until is None or task.since < until)]
             at_work = any(task.status in OPEN for task in mine) or asked.seen and asked.answered_at is None
             rows.append({
+                "project_id": self.assignment(project, codes=codes_in(asked.text)),
                 "text": asked.text, "at": self.iso(asked.at),
                 "state": "working" if at_work else "answered" if asked.answered_at else "unread",
                 "answered_at": self.iso(asked.answered_at), "answer": asked.answer or None,
@@ -255,12 +273,23 @@ class _Work:
 
     # -- what waits for the person --------------------------------------------------
 
+    def requests(self):
+        if self.today and "needs_you" in self.today:
+            return self.today["needs_you"], self.today["counts"]
+        rows = self.needs_you()
+        return rows, request_counts(self.today, len(rows) - len(self.waiting))
+
     def needs_you(self) -> list[dict[str, Any]]:
         """Everything that waits for the person. What holds somebody's work comes first, and then what is due first."""
         asked = [(question, thread, project) for project in self.tree.projects for thread in self.tree.all_below(project) for question in thread.questions]
         asked.sort(key=lambda row: self.iso(row[0].since) or "")
+        hints = self.reply_hints()
         rows = [
             {
+                "project_id": self.assignment(thread, codes=question.codes),
+                "earlier": [{"question": old.text, "since": self.iso(old.since), "link": thread.link,
+                             "project_id": self.assignment(thread, codes=old.codes)} for old in question.earlier],
+                "maybe_answered": self.reply(thread, question.since),
                 "question": question.text, "short": question.short or None, "why": question.why, "link": thread.link,
                 "since": self.iso(question.since), "project": project.id, "blocks": self.name(thread), "blocking": True,
                 "code": None, "due": None, "due_date": None, "open": None,
@@ -275,15 +304,44 @@ class _Work:
             same = next((row for row, (question, _thread, _project) in zip(rows, asked) if row["code"] is None
                          and (_same_words(question.text, item["question"]) or item["code"] in question.codes)), None)
             if same:
-                same.update(due)
+                same.update(due, list_link=item["page"]["url"], list_question=item["question"],
+                            project_id=item.get("project_id") or same["project_id"],
+                            maybe_answered=same["maybe_answered"] or hints.get(item["code"]))
                 continue
             rows.append({
+                "project_id": item.get("project_id"), "maybe_answered": hints.get(item["code"]), "earlier": [],
                 "question": item["question"], "short": item["title"] if item["title"] != item["question"] else None, "why": item["why"],
                 "link": item["page"]["url"], "since": item["since"], "project": None, "blocks": ", ".join(item["blocks"]) or None,
                 "blocking": bool(item["blocks"]), **due,
             })
         # The list of the day already has its order among the ones of the same day.
         return sorted(rows, key=lambda row: (not row["blocking"], row["project"] is None, row["due_date"] or "9999"))
+
+    def reply(self, thread: Thread, since: dt.datetime | None) -> dict[str, Any] | None:
+        if thread.link and since and thread.last_person and thread.last_person > since:
+            return {"at": self.iso(thread.last_person), "link": thread.link}
+        return None
+
+    def reply_hints(self) -> dict[str, dict[str, Any]]:
+        """Only an exchange about the item itself can provide evidence. Projects never enter the comparison."""
+        hints = {}
+        items = self.waiting
+        if not items:
+            return hints
+        for thread in self.tree.threads.values():
+            previous = thread.previous_need
+            if previous and (reply := self.reply(thread, previous.since)):
+                for item in items:
+                    if (item["code"] in previous.codes or _same_words(previous.text, item["question"])) and _later(reply, item):
+                        hints[item["code"]] = reply
+            for comment in thread.comments if thread.link else ():
+                evidence = {"at": self.iso(comment.at), "link": thread.link, "quote": comment.quote, "comment": comment.text}
+                matches = [item for item in items if _later(evidence, item) and _quoted(item, comment.quote)]
+                if len(matches) == 1:
+                    code = matches[0]["code"]
+                    if code not in hints or evidence["at"] > hints[code]["at"]:
+                        hints[code] = evidence
+        return hints
 
     @property
     def waiting(self) -> list[dict[str, Any]]:
@@ -297,15 +355,15 @@ class _Work:
         for project in projects:
             for task in project["tasks"]:
                 if task["state"] == "done":
-                    rows.append({"title": task["title"], "link": task["link"], "at": task["ended_at"], "project": project["id"], "kind": "task"})
-            rows += [{"title": row["title"], "link": row["link"], "at": row["at"], "project": project["id"], "kind": "proposal"}
+                    rows.append({"title": task["title"], "link": task["link"], "at": task["ended_at"], "project": project["id"], "project_id": task["project_id"], "kind": "task"})
+            rows += [{"title": row["title"], "link": row["link"], "at": row["at"], "project": project["id"], "project_id": row["project_id"], "kind": "proposal"}
                      for row in project["proposals"] if row["state"] == "merged"]
-        rows += [{"title": thread.line or thread.title, "link": thread.link, "at": self.iso(thread.ended_at), "project": None, "kind": "conversation"}
+        rows += [{"title": thread.line or thread.title, "link": thread.link, "at": self.iso(thread.ended_at), "project": None, "project_id": self.assignment(thread), "kind": "conversation"}
                  for thread in self.tree.projects if thread.status == "done"]
-        rows += [{"title": proposal.title, "link": proposal.link, "at": self.iso(proposal.at), "project": None, "kind": "proposal"}
+        rows += [{"title": proposal.title, "link": proposal.link, "at": self.iso(proposal.at), "project": None, "project_id": self.proposal(proposal)["project_id"], "kind": "proposal"}
                  for proposal in apart if proposal.state == "merged"]
         if self.today:
-            rows += [{"title": row["title"], "link": _first_link(row["evidence"]), "at": row["closed_at"], "project": None, "kind": "wiki"}
+            rows += [{"title": row["title"], "link": _first_link(row["evidence"]), "at": row["closed_at"], "project": None, "project_id": row.get("project_id"), "kind": "wiki"}
                      for row in self.today["resolved"] if row["closed_at"] == self.today["today"]]
         rows.sort(key=lambda row: row["at"] or "", reverse=True)
         # Two conversations may have the same proposal. Two things of the wiki with the same receipt are two things.
@@ -317,14 +375,14 @@ class _Work:
             return []
         today = self.today["today"]
         rows = [
-            {"title": row["title"], "depends_on": row["depends_on"], "link": row["url"], "due": row["due"], "project": None,
+            {"title": row["title"], "depends_on": row["depends_on"], "link": row["url"], "due": row["due"], "project": None, "project_id": row.get("project_id"),
              "waits_on": "work" if row["state"] == "blocked" else "date" if (row["due"] or "")[:10] > today else "agent"}
             for row in self.today["work"] if row["state"] in ("open", "blocked")
         ]
         others = set(self.today["with_others"])
         rows += [
             {"title": item["title"], "depends_on": item["waiting_on"], "link": item["page"]["url"], "due": item["due"]["date"],
-             "project": None, "waits_on": "person"}
+             "project": None, "project_id": item.get("project_id"), "waits_on": "person"}
             for item in self.today["items"] if item["code"] in others
         ]
         return sorted(rows, key=lambda row: row["due"] or "9999")
@@ -332,9 +390,31 @@ class _Work:
     def under_way(self) -> list[dict[str, Any]]:
         """What the wiki says that is in progress, with the day it was written. No agent may be at it now."""
         return [
-            {"title": row["title"], "next_step": row["next_action"], "link": row["url"], "updated_at": row["updated_at"], "area": row["context_label"]}
+            {"title": row["title"], "next_step": row["next_action"], "link": row["url"], "updated_at": row["updated_at"], "area": row["context_label"],
+             "project": row.get("project_id"), "project_id": row.get("project_id")}
             for row in (self.today["work"] if self.today else ()) if row["state"] == "in_progress"
         ]
+
+
+def _later(evidence, item) -> bool:
+    # A day alone does not give the order of two messages on that day.
+    return bool(item["since"] and evidence["at"][:10] > item["since"])
+
+
+def _quoted(item, quote: str) -> bool:
+    if item["code"] in codes_in(quote) or _same_words(item["question"], quote):
+        return True
+    # A passage can contain surrounding prose and small edits. Require two separate
+    # verbatim clauses in order and the same numbers, never just a topic or a title.
+    words = re.findall(r"\w+", normalized(item["question"]))
+    passage = " ".join(re.findall(r"\w+", normalized(quote)))
+    if len(words) < 14 or any(number not in passage.split() for number in words if number.isdigit()):
+        return False
+    for i in range(len(words) - 13):
+        before, match, rest = passage.partition(" ".join(words[i:i + 7]))
+        if match and any(" ".join(words[j:j + 7]) in rest for j in range(i + 7, len(words) - 6)):
+            return True
+    return False
 
 
 def _same_words(one: str, other: str) -> bool:

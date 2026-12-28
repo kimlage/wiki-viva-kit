@@ -209,3 +209,16 @@ def test_the_list_that_the_desk_reads_serves_here_too(place: Place) -> None:
     assert place.reader.list_of_the_day() == place.reader.list_of_the_day() == place.pages.value
     assert place.pages.asked == 2  # the desk always reads again
     assert states(place.read())["wiki"] == "ok" and place.pages.asked == 2
+
+
+def test_today_and_work_share_one_count_and_one_reading_without_github_on_today(place: Place, monkeypatch) -> None:
+    monkeypatch.setattr(service, "SHARED", 5)
+    place.pages.value.update(project_catalog=[], areas=[])
+    place.agents.value.threads[0].questions = [Question("Which plants?", "", NOW)]
+    today = place.reader.list_of_the_day()
+    assert place.pulls.asked == 0
+    work = place.read()
+    assert place.agents.asked == 1
+    assert work["counts"] == today["counts"] == dict(open=0, total=1, no_date=1, overdue=0, today=0, tomorrow=0, week=0, later=0)
+    assert work["needs_you"] == today["needs_you"]
+    assert work["project_catalog"] == today["project_catalog"]
