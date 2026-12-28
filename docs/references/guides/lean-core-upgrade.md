@@ -104,7 +104,8 @@ into a global scan for a restricted caller.
 
 `wiki check`, `wiki ingest`, `wiki llm-context-pass` and `wiki consolidate`
 stop on a legacy denial in `context_access` or a `context.yaml` manifest.
-A `context.yaml` that Git ignores is not a manifest and is not opened.
+A `context.yaml` that the ignore rules of the repository leave out is not a
+manifest and is not opened. The ignore rules of the computer do not count.
 Move restricted data outside the checkout before switching. Only after verifying
 isolation, remove the old denial and repeat the checks. This migration check
 does not protect the checkout from other tools or enforce per-path permissions.

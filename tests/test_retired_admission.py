@@ -161,6 +161,21 @@ def test_an_ignored_original_is_never_opened_nor_taken_for_a_rule(wiki, monkeypa
     assert intake().context_error_code == "legacy_access_denied"
 
 
+def test_a_tracked_rule_counts_when_git_spells_its_folder_in_another_way(wiki):
+    from wiki_core.config import _policy_manifests, legacy_access_problem, load_config
+
+    # On macOS, Git can list one file as tracked and, with composed accents, as ignored.
+    rule = "vault/Exportac\u0327a\u0303o/context.yaml"
+    wiki.write(".gitignore", "/vault/\n")
+    wiki.write(rule, "policy: {deny: {read: [self/leaf.txt]}}\n")
+    for command in (["config", "core.precomposeunicode", "false"], ["add", "-f", ".gitignore", rule],
+                    ["commit", "-qm", "Synthetic rule"], ["config", "core.precomposeunicode", "true"]):
+        subprocess.run(["git", *command], cwd=wiki.path, check=True)
+    assert [path.name for path in _policy_manifests(wiki.path)] == ["context.yaml"]
+    problem = legacy_access_problem(wiki.path, load_config(wiki.path))
+    assert problem and "cannot enforce" in problem[0]
+
+
 def test_rules_are_not_skipped_when_git_cannot_tell_what_it_ignores(tmp_path):
     from wiki_core.config import WikiConfig, legacy_access_problem
     (tmp_path / "context.yaml").write_text("owner: Synthetic\n")
