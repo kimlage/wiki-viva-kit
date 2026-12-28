@@ -20,11 +20,11 @@ MARK = "<!-- wiki-viva:shown-by-command -->"
 _WRITTEN_LINK = "<!-- wiki-link-role.v"
 
 
-def short_text(path: Path, reads=None) -> str | None:
+def short_text(path: Path) -> str | None:
     """The text of the page when it is a short one, or ``None`` when it has the contents or does not exist."""
-    if not (path.is_file() if reads is None else reads.is_file(path)):
+    if not (path.is_file()):
         return None
-    text = read_page_text(path, errors="replace") if reads is None else reads.read_text(path, errors="replace")
+    text = read_page_text(path, errors="replace")
     return text if any(line.strip() == MARK for line in text.splitlines()) else None
 
 

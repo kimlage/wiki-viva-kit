@@ -149,3 +149,19 @@ it("discards a pending download when the operator session is revoked", async () 
   await act(async () => finish(Uint8Array.from(exportFixture.packet_digest.match(/../g)!, byte => parseInt(byte,16)).buffer));
   expect(create).not.toHaveBeenCalled(); expect(anchors).toHaveLength(0);
 });
+
+it.each([["en", "retired"], ["pt", "retirados"], ["es", "retiraron"]])("shows retirement without session advice or retry (%s)", async (language, word) => {
+  const reader = { loadCapability: vi.fn().mockResolvedValue({ ...unavailable, reason: "retired" }), preparePacket: vi.fn() };
+  render(<ActionContextPacket reader={reader} page={page} language={language} />);
+  await screen.findByText(new RegExp(word));
+  expect(document.body.textContent).not.toMatch(/session|sessão|sesión|operator|operador/i);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(reader.preparePacket).not.toHaveBeenCalled();
+});
+
+it("stops offering the form if a previously available service retires", async () => {
+  setup({ prepare: vi.fn().mockResolvedValue({ ok: false, error_code: "context_packet_retired", blocker: null }) });
+  await prepare();
+  await screen.findByText(/have been retired/);
+  expect(screen.queryByRole("button")).toBeNull();
+});

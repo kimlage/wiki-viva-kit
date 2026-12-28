@@ -87,15 +87,9 @@ in the approved branch, [web/desk_clone.py](web/desk_clone.py) is the only one o
 that uses the network and makes commits, and [web/desk_state.py](web/desk_state.py) holds
 the private folder and the sessions. See [Desk](../docs/references/guides/desk.md).
 
-Agent-facing commands live in [scripts](../scripts/README.md). The
-[context operation runbook](../docs/references/guides/context-operation.md)
-connects restrictive policy and revision-bound packets to external task
-execution and independent integration.
-
-[freshness_impact.py](freshness_impact.py) evaluates actual changed pages and
-both historical and current dependencies. Documentary classifications are
-per-proposal review inputs, not persistent hash contracts. See
-[scoped freshness](../docs/references/freshness-impact.md).
+Agent-facing commands live in [scripts](../scripts/README.md).
+The cockpit uses [source review evidence](freshness_impact.py) to group
+candidate reviews in the existing source queue.
 
 [action_contribution.py](action_contribution.py) writes one reviewed action body
 and its existing memory-log annotation, protected by immutable-parent policy,

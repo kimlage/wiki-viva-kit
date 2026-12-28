@@ -23,7 +23,7 @@ from typing import Any, NamedTuple
 from wiki_core.check_messages import read_message
 from wiki_core.events import CANONICAL_INGESTION_EVENT_PAGE_TYPE, is_ingestion_event_page
 from wiki_core.frontmatter import list_values, parse_frontmatter
-from wiki_core.information_relations import _path_from_link
+from wiki_core.information_relations import _body_occurrences, _path_from_link
 from wiki_core.page_reads import read_page_text, with_plain_line_ends
 from wiki_core.paths import WikiPaths
 
@@ -155,6 +155,18 @@ def already_there(found: Iterable[Citation], before: str | None, now: str, paths
     return {citation for citation in found
             if is_append_only(paths.root / citation.path, values, paths, header=not citation.line)
             and (citation.line not in new if citation.line else citation.cites in declared(citation.field))}
+
+
+def reference_citations(paths: WikiPaths, rel: str, text: str) -> list[Citation]:
+    """Links of records whose destination is defined on a separate line."""
+    text = with_plain_line_ends(text)
+    values, body = parse_frontmatter(text)
+    if not is_append_only(paths.root / rel, values, paths):
+        return []
+    line_of = _line_of_a_link(text)
+    return [Citation(rel, line_of(edge), "", edge["target"])
+            for edge in _body_occurrences(paths.root, rel, body, set())
+            if isinstance(edge["body_offset"], str) and edge["type"] in CITATIONS]
 
 
 def leave_old_citations(current: dict[str, Any], base: dict[str, Any], paths: WikiPaths) -> list[Citation]:

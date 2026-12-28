@@ -252,7 +252,6 @@
       "sistema"
     ],
     "events_without_consolidated_into": [],
-    "events_without_impact_closure": [],
     "low_information_density_pages": [
       "memories/artifacts/artifact-relatorio-recon.md",
       "memories/claims/claim-custos-sobem.md",
@@ -288,7 +287,6 @@
     "contexts_without_role": 4,
     "estimated_context_tokens": 0,
     "events_without_consolidated_into": 0,
-    "events_without_impact_closure": 0,
     "ingestion_events": 1,
     "interpretation_chunks": 0,
     "low_information_density_pages": 5,

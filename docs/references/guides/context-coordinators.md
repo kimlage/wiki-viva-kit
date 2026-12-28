@@ -4,7 +4,7 @@ See [source access and ingestion previews](source-access-and-ingestion.md) for
 declared accounts/scopes, bounded adapter evidence and read-only composition
 of explicitly linked events and actions. These projections grant no execution.
 
-The [native board](native-action-board.md) can show an explicitly assigned coordinator for each canonical action. The domain owner and executor remain unchanged. A consumer-owned `wiki.coordination.yaml` defines the routes; the kit supplies a canonical protected task packet route and a receipted conversation on the action itself. It does not create another task queue or scheduler.
+The [native board](native-action-board.md) can show an explicitly assigned coordinator for each canonical action. The domain owner and executor remain unchanged. A consumer-owned `wiki.coordination.yaml` defines the routes; the kit supplies a receipted conversation on the action itself. It does not create another task queue or scheduler.
 
 ## Consumer configuration
 
@@ -31,7 +31,7 @@ audience, unclassified denies or external-effect limits. The owner's decision
 can authorize the policy change without requiring the replaced configuration
 to already permit it. Existing enforcement applies until the authorized policy
 change is effective and the host binds the resulting authority. A documented
-rule does not itself change the protected route or prove host enforcement.
+rule alone cannot prove host enforcement.
 
 The board's **Fronts** view derives projects and initiatives from canonical
 pages, including fronts without an active action. Optional `front_refs` on a
@@ -40,17 +40,14 @@ These references add navigation, not copied statuses or another task store.
 Declared status, documentary date, owner, explicit action links and evidence
 stay on the source page. Historical tags, coordinator assignment and open
 actions never prove live execution or override a paused front. Missing and
-changed references remain visible as projection warnings. Protected single-action
-context packets do not expand their authorized readset to this inventory.
-
-Task bodies come exclusively from the [protected coordination route](context-coordination-protected.md), with an explicitly selected canonical context, approved policy revision, content revision and task selection. Mandatory rules belong to canonical context instructions/skills/templates. Evidence is selected explicitly or through authorized queries; cross-context evidence requires matching imports/exports. Legacy `common_context` and `context_pages` no longer prepare task content and are not required entries for a profile.
+changed references remain visible as projection warnings. Profiles do not grant
+access to task content. Read the applicable instructions and authorized evidence.
 
 ## Runtime integration
 
 - `GET /api/coordination`: caller-trust operator index with primary coordinator by canonical action ID and revision, and separate owner/executor fields.
 - `GET /api/coordination/profiles/<id>` and CLI `--profile` without an event: constant `coordination_context_required` migration response, without bodies or a snapshot.
-- `wiki coordination` with `--context-id`, `--approved-revision`, `--revision` and `--packet-request`: explicit protected task packet. Read the complete packet's mandatory rules and selected evidence, not a truncated sample.
-- Dialogue CLI: `--profile`, `--action-id`, exact configured `--action-path`, `--event-file` and `--expected-sha256`; see the protected coordination guide for migration examples.
+- Dialogue CLI options include `--profile`, `--action-id`, exact configured `--action-path`, `--event-file` and `--expected-sha256`.
 
 Argument errors and expected input failures in these context CLIs avoid echoing
 operator-supplied values; successful output and other logs still need their own
@@ -60,19 +57,14 @@ opening a special file may still block before the type check. If a transition
 fails after it starts, inspect the action state before retrying: the CLI does not
 claim that a failure rolled back every effect.
 
-Packet generation is not evidence of LLM reading, comprehension or execution. Runtime admission separately checks actual capability, authorization, claim/STOP/dedup and permitted operations. Profiles never select a canonical context or bypass a refused admission check. Waiting and terminal states remain canonical; coordinator assignment never changes them. Preserve existing action IDs, executor ownership and conversation history; never import packets as duplicate domain tasks.
+Preserve existing action IDs, executor ownership and conversation history. Coordinator assignment never changes waiting or terminal states.
 
 The [coordinator role contract](../../../.skills/wiki-viva/reference/coordinator.md)
 sets the behavioral boundary for both opening and resumption: the coordinator
 maintains direction and the owner's acceptance criteria; existing integrators perform product code,
 tests, integration and infrastructure. Before any dispatch, the coordinator
 checks current owner direction and pauses; an old queued message does not lift
-a later pause. A protected packet may request `task.role: coordinator` to
-include the complete role contract from the current approved revision, subject
-to ordinary policy and deny checks. A wiki without a copy of the kit that has no role of its
-own gets the one of the kit in use. A denied contract, or one missing from the copy, fails closed.
-Role selection and packet composition are not runtime authentication or a
-pause barrier: the host must bind the actual role and revalidate current owner
+a later pause. The host must bind the actual role and revalidate current owner
 state at execution. The local generic brief composer and editing job runner
 refuse the coordinator role. Legacy jobs without a role still default to executor:
 the host must identify existing coordinators independently and refuse stale
@@ -94,7 +86,7 @@ the owner; this behavioral rule does not authenticate the sender.
 
 | Required information | Existing source or evidence |
 | --- | --- |
-| Task and base | Canonical repository/action ID, page revision, packet hash and existing owner/executor |
+| Task and base | Canonical repository/action ID, page revision and existing owner/executor |
 | Current rules | Canonical mandatory policy bodies, granted authorization and its limits |
 | Work context | Domain pages, source/configuration IDs, evidence and consolidation destinations |
 | Effective capabilities | Actual host/session, account/resource and available tool, with a current bounded check for the required operation |
@@ -438,7 +430,7 @@ before resuming, preserving STOPs, other blockers and existing reservations.
 
 Profiles may declare `required_tools` (a list of descriptions) and
 `access_requirements` (each with `service`, `expected_identity`, `method` and a
-canonical `source_ref`). Source configuration pages enter the context packet.
+canonical `source_ref`). Select applicable source configuration pages.
 These are requirements, not access grants: `access_verified` remains false.
 Each requirement may additionally declare `action_ids` belonging to that
 profile, plus `operation`, `resource` and `recovery` descriptions. The board

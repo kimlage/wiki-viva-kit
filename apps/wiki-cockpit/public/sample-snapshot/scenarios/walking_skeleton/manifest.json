@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "da4eec2ab399029ca05e1baeb37b06fa797ca6db4511d1abce2cae5e15a594f6",
+  "bundle_hash": "69200bb040dc3b6b618963428af82a223f4efd3aef83d7064bd8a40ff0c3bc87",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -93,35 +93,35 @@
     },
     "content/action-enviar-proposta.05a0afa6.json": {
       "bytes": 2115,
-      "sha256": "fdfdb295a0f6e479bd7cba26d7e8e80add6012b4ebc46457204ac92f5877ee60"
+      "sha256": "4196e96a7dd1b6a344f24bfce6f1fc685abfb17e66322c029c894e15ec7689d7"
     },
     "content/artifact-relatorio-recon.8b3a520f.json": {
       "bytes": 1494,
-      "sha256": "2135f965a6949b4cef7f4677fb359361b6511af645f64dbafecc99572f47787d"
+      "sha256": "5929df2e78cf8517adf9504f3a9372947198c31b112e4a2e084745f08764a13d"
     },
     "content/claim-custos-sobem.0be31ee0.json": {
       "bytes": 1462,
-      "sha256": "665ffb64b9702d8e48d7715771b078a02511ddb97ec5fa94e0f5b2b3b776bdef"
+      "sha256": "3dbb66a215e9dcc95f55185ec0a064e1e1141f1dfbf9f4fdeebc47d35e589382"
     },
     "content/event-ingest-banco-2026-05.60d41f0b.json": {
       "bytes": 1968,
-      "sha256": "196b73265ec7c191237dedfb1c3108dd77f744b60cd11b27121e0d735195132c"
+      "sha256": "da6a8cb0aaa13a979831ac9eb95eec4cb5bb2c1e8fe85ece80b329b76647e5ec"
     },
     "content/hub-financeiro.405d007d.json": {
       "bytes": 1979,
-      "sha256": "1fe202ae79db931fd09d549e63cd22ea1dd4fb33947848d71539dd522027fbc1"
+      "sha256": "d6280242574541d73bcc1f2dea9bd79454ab8faebf529a0dbfe242360348cca8"
     },
     "content/person-marina-costa.3db0e184.json": {
       "bytes": 1215,
-      "sha256": "4ffc0fe47ab25977e45015877ed10e43a162219b40e3efb9f4890ad9eb5cdc45"
+      "sha256": "2dd8281470ef9c7b6aa7d2b21d0d003073b7a4cc583ffdf5ebebacaaf749b45c"
     },
     "content/root-alex-rivera.f4a10886.json": {
       "bytes": 2429,
-      "sha256": "7065fbd0565c2584bf2b93c1c615b72e50b3cc331c3562c6fc5c03ccc3cbbc62"
+      "sha256": "69ff5f192bdfa53ec290cae7263774b60987e2c4becb961b4067f7fbaee72266"
     },
     "content/source-banco-export.21d8fe1f.json": {
       "bytes": 2978,
-      "sha256": "731618c5309330cc5e13d9f45a21760537f43110adea39f889281533fae4f940"
+      "sha256": "543712417399a4d42b6b06d5f4070f36eb4565094a288d7a411aeb81f32fbe77"
     },
     "decisions.json": {
       "bytes": 57,
@@ -168,8 +168,8 @@
       "sha256": "136c159464cb9b19961525f80e31c5c933a33adc41d75e8e2a2959b3e2cc0718"
     },
     "quality.json": {
-      "bytes": 4049,
-      "sha256": "30cd70a99237b2f8fbe4a5ecb20a4ecab298a003da138250e9d32d57cb18ad60"
+      "bytes": 3980,
+      "sha256": "861cf37a0c18d7d50c4de89a5d8bd5c7ef62725760b9ae8c5a68bb7824972c9c"
     },
     "region_groups.json": {
       "bytes": 14121,
@@ -224,9 +224,9 @@
   },
   "root_page_id": "root-alex-rivera",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-da4eec2ab399029c",
+  "snapshot_id": "wiki-viva-demo-69200bb040dc3b6b",
   "source_commit": null,
-  "source_sha": "uncommitted:51a2c5f71d13ed081ed3a797e4ecc7b9c90bb29617edcd58447bb2696d420701",
+  "source_sha": "uncommitted:ed94fb5ce639af56e33f45c89da1540ccc81e9c5f6b511f0ef5108ea00e25e41",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

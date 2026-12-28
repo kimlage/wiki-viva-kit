@@ -61,3 +61,10 @@ it("keeps lost and malformed responses unknown without retrying or dropping the 
   expect(await prepareContextPacket(request)).toEqual({ ok: false, error_code: "context_packet_unknown", blocker: null });
   expect(operatorPost).toHaveBeenCalledTimes(2);
 });
+
+it("distinguishes retirement from a missing session on discovery and on a stale request", async () => {
+  vi.mocked(operatorRequest).mockResolvedValue(response({ ok: true, schema_version: "wiki.coordination-capability/v1", available: false, reason: "retired" }));
+  expect(await loadContextPacketCapability()).toMatchObject({ available: false, reason: "retired" });
+  vi.mocked(operatorPost).mockResolvedValue(response({}, 410));
+  expect(await prepareContextPacket(request)).toEqual({ ok: false, error_code: "context_packet_retired", blocker: null });
+});

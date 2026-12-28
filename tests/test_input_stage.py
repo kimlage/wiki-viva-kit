@@ -829,7 +829,7 @@ def test_incremental_publication_keeps_whole_time_hash_consumers_and_real_source
     assert report()["ok"]  # Nothing was published; stale debt is still debt.
     consumers = {f"memories/{name}.md" for name in ("whole", "time", "identity")}
     write_input_stage(tmp_path, cfg, generated_at="2026-10-19")
-    assert consumers <= {r["path"] for r in report()["blockers"]}
+    assert consumers <= {r["path"] for r in report()["pending_reviews"]}
     paths.input_stage_page.write_bytes(before)
     source = tmp_path / "memories/sources/team-handbook.md"
     source.write_text(source.read_text().replace("visibility: private_self", "visibility: public")
@@ -840,7 +840,7 @@ def test_incremental_publication_keeps_whole_time_hash_consumers_and_real_source
     assert "memories/sources/team-handbook.md" in result["seeds"]
     assert catalog["sources"][0]["privacy_boundary"] == "public"
     assert catalog["sources"][0]["refresh_cadence_days"] == "7"
-    assert consumers <= {r["path"] for r in result["blockers"]}
+    assert consumers <= {r["path"] for r in result["pending_reviews"]}
 
 
 def _domain_source(tmp_path, context='tax'):

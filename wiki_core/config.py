@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -270,7 +271,7 @@ def _validated_check(raw_value: Any) -> dict[str, list[str]]:
 
 def _validated_action_queue(raw_value: Any) -> dict[str, str]:
     """Accept only a safe explicit history-page binding for the derived queue."""
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
 
     if raw_value is None:
         return {}
@@ -342,7 +343,7 @@ def _validated_today(raw_value: Any) -> dict[str, Any]:
     The section only says where requests to the owner live and how to show them.
     A typo here would hide a request, so unknown keys and unusable values fail.
     """
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
 
     today = dict(WikiConfig().today)
     if raw_value in (None, {}, ""):
@@ -592,6 +593,9 @@ class WikiConfig:
         default_factory=lambda: {"takezo_easter_egg": True, "takezo_companion": False}
     )
 
+    # Do not carry the old rules or their private paths into reports.
+    legacy_denial: bool = False
+
     @property
     def admin_enabled(self) -> bool:
         value = self.admin.get("enabled", True)
@@ -627,6 +631,70 @@ class WikiConfig:
         if isinstance(value, bool):
             return value
         return _as_bool(value, field_name="claude.enabled")
+
+
+def _has_denial(context: object) -> bool:
+    policy = context.get("policy") if isinstance(context, dict) else None
+    deny = policy.get("deny") if isinstance(policy, dict) else None
+    return any(deny.values()) if isinstance(deny, dict) else bool(deny)
+
+
+def _access_denied(access: object) -> bool:
+    return isinstance(access, dict) and any(_has_denial(context) for context in access.values())
+
+
+def _policy_manifests(root: Path) -> list[Path]:
+    """Every ``context.yaml`` that can hold this wiki's own rules.
+
+    The old manifests could also live below the root, never behind a link or in
+    another repository. A file that the ignore rules of the repository leave out
+    is an original or a build output, so it is not opened. One tracked below an
+    ignored folder counts.
+    """
+    from wiki_core.git_env import local_git_tree
+    from wiki_core.traversal import wiki_files
+
+    found = [path for path in wiki_files(root, wiki_root=root, suffix="context.yaml") if path.name == "context.yaml"]
+    if not found or not os.path.lexists(root / ".git"):
+        return found
+
+    def listed(*selection: str) -> set[tuple[int, int]]:
+        """The files themselves: Git and the folder can spell one name in two ways."""
+        files = set()
+        for name in local_git_tree(root, "ls-files", *selection, "--exclude-standard", "-z", "--",
+                                   ":(glob)**/context.yaml").split(b"\0")[:-1]:
+            try:
+                state = os.lstat(root / os.fsdecode(name))
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # Tracked, and not in this folder.
+            files.add((state.st_dev, state.st_ino))
+        return files
+
+    left_out = listed("--others", "--ignored") - listed("--cached", "--others")
+    return [path for path in found if ((state := os.lstat(path)).st_dev, state.st_ino) not in left_out]
+
+
+def legacy_access_problem(root: Path, config: WikiConfig) -> tuple[str, str] | None:
+    """Stop before ordinary reads. This migration check grants no access."""
+    if not config.legacy_denial:
+        try:
+            if not any(_has_denial(_load_yaml_mapping(path)) for path in _policy_manifests(root)):
+                return None
+        except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+            # Report traversal errors separately. Never include a manifest's
+            # path, contents or parser diagnostics in the migration notice.
+            if isinstance(exc, PermissionError) and exc.filename and Path(exc.filename).is_dir():
+                raise
+            return ("A legacy access policy could not be checked safely.",
+                    "Verify the policy and isolate restricted data before upgrading.")
+    return {
+        "en": ("This version cannot enforce legacy denials in context_access or context.yaml.",
+               "Before upgrading, move restricted data outside the wiki folder. Remove the denial only after isolation."),
+        "pt": ("Esta versão não aplica as restrições antigas de context_access ou context.yaml.",
+               "Antes de atualizar, tire os dados restritos da pasta da wiki. Só então remova a regra de negação."),
+        "es": ("Esta versión no aplica las restricciones anteriores de context_access o context.yaml.",
+               "Antes de actualizar, saque los datos restringidos de la carpeta de la wiki. Solo entonces retire la regla."),
+    }[config.language]
 
 
 def load_config(root: Path) -> WikiConfig:
@@ -673,6 +741,7 @@ def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
 
     return WikiConfig(
         repo_id=str(raw.get("repo_id", "wiki-repo")),
+        legacy_denial=_access_denied(raw.get("context_access")),
         owner_label=str(raw.get("owner_label", "Owner")),
         language=language,
         default_visibility=str(raw.get("default_visibility", "private_self")),

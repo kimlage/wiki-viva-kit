@@ -70,7 +70,6 @@
       "sistema"
     ],
     "events_without_consolidated_into": [],
-    "events_without_impact_closure": [],
     "low_information_density_pages": [
       "memories/clientes/product-ops/atlas-launch/index.md",
       "memories/clientes/product-ops/index.md"
@@ -103,7 +102,6 @@
     "contexts_without_role": 4,
     "estimated_context_tokens": 0,
     "events_without_consolidated_into": 0,
-    "events_without_impact_closure": 0,
     "ingestion_events": 0,
     "interpretation_chunks": 0,
     "low_information_density_pages": 2,

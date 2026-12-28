@@ -165,7 +165,7 @@ def run(capsys) -> tuple[int, str]:
     return audit.main(), capsys.readouterr().out
 
 
-@pytest.mark.parametrize("arguments", [[], ["--public-export"], ["--only", "templates_registry,page_graph,impact"]])
+@pytest.mark.parametrize("arguments", [[], ["--public-export"], ["--only", "templates_registry,page_graph,action_state_transitions"]])
 def test_the_report_is_the_one_of_a_run_that_shares_nothing(wiki, capsys, monkeypatch, arguments):
     monkeypatch.setattr(sys, "argv", ["wiki_audit.py", "--check", *arguments])
     shared = run(capsys)
@@ -192,7 +192,7 @@ def test_one_run_interprets_each_text_once(wiki, capsys, monkeypatch):
     count(audit, "build_page_graph", lambda root, config: root)
     count(frontmatter, "_safe_load", lambda text: text)
     run(capsys)
-    assert {name for name, _key in calls} == {"_scan_text", "parse_role_markdown", "build_page_graph", "_safe_load"}
+    assert {name for name, _key in calls} == {"_scan_text", "build_page_graph", "_safe_load"}
     header = frontmatter.FRONTMATTER_RE.match((wiki / "memories/system/one.md").read_text()).group(1)
     assert calls["_safe_load", header] == 1
     # Values too small to be worth keeping, and a header that does not parse,

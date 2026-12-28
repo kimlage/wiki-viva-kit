@@ -88,7 +88,7 @@ class WikiPaths:
 
     def _collection_layout(self, dirname_key: str) -> tuple[Path, str]:
         """Validate the configured names before discovering or selecting pages."""
-        from .context_policy import safe_path
+        from .validation import safe_path
 
         memory = safe_path(self.config.paths["memory_root"])
         dirname = safe_path(self.config.paths[dirname_key])
@@ -142,7 +142,7 @@ class WikiPaths:
 
     def action_path(self, page_ref: str) -> Path:
         """Select one action path without requiring the legacy global directory."""
-        from .context_policy import safe_path
+        from .validation import safe_path
         from .traversal import require_wiki_boundaries
 
         try:

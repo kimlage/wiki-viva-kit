@@ -1459,7 +1459,6 @@
       "memories/system/ingestion/events/event-ingest-chat-2026-07.md",
       "memories/system/ingestion/events/event-ingest-support-tickets-2026-06.md"
     ],
-    "events_without_impact_closure": [],
     "low_information_density_pages": [
       "memories/actions/action-enviar-proposta.md",
       "memories/actions/action-region-clean-unsourced.md",
@@ -1601,7 +1600,6 @@
     "contexts_without_role": 3,
     "estimated_context_tokens": 0,
     "events_without_consolidated_into": 2,
-    "events_without_impact_closure": 0,
     "ingestion_events": 5,
     "interpretation_chunks": 0,
     "low_information_density_pages": 80,

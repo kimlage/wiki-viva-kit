@@ -7,13 +7,12 @@ private operational evidence (paths/IDs), not a sanitized public export.
 
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import posixpath
 from urllib.parse import unquote, urlsplit
 import re
 from bisect import bisect_left, bisect_right
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from collections.abc import Container, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -26,7 +25,6 @@ from markdown_it.token import Token
 from wiki_core.config import WikiConfig
 from wiki_core.detectors import contains_secret_structure
 from wiki_core.git_env import local_git_command, local_git_environment
-from wiki_core.freshness import freshness_state, is_stale_exempt
 from wiki_core.frontmatter import frontmatter_problem, list_values, parse_frontmatter, parse_frontmatter_flat
 from wiki_core.graph.page_graph import FRONTMATTER_REF_FIELDS, MARKDOWN_LINK_RE
 from wiki_core.markdown_link_roles import parse_role_markdown, project_link_role
@@ -350,8 +348,7 @@ def missing_reference_messages(root: Path, config: WikiConfig,
                                judged: Container[tuple[str, str, str]] = frozenset()) -> list[str]:
     """References of the current pages that lead nowhere.
 
-    ``authored_graph`` accepts only pages as targets, and only a wiki with impact
-    freshness builds it. This answers for every wiki, so here a file or folder of
+    ``authored_graph`` accepts only pages as targets. Here a file or folder of
     the repository, an address and a path outside it also count as found, and so
     does a local cache, which Git does not carry.
 
@@ -392,12 +389,25 @@ def authored_relation_errors(root: Path, config: WikiConfig) -> list[str]:
     A link in the body of a page is never one of them, and reading the links is
     most of the work, so a check that only judges the declarations leaves them out.
     """
-    return authored_graph(root, config, body_links=False)["errors"]
+    return authored_graph(root, config, body_links=False, check_declarations=True)["errors"]
+
+
+def _current_declarations(values: dict) -> dict:
+    """Keep ordinary dependency checks without revalidating old task receipts."""
+    rows = values.get("information_requirements")
+    if not isinstance(rows, list):
+        return values
+    receipt_fields = {"consumed_revision", "authority_format", "query", "query_policy_revision",
+                      "members_digest", "selected_digest", "authority_digest", "entry_folder", "entry_index"}
+    return {**values, "information_requirements": [
+        row for row in rows
+        if not isinstance(row, dict) or not (receipt_fields.intersection(row) or row.get("source_kind") == "mandatory")
+    ]}
 
 
 @body_link_cache()
 def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, normative_revision=None,
-                   body_links: bool = True) -> dict[str, Any]:
+                   body_links: bool = True, check_declarations: bool = False) -> dict[str, Any]:
     """Project the existing semantic-inventory model plus real Markdown body links."""
     pages = _authored_pages(root, config)
     _unique_by_id, by_path, duplicates = _page_indexes(pages)
@@ -410,9 +420,9 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
         # A declaration may point outside memory_root. Resolve only exact Git
         # regular-file metadata: this creates an edge, never read authority.
         import subprocess
-        from wiki_core.context_policy import safe_path, PolicyError
+        from wiki_core.validation import safe_path, ValidationError
         try: ref=safe_path(ref)
-        except PolicyError: return []
+        except ValidationError: return []
         if normative_revision is not None and (not isinstance(normative_revision,str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',normative_revision)):
             return []
         args=(['ls-tree','-z',normative_revision,'--',ref] if normative_revision else ['ls-files','--stage','-z','--',ref])
@@ -478,7 +488,8 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
                                   direction="directed", basis="frontmatter", path=page.path,
                                   field=field))
         try:
-            edges.extend(operational_consumption_edges(root, page.path, page.values, body,
+            values = _current_declarations(page.values) if check_declarations else page.values
+            edges.extend(operational_consumption_edges(root, page.path, values, body,
                 lambda ref: [ref] if ref in by_path else paths_by_id.get(ref, []),
                 resolve_normative=normative_ref))
             edges.extend(projection_input_edges(page.path,page.values,node_values,default_context=config.default_context))
@@ -666,21 +677,15 @@ def information_requirements(values: dict, resolve, *, resolve_normative=None) -
                 not isinstance(entry.get('entry_folder'), str) or not isinstance(entry.get('entry_index'), str)):
             raise ValueError('authority format requires a folder receipt')
         if 'authority_format' in entry:
-            from wiki_core.context_policy import safe_path
+            from wiki_core.validation import safe_path
             safe_path(entry['entry_folder'], allow_root=True)
             safe_path(entry['entry_index'])
         if 'source_kind' in entry and (entry['source_kind'] != 'mandatory' or entry.get('use') != 'normative' or entry['fields'] != ['*'] or entry['temporal'] != 'current' or 'consumed_revision' not in entry or dynamic):
             raise ValueError('normative requirement needs current whole pinned input')
         if dynamic:
-            from wiki_core.context_selection import normalize_query, requirement_query
-            if dynamic != {'query','members_digest','selected_digest','query_policy_revision','authority_digest'} or not {'consumed_revision','use','classification'} <= set(entry) or entry['fields'] != ['*']:
-                raise ValueError('query requirement needs pinned collection contract and digests')
-            if any(not isinstance(entry[k],str) or not re.fullmatch(r'[0-9a-f]{64}',entry[k]) for k in ('members_digest','selected_digest')):
-                raise ValueError('invalid query requirement digest')
-            if not isinstance(entry['query_policy_revision'],str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',entry['query_policy_revision']) or not isinstance(entry['authority_digest'],str) or not re.fullmatch(r'[0-9a-f]{64}',entry['authority_digest']):
-                raise ValueError('query authority proof required')
-            normalized = normalize_query(requirement_query(entry))
-            entry = {**entry, 'query': normalized['query']}
+            # The cockpit cannot verify a historical dynamic selection.
+            # Retain its anchor only and report it as unavailable for use.
+            entry = {**entry, 'query': None}
         resolver = resolve_normative if entry.get('source_kind') == 'mandatory' and resolve_normative else resolve
         targets = resolver(entry['target'])
         if len(targets) != 1:

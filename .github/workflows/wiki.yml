@@ -57,13 +57,8 @@ jobs:
         run: |
           python3 -m pip install uv==0.11.31
           bash .github/scripts/check_installed_command.sh "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz"
-      - name: Exact-base page graph and impact evidence
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          test -n "$BASE_SHA"
-          python3 scripts/wiki_page_graph.py --check --impact --base "$BASE_SHA" > /tmp/wiki-page-graph-impact.json
-          python3 -m json.tool /tmp/wiki-page-graph-impact.json
+      - name: Page graph
+        run: python3 scripts/wiki_page_graph.py --check
       - name: Wiki and public-export audits
         run: |
           # Both invocations are read-only; keep logs separate and wait for both

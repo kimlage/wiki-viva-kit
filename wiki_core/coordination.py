@@ -1,7 +1,7 @@
 """Operational coordinator identities and trusted local dialogue routing.
 
 Profiles preserve action attribution and history, never authorize task bodies.
-Canonical task packets are prepared by coordination_context. Runtime ownership,
+Task packets are retired. Runtime ownership,
 STOP and execution admission remain with the runtime.
 """
 from __future__ import annotations
@@ -185,9 +185,6 @@ def coordination_index(root: Path, snapshot: dict[str, Any], *,
 def profile_packet_migration() -> dict[str, Any]:
     """Constant response: profile identity never authorizes task content."""
     return {"ok": False, "error_code": "coordination_context_required",
-            "migration": {"required": ["context_id", "approved_revision", "content_revision", "task"],
-                          "cli": "--context-id --approved-revision --revision --packet-request",
-                          "endpoint": "/api/coordination/protected/packet"},
             "runtime_connected": False, "execution_ready": False}
 
 

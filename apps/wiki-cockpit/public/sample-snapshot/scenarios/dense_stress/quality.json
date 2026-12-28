@@ -4980,7 +4980,6 @@
       "sistema"
     ],
     "events_without_consolidated_into": [],
-    "events_without_impact_closure": [],
     "low_information_density_pages": [
       "memories/actions/action-region-clean-unsourced.md",
       "memories/actions/action-region-pressure-001.md",
@@ -5440,7 +5439,6 @@
     "contexts_without_role": 4,
     "estimated_context_tokens": 0,
     "events_without_consolidated_into": 0,
-    "events_without_impact_closure": 0,
     "ingestion_events": 0,
     "interpretation_chunks": 0,
     "low_information_density_pages": 376,

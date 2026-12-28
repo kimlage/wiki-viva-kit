@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "495d87111bd3f4e4c96709fe430df39b87b50d7ab695737a8aaea41a54b0eb2b",
+  "bundle_hash": "e4e0aa9dda7ac863832016827c9bf21c791cf9c9dd64a428c33f09c8d411b940",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -104,47 +104,47 @@
     },
     "content/finance-account-main.2a8dc59f.json": {
       "bytes": 2693,
-      "sha256": "927f4a724058d1738f7c5b02c8e671f7e70db8394d87b72d5d166ab14d0e818f"
+      "sha256": "77a5fe51dc6adf73c64e38505a9798a449ca689f8fa6d9dcf77c67a1a2c89e5c"
     },
     "content/finance-category-housing.03667aaa.json": {
       "bytes": 2276,
-      "sha256": "088c50e2d80fae8c892715bdd8514fa248ce7e8c34dfa1c391b89daef9f6cc25"
+      "sha256": "fb54c89483a9eb1e8e1cbff0da7228988a66fb4b050a8e29b8f1364773cecd7b"
     },
     "content/finance-category-income.60654ab4.json": {
       "bytes": 1942,
-      "sha256": "9f93224661db535e52f9a35be73c02fa0ae422ff2f527f0c5a11a5f53734cff6"
+      "sha256": "22c5d0b88332d58fd552391f7e6b4e20e9a67f306e4fb3a75380f2ad261737e5"
     },
     "content/finance-closing-july.3648e0c4.json": {
       "bytes": 2196,
-      "sha256": "bb77626c7217f6deadcf5d3907ef3bb424b178af12a5dad5a68b7a3bf79ccee1"
+      "sha256": "8353f3d366c802644f6c8c516e73843eaf3a31dcf7439a566d9eba6ffdcc00f6"
     },
     "content/finance-obligation-rent.36ef27dc.json": {
       "bytes": 2142,
-      "sha256": "c7da2f17580b5676ec73c30dae2252315098d1898aa38a853538b7d278868aef"
+      "sha256": "381b55e6d3d4bedf3d7fedfd2c98d677dcae38c994340fde5cfd4c096a3cb0df"
     },
     "content/finance-reconciliation-july.f405412a.json": {
       "bytes": 2469,
-      "sha256": "ed3eebdf2f97bb896bc44c56b00c1697dd0ecdf1e87b9ca809aeddcb23be6d67"
+      "sha256": "3732cd2f8b41c94e0a5907c09a7d0b862393c32f6fbd6b60fb8ef083144091d4"
     },
     "content/finance-review-july.114a4d29.json": {
       "bytes": 2067,
-      "sha256": "2fe81717c01340746a0a9befee8089b79491d3a7a2bf1ee5ec79f77ae5df05a8"
+      "sha256": "aac0e62a1e47aba48fada400d76f77e2840ba08ffe4fda2dbab158bb6378ba22"
     },
     "content/finance-source-july.01b4ab62.json": {
       "bytes": 3440,
-      "sha256": "485bb76c5b6690acf19672ee6b7950de0685d7425bf27107e7adac6543728bf5"
+      "sha256": "37ebe3bbe874c8ca7c031577b5e7492c8394d419817dff6a52b984f076cbfeb1"
     },
     "content/finance-transaction-housing.f96d7d0a.json": {
       "bytes": 2293,
-      "sha256": "44233f3bf1b6959c353e3069f0396d59db546f0833d2df7a0a061b3bd39a275d"
+      "sha256": "106771985b1a59351dd8c343e48681b67bdfd1f60fd7d6c2ffadbd6713170205"
     },
     "content/finance-transaction-income.00cded94.json": {
       "bytes": 2283,
-      "sha256": "c97f7d4b7b02c1b3ac10f644de4180fdb9c44b44ec0c98f7ba6e2fd8deb612eb"
+      "sha256": "d6366d17785d06f591ec4b2bd707587ff3e77f21f9d98f6e7858343cdc07d214"
     },
     "content/root-personal-finance-showcase.745a5dc3.json": {
       "bytes": 12278,
-      "sha256": "166dd161a05b8fe13181ba374ad91cf7f58611dfa7379f02938d886085eadf06"
+      "sha256": "e6f64d2f487317bb73fef2a2935f9fbfd59b9282245bd0073ae1cc8821e06d7d"
     },
     "decisions.json": {
       "bytes": 1080,
@@ -191,8 +191,8 @@
       "sha256": "cc37877b39a3ed3cd567b1945386bb75eaf98cfc9b34e0ca72c7c429e1d3ae15"
     },
     "quality.json": {
-      "bytes": 5891,
-      "sha256": "b45f99011e0a25ce6e97a538b03e82e87e122eda002963698fc6ad498a1d71b4"
+      "bytes": 5822,
+      "sha256": "8edcc71da2e842318b1d37910d41d60cb80c0b360d3afcec19b83bd4973b63b8"
     },
     "region_groups.json": {
       "bytes": 6500,
@@ -247,9 +247,9 @@
   },
   "root_page_id": "root-personal-finance-showcase",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-personal-finance-showcase-495d87111bd3f4e4",
+  "snapshot_id": "wiki-viva-demo-personal-finance-showcase-e4e0aa9dda7ac863",
   "source_commit": null,
-  "source_sha": "uncommitted:2f187a48a42408100bc12152044bc79b799bb7f95d07e70a503b060cbb538c72",
+  "source_sha": "uncommitted:cfddb661856213b62daca4cc287a2f90275922db434ed51a483fc0641dabcf68",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

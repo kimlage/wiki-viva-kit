@@ -1,4 +1,4 @@
-# Information impact and factual use
+# Factual use in the cockpit
 
 Information relevance, verification age and execution permission answer different
 questions. A dated observation retains its date; editing a queue does not verify
@@ -41,20 +41,11 @@ causes. It does not expand from a consumer into every unrelated source cited by
 that consumer. Editing a consumer does not automatically discharge an incoming
 review obligation.
 
-## Comparison and activation
+## Source reviews
 
-The existing audit configuration accepts `information_impact: legacy`, `shadow`
-or `use_scoped`, with `legacy` as the compatibility default. `shadow` adds a
-comparison to the existing report without changing its acceptance decision.
-Activation uses `freshness_scope: impact`, an explicit review base, and
-`information_impact: use_scoped`.
-
-In the activated mode, the freshness and impact audit entry points share one
-authority. Existing age diagnostics and pending review obligations remain
-visible. Missing evidence and relation integrity still fail. Per-proposal
-freshness waivers are not accepted by this mode. Source dates and schedules are
-not renewed to satisfy integration.
-
+The cockpit uses `information_impact: use_scoped` for its optional source review
+jobs. The wiki audit does not require these reviews. Historical dynamic
+selections cannot authorize a source job.
 ## Producer input declarations
 
 Generated pages carry `projection_inputs` in their existing frontmatter. A

@@ -211,84 +211,6 @@ def test_primary_pages_no_contexts_is_core_only(audit):
     assert not any("financeiro" in p or "memorias" in p for p in pages)
 
 
-def test_impact_ack_uses_configured_ledger_path(tmp_path, monkeypatch, audit):
-    ledger = tmp_path / "memorias/sistema/impact-acks.md"
-    ledger.parent.mkdir(parents=True)
-    ledger.write_text(
-        "- 2026-06-12 | alterada: memorias/a.md | afetada: memorias/b.md | "
-        "sem_impacto: frontmatter only\n",
-        encoding="utf-8",
-    )
-    config = WikiConfig(
-        paths={
-            **WikiConfig().paths,
-            "memory_root": "memorias",
-            "impact_acks_page": "memorias/sistema/impact-acks.md",
-        }
-    )
-
-    monkeypatch.setattr(audit, "ROOT", tmp_path)
-
-    assert audit._impact_ack_added(config, "memorias/b.md") is True
-
-
-def test_impact_ack_uses_current_remote_base_instead_of_stale_local_main(tmp_path, monkeypatch):
-    audit = _load_wiki_audit()
-    monkeypatch.setattr(audit, "ROOT", tmp_path)
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
-    git("init", "-b", "main")
-    git("config", "user.name", "Synthetic reviewer")
-    git("config", "user.email", "synthetic@example.invalid")
-    ledger = tmp_path / "memories/system/ingestion/impact-acks.md"
-    ledger.parent.mkdir(parents=True)
-    ledger.write_text("# Impact ACKs\n")
-    git("add", ".")
-    git("commit", "-m", "Before historical ACK")
-    git("switch", "-c", "wiki/proposal")
-    historical = "- 2026-10-19 | changed: memories/a.md | affected: memories/b.md | reason: Earlier delta reviewed\n"
-    ledger.write_text(ledger.read_text() + historical)
-    git("add", ".")
-    git("commit", "-m", "Approved historical ACK")
-    git("update-ref", "refs/remotes/origin/main", "HEAD")
-    # This ACK is new relative to local main, but already in the actual base.
-    config = WikiConfig()
-    assert not audit._impact_ack_added(config, "memories/b.md")
-    current = "- 2026-10-25 | changed: memories/a.md | affected: memories/b.md | reason: Current delta reviewed\n"
-    ledger.write_text(ledger.read_text() + current)
-    assert audit._impact_ack_added(config, "memories/b.md")  # unstaged
-    git("add", ".")
-    assert audit._impact_ack_added(config, "memories/b.md")  # staged
-    git("commit", "-m", "New proposal ACK")
-    assert audit._impact_ack_added(config, "memories/b.md")  # committed proposal
-
-
-def test_semantic_impact_text_ignores_link_targets_dates_and_reflow(audit):
-    old = """---
-page_id: example-person
-updated_at: 2026-06-01
----
-
-Atualizado em: 2026-06-01
-
-Alex aparece junto a Bea, Caio, [Dana Example](old/dana.md) e Organization A.
-"""
-    new = """---
-page_id: example-person
-updated_at: 2026-06-12
----
-
-Atualizado em: 2026-06-12
-
-Alex aparece junto a [Bea](bea.md), [Caio](caio.md),
-[Dana Example](dana-example.md) e Organization A.
-"""
-    changed = new.replace("Organization A.", "Organization B.")
-
-    assert audit._semantic_impact_text(old) == audit._semantic_impact_text(new)
-    assert audit._semantic_impact_text(old) != audit._semantic_impact_text(changed)
-
-
 # ---------------------------------------------------------------------------
 # parse_frontmatter
 # ---------------------------------------------------------------------------
@@ -734,7 +656,6 @@ def test_context_instructions_keep_security_checks_but_not_page_graph_obligation
 
 def test_claude_instruction_in_indexed_context_is_not_a_memory_page_obligation(tmp_path, audit, monkeypatch):
     from tests.test_page_graph import _page, _write
-    from wiki_core.context_policy import is_context_instruction as is_policy_instruction
 
     monkeypatch.setattr(audit, "ROOT", tmp_path)
     defaults = WikiConfig()
@@ -755,7 +676,6 @@ def test_claude_instruction_in_indexed_context_is_not_a_memory_page_obligation(t
     assert any("memories/unindexed/CLAUDE.md: orphan memory page" in item for item in graph_errors)
     assert any("memories/unindexed/CLAUDE.md: unreachable" in item for item in graph_errors)
     assert any("memories/unindexed/CLAUDE.md" in item for item in link_errors)
-    assert not is_policy_instruction("memories/example/CLAUDE.md")
 
 
 def test_external_angle_link_does_not_exempt_secret_or_public_pii_scan(tmp_path, audit, monkeypatch):
@@ -2501,7 +2421,6 @@ EXPECTED_CHECK_ORDER = [
     "duplicate_entity_names",
     "entity_mention_links",
     "operational_concept_links",
-    "impact",
     "operation_page",
     "ingestion_events",
     "consolidation",
@@ -2516,7 +2435,6 @@ EXPECTED_CHECK_ORDER = [
     "perspective_coverage",
     "templates_registry",
     "source_recipes",
-    "impact_closure",
     "log_changed",
     "repeated_text",
 ]
@@ -2982,7 +2900,6 @@ def test_crlf_action_comment_uses_exact_git_preimage_for_audit(tmp_path, monkeyp
     rel = path.relative_to(tmp_path).as_posix()
     assert audit._text_at_audit_base(rel).encode('utf-8') == original
     assert operational_comment_receipt(original.decode('utf-8'), path.read_bytes().decode('utf-8'))
-    assert audit._link_or_metadata_only_change(rel)
     errors = []
     audit.audit_action_state_transitions(errors)
     assert errors == []
@@ -3075,8 +2992,6 @@ def test_invalid_utf8_action_cannot_be_qualified_as_exact_comment(tmp_path, monk
                         'coordinator': 'research', 'text': 'Synthetic comment received.'})
     path.write_bytes(path.read_bytes().replace('\ufffd'.encode(), b'\xff'))
     monkeypatch.setattr(audit, 'ROOT', tmp_path)
-    rel = path.relative_to(tmp_path).as_posix()
-    assert not audit._link_or_metadata_only_change(rel)
     errors = []
     audit.audit_action_state_transitions(errors)
     assert any('[invalid_action_utf8]' in error for error in errors)
@@ -3114,60 +3029,6 @@ def test_eol_receipt_audits_after_git_normalizes_submitted_body(tmp_path, monkey
     assert errors == []
 
 
-@pytest.mark.parametrize('receipt_kind', ['legacy_v4', 'converted_v7'])
-def test_logical_comment_does_not_discharge_factual_impact_without_physical_witness(tmp_path, monkeypatch, receipt_kind):
-    import hashlib
-    from types import SimpleNamespace
-    from tests.test_action_transition import _write_action
-    from wiki_core.action_transition import operational_comment_receipt, transition_action_page
-
-    root = tmp_path.resolve()
-    audit = _load_wiki_audit()
-    path = _write_action(root)
-    rel = path.relative_to(root).as_posix()
-    if receipt_kind == 'legacy_v4':
-        path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
-    else:
-        (root / '.gitattributes').write_text('memories/actions/*.md text eol=crlf\n')
-    def git(*args):
-        return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.DEVNULL)
-    git('init', '-b', 'main')
-    git('config', 'user.email', 'synthetic@example.invalid')
-    git('config', 'user.name', 'Synthetic test')
-    git('config', 'core.autocrlf', 'false')
-    git('add', '.')
-    git('commit', '-m', 'Synthetic comment base')
-    if receipt_kind == 'legacy_v4':
-        # Reproduce the previous writer's universal-newline read before write.
-        path.write_bytes(path.read_bytes().replace(b'\r\n', b'\n'))
-    else:
-        path.unlink()
-        git('checkout', '--', rel)
-        assert b'\r\n' in path.read_bytes()
-    transition_action_page(root, path, 'open', expected_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-        recorded_at='2026-07-11T15:00:00Z', dialogue_actor='operator',
-        dialogue_event={'event_id': 'synthetic-comment-logical', 'kind': 'comment',
-                        'coordinator': 'research', 'text': 'Synthetic comment received.'})
-    monkeypatch.setattr(audit, 'ROOT', root)
-    previous = audit._text_at_audit_base(rel)
-    current = path.read_bytes().decode('utf-8')
-    assert operational_comment_receipt(previous, current) is None
-    assert audit._link_or_metadata_only_change(rel)
-    result = SimpleNamespace(changed_pages={'memories/source.md'}, affected_pages={rel},
-                             references={rel: {'memories/source.md'}})
-    monkeypatch.setattr(audit, 'build_page_graph', lambda *_a, **_k: {})
-    monkeypatch.setattr(audit, 'changed_paths_for_audit', lambda: {rel, 'memories/source.md'})
-    monkeypatch.setattr(audit, '_impact_relevant_changed_paths', lambda: {'memories/source.md'})
-    monkeypatch.setattr(audit, 'compute_impact', lambda *_a, **_k: result)
-    monkeypatch.setattr(audit, '_impact_ack_added', lambda *_a, **_k: False)
-    config = WikiConfig()
-    config.audit['impact_check'] = True
-    errors = []
-    audit.audit_impact(errors, config)
-    assert any(rel in error and 'impacted by' in error for error in errors)
-    assert not audit._logical_comment_only(previous, current + '\nA new factual assertion.\n')
-
-
 @pytest.mark.parametrize('receipt_kind', ['v4', 'v7'])
 @pytest.mark.parametrize('mutation', ['bool_to_int', 'int_to_float', 'nested_bool', 'datetime_offset', 'negative_zero', 'payload'])
 def test_logical_comment_rejects_typed_fact_and_payload_tampering(tmp_path, receipt_kind, mutation):
@@ -3177,7 +3038,6 @@ def test_logical_comment_rejects_typed_fact_and_payload_tampering(tmp_path, rece
     from wiki_core.action_transition import (_parse_document, _receipt_id, _render_document,
         operational_comment_receipt, transition_action_page)
 
-    audit = _load_wiki_audit()
     path = _write_action(tmp_path, extra={'approved': True, 'count': 1, 'nested': {'flag': True},
         'expected_at': datetime(2026, 11, 14, 0, 30, tzinfo=timezone.utc), 'signed_zero': -0.0})
     logical_before = path.read_text()
@@ -3189,7 +3049,7 @@ def test_logical_comment_rejects_typed_fact_and_payload_tampering(tmp_path, rece
         dialogue_event={'event_id': 'synthetic-tamper', 'kind': 'comment',
                         'coordinator': 'research', 'text': 'Synthetic comment.'})
     physical_after = path.read_bytes().decode('utf-8')
-    assert audit._logical_comment_only(logical_before, physical_after)
+    assert operational_comment_receipt(physical_before, physical_after) is not None
     fm, body = _parse_document(physical_after)
     if mutation == 'bool_to_int':
         fm['approved'] = 1
@@ -3206,19 +3066,18 @@ def test_logical_comment_rejects_typed_fact_and_payload_tampering(tmp_path, rece
         entry['payload_sha256'] = '0' * 64
         entry['receipt_id'] = _receipt_id(entry)
     tampered = _render_document(fm, body)
-    assert not audit._logical_comment_only(logical_before, tampered)
     assert operational_comment_receipt(logical_before, tampered) is None
     assert operational_comment_receipt(physical_before, tampered) is None
 
 
 def test_logical_comment_rejects_deep_yaml_without_recursing_out():
-    audit = _load_wiki_audit()
+    from wiki_core.action_transition import operational_comment_receipt
     text = '---\npage_type: action\nitems: ' + '[' * 600 + '0' + ']' * 600 + '\n---\nSynthetic body\n'
-    assert not audit._logical_comment_only(text, text)
+    assert operational_comment_receipt(text, text) is None
 
 
 @pytest.mark.parametrize('invalid_date', ['2026-02-30', '2026-11-14T00:30:00+99:99'])
 def test_logical_comment_rejects_invalid_yaml_dates_without_raising(invalid_date):
-    audit = _load_wiki_audit()
+    from wiki_core.action_transition import operational_comment_receipt
     text = f'---\npage_type: action\nobserved_at: {invalid_date}\n---\nSynthetic body\n'
-    assert not audit._logical_comment_only(text, text)
+    assert operational_comment_receipt(text, text) is None

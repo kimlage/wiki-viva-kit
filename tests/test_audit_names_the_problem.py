@@ -284,9 +284,11 @@ def test_the_audit_names_the_field_and_the_reference(wiki):
         "which is an address and not a page of the memory",
         "memories/three.md: related_pages references `../README.md`, which is not written from the root of the repository",
     }
-    errors = wiki.errors("freshness_budget,relations")
-    assert expected <= set(errors)
-    # The impact graph and the relation check answer for the same mistake once.
+    # The whole-wiki check also validates typed page references independently
+    # of the global age budget. The standalone relations audit accepts files.
+    errors = wiki.errors("relations")
+    strict = information_relations.authored_relation_errors(wiki.path, load_config(wiki.path))
+    assert expected <= set(errors + strict)
     assert len(errors) == len(set(errors))
 
 
@@ -326,7 +328,9 @@ def test_a_folder_of_the_repository_is_not_a_missing_reference(wiki, settings):
     other = ["memories/notes/one.md: evidence_refs references `docs/`, which is not a page of the memory",
              "memories/notes/one.md: evidence_refs references `../../docs/`, "
              "which is not written from the root of the repository"]
-    assert sorted(wiki.errors("freshness_budget,relations")) == sorted(missing + (other if settings else []))
+    assert sorted(wiki.errors("freshness_budget,relations")) == sorted(missing)
+    strict = information_relations.authored_relation_errors(wiki.path, load_config(wiki.path))
+    assert set(other) <= set(strict)
 
 
 def test_references_to_an_unreadable_page_are_one_error_on_that_page(wiki):

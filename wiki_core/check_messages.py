@@ -132,8 +132,8 @@ RULES = _rules(
     ("requirement", "information",
      r"(?P<reason>information_requirements must .+|(?:information|normative|query) requirement needs .+"
      r"|invalid (?:information|query) .+|consumed_revision must .+|authority format requires .+"
-     r"|query authority proof required|invalid relative path|invalid anchored query|query scope must .+"
-     r"|bounded query filters required|duplicate query value|ambiguous query selector|secret detected in query input)"),
+     r"|invalid relative path"
+     r"|secret detected in query input)"),
     ("projection", "information",
      r"(?P<reason>(?:invalid|empty) (?:explicit )?projection .+|projection path depth .+)"),
     ("supersede", "supersede",
@@ -214,10 +214,6 @@ RULES = _rules(
      r"|quadrant `(?P<target>.*)` not filled \(placeholder/empty\)"),
     ("gate_state", "gate_state",
      r"ingestion proposal without gate_state|invalid (?P<field>gate_state) `(?P<value>.*)`"),
-    ("closure", "closure",
-     r"affected_pages\.must_update present without (?P<field>impact_closure)"
-     r"|must_update `(?P<target>.*)` is not closed in impact_closure"
-     r"|impact_closure\.(?:no_change|blocked) `(?P<target2>.*)` missing reason"),
     ("deep_read", "llm_pass", r"pending LLM pass in (?P<value>\d+) chunk\(s\) with required_context_pass=true"),
     ("deep_read_file", "llm_file",
      r"(?P<reason>unreadable LLM pass request .+|retained local request has no source capture"
@@ -253,11 +249,8 @@ RULES = _rules(
     ("budget", "stale",
      r"freshness budget exceeded: (?P<value>\d+) stale page\(s\) > budget (?P<limit>\d+) .+"),
     ("config_value", "config",
-     r"(?P<reason>audit\.[\w.]+ .+|[\w ]*(?:freshness|query audit|use-scoped)[\w ]* (?:options? )?requires? .+"
+     r"(?P<reason>audit\.[\w.]+ .+"
      r"|unknown check `.*` in check\.run|\S+ must be a list of relative directory prefixes.*)"),
-    # Impact, only when it is turned on.
-    ("impact", "impact", r"impacted by changed page\(s\) (?P<other>.+); update it in this diff .+"),
-    ("impact", "impact", r"(?P<reason>[^:]+) in freshness impact \((?:.*; )?seed=(?P<other>.+)\)"),
     # The repository of the kit.
     ("command_unknown", "command_row",
      r"undocumented CLI: (?P<value>.+)|documented but nonexistent CLI: (?P<value2>.+)"
@@ -348,7 +341,6 @@ WHAT: dict[str, dict[str, str]] = {
         "events_folder": "the folder of events does not exist",
         "quadrant": "a quadrant is missing or empty{value}",
         "gate_state": "the proposal does not say in which state it is, or the state is not valid",
-        "closure": "this event has to change a page and does not say what was done{target}",
         "deep_read": "the reading of {value} part(s) of this source was not done",
         "deep_read_file": "a file of the reading of sources cannot be used: {reason}",
         "text_repeated": "this paragraph is in {value} pages, also in {other}",
@@ -370,7 +362,6 @@ WHAT: dict[str, dict[str, str]] = {
         "kit_same": "this file is the same as the one of the kit that this wiki runs, and nobody updates it here",
         "log": "the wiki changed and `{path}` does not tell it",
         "budget": "{value} pages are past their review date, and the limit is {limit}",
-        "impact": "this page depends on {other}, which changed",
         "command_unknown": "the list of commands and the folder of commands do not match{value}",
         "prompt": "an instruction for the model changed without being recorded: {reason}",
         "methodology": "something that the methodology asks for is missing: {reason}",
@@ -456,7 +447,6 @@ WHAT: dict[str, dict[str, str]] = {
         "events_folder": "la carpeta de eventos no existe",
         "quadrant": "falta un cuadrante o está vacío{value}",
         "gate_state": "la propuesta no dice en qué estado está, o el estado no es válido",
-        "closure": "este evento tiene que cambiar una página y no dice qué se hizo{target}",
         "deep_read": "no se hizo la lectura de {value} parte(s) de esta fuente",
         "deep_read_file": "un archivo de la lectura de fuentes no se puede usar: {reason}",
         "text_repeated": "este párrafo está en {value} páginas, también en {other}",
@@ -478,7 +468,6 @@ WHAT: dict[str, dict[str, str]] = {
         "kit_same": "este archivo es igual al del kit que esta wiki ejecuta, y aquí nadie lo actualiza",
         "log": "la wiki cambió y `{path}` no lo cuenta",
         "budget": "{value} páginas pasaron la fecha de revisión, y el límite es {limit}",
-        "impact": "esta página depende de {other}, que cambió",
         "command_unknown": "la lista de comandos y la carpeta de comandos no coinciden{value}",
         "prompt": "una instrucción para el modelo cambió sin quedar registrada: {reason}",
         "methodology": "falta algo que la metodología pide: {reason}",
@@ -564,7 +553,6 @@ WHAT: dict[str, dict[str, str]] = {
         "events_folder": "a pasta de eventos não existe",
         "quadrant": "um quadrante falta ou está vazio{value}",
         "gate_state": "a proposta não diz em que estado está, ou o estado não é válido",
-        "closure": "este evento precisa mudar uma página e não diz o que foi feito{target}",
         "deep_read": "a leitura de {value} parte(s) desta fonte não foi feita",
         "deep_read_file": "um arquivo da leitura de fontes não pode ser usado: {reason}",
         "text_repeated": "este parágrafo está em {value} páginas, também em {other}",
@@ -586,7 +574,6 @@ WHAT: dict[str, dict[str, str]] = {
         "kit_same": "este arquivo é igual ao do kit que esta wiki roda, e aqui ninguém o atualiza",
         "log": "a wiki mudou e `{path}` não conta isso",
         "budget": "{value} páginas passaram da data de revisão, e o limite é {limit}",
-        "impact": "esta página depende de {other}, que mudou",
         "command_unknown": "a lista de comandos e a pasta de comandos não batem{value}",
         "prompt": "uma instrução para o modelo mudou sem ficar registrada: {reason}",
         "methodology": "falta algo que a metodologia pede: {reason}",
@@ -653,7 +640,6 @@ HOW: dict[str, dict[str, str]] = {
         "event_folder": "create the folder, or correct the path in `wiki.config.yaml`",
         "quadrant": "write the content of the four quadrants",
         "gate_state": "write a valid `gate_state` in the header",
-        "closure": "write in `impact_closure` what was updated, or the reason for not updating",
         "llm_pass": "do the reading with `wiki llm-context-pass` and record the result",
         "llm_file": "generate the file again with `wiki llm-context-pass`",
         "copy": "keep the paragraph in one page and link to it from the others; a page that must repeat it lists "
@@ -676,7 +662,6 @@ HOW: dict[str, dict[str, str]] = {
         "take_out_same": "delete it, and the wiki uses the one of the kit; if a `context.yaml` names it, take the name out too",
         "log": "add a line to it with what changed",
         "stale": "review the oldest pages, or correct their `stale_after_days`",
-        "impact": "review the page in this change, or record why it stays the same",
         "command_row": "correct the table of the command reference",
         "prompt": "update the list of checksums in the same change",
         "methodology": "complete the page or the file",
@@ -747,7 +732,6 @@ HOW: dict[str, dict[str, str]] = {
         "event_folder": "cree la carpeta, o corrija la ruta en `wiki.config.yaml`",
         "quadrant": "escriba el contenido de los cuatro cuadrantes",
         "gate_state": "escriba un `gate_state` válido en el encabezado",
-        "closure": "escriba en `impact_closure` lo que se actualizó, o el motivo para no actualizar",
         "llm_pass": "haga la lectura con `wiki llm-context-pass` y registre el resultado",
         "llm_file": "genere el archivo de nuevo con `wiki llm-context-pass`",
         "copy": "deje el párrafo en una sola página y enlácela desde las demás; la página que tiene que repetirlo "
@@ -770,7 +754,6 @@ HOW: dict[str, dict[str, str]] = {
         "take_out_same": "bórrelo, y la wiki usa el del kit; si un `context.yaml` lo nombra, quite también el nombre",
         "log": "agregue una línea con lo que cambió",
         "stale": "revise las páginas más antiguas, o corrija su `stale_after_days`",
-        "impact": "revise la página en este cambio, o registre por qué queda igual",
         "command_row": "corrija la tabla de la referencia de comandos",
         "prompt": "actualice la lista de sumas en el mismo cambio",
         "methodology": "complete la página o el archivo",
@@ -843,7 +826,6 @@ HOW: dict[str, dict[str, str]] = {
         "event_folder": "crie a pasta, ou corrija o caminho em `wiki.config.yaml`",
         "quadrant": "escreva o conteúdo dos quatro quadrantes",
         "gate_state": "escreva um `gate_state` válido no cabeçalho",
-        "closure": "escreva em `impact_closure` o que foi atualizado, ou o motivo de não atualizar",
         "llm_pass": "faça a leitura com `wiki llm-context-pass` e registre o resultado",
         "llm_file": "gere o arquivo de novo com `wiki llm-context-pass`",
         "copy": "deixe o parágrafo em uma página só e coloque nas outras um link para ela; a página que precisa "
@@ -866,7 +848,6 @@ HOW: dict[str, dict[str, str]] = {
         "take_out_same": "apague-o, e a wiki usa o do kit; se um `context.yaml` o nomeia, tire também o nome",
         "log": "acrescente nela uma linha com o que mudou",
         "stale": "revise as páginas mais antigas, ou corrija o `stale_after_days` delas",
-        "impact": "revise a página nesta mudança, ou registre por que ela fica igual",
         "command_row": "corrija a tabela da referência de comandos",
         "prompt": "atualize a lista de somas na mesma mudança",
         "methodology": "complete a página ou o arquivo",
@@ -923,8 +904,6 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "this copy does not have the main branch, so nobody can say what changed",
         "no_configuration": "without it nothing else can be checked",
         "truth": "if what is written is true, and if the addresses outside the wiki still open",
-        "use": "who uses what changed, and the record of those reviews "
-               "(`wiki audit --only impact --check`)",
         "others": "what is not in `check.run` of `wiki.config.yaml`: {names}",
         "off": "what these keys of `wiki.config.yaml` leave off: {keys}",
         "no_base": "what a change does to what was already there ({names}), because this wiki has no commit in a "
@@ -952,8 +931,6 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "esta copia no tiene la rama principal, así que nadie puede decir qué cambió",
         "no_configuration": "sin ella no se puede comprobar nada más",
         "truth": "si lo escrito es verdad, y si las direcciones de fuera de la wiki todavía abren",
-        "use": "quién usa lo que cambió, y el registro de esas revisiones "
-               "(`wiki audit --only impact --check`)",
         "others": "lo que no está en `check.run` de `wiki.config.yaml`: {names}",
         "off": "lo que estas claves de `wiki.config.yaml` dejan apagado: {keys}",
         "no_base": "lo que un cambio le hace a lo que ya estaba ({names}), porque esta wiki todavía no tiene un "
@@ -981,8 +958,6 @@ NOTES: dict[str, dict[str, str]] = {
         "no_main_branch": "esta cópia não tem a branch principal, então ninguém consegue dizer o que mudou",
         "no_configuration": "sem ela não dá para conferir mais nada",
         "truth": "se o que está escrito é verdade, e se os endereços de fora da wiki ainda abrem",
-        "use": "quem usa o que mudou, e o registro dessas revisões "
-               "(`wiki audit --only impact --check`)",
         "others": "o que não está em `check.run` do `wiki.config.yaml`: {names}",
         "off": "o que estas chaves do `wiki.config.yaml` deixam desligado: {keys}",
         "no_base": "o que uma mudança faz com o que já estava lá ({names}), porque esta wiki ainda não tem um "
@@ -1012,7 +987,7 @@ _FIELD = {
     "action_dialogue": "action_dialogue", "source_transition": "source_lifecycle", "source_state": "source_lifecycle",
     "event_not_integrated": "consolidated_into", "event_no_source": "source_id",
     "public_checklist": "visibility", "promotion": "visibility",
-    "source_no_event": "ingestion_state", "closure": "impact_closure",
+    "source_no_event": "ingestion_state",
 }
 
 

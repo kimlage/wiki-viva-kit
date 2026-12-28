@@ -1,5 +1,5 @@
 export type ContextPacketCapability =
-  | { ok: true; schema_version: "wiki.coordination-capability/v1"; available: false; reason: "not_available_or_not_authorized" }
+  | { ok: true; schema_version: "wiki.coordination-capability/v1"; available: false; reason: "not_available_or_not_authorized" | "retired" }
   | { ok: true; schema_version: "wiki.coordination-capability/v1"; available: true; contexts: string[]; policy_revision: string };
 export type ContextBlocker = {
   action: string; target: string; reason: string; owner: string; required_action: string;

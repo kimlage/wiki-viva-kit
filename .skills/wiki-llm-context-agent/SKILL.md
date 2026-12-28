@@ -19,9 +19,7 @@ does not end at the cache. There is no embedded Python LLM client — by design.
 
 The shared-cache checks report missing deep reads and unconsolidated events
 within their actual coverage. Protected source artifacts use a separate cache
-and are not inspected by generic audit or consolidation scans. Inspect their
-bound request, results and event through the protected stages; a green generic
-check does not prove the protected source was read or incorporated.
+and remain outside generic checks.
 
 ## Start with the local commands
 
@@ -39,72 +37,18 @@ per chunk, the third writes the event and the last says what is still pending. T
 [bounded ingestion guide](../../docs/references/guides/bounded-ingestion.md#working-tree-folder-entry)
 has the details.
 
-The protected stages of `wiki coordination --source-stage` are only for a wiki whose
-`wiki.config.yaml` has a `context_access` block with the read lists; elsewhere they refuse.
-
 ## Flow
 
-1. Start with the validated task packet and the authorized folder. Read the
-   applicable instructions, context index and selected bodies. Missing or
-   omitted context remains a coverage gap; links and packet hashes do not
-   grant access or prove the agent read the content.
-2. Where `context_access` gives the read lists, for an approved folder-policy
-   source, use the `prepare` stage through the
-   existing trusted host or the trusted-local-operator interface in
-   `wiki coordination`. Select the
-   source, current policy revision, entry folder/index, explicit context inputs,
-   any required perspective paths and authorized integrator. Choose budgets
-   appropriate to the harness. Follow [bounded ingestion](../../docs/references/guides/bounded-ingestion.md#host-bound-protected-source-preparation)
-   for the stage payloads, supported formats and exact coverage limitations.
-   Unsupported or unavailable inputs block; no route silently falls back.
-3. Inspect the returned request and its `coverage`, `source_id`, `request_id`,
-   prompt and chunk identities. If the business root was omitted or linked
-   sources were not inspected, do not decide a task that needs those inputs.
-   For independent Git evidence, select only grants already pinned by the host;
-   paths, configured origin and receipts do not grant access. See
-   [protected independent Git](../../docs/references/guides/protected-independent-git.md).
-4. Read each chunk and context body, then produce one result per chunk using the
-   keys and cache identities in the request. Approved folder requests require
-   the [v6 prompt](../../wiki_core/llm/prompts/context_deep_read.v6.md), or v5
-   in a wiki with a copy of the kit; a
-   consumer pinned to an older prompt must update its approved configuration
-   and re-emit the request. Preserve older captures and results.
-5. Submit the result objects through `--source-stage record` with the same
-   source, context selection, policy, limits and integrator. Repeat any
-   perspective and host-pinned repository selections. If a source, binding or
-   selection changes, re-prepare and read the new request. A failed write may
-   leave partial effects; inspect the reported state before retrying.
-6. Use `--source-stage consolidate` with the same selectors, an authorized
-   source page, canonical event target and any additional candidates. Declared
-   source/config/channel paths and targets are resolved with current authority;
-   connected hubs contribute subject candidates without requiring a duplicate
-   manual mapping. Inspect unresolved references before claiming full coverage.
-   Git-derived events need the host's separate publication grant. The event and
-   packet are proposal material; neither proves review or incorporation.
-   The optional `compare` stage gives a manual review suggestion for selected
-   repository evidence, with file consumption remaining unknown.
-7. Return the affected subjects to the coordinator through the existing task
-   response. The coordinator updates the existing task sequence using declared
-   `information_requirements`: prerequisite changes first, then each consuming
-   subject's own interpretation. Reuse pending work for the same subject and
-   input revision. Hub navigation alone creates no factual dependency. Record
-   each subject as updated, still valid or blocked; propagate again only when
-   its resulting output or consumed prerequisite changes. Newly discovered
-   subjects remain proposals within the authorized scope.
-8. The authorized integrator reviews the proposal, updates the appropriate
-   targets in the authorized proposal, records `consolidated_into`, runs the
-   applicable gates on the exact proposed SHA and follows the repository's PR policy. Read back the result
-   after an authorized integration. An event, cache result or green low-level
-   test is not a completed ingestion.
-
-For a separately authorized working-tree folder route, use
-`wiki ingest` with `--folder` or a nested
-working directory and follow the local selection and cache instructions in the
-guide. That route does not enforce the approved folder policy. Its
-`wiki llm-context-pass` recording and
-check commands are separate from the host-bound stages. Old approved-v1 flags
-on those commands are refused for new operations; retained historical artifacts
-are not deleted or automatically requalified.
+1. Read the authorized instructions, context index, source request and prompt.
+   Identify any missing context before drawing conclusions.
+2. Read every pending chunk and produce one result with its exact identities.
+   Preserve omissions, perspectives and source references.
+3. Use `wiki llm-context-pass` with the original source, context, folder and limits.
+   If an input changed, prepare and read a new request. Inspect partial writes
+   before retrying.
+4. Review the event and proposed targets. Integrate the evidence into the
+   affected pages, record `consolidated_into`, check the proposal and follow
+   the repository's review policy. Verify the result after integration.
 
 ## Rules
 

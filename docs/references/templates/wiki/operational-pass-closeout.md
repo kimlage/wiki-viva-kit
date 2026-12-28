@@ -66,7 +66,7 @@ back. Convert it into an explicit action, decision or blocked source row.
 | Evidence | Result |
 | --- | --- |
 | `wiki check` |  |
-| `wiki page-graph` with `--check --impact --base <reviewed-base-sha>` |  |
+| `wiki page-graph` with `--check` |  |
 | `git diff --check` |  |
 
 ## Operational Conclusion

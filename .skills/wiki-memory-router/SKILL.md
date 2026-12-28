@@ -16,8 +16,7 @@ index for the selected context to route work. For a concrete folder entry, start
 in that folder: read applicable ancestor/local AGENTS instructions, its context
 index and the skills required there, within the authorized scope. The global
 index and [task entry points](../../scripts/README.md#task-entry-points) help with
-cross-context work when needed. A packet-bound executor follows the scoped
-handoff below.
+cross-context work when needed.
 Consumer-specific requirements apply within the current authority; navigation
 links never grant additional read access.
 
@@ -36,31 +35,6 @@ their execution steps to the coordinator.
   below and its applicable gates. A read-only lookup must not silently turn
   into refresh, publication or a write.
 
-## Packet-bound executor
-
-- Use a packet validated by the trusted coordinator/adapter against current
-  approved policy. A hash or an unverified packet alone cannot establish that
-  authority. Verify the executing instance's actual tools and interface; do not
-  infer accounts or permissions from YAML or the parent's capabilities.
-- Identify the sender and intended recipient of each handoff, including on
-  resumption. A sender's statement about their own role or thread does not
-  reassign the recipient. Only explicit direction from the coordinator for that
-  scope or the owner changes the assignment; resolve unclear identities from
-  the existing context before interpreting a message as a role change.
-- Read the delivered instruction/template bodies, local context map and exact
-  evidence selectors. Do not reopen the global memory index, generated input
-  stage or every other front merely because those files are linked. Select a
-  shared skill/template only when applicable to this task and included in its
-  authorized handoff.
-- If required context is absent, expired, denied or exceeds the actual harness
-  window, return the structured blocker to the coordinator. Request a concrete
-  authorized slice or stage; do not expand the readset, truncate a rule or claim
-  complete coverage. Use supported native question/approval interfaces as
-  described in [the context-reading skill](../wiki-llm-context-agent/SKILL.md).
-- Keep proposed writes within the delivered task's scope and review policy.
-  Report selected inputs, changed paths and unresolved gaps to the integrator;
-  do not replace required integration gates with a claim that the packet was read.
-
 ## Workflow for synthesis, ingestion, changes and delegation
 
 The steps below apply within the authorized role and repository scope. A
@@ -74,8 +48,7 @@ or run global maintenance.
    not an agent installation or a fixed host directory.
    For an authorized local folder entry, read the physical instruction chain
    and context index; see [bounded ingestion](../../docs/references/guides/bounded-ingestion.md)
-   for selection and its limits. Neither the folder nor a link grants access,
-   and local preparation is separate from the approved packet in step 3.
+   for selection and its limits. A folder or link grants no access.
 2. Read the `wiki.config.yaml` of your wiki for configured names and resolve
    the selected folder's context index under `paths.memory_root`, including
    nested contexts. Use its ancestor/local instructions and applicable skills;
@@ -83,16 +56,9 @@ or run global maintenance.
    cross-context navigation. A local query does not require global execution.
 3. Read the consumer's current approval policy, operational contract and
    ingestion process identified by its entry instructions. For a task handoff,
-   use the complete protected packet with explicit canonical context, current
-   approved revision, content revision and selected evidence. Read all its
-   mandatory instructions and selected bodies; references, hashes or truncated
-   samples do not replace the packet. Profiles in `wiki.coordination.yaml`
-   preserve routing and history only: `common_context` and `context_pages` do
-   not authorize or prepare task bodies. Place mandatory rules in the appropriate
-   canonical context instructions/skills/templates; cross-context evidence needs
-   approved imports/exports. Report missing canonical rules or selection before
-   relying on a handoff; do not silently widen scope or change configuration.
-   See [protected coordination](../../docs/references/guides/context-coordination-protected.md).
+   record the action, base revision, authorized paths and required evidence.
+   Profiles in `wiki.coordination.yaml` preserve routing and history only.
+   Report missing inputs without widening access.
 
 4. Select applicable source/channel/template inputs for this context and the
    configured root entity only when the task consumes it. The global generated

@@ -75,10 +75,10 @@ def local_request_path(paths, request: dict) -> Path:
     return paths.extraction_events / f'folder-{source}-{identity}-llm-context-request.json'
 
 
-def load_local_request(paths, path: Path, *, max_bytes: int = MAX_LOCAL_REQUEST_BYTES, read_bytes=None) -> dict:
+def load_local_request(paths, path: Path, *, max_bytes: int = MAX_LOCAL_REQUEST_BYTES) -> dict:
     """Read one explicitly selected request; its identity does not grant access."""
     import os
-    from wiki_core.context_selection import strict_json_loads
+    from wiki_core.validation import strict_json_loads
     from wiki_core.traversal import require_wiki_path
     if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or max_bytes <= 0:
         raise ValueError('local request budget unavailable')
@@ -94,11 +94,8 @@ def load_local_request(paths, path: Path, *, max_bytes: int = MAX_LOCAL_REQUEST_
     require_wiki_path(paths.root, candidate.relative_to(paths.root).as_posix())
     if not candidate.is_file() or candidate.stat().st_size > max_bytes:
         raise ValueError('local request unavailable')
-    if read_bytes is None:
-        with candidate.open('rb') as stream:
-            content = stream.read(max_bytes + 1)
-    else:
-        content = read_bytes(candidate)
+    with candidate.open('rb') as stream:
+        content = stream.read(max_bytes + 1)
     if len(content) > max_bytes:
         raise ValueError('local request unavailable')
     request = strict_json_loads(content.decode('utf-8'))
@@ -171,18 +168,21 @@ def enforce_request_budget(request: dict, *, context_max_bytes=DEFAULT_CONTEXT_M
 
 def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
     """Do not echo denied paths, source text, credentials or parser diagnostics."""
-    from wiki_core.context_packet import blocker
+    from wiki_core.validation import blocker
     if not isinstance(exc, ContextRequestBlocked) and "byte budget" in str(exc).casefold():
         exc = ContextRequestBlocked("context_budget_exceeded", "Required context cannot fit its explicit byte budget; choose an authorized narrower stage or revise the budget.")
     if isinstance(exc, ContextRequestBlocked):
         code, reason, status = exc.code, str(exc), "denied" if exc.code.endswith("_denied") else "pending"
+        if code == "legacy_access_denied":
+            return {"error_code": code, "blocker": blocker(
+                "prepare_context_request", "source:" + source_id, reason, owner,
+                "Isolate restricted data before removing the legacy rule.",
+                "Restricted data is isolated and the old rule is removed.", status="denied")}
         required = ("Inspect possible partial local artifacts and resolve them before retrying."
                     if code == "local_persistence_partial" else
                     "Check the selected folder and index; for an auxiliary folder explicitly select its indexed ancestor."
                     if code == "local_folder_unavailable" else
-                    "Install and configure the approved v4 deep-read prompt, then re-emit and read the bound request."
-                    if code == "approved_prompt_migration_required"
-                    else "Choose an explicit smaller source/stage or an authorized byte budget, then prepare again."
+                    "Choose an explicit smaller source/stage or an authorized byte budget, then prepare again."
                     if code in {"context_budget_exceeded", "request_budget_exceeded", "invalid_context_budget", "retained_request_exceeds_budget"}
                     else "Ask the coordinator to stage an authorized source or resolve the current context/read scope through the supported task interface; then re-emit and read the bound request.")
     else:
@@ -197,8 +197,6 @@ def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
          if code == "local_persistence_partial" else
          "The selected folder instructions and index are available without crossing a Git boundary."
          if code == "local_folder_unavailable" else
-         "The prompt required by the selected approved route is installed and configured."
-         if code == "approved_prompt_migration_required" else
          "Current approved context is readable and the complete untruncated request fits both explicit byte budgets."),
         status=status, interface="Calling harness task interface and coordinator task record")}
 
@@ -239,47 +237,28 @@ PERSPECTIVE_STATUSES = {
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 
 
-def require_approved_prompt_version(version: str, *, folder: bool = False) -> None:
-    """Reject legacy or missing prompt guidance before approved source reads."""
-    path = PROMPTS_DIR / f"context_deep_read.{version}.md"
-    # v5 and v6 give the same guidance. v5 calls the commands by their path, and a wiki with a copy of the kit may keep it.
-    accepted = ("v5", "v6") if folder else ("v4",)
-    if version not in accepted or path.is_symlink() or not path.is_file():
-        raise ContextRequestBlocked(
-            "approved_prompt_migration_required",
-            f"Approved ingestion requires the installed {' or '.join(accepted)} deep-read prompt; migrate the configured prompt version before preparing this request.",
-        )
-
-
-def load_prompt(name: str, version: str, *, allow_fallback: bool = True) -> str:
+def load_prompt(name: str, version: str) -> str:
     path = PROMPTS_DIR / f"{name}.{version}.md"
-    if allow_fallback:
-        if not path.exists():
-            path = PROMPTS_DIR / f"{name}.v1.md"
-        if not path.exists():
-            raise FileNotFoundError(f"prompt not found: {name}.{version}")
-        return path.read_text(encoding="utf-8")
-    # The approved path never consults v1, even if v4 disappears after validation.
-    try:
-        if path.is_symlink():
-            raise OSError("prompt is a symlink")
-        return path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ContextRequestBlocked("approved_prompt_migration_required", f"Approved ingestion requires the installed {version} deep-read prompt; restore it before preparing this request.") from exc
+    if not path.exists():
+        path = PROMPTS_DIR / f"{name}.v1.md"
+    if not path.exists() or path.is_symlink():
+        raise FileNotFoundError(f"prompt not found: {name}.{version}")
+    return path.read_text(encoding="utf-8")
+
 
 
 def result_path(cache_dir: Path, key: str) -> Path:
     return cache_dir / f"{key}.json"
 
 
-def read_result(cache_dir: Path, key: str, *, read_text=None) -> dict[str, object] | None:
+def read_result(cache_dir: Path, key: str) -> dict[str, object] | None:
     if not CACHE_KEY_RE.fullmatch(key):
         return None
     path = result_path(cache_dir, key)
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text(encoding="utf-8") if read_text is None else read_text(path))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return None
 
@@ -365,7 +344,7 @@ def write_result(cache_dir: Path, result: dict[str, object], *, preserve_existin
         except FileExistsError:
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
                 raise ValueError('existing result unavailable; preserved') from None
-            from wiki_core.context_selection import strict_json_loads
+            from wiki_core.validation import strict_json_loads
             with path.open('rb') as stream:
                 existing = strict_json_loads(stream.read(2_000_001).decode('utf-8'))
             if json.dumps(existing, sort_keys=True, ensure_ascii=False, allow_nan=False) != \
@@ -459,7 +438,7 @@ def result_cache_for_request(cache_dir: Path, request: object) -> Path:
     return Path(cache_dir) / 'local-folder' if is_local_folder_request(request) else Path(cache_dir)
 
 
-def read_matching_result(cache_dir: Path, request: dict, row: dict, *, root: Path | None = None, read_text=None) -> dict | None:
+def read_matching_result(cache_dir: Path, request: dict, row: dict, *, root: Path | None = None) -> dict | None:
     if is_local_folder_request(request) and root is None:
         raise ValueError('local_result_root_unavailable')
     cache_dir = result_cache_for_request(cache_dir, request)
@@ -467,14 +446,14 @@ def read_matching_result(cache_dir: Path, request: dict, row: dict, *, root: Pat
     if root is not None and isinstance(key, str) and CACHE_KEY_RE.fullmatch(key):
         from wiki_core.traversal import require_wiki_boundaries
         require_wiki_boundaries(root, files=(result_path(cache_dir, key),))
-    result = read_result(cache_dir, key, read_text=read_text) if isinstance(key, str) else None
+    result = read_result(cache_dir, key) if isinstance(key, str) else None
     return result if result_matches_request(result, request, row) else None
 
 
 def local_entry_selection(root: Path, folder: str | None, index_path: str | None, *,
                           cwd: Path, approved_revision: str | None, policy_context: str | None):
     """Resolve explicit selection or a nested cwd; no access is granted."""
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
     from wiki_core.repo_read import contains_access_secrets
     if contains_access_secrets([folder, index_path]):
         raise ValueError('context selection unavailable')
@@ -523,7 +502,7 @@ def validate_local_entry_source(root: Path, source: str) -> str:
 
 def _folder_documents(root: Path, folder: str, index_path: str | None, max_bytes: int) -> list[dict]:
     """Read a physical instruction chain and one local index, without grants."""
-    from wiki_core.context_policy import safe_path, within
+    from wiki_core.validation import safe_path, within
     from wiki_core.detectors import scan_text
     from wiki_core.repo_read import contains_access_secrets
     from wiki_core.traversal import require_wiki_path
@@ -683,17 +662,16 @@ def ingestion_block_context(root: Path, config, input_context: dict,
     """Construct the real contextual inputs at both production call sites.
 
     This working-tree adapter claims no authorization or immutable revision.
-    New approved ingestion must use the host-bound folder source stage.
     """
     if approved_revision is not None or policy_context is not None:
         raise ContextRequestBlocked('v1_ingestion_retired',
-            'New approved ingestion through the v1 entry is retired. Use the folder source-stage with a trusted host binding; historical artifacts remain unchanged.')
+            'New approved ingestion through the v1 entry is retired. Historical artifacts remain unchanged.')
     if entry_index is not None and entry_folder is None:
         raise ValueError('index requires a context folder')
     if repo_selections is not None and entry_folder is None:
         raise ValueError('repository selection requires a context folder')
     if entry_folder is not None:
-        from wiki_core.context_policy import safe_path
+        from wiki_core.validation import safe_path
         repos = _repo_selections(root, repo_selections, expected_documents)
         selected = _folder_documents(root, entry_folder, entry_index, context_max_bytes)
         selected_index = selected[-1]['path']
@@ -774,7 +752,6 @@ def build_context_request(
     block_context_package: dict[str, object] | None = None,
     context_max_bytes: int = DEFAULT_CONTEXT_MAX_BYTES,
     request_max_bytes: int = DEFAULT_REQUEST_MAX_BYTES,
-    source_authorization: dict | None = None,
     repository_context: dict | None = None,
     cache_root: Path | None = None,
 ) -> dict[str, object]:
@@ -791,16 +768,9 @@ def build_context_request(
     perspectives_optional = perspectives_optional or []
     target_pages = target_pages or []
     source_hash = _source_hash(manifest)  # packet metadata (not part of the cache_key)
-    approved = ((block_context_package or {}).get("schema_version") == "wiki.task-context/v1"
-                or source_authorization is not None)
-    if approved:
-        if prompt_name != "context_deep_read":
-            raise ContextRequestBlocked("approved_prompt_migration_required", "Approved ingestion requires the installed deep-read prompt for the selected route.")
-        if (block_context_package or {}).get('authority_format') == 'folder':
-            require_approved_prompt_version(prompt_version, folder=True)
-        else:
-            require_approved_prompt_version(prompt_version)
-    prompt_text = load_prompt(prompt_name, prompt_version, allow_fallback=not approved)
+    if (block_context_package or {}).get("schema_version") == "wiki.task-context/v1":
+        raise ContextRequestBlocked("v1_ingestion_retired", "Task packets are retired.")
+    prompt_text = load_prompt(prompt_name, prompt_version)
     result_required_keys = [*RESULT_REQUIRED_KEYS, "context_sha256", "chunk_hash_sha256"]
     if perspectives_required:
         result_required_keys.append("perspectives")
@@ -836,9 +806,9 @@ def build_context_request(
             "The agent running the repo performs the deep read of each chunk with "
             "result_exists=false and produces an object matching result_required_keys "
             "(cache_key = the chunk's). "
-            + ("Record with the same explicit authorized source, approved revision, "
-               "policy context and byte limits using the approved command in the prompt. "
-               if approved else
+            # The complete instructions are part of the retained folder request ID.
+            + ("Use the original source, folder and context when recording the result. "
+               if prompt_version == "v7" else
                "Record via the working-tree compatibility command in the prompt. ")
             + ("Use the selected repository_context as explicit interpretation evidence; "
                "do not infer that any unselected repository files were read. "
@@ -847,8 +817,6 @@ def build_context_request(
         ),
     }
 
-    if source_authorization is not None:
-        request["source_authorization"] = source_authorization
     if repository_context is not None:
         request["repository_context"] = repository_context
 

@@ -8,10 +8,8 @@ release notes and reusable templates. Operational memory belongs in
 [data](../../data/README.md).
 
 For the current context workflow, start with the
-[context operation runbook](guides/context-operation.md),
-[protected coordination](guides/context-coordination-protected.md),
+[local Git reads](guides/context-reader.md),
 [bounded ingestion](guides/bounded-ingestion.md),
-[selective impact and integration](guides/context-impact-integration.md),
 [modular sections](guides/modular-template-sections.md), and the release and upgrade
 notes of [v9.6.0](releases/wiki-viva-v9.6.0.md) and of the major version,
 [v9.0.0](releases/wiki-viva-v9.0.0.md).

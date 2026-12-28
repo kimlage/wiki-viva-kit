@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "94a96b89ae6608b9b89c93444314e0195d76266e54cb6cb6a18622f870144195",
+  "bundle_hash": "90ac134ba66c335ef9b26713778cb6620bd2d18be1b6096a5dcfaa6f85d844b0",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -91,27 +91,27 @@
     },
     "content/action-region-clean-unsourced.b1bf976d.json": {
       "bytes": 1559,
-      "sha256": "576341c923693d8c4dfd9ba1c5ae90aee384fdfe5813596456ec22fb2951db7e"
+      "sha256": "53b63ba2a1f6ccd01bb9434833d20caf0b9b606fa8e47d1b135b62e1ff3304b3"
     },
     "content/artifact-dashboard-atlas.528653ec.json": {
       "bytes": 933,
-      "sha256": "ddc60755fd7856197b1fdab7b682877edfca14c62141aa13e33a91e032977cbc"
+      "sha256": "09c16fb0eedc6e203dee1efc955537f7f9891fddef46a8307a3bc93ae0a65e43"
     },
     "content/claim-region-grouping-needed.3562287e.json": {
       "bytes": 1197,
-      "sha256": "d19ca0c7860db841a8491cdcc3a7f2cda66b2d1a56bb4326aba64b6f090fd3b9"
+      "sha256": "005e6872bd8db19cbea34b4b8d6dfe0d5dac70e7f0feef6d3dc81a9311ac64e6"
     },
     "content/person-marina-costa.3db0e184.json": {
       "bytes": 1215,
-      "sha256": "a5df58ac81969af54cdc2d0886bf1cff107f81873c0d08ac60243f23e70b1238"
+      "sha256": "698b60fa3ad78499a92aa5f5e4a1edfcedbd267e04c3fb60e074c9fbba0bdd92"
     },
     "content/root-alex-rivera.f4a10886.json": {
       "bytes": 2214,
-      "sha256": "886c3af49eeb87ff723d22973c53075b1cb7aad444f2b90344949549a314b20d"
+      "sha256": "4cbd7ed236d1ab8ba8d23f60cd378d8a17e1ce1a0f194020aa24356450a5e2b8"
     },
     "content/rule-nada-publica-sem-review.63750616.json": {
       "bytes": 968,
-      "sha256": "13bb652bc580aacdc0fad700e68588905e32364c5669cb11fda48755638ad76c"
+      "sha256": "0b3e3d5725abb686b6c0dd5fdb475559b5fa1cfb958fe06f64cb22fb046da45d"
     },
     "decisions.json": {
       "bytes": 57,
@@ -158,8 +158,8 @@
       "sha256": "528355ee0f6d46e9180503570cf416f8ec7bdce37dd28fee09ab3005c7faced5"
     },
     "quality.json": {
-      "bytes": 3942,
-      "sha256": "7e908449592bfe8e78750bd487a7e2068d5a2c72f2bb4a466c4fb4b94f80a282"
+      "bytes": 3873,
+      "sha256": "c088f5800c451ef8e612877295113dc57e6222c71d1e700e80f7506db5f268a9"
     },
     "region_groups.json": {
       "bytes": 4604,
@@ -214,9 +214,9 @@
   },
   "root_page_id": "root-alex-rivera",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-94a96b89ae6608b9",
+  "snapshot_id": "wiki-viva-demo-90ac134ba66c335e",
   "source_commit": null,
-  "source_sha": "uncommitted:a9937cd3885446e60985ea8c7fbdce3abaf4712c7818d3a5a18fa92a66ea2ed5",
+  "source_sha": "uncommitted:c851b6b176176f99af3792fe1a6676ba768c70214c81d967eb0c6155b55e80f2",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

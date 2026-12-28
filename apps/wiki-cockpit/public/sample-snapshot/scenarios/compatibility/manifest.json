@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "4b9831070364108745cc045e65fffbed03ea4681a43fa4f4ec094e1c13e5589e",
+  "bundle_hash": "3a71e707345ac5d7de78b768e99c3759bfe230f1003179ce1f85d9b6020b0bf6",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -89,19 +89,19 @@
     },
     "content/holon-product-ops.744a6fbe.json": {
       "bytes": 1540,
-      "sha256": "e97c59ad686d301ffa5154543d7a7aa459b9c61228bf4242599f36e9959c5a07"
+      "sha256": "5938b631122183a6b0f50c79dc212aebf93fde52ba9f8d80144b60386f058b3a"
     },
     "content/library-ai-safety.bea650b2.json": {
       "bytes": 1691,
-      "sha256": "a7e53779ef34897a21b5ba7494cb4d2f0bf9585ffd9fb289e0d6823609411186"
+      "sha256": "c06470ca290168efc62b43790d70f284eb8368f4ef2e95f24bf0b3d56ad6d3dd"
     },
     "content/project-atlas-launch.26b6f390.json": {
       "bytes": 1234,
-      "sha256": "a6a1b9f4f410022eaa4f464fa43d3b84a7868556a9d6ad542a463b4ecd00c576"
+      "sha256": "8f653507bee6eb1b9438a1024f2290db31557bdbfd08af4ee5e6b9f32cc2de5f"
     },
     "content/root-alex-rivera.f4a10886.json": {
       "bytes": 1991,
-      "sha256": "c0aff03df37a50e3aa88be656c5bac35eda52c236ea702202839aed84899e76a"
+      "sha256": "4b70ddcf55fd084860416363542d6ce3c9841b1fa358de213d0c4b5b29929d66"
     },
     "decisions.json": {
       "bytes": 57,
@@ -148,8 +148,8 @@
       "sha256": "33791a19766e60f31456a5727f9cdaaca85ccea89e35f4dac1def8e81abd2720"
     },
     "quality.json": {
-      "bytes": 2725,
-      "sha256": "b318a68678b64a8adb58d40a34e57b3dfffdd870d46ff2a06b1e988288974a1c"
+      "bytes": 2656,
+      "sha256": "f2074eb21abdd55b7cf1123c16c206ef4af83f1dff092b6adb3ae93856e6eadc"
     },
     "region_groups.json": {
       "bytes": 17915,
@@ -204,9 +204,9 @@
   },
   "root_page_id": "root-alex-rivera",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-4b98310703641087",
+  "snapshot_id": "wiki-viva-demo-3a71e707345ac5d7",
   "source_commit": null,
-  "source_sha": "uncommitted:5ee9c9b20454a4cfc56fa34e436ea816433749e4398c2457130060b1cffdd5ba",
+  "source_sha": "uncommitted:fb94654892826addecd1547dc2597c9d6108aa865a9638487669d147e8d40975",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

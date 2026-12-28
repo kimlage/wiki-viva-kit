@@ -386,51 +386,6 @@ def test_claims_cannot_be_skipped_silently(tmp_path, monkeypatch):
     assert any("claim breakdown cannot be skipped" in e for e in errors)
 
 
-def test_audit_impact_closure_requires_closure_and_reason(tmp_path, monkeypatch):
-    audit = _load_audit()
-    cfg = WikiConfig(audit={**WikiConfig().audit, "impact_closure_check": True})
-    events = tmp_path / "memories/system/ingestion/events"
-    events.mkdir(parents=True)
-    monkeypatch.setattr(audit, "ROOT", tmp_path)
-
-    event = events / "e1.md"
-    event.write_text(
-        "---\n"
-        "page_id: event-x\n"
-        "affected_pages:\n"
-        "  must_update:\n"
-        "    - memories/projects/x.md\n"
-        "impact_closure:\n"
-        "  updated: []\n"
-        "  no_change: []\n"
-        "  blocked: []\n"
-        "---\n",
-        encoding="utf-8",
-    )
-    errors: list[str] = []
-    audit.audit_impact_closure(errors, cfg)
-    assert any("not closed" in error for error in errors)
-
-    event.write_text(
-        "---\n"
-        "page_id: event-x\n"
-        "affected_pages:\n"
-        "  must_update:\n"
-        "    - memories/projects/x.md\n"
-        "impact_closure:\n"
-        "  updated: []\n"
-        "  no_change:\n"
-        "    - page: memories/projects/x.md\n"
-        "      reason: duplicate of existing status\n"
-        "  blocked: []\n"
-        "---\n",
-        encoding="utf-8",
-    )
-    errors = []
-    audit.audit_impact_closure(errors, cfg)
-    assert errors == []
-
-
 # --------------------------------------------------------------------------- #
 # Wiki-page indexing
 # --------------------------------------------------------------------------- #

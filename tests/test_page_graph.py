@@ -6,7 +6,6 @@ from wiki_core.config import WikiConfig
 from wiki_core.graph import (
     PAGE_GRAPH_SCHEMA_VERSION,
     build_page_graph,
-    compute_impact,
     graph_to_dict,
     orphan_pages,
     unreachable_pages,
@@ -73,7 +72,7 @@ def test_page_graph_builds_links_aliases_and_wanted_pages(tmp_path: Path) -> Non
     assert len(data["pages"]) == 3
 
 
-def test_orphan_reachability_and_impact(tmp_path: Path) -> None:
+def test_orphan_reachability(tmp_path: Path) -> None:
     _write(
         tmp_path / "memories/index.md",
         _page("root", "root_index", "Root", "- [Project](projects/x.md)\n- [Summary](projects/summary.md)\n"),
@@ -95,70 +94,6 @@ def test_orphan_reachability_and_impact(tmp_path: Path) -> None:
 
     assert orphan_pages(graph) == ("memories/claims/orphan.md",)
     assert unreachable_pages(graph, "memories/index.md") == ("memories/claims/orphan.md",)
-
-    impact = compute_impact(graph, {"memories/projects/x.md"})
-    assert impact.changed_pages == ("memories/projects/x.md",)
-    assert impact.affected_pages == ("memories/projects/summary.md",)
-    assert impact.references == {"memories/projects/summary.md": ("memories/projects/x.md",)}
-
-
-def test_deleted_page_impact_uses_exact_base_backlinks(tmp_path: Path) -> None:
-    base_root = tmp_path / "base"
-    current_root = tmp_path / "current"
-    for root in (base_root, current_root):
-        _write(
-            root / "memories/index.md",
-            _page(
-                "root",
-                "root_index",
-                "Root",
-                "- [Summary](projects/summary.md)\n",
-            ),
-        )
-        _write(
-            root / "memories/projects/summary.md",
-            _page(
-                "project-summary",
-                "project",
-                "Summary",
-                "- [Deleted project](deleted.md)\n",
-            ),
-        )
-    deleted_rel = "memories/projects/deleted.md"
-    _write(
-        base_root / deleted_rel,
-        _page(
-            "project-deleted",
-            "project",
-            "Deleted project",
-            "- [Root](../../index.md)\n",
-        ),
-    )
-
-    base_graph = build_page_graph(base_root, WikiConfig())
-    current_graph = build_page_graph(current_root, WikiConfig())
-    assert deleted_rel in base_graph.nodes
-    assert deleted_rel not in current_graph.nodes
-    assert current_graph.wanted_pages[deleted_rel] == (
-        "memories/projects/summary.md",
-    )
-
-    without_base = compute_impact(current_graph, {deleted_rel})
-    assert without_base.changed_pages == ()
-
-    impact = compute_impact(
-        current_graph,
-        {deleted_rel},
-        base_graph=base_graph,
-    )
-
-    assert impact.changed_pages == (deleted_rel,)
-    assert impact.removed_pages == (deleted_rel,)
-    assert impact.affected_pages == ("memories/projects/summary.md",)
-    assert impact.references == {
-        "memories/projects/summary.md": (deleted_rel,)
-    }
-
 
 def test_assignments_frontmatter_field_becomes_an_edge(tmp_path: Path) -> None:
     _write(
@@ -186,24 +121,3 @@ def test_assignments_frontmatter_field_becomes_an_edge(tmp_path: Path) -> None:
     assert "memories/papeis/steward.md" in graph.nodes[
         "memories/atribuicoes/kim-steward.md"
     ].inbound_links
-
-
-def test_impact_ignores_changes_to_exempt_operational_pages(tmp_path: Path) -> None:
-    _write(
-        tmp_path / "memories/index.md",
-        _page("root", "root_index", "Root", "- [Log](system/log.md)\n"),
-    )
-    _write(
-        tmp_path / "memories/system/log.md",
-        _page("log", "system_log", "Log", "Append-only.\n"),
-    )
-    _write(
-        tmp_path / "memories/projects/x.md",
-        _page("project-x", "project", "Project X", "- [Log](../system/log.md)\n"),
-    )
-
-    graph = build_page_graph(tmp_path, WikiConfig())
-    impact = compute_impact(graph, {"memories/system/log.md"})
-
-    assert impact.changed_pages == ()
-    assert impact.affected_pages == ()

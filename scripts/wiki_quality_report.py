@@ -38,7 +38,6 @@ RATCHET_DEFECT_COUNTERS = (
     "responsibilities_without_action",
     "role_responsibility_edge_mismatch",
     "events_without_consolidated_into",
-    "events_without_impact_closure",
     "quality_exemption_missing_reason",
 )
 

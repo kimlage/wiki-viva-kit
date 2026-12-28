@@ -87,3 +87,79 @@ report remain available.
 Check downstream tests that assert the exact IDs or positions of historical
 edit receipts before compacting. Test the retained state changes and evidence
 against the base. Historical edit assertions can use the original Git revision.
+
+## Task reads and source ingestion
+
+The 2026-12-28 review of `wiki check` and source ingestion found that
+ordinary intake used the local folder route. The kit no longer authorizes
+task reads by revision, folder policy or digest.
+
+**Before switching**, look for restricted readers and denied paths. Keep a
+restricted workflow on its previous version until the host isolates the
+data and an operator is authorized to read the entire checkout. A folder,
+a profile, a Git revision or a digest grants no access. The ordinary audit
+can open any file in its inventory. Never convert a partial secret scan
+into a global scan for a restricted caller.
+
+`wiki check`, `wiki ingest`, `wiki llm-context-pass` and `wiki consolidate`
+stop on a legacy denial in `context_access` or a `context.yaml` manifest.
+A `context.yaml` that the ignore rules of the repository leave out is not a
+manifest and is not opened. The ignore rules of the computer do not count.
+Move restricted data outside the checkout before switching. Only after verifying
+isolation, remove the old denial and repeat the checks. This migration check
+does not protect the checkout from other tools or enforce per-path permissions.
+
+- Remove the `context` and `context-flow` commands from local workflows. Retire the
+  `WIKI_COORDINATION_*` settings, packet and source-stage options of
+  `wiki coordination`, and protected packet and preflight requests. The
+  operator index and dialogue remain. The cockpit reports the protected
+  capability as retired. The response to `wiki coordination --profile NAME`
+  keeps `coordination_context_required` and drops the `migration` object.
+  Update clients to check that no task content is returned and that
+  `runtime_connected` and `execution_ready` remain false.
+- Remove `--context-*` selections from restricted audit, input-stage and
+  methodology jobs by retiring the jobs. These flags fail before execution.
+  Retire private tests importing the removed policy and packet modules.
+  Test actual file isolation and historical folder contents separately.
+- After confirming access, use [local ingestion](bounded-ingestion.md)
+  with the same folder, source and context for preparation and recording.
+  Keep original captures, dates, receipts, results and events. No page
+  migration is required. Historical protected caches stay separate and
+  are excluded from generic scans. Finish outstanding protected stages with
+  the earlier kit.
+
+## Finish ordinary readings before changing prompts
+
+Without an explicit `llm.prompt_versions.context_deep_read` the default stays
+at v4. Upgrading with the same version keeps the identity of ordinary folder
+requests from v1 through v6. Record pending results with their original
+source, context, folder, index and limits. Use the exact retained request
+with `--request`. Follow the [local commands](bounded-ingestion.md) even if an
+older prompt also describes a retired route.
+
+Before selecting a different prompt, finish each pending reading and close
+its event. Check the selected source with `wiki llm-context-pass --check`
+using its original selectors, then run `wiki consolidate --check`. This also
+applies to wikis using the implicit v4 default. Choose v7 explicitly for
+the new recording instructions. Changing versions creates a new request
+and can require a fresh reading of unchanged material. Keep old receipts.
+
+## Reviewing changes
+
+Remove `impact` from `check.run` when convenient. An old entry is ignored.
+The audit no longer accepts `--only impact`, `--only impact_closure`,
+`--query-*`, `--freshness-*` or `--documentary-only`. Replace
+`wiki page-graph --check --impact --base REF` with `wiki page-graph --check`.
+Remove `freshness_reviews` from new proposal reviews. Check dependencies
+during review and keep existing dates. The cockpit retains its source queue.
+
+Old `context_access`, impact switches, exemptions, base and ledger paths
+no longer activate these checks. The old `freshness_scope: impact` never
+turns a scoped budget into a global one. Review the budget before changing
+that scope. Keep `information_impact: use_scoped` if the cockpit still plans
+source reviews. Historical requirements and acknowledgements can stay on
+disk. The audit no longer demands new entries or closure fields.
+
+Run `wiki check`, `wiki today --check` and `wiki action-queue --check` on
+an authorized checkout. Secret detection, public privacy checks and nested
+repository boundaries still apply.

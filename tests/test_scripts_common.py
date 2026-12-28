@@ -24,7 +24,7 @@ SAID = "WIKI_INSTALLED_CONTENT_ROOT"
 # These read the current folder, or only what is written in the call, and wiki_check.py takes the wiki of
 # wiki_audit.py. The subject of wiki_build_demo.py is always the kit. Any other command follows the rule.
 WITHOUT_A_ROOT_OF_ITS_OWN = {
-    "wiki_build_demo", "wiki_check", "wiki_context", "wiki_context_flow", "wiki_repo_read",
+    "wiki_build_demo", "wiki_check", "wiki_repo_read",
     "wiki_session_hook", "wiki_sync_from_kit", "wiki_template_sections",
 }
 # Each command is opened as Python opens a file by its path, with nothing left from the one before.
@@ -156,7 +156,7 @@ def test_a_written_folder_that_is_a_loop_of_links_is_left_to_the_command(tmp_pat
     wiki, loop = _wiki(tmp_path / "garden"), tmp_path / "synthetic-loop"
     loop.symlink_to(loop.name)
     command = ROOT / "scripts/wiki_coordination.py"
-    call = ("--context-id", "root", "--approved-revision", "a" * 40, "--packet-request", "synthetic.json")
+    call = ()
     for folder in (tmp_path, ROOT, wiki):
         done = _run(command, "--root", str(loop), *call, folder=folder)
         assert done.returncode == 1 or folder == wiki and done.returncode == 125, done.stderr

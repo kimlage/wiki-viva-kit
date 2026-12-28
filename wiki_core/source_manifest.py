@@ -170,7 +170,7 @@ def require_capture_not_regressed(path: Path, payload: dict) -> None:
 
 def reusable_capture(paths, manifest: dict, extracted, chunks: list[dict], warnings: list[str], *, max_bytes: int) -> bool:
     """Reuse only a complete matching capture, preserving divergent or partial work."""
-    from wiki_core.context_selection import strict_json_loads
+    from wiki_core.validation import strict_json_loads
     from wiki_core.traversal import require_wiki_path
     source_id = manifest['source_id']
     files = [paths.source_manifests / f'{source_id}.json', paths.source_text / f'{source_id}.json',

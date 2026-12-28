@@ -333,7 +333,9 @@ def test_the_guide_asks_for_a_deep_read_that_a_wiki_without_a_copy_can_follow():
     assert _by_path(load_prompt("context_deep_read", asked)) == []
     # What a wiki that writes none gets. When it no longer calls a command by its path, the guide has one thing less to ask.
     unwritten = config_from_mapping({}).llm["prompt_versions"]["context_deep_read"]
-    assert _by_path(load_prompt("context_deep_read", unwritten)) != []
+    assert unwritten == "v4"
+    assert _by_path(load_prompt("context_deep_read", unwritten))
+    assert "--source-stage" not in load_prompt("context_deep_read", asked)
 
 
 def _drop_the_copy() -> str:

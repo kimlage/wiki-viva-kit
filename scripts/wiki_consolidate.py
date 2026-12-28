@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT
 
 from wiki_core.command_names import runs_here
-from wiki_core.config import load_config
+from wiki_core.config import legacy_access_problem, load_config
 from wiki_core.consolidate import (
     PACKET_SUFFIX,
     aggregate_results,
@@ -222,6 +222,12 @@ def main() -> int:
     parser.add_argument("--force", action="store_true", help="overwrite an existing event for the source")
     parser.add_argument("--check", action="store_true", help="rc 1 while any consolidation is pending (CI)")
     args = parser.parse_args()
+    try:
+        problem = legacy_access_problem(ROOT, config)
+    except PermissionError:
+        parser.error("Cannot inspect access rules without permission to list the wiki folders.")
+    if problem:
+        parser.error(" ".join(problem))
 
     if args.repo_compare is not None:
         if (not args.source or not args.source_page or not args.request or not args.candidate or not args.folder or not args.source_file

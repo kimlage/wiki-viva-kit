@@ -7,8 +7,6 @@ import yaml
 
 from wiki_core.config import load_config
 from wiki_core.coordination import CoordinationError, context_packet, coordination_index, digest
-from wiki_core.context_policy import PolicyError
-
 
 
 def fixture(root: Path):
@@ -33,14 +31,12 @@ def fixture(root: Path):
     return load_config(root), snapshot, policy
 
 
-
 def test_duplicate_primary_refused(tmp_path):
     _, snapshot, policy = fixture(tmp_path)
     policy["profiles"]["other"]["action_ids"] = ["task"]
     (tmp_path / "wiki.coordination.yaml").write_text(yaml.safe_dump(policy))
     with pytest.raises(CoordinationError, match="multiple primary"):
         coordination_index(tmp_path, snapshot)
-
 
 
 def test_new_actions_remain_unmapped_not_auto_assigned(tmp_path):
@@ -51,14 +47,12 @@ def test_new_actions_remain_unmapped_not_auto_assigned(tmp_path):
     assert coordination_index(tmp_path, snapshot)["unmapped_action_ids"] == ["new-action"]
 
 
-
 def test_duplicate_policy_keys_rejected(tmp_path):
     _, snapshot, _ = fixture(tmp_path)
     with (tmp_path / 'wiki.coordination.yaml').open('a') as f:
         f.write('\nprofiles: {}\n')
     with pytest.raises(CoordinationError, match='duplicate'):
         coordination_index(tmp_path, snapshot)
-
 
 
 @pytest.mark.parametrize('dialogue', [['broken'], [{'kind': 'question'}], {}, False, 0])
@@ -72,7 +66,6 @@ def test_malformed_dialogue_has_controlled_error(tmp_path, dialogue):
         coordination_index(tmp_path, snapshot)
 
 
-
 def _front(root, snapshot, name, kind, fields):
     values = {"page_id": name, "page_type": kind, **fields}
     raw = "---\n" + yaml.safe_dump(values) + "---\n# Synthetic front\nExisting scope.\n"
@@ -83,7 +76,6 @@ def _front(root, snapshot, name, kind, fields):
             "content_sha256": hashlib.sha256(raw.encode()).hexdigest()}
     snapshot['pages.json']['pages'].append(page)
     return page
-
 
 
 def test_fronts_project_existing_pages_without_reopening_or_inventing_work(tmp_path):
@@ -125,6 +117,8 @@ def test_retired_profile_packet_is_constant_without_reads(tmp_path, monkeypatch,
                             authorize_ref=lambda *a: pytest.fail('authorization callback'))
     assert result == context_packet(tmp_path, None, None, 'unknown')
     assert result['error_code'] == 'coordination_context_required'
+    assert "migration" not in result and "packet" not in result
+    assert result["runtime_connected"] is result["execution_ready"] is False
     assert 'private' not in str(result) and 'pages' not in result
 
 
@@ -136,50 +130,6 @@ def cli_module(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.mark.parametrize('approved_revision', ['refs/remotes/origin/main', 'abc1234'])
-def test_source_stage_rejects_non_full_revision_before_policy_read(tmp_path, monkeypatch, capsys, approved_revision):
-    import io
-    import json
-    import sys
-    import wiki_core.context_policy as context_policy
-    module = cli_module(monkeypatch)
-    for key in list(os.environ):
-        if key.startswith('WIKI_COORDINATION_'):
-            monkeypatch.delenv(key)
-    monkeypatch.setattr(context_policy, 'load_policy', lambda *a, **kw: pytest.fail('policy read'))
-    monkeypatch.setattr(module, 'protected_source_stage', lambda *a, **kw: pytest.fail('source stage'))
-    monkeypatch.setattr(sys, 'stdin', io.StringIO('{}'))
-    monkeypatch.setattr(sys, 'argv', ['wiki_coordination.py', '--root', str(tmp_path), '--context-id', 'system',
-                                     '--folder', '.', '--approved-revision', approved_revision, '--source-stage', 'prepare'])
-    with pytest.raises(SystemExit) as error:
-        module.main()
-    assert error.value.code == 1
-    assert json.loads(capsys.readouterr().out)['error_code'] == 'coordination_invalid_request'
-
-
-@pytest.mark.parametrize('failure', [ValueError, OSError, PolicyError])
-def test_source_stage_maps_policy_load_failures_before_stage(tmp_path, monkeypatch, capsys, failure):
-    import io
-    import json
-    import sys
-    import wiki_core.context_policy as context_policy
-    module = cli_module(monkeypatch)
-    for key in list(os.environ):
-        if key.startswith('WIKI_COORDINATION_'):
-            monkeypatch.delenv(key)
-    def fail_policy(*args, **kwargs):
-        raise failure('synthetic policy failure')
-    monkeypatch.setattr(context_policy, 'load_policy', fail_policy)
-    monkeypatch.setattr(module, 'protected_source_stage', lambda *a, **kw: pytest.fail('source stage'))
-    monkeypatch.setattr(sys, 'stdin', io.StringIO('{}'))
-    monkeypatch.setattr(sys, 'argv', ['wiki_coordination.py', '--root', str(tmp_path), '--context-id', 'system',
-                                     '--folder', '.', '--approved-revision', 'a' * 40, '--source-stage', 'prepare'])
-    with pytest.raises(SystemExit) as error:
-        module.main()
-    assert error.value.code == 1
-    assert json.loads(capsys.readouterr().out)['error_code'] == 'coordination_policy_unavailable'
 
 
 def test_profile_cli_does_not_load_config_or_snapshot(tmp_path, monkeypatch, capsys):

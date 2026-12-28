@@ -39,7 +39,7 @@ llm:
   chunk_overlap_tokens: 150
   prompt_versions:
     manifest_review: v1
-    context_deep_read: v6
+    context_deep_read: v7
     quadrant_extraction: v1
     crm_relationships: v1
     operation_compile: v1
@@ -85,22 +85,9 @@ audit:
   reachability_root: memories/index.md
   min_outbound_links: 1
   mention_links_on_changed: error
-  impact_check: true
   page_type_registry_check: true
   perspective_coverage_check: true
-  impact_closure_check: true
   orphan_exempt_types:
-    - root_index
-    - context_hub
-    - ontology_index
-    - dashboard
-    - system_log
-    - source_registry
-    - source_catalog
-    - coverage
-    - operational_rule
-    - ingestion_event
-  impact_exempt_types:
     - root_index
     - context_hub
     - ontology_index
@@ -114,11 +101,6 @@ audit:
   # Freshness budget (biting gate): audit FAILS when total stale pages exceed
   # this cap. 0 disables. Tune per repo; a daily cron can reuse this gate.
   freshness_budget: 0
-  # This public wiki exercises the shared scoped contract. Library consumers
-  # keep the compatibility default until their own reviewed migration.
-  freshness_scope: impact
-  freshness_base: origin/main
-  information_impact: use_scoped
   source_review_allowed_sources: []
   require_markdown_links: true
   # Read by wiki_audit.py: blocks secrets/credentials (AWS, Google, JWT, PEM, Slack,

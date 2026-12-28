@@ -2050,3 +2050,12 @@ def test_retired_host_routes_do_not_expose_or_mutate_the_wiki(server: _Server, m
     assert "source_host_transport" not in config and "source_host_origins" not in config
     assert {p.relative_to(server.server.root): p.read_bytes()
             for p in server.server.root.rglob("*.md")} == before
+
+
+def test_protected_context_is_retired_on_the_live_operator(server: _Server):
+    status, body = server.get("/api/coordination/protected-capability")
+    assert status == 200 and body == {
+        "ok": True, "schema_version": "wiki.coordination-capability/v1", "available": False, "reason": "retired"}
+    for operation in ("packet", "preflight"):
+        status, body = server.post(f"/api/coordination/protected/{operation}", {})
+        assert status == 410 and body == {"ok": False, "error_code": "context_packet_retired"}

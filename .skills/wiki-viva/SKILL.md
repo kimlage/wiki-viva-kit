@@ -55,22 +55,9 @@ in `wiki.config.yaml`. Shared code must not hardcode a consumer path or context.
 
 In any wiki, start with the local commands: `wiki ingest --folder FOLDER --source FILE
 --context CONTEXT`, then `wiki llm-context-pass --record-result` and `wiki consolidate`
-(see [operating](reference/operating.md#2-ingest-a-source)). The protected stages are only
-for a wiki whose `wiki.config.yaml` has a `context_access` block with the read lists;
-elsewhere they refuse.
-
-For approved folder-policy work, where `context_access` gives the read lists,
-use the host-bound source stages or the
-trusted-local-operator `--source-stage` interface of
-`wiki coordination`; select the context,
-source, index, approval and any explicitly authorized integrator. Separately
-authorized working-tree preparation uses `wiki ingest`
-with `--folder FOLDER` or a nested working directory; it is not an approved
-packet and cannot be combined with those approval flags. The older approved-v1
-`wiki ingest` flags are refused for new operations; historical artifacts
-remain separate. Failures do not fall back between routes. See
-[bounded ingestion](../../docs/references/guides/bounded-ingestion.md) for the
-recording, consolidation, format and coverage limits.
+(see [operating](reference/operating.md#2-ingest-a-source)).
+Use only authorized inputs and keep the source, context and folder the same
+through [recording and consolidation](../../docs/references/guides/bounded-ingestion.md).
 Inspect the generated context request, perform the deep read, persist the
 cache result through the repo's LLM-context skill, then consolidate. Never
 invent provenance or store access credentials.
@@ -83,11 +70,7 @@ repo commands, except a page that the wiki keeps as a
 Markdown and UI diff. A green low-level test does not replace rendered-cockpit readback
 for visual work.
 
-For technical documentation edits, follow [scoped freshness](../../docs/references/freshness-impact.md).
-Read the complete diff and current rules. Preserve source dates, factual
-support, authority and exclusions. Use only a reasoned per-proposal documentary
-classification; another factual seed still reaches its dependencies. Do not
-create H2/hash/binding dossiers or iterate exemptions to make a gate pass.
+Review the complete diff and current rules. Preserve source dates, factual support, authority and exclusions.
 
 ## Update the kit
 

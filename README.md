@@ -22,9 +22,8 @@ preserved v9.0.0 tag predates the reader/catalog secret-output correction.
 
 ```mermaid
 flowchart LR
-    Content["Markdown + approved contexts"] --> Reader["Revision-bound reader"]
-    Reader --> Packet["Bounded task packet"]
-    Packet --> Agent["External context thread"]
+    Content["Markdown + authorized sources"] --> Reader["Local folder and source selection"]
+    Reader --> Agent["Agent reads the request and records results"]
     Agent --> Proposal["Proposal + independent review"]
     Content --> Snapshot["Optional snapshot + cockpit"]
 ```
@@ -44,8 +43,7 @@ and Personal Finance scenarios and requires no account, token or private data.
 - deterministic source manifests, extraction, chunking and local search;
 - secret detection everywhere and PII checks at public boundaries;
 - delegated LLM context packages with auditable consolidation;
-- restrictive context policy, approved packet preparation and selective impact;
-- read-only proposal preflight and independent review;
+- local Git reads with explicit paths and independent review of proposals;
 - a self-contained source operations workspace for grouping, authorizing,
   inventorying, refreshing and monitoring real sources;
 - typed relations, temporal events and multiple timeline projections;
@@ -125,7 +123,7 @@ python3 scripts/wiki_web_snapshot.py --check-contract
 
 Edit `wiki.config.yaml` to define the repository id, owner label, root entity,
 memory root, contexts and privacy boundary. See [docs/README.md](docs/README.md)
-and the [Wiki Viva skill](.skills/wiki-viva/SKILL.md). For the explicit approved-context path, see the [finite context operation runbook](docs/references/guides/context-operation.md).
+and the [Wiki Viva skill](.skills/wiki-viva/SKILL.md).
 
 Code, comments and official documentation stay in English. Generated pages,
 experience-pack presentation and the cockpit are selectable with

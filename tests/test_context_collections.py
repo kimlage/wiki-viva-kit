@@ -232,22 +232,6 @@ def test_new_local_candidates_are_projection_inputs_before_they_are_displayed(co
         row['path'] for row in report['included']}
 
 
-def test_guarded_local_discovery_does_not_read_unselected_bodies(collections, monkeypatch):
-    from wiki_core.audit_r1_inventory import SelectedReads
-    from wiki_core.input_stage import _source_pages
-    paths, _actions, sources = collections
-    # Trusted admitted metadata can mention more pages than the selected bodies.
-    contents = {ref: (paths.root / ref).read_bytes() for ref in sources}
-    physical = {'files': {ref: {} for ref in sources}, 'directories': {}}
-    guarded = SelectedReads(paths.root, physical, contents)
-    with monkeypatch.context() as guard:
-        guard.setattr(type(paths.root), 'read_text', lambda *a, **k: pytest.fail('filesystem body read'))
-        assert Counter(p['path'] for p in _source_pages(paths.root, paths, reads=guarded)) == Counter(sources)
-        guarded.contents = {sources[0]: contents[sources[0]]}
-        with pytest.raises(RuntimeError, match='outside admitted selection'):
-            _source_pages(paths.root, paths, reads=guarded)
-
-
 def test_overlapping_named_directories_are_not_traversed_twice(collections):
     paths, actions, sources = collections
     nested_action = page((paths.root / actions[0]).parent / 'child' / paths.config.paths['actions_dirname'] / 'nested.md',

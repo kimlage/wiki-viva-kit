@@ -6,11 +6,7 @@ import zipfile
 
 import pytest
 
-from tests.test_protected_ingestion import prepared_repo
-from tests.test_folder_policy_core import repo
-from wiki_core.coordination_context import CoordinationBinding
 from wiki_core.extractors.text import extract_captured, extract_source
-from tests.test_protected_ingestion import prepare, record, consolidate
 
 
 def pdf_bytes():
@@ -80,82 +76,12 @@ def test_captured_reader_matches_existing_reader(tmp_path, suffix, kind, monkeyp
     assert actual.text.strip()
 
 
-@pytest.mark.parametrize('suffix,kind', [('.csv', 'table'), ('.xlsx', 'spreadsheet'),
-    ('.docx', 'document'), ('.eml', 'email'), ('.pdf', 'pdf')])
-def test_protected_stage_with_captured_formats(prepared_repo, suffix, kind):
-    if suffix == '.pdf' and not shutil.which('pdftotext'):
-        pytest.skip('optional pdftotext unavailable')
-    root, sha = prepared_repo
-    path = root / ('source' + suffix)
-    path.write_bytes(source_bytes(suffix))
-    binding = CoordinationBinding(('.',), 'refs/remotes/origin/main', 'wiki.config.yaml')
-    options = dict(context_id='.', approved_revision=sha, entry_folder='.', entry_index='index.md',
-                   source_ref=path.name)
-    output = prepare(root, binding, source_context='system', **options)
-    request = output['request']
-    assert request['chunks']
-    if kind in {'table', 'spreadsheet'}:
-        captured_rows = [json.loads(line) for chunk in request['chunks'] for line in chunk['text'].split('\n')]
-        locator = 'record' if kind == 'table' else 'row'
-        assert all(row.get(locator) and isinstance(row.get('cells'), list) for row in captured_rows)
-        if kind == 'spreadsheet':
-            assert all(row.get('sheet') for row in captured_rows)
-    sample = json.loads((__import__('pathlib').Path(__file__).parent / 'fixtures/e2e/context_pass_result.sample.json').read_text())
-    row = request['chunks'][0]
-    result = {**sample, **{key: request[key] for key in ('source_id', 'prompt_version', 'schema_version', 'model_profile')},
-              **{key: row[key] for key in ('cache_key', 'chunk_id', 'context_sha256', 'chunk_hash_sha256')},
-              'perspectives_required': request['perspectives_required'], 'perspectives': {name: {'status': 'extracted'} for name in request['perspectives_required']}}
-    ids = dict(source_id=output['source_id'], request_id=output['request_id'])
-    assert record(root, binding, results=[result], **options, **ids)['recorded'] == 1
-    event = ('memories/system/ingestion/events/2026-11-04-' +
-             hashlib.sha256(output['source_id'].encode()).hexdigest() + '-' + output['request_id'] + '.md')
-    import datetime
-    result = consolidate(root, binding, source_page='memories/sources/synthetic.md', event_target=event,
-                         date=datetime.date(2026, 11, 4), **options, **ids)
-    assert f'source_type: {kind}' in (root / result['event']).read_text()
-    from wiki_core.frontmatter import parse_frontmatter
-    from wiki_core.ingest.protected import _format_omissions
-    expected = _format_omissions(path.name)
-    assert all(item in request['block_context_package']['coverage']['missing'] for item in expected)
-    metadata, _ = parse_frontmatter(root / result['event'])
-    assert metadata['protected_provenance']['extraction_limitations'] == expected
-    derived = root / 'data/derived/wiki/.wiki-viva-protected'
-    manifest = json.loads((derived / 'source-manifests' / (output['source_id'] + '.json')).read_text())
-    chunks = json.loads((derived / 'chunks' / (output['source_id'] + '.json')).read_text())
-    extracted = json.loads((derived / 'source-text' / (output['source_id'] + '.json')).read_text())
-    assert manifest['extraction_limitations'] == chunks['extraction_limitations'] == expected
-    assert manifest['extraction_complete'] is chunks['extraction_complete'] is (not bool(expected))
-    assert extracted['warnings'] == expected
-    if suffix == '.docx':
-        for block in (manifest['extraction_limitations'], chunks['extraction_limitations'],
-                      request['block_context_package']['coverage']['missing'],
-                      metadata['protected_provenance']['extraction_limitations']):
-            assert any('hyperlink destinations' in item and 'comments' in item for item in block)
-    if suffix == '.pdf':
-        assert any('OCR was not performed' in item for item in manifest['extraction_limitations'])
-        for block in (manifest['extraction_limitations'], chunks['extraction_limitations'],
-                      request['block_context_package']['coverage']['missing'],
-                      metadata['protected_provenance']['extraction_limitations']):
-            assert any('do not retain page numbers' in item for item in block)
-    if suffix == '.csv':
-        for block in (manifest['extraction_limitations'], chunks['extraction_limitations'],
-                      request['block_context_package']['coverage']['missing'],
-                      metadata['protected_provenance']['extraction_limitations']):
-            assert any('semicolon-delimited' in item and 'not inferred or verified' in item for item in block)
-
-
 def test_captured_csv_exposes_unverified_dialect_without_guessing():
-    from wiki_core.ingest.protected import _format_omissions
 
     extracted = extract_captured('source.csv', 'table', b'name;value\nitem;3\n')
     rows = [json.loads(line) for line in extracted.text.splitlines()]
     assert rows == [{'record': 1, 'cells': ['name;value']},
                     {'record': 2, 'cells': ['item;3']}]
-    limitations = _format_omissions('source.csv')
-    assert any('comma-delimited' in item and 'semicolon-delimited' in item
-               and 'not inferred or verified' in item for item in limitations)
-    assert any('tab-delimited' in item and 'not inferred or verified' in item
-               for item in _format_omissions('source.tsv'))
 
 
 @pytest.mark.parametrize('selection,delimiter', [('comma', ','), ('semicolon', ';'), ('tab', '\t')])
@@ -172,115 +98,6 @@ def test_captured_csv_rejects_unsupported_delimiter(selection):
         extract_captured('source.csv', 'table', b'name;value\n', csv_delimiter=selection)
     with pytest.raises(ValueError, match='CSV delimiter selection unavailable'):
         extract_captured('source.tsv', 'table', b'name\tvalue\n', csv_delimiter='semicolon')
-
-
-def test_protected_semicolon_selection_is_bound_and_revalidated(prepared_repo):
-    from tests.test_protected_ingestion import AQAL_REFS, protected_source_stage
-    from wiki_core.frontmatter import parse_frontmatter
-    from wiki_core.ingest.protected import inspect
-    import datetime
-
-    root, sha = prepared_repo
-    source = root / 'semicolon.csv'
-    source.write_text('name;value\nitem;3\n', encoding='utf-8')
-    binding = CoordinationBinding(('.',), 'refs/remotes/origin/main', 'wiki.config.yaml')
-    options = dict(context_id='.', approved_revision=sha, entry_folder='.', entry_index='index.md',
-                   source_ref=source.name, csv_delimiter='semicolon')
-    prepared = protected_source_stage(root, binding, 'prepare', {**options, 'source_context': 'system'})['result']
-    request = prepared['request']
-    rows = [json.loads(line) for chunk in request['chunks'] for line in chunk['text'].split('\n')]
-    assert [row['cells'] for row in rows] == [['name', 'value'], ['item', '3']]
-    assert request['source_authorization']['csv_delimiter'] == 'semicolon'
-    assert any('explicitly selected semicolon' in item for item in request['block_context_package']['coverage']['missing'])
-    sample = json.loads((__import__('pathlib').Path(__file__).parent / 'fixtures/e2e/context_pass_result.sample.json').read_text())
-    chunk = request['chunks'][0]
-    result = {**sample, **{key: request[key] for key in ('source_id', 'prompt_version', 'schema_version', 'model_profile')},
-              **{key: chunk[key] for key in ('cache_key', 'chunk_id', 'context_sha256', 'chunk_hash_sha256')},
-              'perspectives_required': request['perspectives_required'], 'perspectives': {name: {'status': 'extracted'} for name in request['perspectives_required']}}
-    ids = {'source_id': prepared['source_id'], 'request_id': prepared['request_id']}
-    for wrong in (None, 'comma', 'tab'):
-        bad = dict(options)
-        if wrong is None:
-            del bad['csv_delimiter']
-        else:
-            bad['csv_delimiter'] = wrong
-        with pytest.raises(ValueError):
-            record(root, binding, **bad, **ids, results=[result])
-    assert record(root, binding, **options, **ids, results=[result])['recorded'] == 1
-    viewed = inspect(root, binding, **options, **ids, view='results', chunk_ids=[chunk['chunk_id']],
-                     context_selection={'omit_root_entity': True}, perspective_refs=AQAL_REFS)
-    assert viewed['view'] == 'results'
-    with pytest.raises(ValueError):
-        inspect(root, binding, **{**options, 'csv_delimiter': 'comma'}, **ids, view='results',
-                chunk_ids=[chunk['chunk_id']], context_selection={'omit_root_entity': True}, perspective_refs=AQAL_REFS)
-    event = ('memories/system/ingestion/events/2026-11-04-' +
-             hashlib.sha256(prepared['source_id'].encode()).hexdigest() + '-' + prepared['request_id'] + '.md')
-    with pytest.raises(ValueError):
-        consolidate(root, binding, **{**options, 'csv_delimiter': 'comma'}, **ids,
-                    source_page='memories/sources/synthetic.md', event_target=event, date=datetime.date(2026, 11, 4))
-    assert not (root / event).exists()
-    output = consolidate(root, binding, **options, **ids, source_page='memories/sources/synthetic.md',
-                         event_target=event, date=datetime.date(2026, 11, 4))
-    metadata, _ = parse_frontmatter(root / output['event'])
-    assert metadata['protected_provenance']['csv_delimiter'] == 'semicolon'
-    assert any('explicitly selected semicolon' in item
-               for item in metadata['protected_provenance']['extraction_limitations'])
-    derived = root / 'data/derived/wiki/.wiki-viva-protected'
-    paths = [derived / directory / (prepared['source_id'] + '.json')
-             for directory in ('source-manifests', 'source-text', 'chunks')]
-    original = {path: path.read_bytes() for path in paths}
-    assert json.loads(original[paths[0]])['csv_delimiter'] == 'semicolon'
-    with pytest.raises(ValueError, match='existing source capture differs'):
-        prepare(root, binding, **{**options, 'csv_delimiter': 'comma'}, source_context='system')
-    assert all(path.read_bytes() == content for path, content in original.items())
-
-
-@pytest.mark.parametrize('suffix', ['.csv', '.tsv', '.pdf'])
-def test_previous_capture_with_less_coverage_is_preserved_and_requalified(prepared_repo, monkeypatch, suffix):
-    from wiki_core.ingest import protected
-
-    if suffix == '.pdf' and not shutil.which('pdftotext'):
-        pytest.skip('optional pdftotext unavailable')
-    root, sha = prepared_repo
-    source = root / ('previous' + suffix)
-    source.write_bytes(source_bytes(suffix))
-    binding = CoordinationBinding(('.',), 'refs/remotes/origin/main', 'wiki.config.yaml')
-    options = dict(context_id='.', approved_revision=sha, entry_folder='.', entry_index='index.md',
-                   source_ref=source.name)
-    old_pdf_limit = 'PDF images and scanned text were not inspected; OCR was not performed.'
-    with monkeypatch.context() as previous:
-        previous.setattr(protected, '_format_omissions',
-            lambda source_ref, csv_delimiter=None: [old_pdf_limit] if source_ref.lower().endswith('.pdf') else [])
-        prepared = prepare(root, binding, **options, source_context='system')
-    request = prepared['request']
-    chunk = request['chunks'][0]
-    sample = json.loads((__import__('pathlib').Path(__file__).parent / 'fixtures/e2e/context_pass_result.sample.json').read_text())
-    result = {**sample, **{key: request[key] for key in ('source_id', 'prompt_version', 'schema_version', 'model_profile')},
-              **{key: chunk[key] for key in ('cache_key', 'chunk_id', 'context_sha256', 'chunk_hash_sha256')},
-              'perspectives_required': request['perspectives_required'], 'perspectives': {name: {'status': 'extracted'} for name in request['perspectives_required']}}
-    ids = {'source_id': prepared['source_id'], 'request_id': prepared['request_id']}
-    derived = root / 'data/derived/wiki/.wiki-viva-protected'
-    original = {path.relative_to(derived): path.read_bytes() for path in derived.rglob('*.json')}
-    with pytest.raises(ValueError, match='request authority changed'):
-        record(root, binding, **options, **ids, results=[result])
-    with pytest.raises(ValueError, match='existing source capture differs'):
-        prepare(root, binding, **options, source_context='system')
-    assert {path.relative_to(derived): path.read_bytes() for path in derived.rglob('*.json')} == original
-
-
-@pytest.mark.parametrize('suffix,delimiter', [('.csv', ','), ('.tsv', '\t')])
-@pytest.mark.parametrize('malformed', ['unterminated', 'after_quote'])
-def test_protected_tabular_capture_rejects_malformed_quoting_before_writes(prepared_repo, suffix, delimiter, malformed):
-    root, sha = prepared_repo
-    source = root / ('source' + suffix)
-    body = (f'first{delimiter}"open\nsecond{delimiter}value\n' if malformed == 'unterminated'
-            else f'first{delimiter}"closed"unexpected\n')
-    source.write_text(body, encoding='utf-8')
-    binding = CoordinationBinding(('.',), 'refs/remotes/origin/main', 'wiki.config.yaml')
-    with pytest.raises(ValueError, match='source extraction unavailable'):
-        prepare(root, binding, context_id='.', approved_revision=sha, entry_folder='.', entry_index='index.md',
-                source_ref=source.name, source_context='system')
-    assert not (root / 'data/derived/wiki/.wiki-viva-protected').exists()
 
 
 @pytest.mark.parametrize('suffix,delimiter', [('.csv', ','), ('.tsv', '\t')])
@@ -368,25 +185,6 @@ def test_document_chunking_rejects_units_that_do_not_match_extracted_text():
     units = [{'kind': 'doc_paragraph', 'text': 'Different content'}]
     with pytest.raises(ValueError, match='document chunk units differ'):
         chunk_text('source', 'Source content', source_units=units)
-
-
-def test_protected_request_keeps_docx_table_row(prepared_repo):
-    from docx import Document
-
-    root, sha = prepared_repo
-    document = Document()
-    table = document.add_table(rows=1, cols=2)
-    table.cell(0, 0).text = 'pipe | inside'
-    table.cell(0, 1).text = 'first line\nsecond line'
-    source = root / 'table.docx'
-    document.save(source)
-    binding = CoordinationBinding(('.',), 'refs/remotes/origin/main', 'wiki.config.yaml')
-    result = prepare(root, binding, context_id='.', approved_revision=sha,
-        entry_folder='.', entry_index='index.md', source_ref=source.name, source_context='system')
-    rows = [json.loads(line) for chunk in result['request']['chunks'] for line in chunk['text'].split('\n')
-            if line.startswith('{"kind":"doc_table_row"')]
-    assert rows == [{'kind': 'doc_table_row', 'table': 1, 'row': 1,
-                     'cells': ['pipe | inside', 'first line\nsecond line']}]
 
 
 def test_captured_docx_does_not_silently_flatten_merged_or_nested_tables():
@@ -664,20 +462,6 @@ def test_tabular_chunker_rejects_oversize_row_instead_of_splitting(text):
         chunk_text('source', line, target_tokens=1, preserve_lines=True)
 
 
-def test_oversize_tabular_source_is_rejected_before_artifact_creation(prepared_repo, monkeypatch):
-    from wiki_core.ingest import protected
-
-    root, sha = prepared_repo
-    source = root / 'large.csv'
-    source.write_text('x' * 32_001, encoding='utf-8')
-    monkeypatch.setattr(protected, 'scan_text', lambda *_args: pytest.fail('oversize row scanned'))
-    binding = CoordinationBinding(('.',), 'refs/remotes/origin/main', 'wiki.config.yaml')
-    with pytest.raises(ValueError, match='tabular row exceeds estimated limit'):
-        prepare(root, binding, context_id='.', approved_revision=sha, entry_folder='.',
-                entry_index='index.md', source_ref=source.name, source_context='system')
-    assert not (root / 'data/derived/wiki/.wiki-viva-protected').exists()
-
-
 def test_one_token_target_still_uses_documented_minimum_word_estimate():
     from wiki_core.chunking import chunk_text
     text = 'x' * 100
@@ -716,35 +500,6 @@ def test_captured_email_rejects_attachment_and_missing_body():
         extract_captured('source.eml', 'email', message.as_bytes())
     with pytest.raises(ValueError, match='body unavailable'):
         extract_captured('source.eml', 'email', b'Subject: Empty\n\n')
-
-
-def test_capture_revoked_during_extraction_does_not_reopen(tmp_path, monkeypatch):
-    from pathlib import Path
-    from types import SimpleNamespace
-    from wiki_core.ingest import protected
-    path = tmp_path / 'source.csv'
-    path.write_bytes(source_bytes('.csv'))
-    state = {'revoked': False, 'reads': 0}
-    class Policy:
-        def fresh(self):
-            if state['revoked']:
-                raise ValueError('authority revoked')
-    original_open = Path.open
-    def tracked_open(self, *args, **kwargs):
-        if self == path:
-            state['reads'] += 1
-        return original_open(self, *args, **kwargs)
-    original_extract = protected.extract_captured
-    def revoke(*args):
-        result = original_extract(*args)
-        state['revoked'] = True
-        return result
-    monkeypatch.setattr(Path, 'open', tracked_open)
-    monkeypatch.setattr(protected, '_source', lambda *args: path)
-    monkeypatch.setattr(protected, 'extract_captured', revoke)
-    with pytest.raises(ValueError, match='authority revoked'):
-        protected._capture(tmp_path, Policy(), '.', 'source.csv', 'system', SimpleNamespace(llm={}))
-    assert state['reads'] == 1
 
 
 @pytest.mark.parametrize('mode', ['timeout', 'output-limit'])

@@ -133,12 +133,12 @@ def is_in_nested_git(path: Path, *, wiki_root: Path) -> bool:
     return current is None or (current / relative.name).is_symlink()
 
 
-def require_wiki_boundaries(wiki_root: Path, *, directories=(), files=(), allow_protected: bool = False) -> None:
+def require_wiki_boundaries(wiki_root: Path, *, directories=(), files=()) -> None:
     """Reject selected paths across a nested repository or symlink before use."""
     root = Path(wiki_root)
     absolute_root, resolved_root = root.absolute(), root.resolve()
     def selected(path):
-        if is_protected_artifact(path) and not allow_protected:
+        if is_protected_artifact(path):
             raise ValueError('protected_artifact_requires_bound_dispatch')
         try:
             relative = Path(path).absolute().relative_to(absolute_root)
@@ -159,7 +159,7 @@ def require_wiki_path(root: Path, relative: str) -> Path:
     The supplied root is trusted and may itself be relative. This does not
     authorize access or protect against a concurrent filesystem replacement.
     """
-    from wiki_core.context_policy import safe_path
+    from wiki_core.validation import safe_path
     relative = safe_path(relative, allow_root=True)
     if is_protected_artifact(Path(relative)):
         raise ValueError('protected_artifact_requires_bound_dispatch')
