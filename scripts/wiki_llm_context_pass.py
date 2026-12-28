@@ -8,21 +8,11 @@ This script does NOT call any model. It:
   - acts as a gate (`--check`): fails while there is a pending chunk and
     `required_context_pass` is enabled.
 
-Approved folder-policy stages (stage JSON is supplied on stdin):
-  wiki coordination --context-id CONTEXT_FOLDER \\
-    --approved-revision APPROVED_SHA --source-stage prepare < STAGE.json
-  wiki coordination --context-id CONTEXT_FOLDER \\
-    --approved-revision APPROVED_SHA --source-stage record < STAGE.json
-  wiki coordination --context-id CONTEXT_FOLDER \\
-    --approved-revision APPROVED_SHA --source-stage inspect < STAGE.json
-
 Working-tree compatibility example (not evidence of approved policy or freshness):
   wiki llm-context-pass --query "pending decisions" --context system
 
-This script's former approved-v1 flags are retired and are refused without
-falling back to compatibility. The source-stage commands are for a trusted local
-operator and check the current folder policy. See
-docs/references/guides/bounded-ingestion.md for selectors, stage JSON and limits.
+The former approved-v1 flags are retired. They fail before local processing.
+
 """
 
 from __future__ import annotations
@@ -382,8 +372,8 @@ def main() -> int:
     parser.add_argument("--query")
     parser.add_argument("--context", required=True)
     parser.add_argument("--profile")
-    parser.add_argument("--approved-revision", help="Retired v1 option; use the folder source-stage.")
-    parser.add_argument("--policy-context", help="Retired v1 option; use the folder source-stage.")
+    parser.add_argument("--approved-revision", help="Retired v1 option.")
+    parser.add_argument("--policy-context", help="Retired v1 option.")
     parser.add_argument("--folder", help="Local context folder relative to the wiki root; defaults to nested cwd.")
     parser.add_argument("--index", help="Selected context index relative to the wiki root; required for the root.")
     parser.add_argument("--repo", nargs=4, action="append", metavar=("ROOT", "IDENTITY", "REVISION", "PATH"),
@@ -391,8 +381,8 @@ def main() -> int:
     parser.add_argument("--context-max-bytes", type=int, default=DEFAULT_CONTEXT_MAX_BYTES)
     parser.add_argument("--request-max-bytes", type=int, default=DEFAULT_REQUEST_MAX_BYTES)
     business_root = parser.add_mutually_exclusive_group()
-    business_root.add_argument("--root-entity-ref", help="Retired here; use context_selection in the approved folder source-stage.")
-    business_root.add_argument("--omit-root-entity", action="store_true", help="Retired here; use context_selection in the approved folder source-stage.")
+    business_root.add_argument("--root-entity-ref", help="Retired option.")
+    business_root.add_argument("--omit-root-entity", action="store_true", help="Retired option.")
     parser.add_argument(
         "--required-perspective",
         action="append",
@@ -416,7 +406,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="exit !=0 if there is a pending pass and required_context_pass")
     args = parser.parse_args()
     if args.approved_revision is not None or args.policy_context is not None:
-        parser.error('new approved v1 ingestion is retired; use ' + runs_here('`wiki coordination --source-stage`') + ' with a trusted host binding')
+        parser.error('new approved v1 ingestion is retired')
     if args.request is not None and (not args.request or not args.record_result or not args.source):
         parser.error('--request requires an exact path, source and result recording')
 

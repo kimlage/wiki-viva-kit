@@ -534,7 +534,6 @@ def build_event_markdown(
     root: Path | None = None,
     impact: dict[str, object] | None = None,
     yaml_safe: bool = False,
-    protected_provenance: dict[str, object] | None = None,
 ) -> str:
     """The normalized event, generated from the recorded deep read."""
     source_page = str(source_page or "").strip() or None
@@ -645,18 +644,6 @@ def build_event_markdown(
     )
     if source_ref:
         fm.append(f"source_ref: {scalar(source_ref)}")
-    if protected_provenance is not None:
-        required = {'source_locator', 'policy_revision', 'executor_context', 'integrator_context', 'source_page_association'}
-        limitations = protected_provenance.get('extraction_limitations', [])
-        if (not yaml_safe or not required <= set(protected_provenance)
-                or set(protected_provenance) - (required | {'extraction_limitations', 'csv_delimiter'})
-                or any(not isinstance(protected_provenance[k], str) or not protected_provenance[k] for k in required)
-                or ('csv_delimiter' in protected_provenance and
-                    protected_provenance['csv_delimiter'] not in ('comma', 'semicolon', 'tab'))
-                or not isinstance(limitations, list) or len(limitations) > 16
-                or any(not isinstance(item, str) or not item or len(item) > 1024 for item in limitations)):
-            raise ValueError('protected provenance unavailable')
-        fm.append('protected_provenance: ' + json.dumps(protected_provenance, ensure_ascii=False, sort_keys=True))
     if request_id:
         source_hash = aggregated.get('source_hash_sha256')
         if not isinstance(source_hash, str) or not re.fullmatch(r'[0-9a-f]{64}', source_hash):

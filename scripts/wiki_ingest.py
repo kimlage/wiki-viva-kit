@@ -7,17 +7,10 @@ informative, welcome on a private page) -> input-stage-aware LLM context package
 the manual step-by-step run (each module had its own CLI). The LLM pass stays
 delegated to the agent running the repo.
 
-Approved folder-policy preparation (stage JSON is supplied on stdin):
-  wiki coordination --context-id CONTEXT_FOLDER \\
-    --approved-revision APPROVED_SHA --source-stage prepare < STAGE.json
-
 Working-tree compatibility example (does not establish approved policy or source freshness):
   wiki ingest --source X.md --context system --dry-run
 
-This script's former approved-v1 flags are retired and are refused without
-falling back to compatibility. The source-stage command is for a trusted local
-operator and checks the current folder policy. See
-docs/references/guides/bounded-ingestion.md for stage JSON and limits.
+The former approved-v1 flags are retired. They fail before local processing.
 
 Returns exit 2 for secrets, context or budget blockers, or an incomplete retry
 that would replace a complete capture. A rejected attempt writes no artifacts.
@@ -49,8 +42,8 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="compute without writing artifacts")
     parser.add_argument("--no-score", action="store_true", help="do not record a score-event")
     parser.add_argument("--actor")
-    parser.add_argument("--approved-revision", help="Retired v1 option; use the folder source-stage.")
-    parser.add_argument("--policy-context", help="Retired v1 option; use the folder source-stage.")
+    parser.add_argument("--approved-revision", help="Retired v1 option.")
+    parser.add_argument("--policy-context", help="Retired v1 option.")
     parser.add_argument("--folder", help="Local context folder relative to the wiki root; defaults to nested cwd.")
     parser.add_argument("--index", help="Selected context index relative to the wiki root; required for the root.")
     parser.add_argument("--repo", nargs=4, action="append", metavar=("ROOT", "IDENTITY", "REVISION", "PATH"),
@@ -58,13 +51,13 @@ def main() -> int:
     parser.add_argument("--context-max-bytes", type=int, default=DEFAULT_CONTEXT_MAX_BYTES)
     parser.add_argument("--request-max-bytes", type=int, default=DEFAULT_REQUEST_MAX_BYTES)
     business_root = parser.add_mutually_exclusive_group()
-    business_root.add_argument("--root-entity-ref", help="Retired here; use context_selection in the approved folder source-stage.")
-    business_root.add_argument("--omit-root-entity", action="store_true", help="Retired here; use context_selection in the approved folder source-stage.")
+    business_root.add_argument("--root-entity-ref", help="Retired option.")
+    business_root.add_argument("--omit-root-entity", action="store_true", help="Retired option.")
     parser.add_argument("--stream", help="source recipe stream id (advances its cursor post-commit)")
     args = parser.parse_args()
 
     if args.approved_revision is not None or args.policy_context is not None:
-        parser.error('new approved v1 ingestion is retired; use ' + runs_here('`wiki coordination --source-stage`') + ' with a trusted host binding')
+        parser.error('new approved v1 ingestion is retired')
 
     root = args.root.resolve()
     from wiki_core.llm.context_pass import local_entry_selection

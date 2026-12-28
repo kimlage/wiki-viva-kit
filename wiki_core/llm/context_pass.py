@@ -180,9 +180,7 @@ def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
                     if code == "local_persistence_partial" else
                     "Check the selected folder and index; for an auxiliary folder explicitly select its indexed ancestor."
                     if code == "local_folder_unavailable" else
-                    "Install and configure the approved v4 deep-read prompt, then re-emit and read the bound request."
-                    if code == "approved_prompt_migration_required"
-                    else "Choose an explicit smaller source/stage or an authorized byte budget, then prepare again."
+                    "Choose an explicit smaller source/stage or an authorized byte budget, then prepare again."
                     if code in {"context_budget_exceeded", "request_budget_exceeded", "invalid_context_budget", "retained_request_exceeds_budget"}
                     else "Ask the coordinator to stage an authorized source or resolve the current context/read scope through the supported task interface; then re-emit and read the bound request.")
     else:
@@ -197,8 +195,6 @@ def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
          if code == "local_persistence_partial" else
          "The selected folder instructions and index are available without crossing a Git boundary."
          if code == "local_folder_unavailable" else
-         "The prompt required by the selected approved route is installed and configured."
-         if code == "approved_prompt_migration_required" else
          "Current approved context is readable and the complete untruncated request fits both explicit byte budgets."),
         status=status, interface="Calling harness task interface and coordinator task record")}
 
@@ -239,33 +235,14 @@ PERSPECTIVE_STATUSES = {
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 
 
-def require_approved_prompt_version(version: str, *, folder: bool = False) -> None:
-    """Reject legacy or missing prompt guidance before approved source reads."""
-    path = PROMPTS_DIR / f"context_deep_read.{version}.md"
-    # v5 and v6 give the same guidance. v5 calls the commands by their path, and a wiki with a copy of the kit may keep it.
-    accepted = ("v5", "v6") if folder else ("v4",)
-    if version not in accepted or path.is_symlink() or not path.is_file():
-        raise ContextRequestBlocked(
-            "approved_prompt_migration_required",
-            f"Approved ingestion requires the installed {' or '.join(accepted)} deep-read prompt; migrate the configured prompt version before preparing this request.",
-        )
-
-
-def load_prompt(name: str, version: str, *, allow_fallback: bool = True) -> str:
+def load_prompt(name: str, version: str) -> str:
     path = PROMPTS_DIR / f"{name}.{version}.md"
-    if allow_fallback:
-        if not path.exists():
-            path = PROMPTS_DIR / f"{name}.v1.md"
-        if not path.exists():
-            raise FileNotFoundError(f"prompt not found: {name}.{version}")
-        return path.read_text(encoding="utf-8")
-    # The approved path never consults v1, even if v4 disappears after validation.
-    try:
-        if path.is_symlink():
-            raise OSError("prompt is a symlink")
-        return path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ContextRequestBlocked("approved_prompt_migration_required", f"Approved ingestion requires the installed {version} deep-read prompt; restore it before preparing this request.") from exc
+    if not path.exists():
+        path = PROMPTS_DIR / f"{name}.v1.md"
+    if not path.exists() or path.is_symlink():
+        raise FileNotFoundError(f"prompt not found: {name}.{version}")
+    return path.read_text(encoding="utf-8")
+
 
 
 def result_path(cache_dir: Path, key: str) -> Path:
@@ -683,11 +660,10 @@ def ingestion_block_context(root: Path, config, input_context: dict,
     """Construct the real contextual inputs at both production call sites.
 
     This working-tree adapter claims no authorization or immutable revision.
-    New approved ingestion must use the host-bound folder source stage.
     """
     if approved_revision is not None or policy_context is not None:
         raise ContextRequestBlocked('v1_ingestion_retired',
-            'New approved ingestion through the v1 entry is retired. Use the folder source-stage with a trusted host binding; historical artifacts remain unchanged.')
+            'New approved ingestion through the v1 entry is retired. Historical artifacts remain unchanged.')
     if entry_index is not None and entry_folder is None:
         raise ValueError('index requires a context folder')
     if repo_selections is not None and entry_folder is None:
@@ -774,7 +750,6 @@ def build_context_request(
     block_context_package: dict[str, object] | None = None,
     context_max_bytes: int = DEFAULT_CONTEXT_MAX_BYTES,
     request_max_bytes: int = DEFAULT_REQUEST_MAX_BYTES,
-    source_authorization: dict | None = None,
     repository_context: dict | None = None,
     cache_root: Path | None = None,
 ) -> dict[str, object]:
@@ -791,16 +766,9 @@ def build_context_request(
     perspectives_optional = perspectives_optional or []
     target_pages = target_pages or []
     source_hash = _source_hash(manifest)  # packet metadata (not part of the cache_key)
-    approved = ((block_context_package or {}).get("schema_version") == "wiki.task-context/v1"
-                or source_authorization is not None)
-    if approved:
-        if prompt_name != "context_deep_read":
-            raise ContextRequestBlocked("approved_prompt_migration_required", "Approved ingestion requires the installed deep-read prompt for the selected route.")
-        if (block_context_package or {}).get('authority_format') == 'folder':
-            require_approved_prompt_version(prompt_version, folder=True)
-        else:
-            require_approved_prompt_version(prompt_version)
-    prompt_text = load_prompt(prompt_name, prompt_version, allow_fallback=not approved)
+    if (block_context_package or {}).get("schema_version") == "wiki.task-context/v1":
+        raise ContextRequestBlocked("v1_ingestion_retired", "Task packets are retired.")
+    prompt_text = load_prompt(prompt_name, prompt_version)
     result_required_keys = [*RESULT_REQUIRED_KEYS, "context_sha256", "chunk_hash_sha256"]
     if perspectives_required:
         result_required_keys.append("perspectives")
@@ -836,10 +804,7 @@ def build_context_request(
             "The agent running the repo performs the deep read of each chunk with "
             "result_exists=false and produces an object matching result_required_keys "
             "(cache_key = the chunk's). "
-            + ("Record with the same explicit authorized source, approved revision, "
-               "policy context and byte limits using the approved command in the prompt. "
-               if approved else
-               "Record via the working-tree compatibility command in the prompt. ")
+            "Use the original source, folder and context when recording the result. "
             + ("Use the selected repository_context as explicit interpretation evidence; "
                "do not infer that any unselected repository files were read. "
                if repository_context is not None else "")
@@ -847,8 +812,6 @@ def build_context_request(
         ),
     }
 
-    if source_authorization is not None:
-        request["source_authorization"] = source_authorization
     if repository_context is not None:
         request["repository_context"] = repository_context
 

@@ -178,7 +178,7 @@ def run(
         if approved_revision is not None or policy_context is not None:
             raise ContextRequestBlocked(
                 'v1_ingestion_retired',
-                'New approved ingestion through the v1 entry is retired. Use the folder source-stage with a trusted host binding; historical artifacts remain unchanged.',
+                'New approved ingestion through the v1 entry is retired. Historical artifacts remain unchanged.',
             )
         request_limits(context_max_bytes, request_max_bytes)
         from wiki_core.traversal import require_wiki_boundaries
