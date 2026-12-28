@@ -79,7 +79,7 @@ def _transition(args: argparse.Namespace) -> int:
             print("ERROR: give a nonempty --reason for a change of state or terminal proof", file=sys.stderr)
             return 1
         if getattr(exc, "code", "") == "pending_legacy_receipt":
-            print("ERROR: merge the pending action change made with the earlier kit before editing this page",
+            print("ERROR: merge the pending action change first or finish it with the previous version",
                   file=sys.stderr)
             return 1
         allowed = getattr(exc, "allowed_next_states", ())

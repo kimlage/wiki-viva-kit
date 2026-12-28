@@ -22,18 +22,7 @@ for v1–v7 chains.
 
 ## Switching versions during a proposal
 
-If a v9.5.0 CLI transition kept the step from the Git base, you can update
-it in the new version before the proposal merges. For example, after
-`wiki action transition action-prune in_progress --reason Started` run
-`wiki action transition action-prune in_progress --next-action Review`.
-The audit verifies the v6 or v7 receipt with the inherited step and every
-other bound value intact. No new receipt is needed for the edit.
-
-If the pending change also set a different step, the old receipt holds
-only its digest. The new writer refuses an edit it cannot verify against
-HEAD and the main branch's merge base. Merge the earlier change before
-switching writers, then retry. Terminal proof and completion times stay
-bound to their original receipts.
+Before switching to version 10, merge the action changes in open proposals.
 
 ## Optional one-time cleanup
 

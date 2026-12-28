@@ -286,24 +286,78 @@ def test_review_contribution_key_survives_compaction_and_a_new_commit(wiki):
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("when", [None, "2026-01-03T12:00:00Z"])
-def test_review_next_step_after_pending_v6_transition_preserves_other_bindings(wiki, when):
+@pytest.mark.parametrize("version", [6, 7])
+@pytest.mark.parametrize("edit", [
+    ["done", "--reason", "Finished", "--completion-receipt", "Verified", "--body-file", "b.md"],
+    ["blocked", "--reason", "Pause", "--blocker-reason", "Rain"],
+    ["in_progress", "--next-action", "Review"],
+    ["in_progress", "--body-file", "b.md"],
+])
+def test_pending_legacy_receipt_blocks_every_new_writer_edit(wiki, capsys, monkeypatch, version, edit):
+    monkeypatch.chdir(wiki)
     _commit(wiki)
-    original = (wiki / PRUNE).read_text()
+    _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
+    path = wiki / PRUNE
+    (wiki / "b.md").write_text("# Prune\n\nSecond.\n")
+    body = "\n# Prune\n\nFirst.\n" if version == 6 else "\r\n# Prune\r\n\r\nFirst.\r\n"
     transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, reason="Started",
-                           recorded_at=when)
-    history = parse_frontmatter(wiki / PRUNE)[0]["action_state_history"]
-    assert wiki_action.main(["transition", PRUNE, "in_progress", "--reason", "Prepare", "--next-action", "Review"]) == 0
-    assert not read_queue(wiki, base="HEAD")[1]
-    assert parse_frontmatter(wiki / PRUNE)[0]["action_state_history"] == history
-    after = (wiki / PRUNE).read_text()
-    for forged in [after.replace("reason: Started", "reason: Fake"),
-                   after.replace("next_action: Review", "priority: urgent\nnext_action: Review")]:
-        assert action_transition_diagnostics(original, forged)
+                           page_edit={"body": body})
+    before = path.read_bytes()
+    assert parse_frontmatter(path)[0]["action_state_history"][-1]["schema_version"].endswith(f".v{version}")
+    assert wiki_action.main(["transition", "action-prune", *edit]) == 1
+    assert "previous version" in capsys.readouterr().err
+    assert path.read_bytes() == before
+    assert not read_queue(wiki, base="origin/main")[1]
+
+
+def test_pending_legacy_receipt_behind_a_v8_is_still_pending(wiki, capsys):
+    _commit(wiki)
+    _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, page_edit={"body": "# First\n"})
+    # Reproduce a mixed chain written by the previous candidate, without a readable base.
+    _git(wiki, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(wiki, "branch", "-m", "proposal")
+    transition_action_page(wiki, PRUNE, "blocked", blocker_reason="Rain")
+    _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
+    before = (wiki / PRUNE).read_bytes()
+    assert not read_queue(wiki, base="origin/main")[1]
+    text = wiki / "b.md"
+    text.write_text("# Second\n")
+    assert wiki_action.main(["transition", "action-prune", "blocked", "--body-file", str(text)]) == 1
+    assert "previous version" in capsys.readouterr().err
+    assert (wiki / PRUNE).read_bytes() == before
+
+
+def test_pending_legacy_receipt_in_a_nested_wiki(wiki, monkeypatch):
+    root = wiki / "team/wiki"
+    root.mkdir(parents=True)
+    (wiki / "memories").rename(root / "memories")
+    (wiki / "wiki.config.yaml").rename(root / "wiki.config.yaml")
+    _git(wiki, "init", "-q", "-b", "main")
+    _git(wiki, "add", "team")
+    _git(wiki, "commit", "-qm", "Baseline")
+    _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
+    monkeypatch.setattr(wiki_action, "ROOT", root)
+    transition_action_page(root, PRUNE, "in_progress", board_proof=True, next_action="First")
+    before = (root / PRUNE).read_bytes()
+    assert wiki_action.main(["transition", "action-prune", "in_progress", "--next-action", "Review"]) == 1
+    assert (root / PRUNE).read_bytes() == before
+    assert not read_queue(root, base="origin/main")[1]
+
+
+def test_merged_legacy_receipt_follows_action_id_across_rename(wiki):
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, next_action="First")
+    _commit(wiki)
+    _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
+    renamed = PRUNE.replace("prune.md", "pruning.md")
+    _git(wiki, "mv", PRUNE, renamed)
+    assert wiki_action.main(["transition", "action-prune", "in_progress", "--next-action", "Review"]) == 0
+    assert parse_frontmatter(wiki / renamed)[0]["next_action"] == "Review"
+    assert not read_queue(wiki, base="origin/main")[1]
 
 
 @pytest.mark.parametrize("committed", [False, True])
-def test_review_refuses_to_guess_a_step_only_known_to_an_unmerged_v6_receipt(wiki, capsys, committed):
+def test_local_main_detects_pending_v6_transition(wiki, capsys, committed):
     _commit(wiki)
     _git(wiki, "switch", "-qc", "proposal")
     transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, reason="Started", next_action="First")
@@ -313,6 +367,21 @@ def test_review_refuses_to_guess_a_step_only_known_to_an_unmerged_v6_receipt(wik
     assert wiki_action.main(["transition", PRUNE, "in_progress", "--reason", "Prepare", "--next-action", "Second"]) == 1
     assert "merge" in capsys.readouterr().err
     assert (wiki / PRUNE).read_bytes() == before
+
+
+def test_remote_merge_base_takes_precedence_over_local_main(wiki):
+    _commit(wiki)
+    _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
+    _commit(wiki)
+    before = (wiki / PRUNE).read_bytes()
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 1
+    assert (wiki / PRUNE).read_bytes() == before
+
+
+def test_without_git_the_new_writer_can_still_edit_a_legacy_action(wiki):
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 0
 
 
 def test_review_simple_edit_needs_no_reason(wiki):
