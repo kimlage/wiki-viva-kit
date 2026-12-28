@@ -4,13 +4,14 @@
 
 ## 9.6.0
 
-The desk is an app on the Mac, with a window and an icon of its own. The list of the day and the
-work share the same projects, and both say when somebody may have answered already.
+The desk is an app on the Mac, with a window and an icon of its own. The data of the list of the
+day and of the work name the same projects.
 
 - **To do in a wiki without a copy:** `wiki use v9.6.0`, `wiki check`, and the commit. The check may
-  now refuse a source whose `page_id` has other characters.
+  now refuse the `page_id` of a source.
 - **To do in a wiki with a copy:** the sync, as before.
-- See [Upgrading](docs/references/releases/wiki-viva-v9.6.0.md#upgrading) for the app and the projects.
+- See [Upgrading](docs/references/releases/wiki-viva-v9.6.0.md#upgrading) for the ids, the desk that is
+  running, the app and the projects.
 
 ### Changes
 
@@ -21,24 +22,26 @@ work share the same projects, and both say when somebody may have answered alrea
   wants its own name and icon:** `desk_app` in `wiki.config.yaml`, before the installation.
 - On macOS, `wiki desk --open` respects `BROWSER` and avoids sending the sign-in
   page to a second, invisible browser process ([#591](https://github.com/kimlage/wiki-viva-kit/issues/591)).
-- Keep an open page of the desk with the wiki that it read first. When another wiki answers on the
-  same port, the page says so, sends nothing and keeps what was written.
+- Keep an open page of the desk with the wiki that it read first. When it finds another wiki on the
+  same port, the page says so, stops the answers and keeps what was written.
 - Group conversations, pages, sources, repositories and items in one project, and projects in areas,
-  with `work.projects` and `work.areas`. The list of the day and the work name the same project in
-  `project_id`, and say `null` when there is no clear evidence. A list of projects from before keeps
-  working. See [Projects across the desk](docs/references/guides/work.md#projects-across-the-desk).
-  The page of the desk does not group by project yet.
-- Say in the payloads of the desk, in `maybe_answered`, when the person wrote in a conversation after
-  its question, with the link. It is only a hint: the item stays open until the wiki has the answer.
-- Put the requests of the agents and the items of the list together, once each, also when several
-  conversations ask about the same item. What was put aside stays outside the count.
-- Read the agents in the background, so that the list of the day never waits for them, and read a
-  revision that did not change only once.
-- Hide the command of a background task from the name of what an agent is doing, and open a long
-  group of sources only on demand.
-- Keep the result of a round of the sources when the service starts, stops or is slow to copy.
+  with `work.projects` and `work.areas`. The data of the list of the day and of the work name the same
+  project in `project_id`, or `null` when there is no clear evidence. A list of projects from before
+  keeps working. The page of the desk does not group by project yet. See
+  [Projects across the desk](docs/references/guides/work.md#projects-across-the-desk).
+- With `work.agents` on, the data of the desk may flag a possible reply of the person, in
+  `maybe_answered`, with a link to the conversation. It closes no item, and its absence does not mean
+  that nobody replied. The page does not show it yet.
+- Put the request of an agent and the item of the list together, when the request names the code of
+  the item, also when several conversations ask about it. What was put aside stays outside the count.
+- Read the agents in the background, so that the list of the day never waits for them, and do not
+  build again the list of a revision when nothing changed.
+- Hide a recognized command from the name of what an agent is doing, and open a long group of sources
+  only on demand.
+- Show the result of a round of the sources also when the copy of the request is slow, and look again
+  for the button when the state of the sources could not be read.
 - Refuse a source whose `page_id` is not safe in a command or a link, in `wiki check`, with the page
-  and the line. The list and the button leave it out and say why.
+  and the line. The list of the day and the state of the sources leave it out and say so.
 
 ## 9.5.0
 
