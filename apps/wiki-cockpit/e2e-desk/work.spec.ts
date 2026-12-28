@@ -282,6 +282,27 @@ for (const [name, how] of [
   });
 }
 
+test("a Work retry waits for the automatic reading and runs once", async ({ service }) => {
+  const page = await service.open();
+  const retry = page.locator('#w-mid [data-do="look"]');
+  service.now((route: Route) => route.fulfill({ status: 503 }), true);
+  await page.clock.runFor(31_000);
+  await expect(retry).toBeVisible();
+  let release = () => {};
+  service.now(async (route: Route) => {
+    await new Promise<void>(done => { release = done; });
+    await route.fulfill({ status: 503 });
+  }, true);
+  await page.clock.runFor(5_100);
+  await expect.poll(service.reads).toBe(3);
+  service.now(() => {});
+  for (let n = 0; n < 4; n++) await retry.click();
+  expect(service.reads()).toBe(3);
+  release();
+  await expect(retry).toHaveCount(0);
+  expect(service.reads()).toBe(4);
+});
+
 test("a part that was not read says so, with the hour and the reason", async ({ service }) => {
   const page = await service.open((work) => {
     Object.assign(work.readers[0], { state: "partial", reason: "the tasks were read, and part of the messages was not" });

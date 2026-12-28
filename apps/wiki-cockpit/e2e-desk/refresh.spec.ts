@@ -304,12 +304,32 @@ test("a proposal that waits after its round ended has the list read again, also 
   await expect(page.locator("#card .rf-later")).toHaveCount(0);
 });
 
-test("a retry during an automatic reading gets a fresh list after it", async ({ service }) => {
+test("a retry during a plain list reading runs once after it", async ({ page }) => {
+  await page.clock.install({ time: new Date(NOW) });
+  await page.goto("/");
+  await expect(page.locator("#card-title")).toBeVisible();
+  await retryDuringRead(page, false);
+});
+
+test("a retry during a stalled list reading runs once after timeout", async ({ service }) => {
   const page = await service.open(quiet);
   await expect(button(page)).toBeVisible();
+  // Native AbortSignal timers do not follow the page's fake clock.
+  await page.evaluate(() => {
+    AbortSignal.timeout = ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    };
+  });
+  await retryDuringRead(page, true);
+});
+
+async function retryDuringRead(page: Page, stalled: boolean) {
   let reads = 0, release = () => {};
   await page.route("**/today.json", async (route) => {
     const n = ++reads;
+    if (n === 2 && stalled) return; // never replied to
     if (n === 2) await new Promise<void>((done) => { release = done; });
     return n <= 2 ? route.fulfill({ status: 503 }) : route.fulfill({ json: DAY });
   });
@@ -319,12 +339,18 @@ test("a retry during an automatic reading gets a fresh list after it", async ({ 
   await expect(retry).toBeVisible();
   await comeBack();
   await expect.poll(() => reads).toBe(2);
-  await retry.click();
+  for (let n = 0; n < 4; n++) await retry.click();
   expect(reads).toBe(2);
-  release();
-  await expect.poll(() => reads).toBe(3);
+  if (!stalled) release();
+  else {
+    const failed: string[] = [];
+    page.on("requestfailed", request => failed.push(new URL(request.url()).pathname));
+    await page.clock.runFor(30_000);
+    await expect.poll(() => failed).toContain("/today.json");
+  }
   await expect(retry).toHaveCount(0);
-});
+  expect(reads).toBe(3);
+}
 
 test("a source that was read today counts as read, also when it has nothing new", async ({ service }) => {
   const old = (day: typeof DAY) => day.sources.forEach((source: { last_read: string }) => { source.last_read = "2026-03-10"; });

@@ -27,20 +27,15 @@ Object.assign(DESK_STRINGS, {
 });
 
 function withRefresh() {
-  const was = { center, card, answer, answers, fresh, refresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
   const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
-  let timer, reading, busy = false, last = 0;
+  let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
   const reads = () => { const c = R.data?.counts || {}; return t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0, lines: arr(R.data?.lines).length }); };
   const kind = code => kinds.find(k => arr(R.data?.proposal?.[k]).some(i => i.code === code));
 
   // A round has other hours once an agent began, went on or ended
   const hours = r => [r?.started_at, r?.sign_at, r?.finished_at].join();
-  refresh = () => reading ||= was.refresh().finally(() => { reading = null; });
-
-  // A retry or a new round needs a reading that starts after the request. Concurrent retries share that next one.
-  const readAgain = async () => { await reading; return refresh(); };
-
   // Poll only while visible, more slowly for a silent round or a pending proposal.
   const plan = () => {
     clearTimeout(timer);
@@ -63,7 +58,7 @@ function withRefresh() {
       if (R.held) body.proposal = had.proposal;
       // While a proposal waits, to read the list is what asks for the download. A reading that began before may bring the old one
       if (had && (R.held || body.commit !== had.commit || body.proposal && body.round?.state === "finished")) {
-        await readAgain();
+        await refresh.again();
       }
       if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
@@ -165,7 +160,7 @@ function withRefresh() {
     }];
   };
 
-  Object.assign(DO, { refresh: readAgain, rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
+  Object.assign(DO, { rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else again(); });
   addEventListener("focus", again);
   look();
