@@ -227,9 +227,17 @@ class _Work:
         cited = [self.codes[code] for code in codes if self.codes.get(code)]
         key = project_for(self.rules, cited=cited, items=codes, repository=repository,
                           conversation=thread.id if thread else "", title=self.titles.get(thread.id, "") if thread else "",
-                          parent=thread.parent if thread else "", parent_title=self.titles.get(thread.parent, "") if thread else "")
+                          parents=self._above(thread))
         self._assigned[identity] = key
         return key
+
+    def _above(self, thread: Thread | None) -> list[tuple[str, str]]:
+        """The conversations that a helper is below, from the nearest. The reader may have left out some of them."""
+        above: list[tuple[str, str]] = []
+        while thread and thread.parent and thread.parent not in (id for id, _title in above):
+            above.append((thread.parent, self.titles.get(thread.parent, "")))
+            thread = self.tree.threads.get(thread.parent)
+        return above
 
     def proposal(self, proposal: Proposal, thread: Thread | None = None) -> dict[str, Any]:
         key = self.assignment(thread, codes=codes_in(proposal.title), repository=_place(proposal.link).removeprefix("https://github.com/"))

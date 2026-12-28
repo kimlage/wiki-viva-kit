@@ -147,8 +147,8 @@ def catalog(rows, contexts: Mapping[str, str]) -> list[dict[str, Any]]:
              **{key: row.get(key) for key in ("area", "short", "color", "figure")}} for row in rows]
 
 
-def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(), context="", contexts=(), conversation="", title="", parent="", parent_title="") -> str | None:
-    """Resolve one object. Ties at the strongest level are deliberately unassigned."""
+def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(), context="", contexts=(), conversation="", title="", parents=()) -> str | None:
+    """Resolve one object. Ties at the strongest level are deliberately unassigned, and what matches nothing follows its parents."""
     if cited:
         return cited[0] if len(set(cited)) == 1 else None
     contexts = set(contexts) if contexts else ({context} if context else set())
@@ -175,6 +175,7 @@ def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(),
             best, matches = rank, set()
         if rank == best:
             matches.add(project_id(row))
-    if not matches and parent:
-        return project_for(rows, conversation=parent, title=parent_title)
+    if not matches and parents:
+        (above, name), *rest = parents
+        return project_for(rows, conversation=above, title=name, parents=rest)
     return next(iter(matches)) if len(matches) == 1 else None

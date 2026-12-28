@@ -723,6 +723,20 @@ def test_review_code_beats_text_and_shared_child_beats_parent(desk: Desk):
         desk.wiki["items"].reverse()
 
 
+def test_a_helper_of_a_helper_belongs_to_the_project_of_the_conversation_above_them(desk: Desk):
+    """And a shared conversation in the middle says that nobody knows, instead of asking the ones above it."""
+    asks = [Question("Which glaze?", "", ago(15))]
+    desk.threads = [task("garden", ""), task("kiln"), task("glaze", "kiln", questions=asks)]
+    desk.config.work["projects"] = ({"id": "a", "conversations": ["garden"]}, {"id": "b", "conversations": ["pond"]})
+    assert [row["project_id"] for row in desk.read()["needs_you"]] == ["a"]
+    desk.config.work["projects"] = ({"id": "a", "conversations": ["garden", "kiln"]}, {"id": "b", "conversations": ["kiln"]})
+    assert [row["project_id"] for row in desk.read()["needs_you"]] == [None]
+    # Two that say to have opened each other.
+    desk.threads = [task("garden", ""), task("kiln", "glaze"), task("glaze", "kiln", questions=asks)]
+    desk.config.work["projects"] = ({"id": "b", "conversations": ["pond"]},)
+    assert all(row["project_id"] is None for row in desk.read()["needs_you"])
+
+
 def test_review_put_aside_keeps_both_origins_out_of_open_count(desk: Desk):
     desk.wiki = today(item("later"), counts={"open": 0}, snoozed=["later"])
     desk.threads = [task("garden", "", questions=[Question("Choose", "", ago(15), codes=("later",))])]
