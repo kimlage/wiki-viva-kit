@@ -128,6 +128,22 @@ test("a round that answers at once is not hidden by what to do with the request"
   await expect(strip(page).locator("p[role=status]")).toHaveText(told);
 });
 
+test("a slow clipboard cannot cover the result of a faster round", async ({ service }) => {
+  const page = await service.open(quiet);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise<void>((resolve) => Object.assign(window, { finishCopy: resolve }));
+  });
+  await button(page).click();
+  await page.clock.runFor(2_000);
+  await expect.poll(() => page.evaluate(() => "finishCopy" in window)).toBe(true);
+  const told = "Checked 6 of 6 at 07:21. Nothing changed in your list.";
+  service.now(finished(told, false));
+  await page.clock.runFor(10_000);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+  await page.evaluate("window.finishCopy()");
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+});
+
 test("where the link does not open, the request is copied and the page says so", async ({ service }) => {
   const page = await service.open(quiet);
   await button(page).click();

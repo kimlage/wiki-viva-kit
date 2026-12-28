@@ -82,13 +82,15 @@ function withRefresh() {
   const tell = text => { R.told = text; say(text); render(); };
   async function ask(r, id = "") {
     if (!r?.text) return;
-    Object.assign(R, { asked: Date.now(), one: id, was: hours(round()) }); plan();
-    if (!opens(r)) { if (await copy(r.text)) tell(t("rfCopiedHere")); return; }
+    const was = hours(round());
+    Object.assign(R, { asked: Date.now(), one: id, was }); plan();
+    const copied = async key => { if (await copy(r.text) && hours(round()) === was) tell(t(key)); };
+    if (!opens(r)) return copied("rfCopiedHere");
     let left = false;
     const gone = () => { left = true; }, off = () => { removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone); };
     addEventListener("blur", gone); document.addEventListener("visibilitychange", gone);
     Object.assign(document.createElement("a"), { href: r.link }).click();
-    setTimeout(async () => { off(); if (hours(round()) !== R.was) return; if (left) tell(t("rfSend")); else if (await copy(r.text)) tell(t("rfCopied")); }, LEFT);
+    setTimeout(() => { off(); if (hours(round()) !== was) return; if (left) tell(t("rfSend")); else copied("rfCopied"); }, LEFT);
   }
 
   const news = (k, i) => (k === "new" ? i.question : k === "changed" ? i.why : i.evidence) || "";
