@@ -105,7 +105,7 @@ class Thread:
     questions: list[Question] = field(default_factory=list)
     comments: list[Comment] = field(default_factory=list)
     last_person: dt.datetime | None = None
-    previous_need: Question | None = None
+    replies: dict[str, dt.datetime] = field(default_factory=dict)
     closing: Question | None = None  # separate from live interactive cards
     words_key: tuple = ()  # version of the conversation and its last messages
     proposals: list[Proposal] = field(default_factory=list)

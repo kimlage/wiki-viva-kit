@@ -139,12 +139,13 @@ def catalog(rows, contexts: Mapping[str, str]) -> list[dict[str, Any]]:
              **{key: row.get(key) for key in ("area", "short", "color", "figure")}} for row in rows]
 
 
-def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(), context="", conversation="", title="") -> str | None:
+def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(), context="", contexts=(), conversation="", title="", parent="", parent_title="") -> str | None:
     """Resolve one object. Ties at the strongest level are deliberately unassigned."""
     if cited:
         return cited[0] if len(set(cited)) == 1 else None
+    contexts = set(contexts) if contexts else ({context} if context else set())
     if not rows:
-        return context or None
+        return next(iter(contexts)) if len(contexts) == 1 else None
     best, matches = (0, 0), set()
     for row in rows:
         if items and any(code in row.get("items", ()) for code in items) or source and source in row.get("sources", ()):
@@ -154,7 +155,7 @@ def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(),
         elif paths and (depth := max((folder.count("/") + 1 for folder in row.get("paths", ())
                            if any(path == folder or path.startswith(folder + "/") for path in paths)), default=0)):
             rank = 3, depth
-        elif context and context in row.get("contexts", ()):
+        elif contexts and not contexts.isdisjoint(row.get("contexts", ())):
             rank = 2, 0
         elif conversation and (any(name.rstrip("/").rsplit("/", 1)[-1] == conversation
                                    for name in (*row.get("conversations", ()), row.get("conversation", "")))
@@ -166,9 +167,6 @@ def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(),
             best, matches = rank, set()
         if rank == best:
             matches.add(project_id(row))
+    if not matches and parent:
+        return project_for(rows, conversation=parent, title=parent_title)
     return next(iter(matches)) if len(matches) == 1 else None
-
-
-def look_of(rows, id: str, title: str) -> Mapping[str, Any]:
-    key = project_for(rows, conversation=id, title=title)
-    return next((row for row in rows if project_id(row) == key), {})

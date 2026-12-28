@@ -17,14 +17,13 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
 from wiki_core.config import WikiConfig, load_config
-from wiki_core.project_looks import catalog, look_of, project_for
+from wiki_core.project_looks import project_for
 from wiki_core.revision_folder import RevisionFolder
-from wiki_core.today import build_revision_today, build_today, owner_zone, request_counts
+from wiki_core.today import build_revision_today, build_today, owner_zone, project_fields, request_counts
 from wiki_core.today_dates import in_zone, normalized
 from wiki_core.work_agents import OPEN, Agents, Proposal, Thread, Tree, Unread, codes_in, short_title
 from wiki_core.work_proposals import EACH, origin_repository, read_proposals
@@ -147,6 +146,11 @@ class _Work:
         self.tree = Tree(found.threads if found else [], now, strings)
         self.today = readings["wiki"].value
         self.rules = config.work["projects"]
+        self.fields = ({name: self.today[name] for name in ("project_catalog", "areas")}
+                       if self.today and "project_catalog" in self.today else project_fields(config, {}))
+        self.looks = {row["id"]: {**row, "place": index, "name": row["name"] if rule.get("name") else None}
+                      for index, (rule, row) in enumerate(zip(self.rules, self.fields["project_catalog"]), 1)}
+        self.set_aside = []
         self.codes = {item["code"]: item.get("project_id") for item in self.today["items"]} if self.today else {}
         titles = Counter(normalized(thread.title) for thread in self.tree.projects)
         self.titles = {thread.id: thread.title for thread in self.tree.projects if titles[normalized(thread.title)] == 1}
@@ -172,10 +176,9 @@ class _Work:
             "readers": [{"id": name, "state": reading.state, "read_at": self.iso(reading.at), "reason": reading.reason}
                         for name, reading in self.readings.items()],
             "projects": projects,
-            "project_catalog": self.today["project_catalog"] if self.today and "project_catalog" in self.today else catalog(self.rules, {}),
-            "areas": list(self.config.work["areas"]),
+            **self.fields,
             "counts": counts,
-            "needs_you": needs_you,
+            "needs_you": needs_you, "set_aside": self.set_aside,
             "needs_you_counts": {"blocking": blocking, "other": len(needs_you) - blocking},
             "desk_due": sum(item["due"]["bucket"] in ("overdue", "today", "tomorrow") for item in self.waiting) if self.today else None,
             "done_today": self.done_today(projects, apart),
@@ -207,9 +210,8 @@ class _Work:
             return self._assigned[identity]
         cited = [self.codes[code] for code in codes if self.codes.get(code)]
         key = project_for(self.rules, cited=cited, items=codes, repository=repository,
-                          conversation=thread.id if thread else "", title=self.titles.get(thread.id, "") if thread else "")
-        if key is None and thread and thread.parent and not cited:
-            key = project_for(self.rules, conversation=thread.parent, title=self.titles.get(thread.parent, ""))
+                          conversation=thread.id if thread else "", title=self.titles.get(thread.id, "") if thread else "",
+                          parent=thread.parent if thread else "", parent_title=self.titles.get(thread.parent, "") if thread else "")
         self._assigned[identity] = key
         return key
 
@@ -218,7 +220,7 @@ class _Work:
         return {"project": key, "project_id": key, "title": proposal.title, "link": proposal.link, "state": proposal.state, "at": self.iso(proposal.at)}
 
     def look(self, thread: Thread) -> dict[str, Any]:
-        return look_of(self.rules, thread.id, self.titles.get(thread.id, ""))
+        return self.looks.get(self.assignment(thread), {})
 
     def name(self, thread: Thread) -> str:
         """A project has the name that the wiki gives it. Anything else has a title of its own."""
@@ -232,7 +234,7 @@ class _Work:
         return {
             "project_id": self.assignment(thread),
             "id": thread.id, "title": self.name(thread), "short": look.get("short"), "link": thread.link,
-            "color": look.get("color"), "figure": look.get("figure"), "place": self.config.work["projects"].index(look) + 1 if look else None,
+            "color": look.get("color"), "figure": look.get("figure"), "place": look.get("place"),
             "state": self.tree.project_state(thread),
             "said": thread.line or thread.said, "said_at": self.iso(thread.said_at),
             "seen_at": self.iso(thread.seen_at),
@@ -285,6 +287,7 @@ class _Work:
 
     def requests(self) -> tuple[list[dict[str, Any]], dict[str, int]]:
         if self.today and "needs_you" in self.today:
+            self.set_aside = self.today["set_aside"]
             return self.today["needs_you"], self.today["counts"]
         rows = self.needs_you()
         return rows, request_counts(self.today, len(rows) - len(self.waiting))
@@ -310,8 +313,10 @@ class _Work:
         for row, (question, _, _) in zip(rows, asked):
             for code in question.codes:
                 by_code.setdefault(code, row)
-            by_text.setdefault(normalized(question.text).rstrip(" ."), row)
-        for item in self.waiting:
+            if not question.codes:
+                by_text.setdefault(normalized(question.text).rstrip(" ."), row)
+        for index, item in enumerate(self.today["items"] if self.today else ()):
+            aside = index >= self.today["counts"]["open"]
             due = {"code": item["code"], "due": item["due"]["label"] or None, "due_date": item["due"]["date"],
                    "open": (item["resolve"] or {}).get("url")}
             # The agent already asked what the list asks: one question, with the code to answer it there too. Only the same words or the
@@ -321,6 +326,11 @@ class _Work:
                 same.update(due, list_link=item["page"]["url"], list_question=item["question"],
                             project_id=item.get("project_id") or same["project_id"],
                             maybe_answered=same["maybe_answered"] or hints.get(item["code"]))
+                if aside:
+                    self.set_aside.append(same)
+                    rows.remove(same)
+                continue
+            if aside:
                 continue
             rows.append({
                 "project_id": item.get("project_id"), "maybe_answered": hints.get(item["code"]), "earlier": [],
@@ -342,27 +352,25 @@ class _Work:
         items = self.waiting
         if not items:
             return hints
-        questions = [(item, _words(item["question"])) for item in items]
-        by_text = {normalized(item["question"]).rstrip(" ."): item for item in items}
         by_code = {item["code"]: item for item in items}
         for thread in self.tree.threads.values():
-            previous = thread.previous_need
-            if previous and (reply := self.reply(thread, previous.since)):
-                candidates = [by_code[code] for code in previous.codes if code in by_code]
-                if not candidates and (same := by_text.get(normalized(previous.text).rstrip(" ."))):
-                    candidates.append(same)
-                for item in candidates:
-                    if _later(reply, item):
-                        hints[item["code"]] = reply
-            for comment in thread.comments if thread.link else ():
+            if not thread.link:
+                continue
+            for code, at in thread.replies.items():
+                reply = {"at": self.iso(at), "link": thread.link}
+                if code in by_code and _later(reply, by_code[code]):
+                    hints[code] = reply
+            for comment in thread.comments:
+                codes = set(codes_in(comment.quote))
+                if not codes:
+                    codes = {item["code"] for item in self.today["items"] if item["question"] and item["question"] in comment.quote
+                             and re.search(r"(?<!\w)" + re.escape(item["question"]) + r"(?!\w)", comment.quote)}
+                if len(codes) != 1:
+                    continue
+                code = codes.pop()
                 evidence = {"at": self.iso(comment.at), "link": thread.link, "quote": comment.quote, "comment": comment.text}
-                quoted, codes = _words(comment.quote), codes_in(comment.quote)
-                matches = [item for item, words in questions if _later(evidence, item)
-                           and (item["code"] in codes or _quoted(words, quoted))]
-                if len(matches) == 1:
-                    code = matches[0]["code"]
-                    if code not in hints or evidence["at"] > hints[code]["at"]:
-                        hints[code] = evidence
+                if code in by_code and _later(evidence, by_code[code]):
+                    hints.setdefault(code, evidence)
         return hints
 
     @property
@@ -421,25 +429,6 @@ class _Work:
 def _later(evidence, item) -> bool:
     # A day alone does not give the order of two messages on that day.
     return bool(item["since"] and evidence["at"][:10] > item["since"])
-
-
-def _words(text: str) -> list[str]:
-    return re.findall(r"\w+", normalized(text))
-
-
-def _quoted(question: list[str], passage: list[str]) -> bool:
-    if question == passage:
-        return bool(question)
-    # A quote can include surrounding prose. Require both ends of a long question,
-    # two separate verbatim passages and at least three quarters of its words in order.
-    if len(question) < 14 or question[0] not in passage or question[-1] not in passage:
-        return False
-    if any(word.isdigit() and word not in passage for word in question):
-        return False
-    blocks = SequenceMatcher(None, question, passage).get_matching_blocks()
-    return (len(blocks) > 1 and blocks[0].a == 0 and blocks[-2].a + blocks[-2].size == len(question)
-            and sum(block.size for block in blocks) * 4 >= len(question) * 3
-            and sum(block.size // 7 for block in blocks) >= 2)
 
 
 def _newest(thread: Thread) -> float:

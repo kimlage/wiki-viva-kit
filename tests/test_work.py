@@ -676,7 +676,7 @@ def test_only_a_reply_to_the_request_or_its_own_quote_is_evidence(desk: Desk):
 
     desk.wiki = today(*(item(code, project_id="same") for code in ("pot", "gate", "lamp", "seeds")))
     desk.threads = [task("garden", "", last_person=ago(1)),
-                    task("kiln", previous_need=Question("Choose", "", ago(30), codes=("pot",)), last_person=ago(20),
+                    task("kiln", replies={"pot": ago(20)}, last_person=ago(20),
                          comments=[Comment("Pay the gate?", "Yes", ago(15)),
                                    Comment("Pay the lamp?", "No", ago(60 * 24 * 10))])]
     rows = {row["code"]: row["maybe_answered"] for row in desk.read()["needs_you"]}
@@ -685,13 +685,48 @@ def test_only_a_reply_to_the_request_or_its_own_quote_is_evidence(desk: Desk):
     assert rows["lamp"] is rows["seeds"] is None
 
 
-def test_long_citation_needs_distinctive_passages_and_the_original_numbers():
-    question = work._words("Could we reserve the large room on floor 2 for a full day for the entire garden design team?")
-    assert work._quoted(question, work._words("Plans. Could we reserve the large room on floor 2 for one day for the entire garden design team?"))
-    assert not work._quoted(question, work._words("Could we reserve the large room on floor 4 for a full day for the entire garden design team?"))
-    assert not work._quoted(question, work._words("Could the garden team meet in room 2?"))
-
-
 def test_multiline_project_error_points_to_the_bad_field(tmp_path):
     with pytest.raises(ValueError, match=r"wiki.config.yaml:7: .*paths relative"):
         configured(tmp_path, "work:\n  projects:\n    - id: test\n      name: Test\n      paths: [../escape]\n")
+
+
+def test_review_catalog_when_wiki_fails(desk: Desk):
+    desk.config.work.update(areas=({"id": "area", "name": SECRET},), projects=({"id": "a", "name": SECRET},))
+    desk.wiki = ValueError()
+    assert SECRET not in json.dumps(desk.read())
+
+
+def test_review_exact_quote_and_unique_code(desk: Desk):
+    from wiki_core.work_agents import Comment
+
+    question = "Can we reserve the main hall for the red team at the annual spring meeting next Friday?"
+    desk.wiki = today(item("red", question=question), item("lease", question="Approve the lease?"), item("fee"))
+    desk.threads = [task("garden", "", comments=[
+        Comment(question.replace("red", "blue"), "Yes", ago(20)),
+        Comment("Budget. Approve the lease?", "Yes", ago(18)),
+        Comment("Unpay the fee?", "No", ago(15)),
+        Comment("Choose `fee` or `red`?", "No", ago(12)),
+    ])]
+    assert [r["code"] for r in desk.read()["needs_you"] if r["maybe_answered"]] == ["lease"]
+    desk.threads[0].comments = [Comment("Approve the lease? See `fee`", "Yes", ago(5))]
+    assert [r["code"] for r in desk.read()["needs_you"] if r["maybe_answered"]] == ["fee"]
+
+
+def test_review_code_beats_text_and_shared_child_beats_parent(desk: Desk):
+    desk.config.work["projects"] = ({"id": "a", "conversations": ["garden", "kiln"]}, {"id": "b", "conversations": ["kiln"]})
+    desk.threads = [task("garden", "", questions=[Question("Pay pot?", "", ago(15), codes=("pot",))]), task("kiln")]
+    desk.wiki = today(item("red", question="Pay pot?", project_id="a"), item("pot", project_id="b"))
+    for _ in range(2):
+        data = desk.read()
+        assert [r["code"] for r in data["needs_you"] if r["project"]] == ["pot"]
+        assert data["projects"][0]["tasks"][0]["project_id"] is None
+        desk.wiki["items"].reverse()
+
+
+def test_review_put_aside_keeps_both_origins_out_of_open_count(desk: Desk):
+    desk.wiki = today(item("later"), counts={"open": 0}, snoozed=["later"])
+    desk.threads = [task("garden", "", questions=[Question("Choose", "", ago(15), codes=("later",))])]
+    data = desk.read()
+    assert data["counts"]["total"] == 0 and not data["needs_you"]
+    [row] = data["set_aside"]
+    assert (row["code"], row["link"], row["list_link"]) == ("later", "agents://garden", "https://wiki.example/later")

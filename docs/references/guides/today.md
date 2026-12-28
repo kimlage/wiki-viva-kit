@@ -339,7 +339,7 @@ obvious from the names:
 - `depends_on`, in the rows of `work`, is what a blocked action waits for: its
   `blocker_reason` or, without one, the actions in `blocked_by`. `blocks`, in an item,
   has the titles of the blocked actions that name its action there.
-- `projects` and `project_catalog` give the [shared catalog](work.md#projects-across-the-desk).
+- `project_catalog` gives the [shared catalog](work.md#projects-across-the-desk).
   Items, resolved entries, work and sources carry `project_id` and its alias `project`.
   A missing assignment is `null`. The desk can also show a possible reply with its evidence.
 - `counts.opens_today` counts the ranges that open today, which are not in

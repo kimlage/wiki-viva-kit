@@ -699,8 +699,8 @@ class _Today:
         # The folder of the daily list says where it is kept, not what its questions are about.
         paths = [path] if path else [target for link in links if link and
                                      (target := self.addresses.target(link.href, page)) and target != page]
-        context = next((value for target in paths if (value := self.pages.value(target, "context"))), "")
-        key = project_for(self.config.work["projects"], items=items, source=source, paths=paths, context=context)
+        contexts = {value for target in paths if (value := self.pages.value(target, "context"))}
+        key = project_for(self.config.work["projects"], items=items, source=source, paths=paths, contexts=contexts)
         return {"project": key, "project_id": key}
 
     def _card(self, entry: _Entry) -> Card:
@@ -1006,8 +1006,7 @@ class _Today:
                 if row["project"] and not self.config.work["projects"]:
                     key = row["project"]
                     labels.setdefault(key, self._labels.get(f"context:{key}", _short_name("", key)))
-        projects = without_secrets(catalog(self.config.work["projects"], labels), self.language)
-        payload.update(projects=projects, project_catalog=projects, areas=list(self.config.work["areas"]))
+        payload.update(project_fields(self.config, labels))
         payload["counts"] = request_counts(payload, 0)
         self._hide_secrets(payload)
         payload["warnings"] = sorted(self.warnings, key=lambda row: (row["severity"], row["path"], row["line"], row["code"]))
@@ -1025,6 +1024,11 @@ class _Today:
 
 
 # --- small helpers ------------------------------------------------------------
+
+
+def project_fields(config: WikiConfig, labels: Mapping[str, str]) -> dict[str, Any]:
+    return without_secrets({"project_catalog": catalog(config.work["projects"], labels),
+                            "areas": list(config.work["areas"])}, config.language)
 
 
 def request_counts(today: dict[str, Any] | None, extra: int) -> dict[str, int]:

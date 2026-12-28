@@ -485,7 +485,7 @@ def test_the_contract_has_every_documented_key(wiki: Wiki) -> None:
     assert list(payload) == [
         "schema_version", "repo_id", "owner_label", "language", "now", "today", "today_label", "content", "counts", "front",
         "left_out_due", "items", "with_others", "snoozed", "answered", "to_handle", "undated", "work", "sources", "resolved",
-        "projects", "project_catalog", "areas", "warnings",
+        "project_catalog", "areas", "warnings",
     ]
     assert (payload["schema_version"], payload["repo_id"], payload["owner_label"]) == ("wiki_today.v1", "example", "Dana Vega")
     assert payload["content"] == {
@@ -1270,3 +1270,21 @@ work:
     assert by_code(payload)["gas"]["project"] == payload["sources"][0]["project"] == "heat"
     assert by_code(payload)["other"]["project"] is None
     assert payload["work"][0]["project"] == "desk"
+
+
+def test_review_private_area_name_and_conflicting_subjects(wiki: Wiki) -> None:
+    secret = "gh" + "p_" + "A1b2" * 9
+    with (wiki.root / "wiki.config.yaml").open("a") as stream:
+        stream.write(f"""
+work:
+  areas: [{{id: art, name: "{secret}"}}]
+  projects:
+    - {{id: pots, contexts: [studio]}}
+    - {{id: rooms, contexts: [home]}}
+""")
+    for links in ("[A](index.md) [B](../studio/index.md)", "[B](../studio/index.md) [A](index.md)"):
+        wiki.requests(line("Choose", "choice", more=links))
+        day = wiki.today()
+        assert secret not in json.dumps(day)
+        assert day["items"][0]["project_id"] is None
+        assert "projects" not in day

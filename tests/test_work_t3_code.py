@@ -569,7 +569,7 @@ def test_the_requests_of_the_person_and_what_came_back(t3: T3) -> None:
     t3.message("garden", "Now the lilies.", 45, run=third)
     t3.message("garden", "/compact", 44, role="user", run=third)
     t3.message("garden", "A notice", 43, role="user", run=third, notification={"source": {"kind": "system"}})
-    t3.message("garden", "", 1, role="user", run=third)
+    t3.message("garden", "", 1, role="user", run=third, attachments=[{"name": "garden"}])
     asked = t3.read()["garden"].asked
     assert [(one.text, one.seen, one.answer, one.answered_at) for one in asked] == [
         ("(an attachment)", False, "", None),
@@ -679,3 +679,20 @@ def test_only_unchanged_words_are_reused_and_cards_stay_live(t3: T3, monkeypatch
     changed = t3_code.read_agents(STRINGS, DAY, file=t3.file, known=before)
     assert [row.text for row in changed.threads[0].questions] == ["Blue?"]
     assert changed.threads[0].asked[0].text == "Done"
+
+
+def test_review_all_lines_in_one_message_and_empty_user(t3: T3):
+    t3.message("garden", "I need you to: pay\nPreciso de você: escolher\nI need you to: plant", 20)
+    t3.message("garden", "  ", 10, role="user")
+    [current] = t3.read()["garden"].questions
+    assert current.text == "Plant"
+    assert [r.text for r in current.earlier] == ["Pay", "Escolher"]
+
+
+def test_review_first_replies_survive_followups(t3: T3):
+    t3.message("garden", "I need you to: pay `pot`", 40)
+    t3.message("garden", "Yes", 30, role="user")
+    t3.message("garden", "I need you to: choose `gate`", 25)
+    t3.message("garden", "No", 20, role="user")
+    t3.message("garden", "Please continue", 10, role="user")
+    assert t3.read()["garden"].replies == {"pot": t3_code.moment(at(30)), "gate": t3_code.moment(at(20))}

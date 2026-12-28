@@ -24,7 +24,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from wiki_core.work_agents import (
-    OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person, visible,
+    LAST_LINES, OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person, visible,
 )
 from wiki_core.work_proposals import proposal
 from wiki_core.work_text import WORK_STRINGS
@@ -311,25 +311,29 @@ class _Reader:
         """Keep interactive cards independent. Closing lines supersede earlier closing lines only."""
         starts = tuple(dict.fromkeys([self.strings["needs_line"], *(words["needs_line"] for words in WORK_STRINGS.values())]))
         prefixes = [(start.rstrip(": ").casefold(), start) for start in starts]
-        since = requests[0]["created_at"] if requests else ""
+        people = [row["created_at"] for row in reversed(requests)]
+        since = people[-1] if people else ""
         thread.last_person = moment(since)
-        # The preceding exchange can still explain a list item after the person replied.
-        previous = requests[1]["created_at"] if len(requests) > 1 else ""
+        # Before the latest human message only coded requests can still explain a list item.
+        start_at = people[0] if len(people) == (ASKED if thread.parent else COMMENT_ROWS) else ""
         needs = []
-        # Stream the indexed range. A conversation with no human messages can have a long history.
         for row in self.connection.execute(
                 f"SELECT created_at, json_extract(payload_json, '$.text') AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ?"
-                " AND role = 'assistant' AND streaming = 0 ORDER BY created_at, message_id", (thread.id, previous)):
-            text = (row["text"] or "").casefold()
-            for prefix, start in prefixes:
-                if prefix not in text:
-                    continue
-                need = need_of_person(row["text"], start, self.strings["hidden"], moment(row["created_at"]))
-                if need:
-                    if row["created_at"] > since:
+                " AND role = 'assistant' AND streaming = 0 AND (created_at > ? OR instr(payload_json, '`'))"
+                " ORDER BY created_at, message_id", (thread.id, start_at, since)):
+            at = row["created_at"]
+            for line in (row["text"] or "").rstrip().splitlines()[-LAST_LINES:]:
+                folded = line.casefold()
+                for prefix, start in prefixes:
+                    if prefix not in folded:
+                        continue
+                    need = need_of_person(line, start, self.strings["hidden"], moment(at))
+                    if not need:
+                        continue
+                    if at > since:
                         needs.append(need)
-                    elif row["created_at"] < since:
-                        thread.previous_need = need
+                    elif len(set(need.codes)) == 1 and (reply := next((t for t in people if t > at), None)):
+                        thread.replies[need.codes[0]] = moment(reply)
                     break
         if needs:
             latest = needs.pop()
@@ -342,14 +346,14 @@ class _Reader:
         and one such as ``/compact`` is for the program."""
         text = "trim(coalesce(json_extract(payload_json, '$.text'), ''), char(9, 10, 13, 32))"
         rows = self.rows(
-            f"SELECT run_id, created_at, {text} AS text FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
+            f"SELECT run_id, created_at, {text} AS text, json_array_length(payload_json, '$.attachments') AS files FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
             " AND streaming = 0 AND json_extract(payload_json, '$.createdBy') = 'user' AND json_extract(payload_json, '$.notification') IS NULL"
             f" AND NOT ({text} GLOB '/?*' AND substr({text}, 2) NOT GLOB '*[^-_:a-zA-Z0-9]*')"
             " ORDER BY updated_at DESC, message_id DESC LIMIT ?", (thread.id, COMMENT_ROWS if not thread.parent else ASKED))
         people = []
         for row in rows:
             text, at = row["text"], moment(row["created_at"])
-            if not at or text.startswith("[T3 Code:") or ("t3-citation://" in text and not _uncited(text).strip()):
+            if not at or (not text and not row["files"]) or text.startswith("[T3 Code:") or ("t3-citation://" in text and not _uncited(text).strip()):
                 continue
             people.append(row)
             if "t3-citation://" not in text:
@@ -361,7 +365,7 @@ class _Reader:
                     passage, words = visible(quote, hidden), visible(comment, hidden)
                     if hidden not in (passage, words):
                         thread.comments.append(Comment(passage, words, at))
-        return sorted(people, key=lambda row: row["created_at"], reverse=True)[:ASKED]
+        return sorted(people, key=lambda row: row["created_at"], reverse=True)
 
     def read_asked(self, thread: Thread, requests: list[sqlite3.Row]) -> None:
         """What the person asked, and how each turn that took one of the requests ended."""
@@ -370,7 +374,7 @@ class _Reader:
             f"SELECT {_field('questions')} AS questions FROM {_P}turn_items WHERE thread_id = ? AND type = 'user_input_request'"
             " AND status = 'completed' ORDER BY +ordinal DESC LIMIT 30", (thread.id,)) if row["questions"]]
         starts = {str(card[0].get("question"))[:60]: len(card) for card in cards if card and card[0].get("question")}
-        for row in requests:
+        for row in requests[:ASKED]:
             text, at = row["text"], moment(row["created_at"])
             if at is None:
                 continue
@@ -516,7 +520,7 @@ def _read_words(reader: _Reader, known: Mapping[str, Thread]) -> None:
         key = reader.words_key(thread)
         before = known.get(thread.id)
         if before and before.words_key == key:
-            for field in ("asked", "line", "said", "said_at", "last_person", "previous_need", "comments", "closing"):
+            for field in ("asked", "line", "said", "said_at", "last_person", "replies", "comments", "closing"):
                 setattr(thread, field, getattr(before, field))
             if thread.closing:
                 thread.questions.append(thread.closing)
