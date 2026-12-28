@@ -1,4 +1,4 @@
-/* Answers and Work can extend these views. */
+/* Copied answers are marked in this browser. */
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
@@ -26,12 +26,12 @@ function apply(data) {
     broken: arr(data.warnings).filter(w => w.severity === "error").length
   });
   S.mine = S.items.filter(i => i.mine);
-  // The color comes from the name of the area, so it is the same tomorrow
+  // Stable area colors.
   for (const id of [...new Set([...S.items, ...arr(data.work)].map(i => i.context).filter(Boolean))].sort()) {
     const from = hash(id) % 7, n = [..."0123456"].map(k => (from + +k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
     used.add(n); S.tones.set(id, n);
   }
-  // A mark is for one deadline and history: with another, the item is open again
+  // A new deadline or history reopens the item.
   S.marks = Object.fromEntries(Object.entries(remember()).filter(([k, m]) => by.has(k) && m.due === deadline(by.get(k))));
   if (!by.has(S.key)) S.key = null;
 }
@@ -252,7 +252,7 @@ const chips = (k, l) => `<div class="chips" role="group" aria-label="${h(k)}">${
 const view = (name, tail = "") => `<div class="view" id="view"><div class="view-head"><h1 tabindex="-1">${h(name)}</h1><span class="muted" id="count"></span>${act("view:today", icon("back") + h("back"), "back")}</div>${tail}<div id="part"></div></div>`;
 const STATE = { blocked: ["alert", "amber"], waiting_human: ["people", ""], in_progress: ["turn", ""] };
 function fresh(s) { return s.last_read === today; }
-// A shell, and the part that follows the search: a typed letter never repaints the field
+// Search keeps its field while results change.
 const VIEWS = {
   all: () => [view("allTitle"), () => {
     const l = pick(S.band, S.area).sort((a, b) => PLACES.indexOf(place(a)) - PLACES.indexOf(place(b))), bad = arr(S.data.warnings);
@@ -319,13 +319,13 @@ function side() {
   paint("#side", trays.join("")); $("#side").hidden = !trays.length; $("#desk").classList.toggle("alone", !trays.length);
 }
 
-/* Painting from the state; the keyboard focus stays on the same control */
+/* Keep keyboard focus when repainting. */
 function center() {
   const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? card(i) : receipt()]))();
   const offline = S.offline ? box({ bad: true, title: t("errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
   const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
   paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
-  // Keep the field, its cursor and partial dates.
+  // Keep the field, cursor and partial dates.
   if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
@@ -448,22 +448,27 @@ function choose(name, asks, general) {
 async function read() {
   const inside = $("#today-data");
   if (inside) { S.embedded = true; return JSON.parse(inside.textContent); }
-  const reply = await fetch("today.json", { cache: "no-store" }), body = await reply.json().catch(() => null);
+  const reply = await fetch("today.json", { cache: "no-store", signal: AbortSignal.timeout(3e4) }), body = await reply.json().catch(() => null);
   if (!reply.ok || !body) throw Object.assign(new Error("service"), { note: body?.error?.message });
   return body;
 }
-async function refresh() {
-  if (S.busy) return;
-  S.busy = true; S.readAt = Date.now();
+// Polls share a read. Retries share the next one.
+function readings(state, load) {
+  const start = () => state.busy ||= load().finally(() => { state.busy = null; });
+  start.again = async () => { await state.busy; return start(); };
+  return start;
+}
+const refresh = readings(S, async () => {
+  S.readAt = Date.now();
   try {
     const next = await read(), was = S.key; S.offline = false;
-    // What somebody writes about may have left the list: the reading waits
+    // Keep an item while the person writes.
     if ((S.panel || S.drafts[was] && document.activeElement?.id === "free") && !arr(next.items).some(i => i?.code === was)) {
       S.readAt = 0; if (S.data.content) S.data.content.commit = next.content?.commit;
     } else { apply(next); if (!S.key && (was || !byTime()[0])) S.key = nextOpen(); }
   } catch { S.offline = true; }
-  S.busy = false; render();
-}
+  render();
+});
 async function boot() {
   speak(navigator.language); paint("#center", none("loading"));
   try { apply(await read()); S.readAt = Date.now(); route(); render(); enter(); } catch (e) {
@@ -476,7 +481,7 @@ async function boot() {
 const on = addEventListener;
 const set = (k, v) => { S[k] = v; render(); };
 const DO = {
-  boot, refresh, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !ahead(k)),
+  boot, refresh: refresh.again, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !ahead(k)),
   view: v => go(v, v === "today" && (S.marks[S.key] || !ahead(S.key)) ? nextOpen() : S.key),
   all: b => { if (b !== "keep") Object.assign(S, { band: b, area: "", q: "" }); go("all"); },
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },

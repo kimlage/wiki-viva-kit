@@ -311,6 +311,7 @@ class DeskServer(ThreadingHTTPServer):
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
         self._refreshes: tuple[bool, float] | None = None
+        self._closed = False
         self._looking, self._look_again = threading.Lock(), threading.Thread()
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
@@ -333,6 +334,8 @@ class DeskServer(ThreadingHTTPServer):
         if self.refresh is None or not (self.app / "refresh.js").is_file():
             return False
         with self._looking:  # two pages that open together have one reading
+            if self._closed:
+                return False
             known = self._refreshes
             if (known is None or time.monotonic() - known[1] > REFRESH_CHECK_SECONDS) and not self._look_again.is_alive():
                 # Whoever opens the page does not wait for every source: it has what was known, and the next one what is found now
@@ -341,12 +344,15 @@ class DeskServer(ThreadingHTTPServer):
             look = self._look_again
         if known is None:
             look.join(FIRST_LOOK_SECONDS)
+            alive = look.is_alive()  # A finished thread has already published its result.
             known = self._refreshes
             if known is None:  # nobody knows yet: the button loads, and shows nothing when no source says who reads it
-                return look.is_alive()
+                return alive
         return known[0]
 
     def server_close(self) -> None:
+        with self._looking:
+            self._closed = True
         super().server_close()
         if self._look_again.is_alive():  # it reads the private folder of --ref, which is erased next
             self._look_again.join(LAST_LOOK_SECONDS)
