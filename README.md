@@ -44,7 +44,7 @@ and Personal Finance scenarios and requires no account, token or private data.
 - secret detection everywhere and PII checks at public boundaries;
 - delegated LLM context packages with auditable consolidation;
 - restrictive context policy, approved packet preparation and selective impact;
-- read-only proposal preflight, independent review and optional finite schedule advice;
+- read-only proposal preflight and independent review;
 - a self-contained source operations workspace for grouping, authorizing,
   inventorying, refreshing and monitoring real sources;
 - typed relations, temporal events and multiple timeline projections;

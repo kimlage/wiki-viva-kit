@@ -27,7 +27,6 @@ def test_the_folder_is_the_wiki_that_the_command_gave_or_else_the_current_one(mo
 
 
 @pytest.mark.parametrize("words", [["context", "--approved-revision", "HEAD", "resolve", "example"],
-                                   ["context-schedule", "--approved-revision", "HEAD", "--request", os.devnull],
                                    ["context-flow", "--approved-revision", "HEAD", "revalidate", "--consumer", "x", "--context", "example"]])
 def test_wiki_root_reaches_a_command_with_its_own_repo(tmp_path, words):
     wiki, elsewhere = tmp_path / "wiki", tmp_path / "elsewhere"

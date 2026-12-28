@@ -65,11 +65,11 @@ Runtime anchor: `wiki_core.__version__ = "6.2.0"`.
   [templates.py](../../../wiki_core/templates.py).
 - New CLI [wiki_new.py](../../../scripts/wiki_new.py) creates typed pages from
   `wiki.page-types.yaml`, stamps template provenance and refuses unknown types.
-- New CLI [wiki_migration_inventory.py](../../../scripts/wiki_migration_inventory.py)
+- New CLI `wiki_migration_inventory.py`
   inventories legacy pages without frontmatter and suggests conservative v6.2
   metadata for review.
 - Migration guide:
-  [wiki-viva-v6.2-migration.md](../../../docs/references/guides/wiki-viva-v6.2-migration.md).
+  `wiki-viva-v6.2-migration.md`.
 - Generic open-source overlay example:
   [perspective-example.md](../../../docs/references/templates/overlays/perspective-example.md).
 - Open-source synthetic pilot report:

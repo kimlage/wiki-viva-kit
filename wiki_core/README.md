@@ -90,8 +90,7 @@ the private folder and the sessions. See [Desk](../docs/references/guides/desk.m
 Agent-facing commands live in [scripts](../scripts/README.md). The
 [context operation runbook](../docs/references/guides/context-operation.md)
 connects restrictive policy and revision-bound packets to external task
-execution and independent integration. [Schedule advice](../docs/references/context-schedules.md)
-is optional and does not install or execute a scheduler.
+execution and independent integration.
 
 [freshness_impact.py](freshness_impact.py) evaluates actual changed pages and
 both historical and current dependencies. Documentary classifications are
