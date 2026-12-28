@@ -430,8 +430,15 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     does = parser.add_mutually_exclusive_group()
     does.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
     does.add_argument("--open", action="store_true", help="open the running desk in the browser, able to answer")
+    does.add_argument("--install", action="store_true", help="install the Mac app and ensure the local service")
+    does.add_argument("--uninstall", action="store_true", help="remove the Mac app and its managed service")
+    parser.add_argument("--shortcut", action="store_true", help="with --install, add a desktop shortcut")
     does.add_argument("--forget", action="store_true", help="end every session: no browser can answer until the next --open")
     args = parser.parse_args(argv)
+    if args.shortcut and not args.install:
+        parser.error("--shortcut goes with --install")
+    if (args.install or args.uninstall) and (args.data or args.ref):
+        parser.error("the Mac app uses the wiki and its approved branch")
     if args.data and args.ref is not None:
         parser.error("--data is a ready file, and --ref reads a wiki: use one of them")
     if args.work and not args.data:
@@ -449,6 +456,11 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     answers = None
     try:
+        if args.install or args.uninstall:
+            from wiki_core.web.desk_mac import install
+
+            install(args.root.absolute(), args.port, shortcut=args.shortcut, remove=args.uninstall)
+            return 0
         if args.open or args.forget:
             repo_id = load_config(root).repo_id
             if args.open:

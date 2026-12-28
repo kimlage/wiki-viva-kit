@@ -1,0 +1,178 @@
+"""Install the Mac window and, only when needed, its per-user service."""
+
+from __future__ import annotations
+
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from wiki_core.config import load_config
+from wiki_core.web.desk_connect import probe
+
+KIT = Path(__file__).resolve().parents[2]
+SOURCE = KIT / "apps/wiki-desk-mac"
+REGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+
+def checked(path: Path) -> Path:
+    for part in (*reversed(path.parents), path):
+        if part.is_symlink() or part.name == "..":
+            raise ValueError(f"refusing a link or parent traversal: {part}")
+    return path
+
+
+def run(*args: str | Path, optional: bool = False) -> bool:
+    result = subprocess.run(args, cwd="/", capture_output=True)
+    if result.returncode and not optional:
+        raise ValueError(f"{Path(args[0]).name} failed ({result.returncode})")
+    return result.returncode == 0
+
+
+def applications(home: Path) -> Path:
+    import pwd
+
+    system = Path("/Applications")
+    if home == Path(pwd.getpwuid(os.getuid()).pw_dir) and os.access(system, os.W_OK):
+        return system
+    return home / "Applications"
+
+
+def build(app: Path, settings: dict, icon: Path) -> None:
+    contents = app / "Contents"
+    resources = contents / "Resources"
+    resources.mkdir(parents=True)
+    binary = contents / "MacOS/Desk"
+    binary.parent.mkdir()
+    (contents / "Info.plist").write_bytes(plistlib.dumps(settings))
+    shutil.copyfile(checked(SOURCE / "page.js"), resources / "page.js")
+    for module in ("connect", "state"):
+        shutil.copyfile(checked(Path(__file__).with_name(f"desk_{module}.py")), resources / f"{module}.py")
+    run("/usr/bin/swiftc", checked(SOURCE / "main.swift"), "-o", binary)
+    icons = app.parent / "Desk.iconset"
+    icons.mkdir()
+    for size in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            pixels = str(size * scale)
+            run("/usr/bin/sips", "-s", "format", "png", "-z", pixels, pixels, icon, "--out",
+                icons / f"icon_{size}x{size}{suffix}.png")
+    run("/usr/bin/iconutil", "-c", "icns", icons, "-o", resources / "Desk.icns")
+    run("/usr/bin/codesign", "--force", "--sign", "-", app)
+    run("/usr/bin/codesign", "--verify", "--strict", app)
+
+
+def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
+    if sys.platform != "darwin":
+        raise ValueError("the app requires macOS; use wiki desk --open with a running desk")
+    checked(root / "wiki.config.yaml")
+    config = load_config(root)
+    repo, name = config.repo_id, config.desk_app["name"]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", repo) or not 1 <= port <= 65535:
+        raise ValueError("invalid repo_id or port for the Mac app")
+    home = checked(Path.home())
+    label = "org.wikiviva.desk." + repo.replace("_", "-")
+    domain = f"gui/{os.getuid()}"
+    agent = checked(home / "Library/LaunchAgents" / f"{label}.plist")
+    app = checked(applications(home) / f"{name}.app")
+    link = checked(home / "Desktop") / app.name
+    if app.exists():
+        info = plistlib.loads(checked(app / "Contents/Info.plist").read_bytes())
+        if info.get("DeskRepo") != repo or info.get("CFBundleIdentifier") != label or app.stat().st_uid != os.getuid():
+            raise ValueError(f"another app already uses {app}")
+    if agent.exists():
+        saved = plistlib.loads(agent.read_bytes())
+        if saved.get("Label") != label or saved.get("WorkingDirectory") != "/" or str(root) not in saved.get("ProgramArguments", []):
+            raise ValueError(f"another service already uses {agent}")
+    linked = link.is_symlink() and link.readlink() == app
+    if remove:
+        if agent.exists():
+            unload(domain, label, agent)
+            agent.unlink()
+        if linked:
+            link.unlink()
+        if app.exists():
+            run(REGISTER, "-u", app, optional=True)
+            shutil.rmtree(app)
+        print(f"Removed {app} and its managed service if present. Answers, sessions and other services were kept.")
+        return
+    if shortcut and not linked and (link.is_symlink() or link.exists()):
+        raise ValueError(f"the shortcut would replace {link}")
+    if not run("/usr/bin/xcrun", "--find", "swiftc", optional=True):
+        raise ValueError("install Xcode Command Line Tools (xcode-select --install); wiki desk --open still works")
+    icon = SOURCE / "icon.svg"
+    if config.desk_app["icon"]:
+        relative = Path(config.desk_app["icon"])
+        if relative.is_absolute() or relative.suffix.lower() != ".png":
+            raise ValueError("desk_app.icon must be a PNG in the wiki")
+        icon = root / relative
+    if not checked(icon).is_file():
+        raise ValueError(f"missing icon: {icon}")
+    status = probe(port, repo)
+    if status == "unknown":
+        raise ValueError(f"cannot verify this wiki on port {port}; check the service or choose --port")
+    managed = agent.exists() or status == "down"
+    settings = dict(CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable="Desk", CFBundlePackageType="APPL",
+                    CFBundleIdentifier=label, CFBundleVersion="1", CFBundleIconFile="Desk", NSHighResolutionCapable=True,
+                    NSAppTransportSecurity={"NSAllowsLocalNetworking": True}, DeskPort=port, DeskRepo=repo,
+                    DeskPython=sys.executable, DeskLanguage=config.language, DeskAgent=label if managed else "")
+    app.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=app.parent) as staging:
+        new = Path(staging) / app.name
+        build(new, settings, icon)
+        if managed:
+            start(domain, label, agent, root, port)
+        old = Path(staging) / "previous"
+        if app.exists():
+            app.rename(old)
+        try:
+            new.rename(app)
+            run(REGISTER, "-f", app)
+        except BaseException:
+            if app.exists():
+                app.rename(new)
+            if old.exists():
+                old.rename(app)
+            raise
+    if shortcut and not linked:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(app)
+    print(f"Installed {app}" + (f" with {link}" if shortcut else "") + ". Quit and reopen it to use this version.")
+    print("Managed login service." if managed else "Kept the running service.")
+    for _ in range(40):
+        status = probe(port, repo)
+        if status != "down":
+            break
+        time.sleep(.25)
+    if status == "ready":
+        print("Ready for answers.")
+    elif status == "readonly":
+        print("Read only. Check today.answers, Git and the approved branch.")
+    else:
+        raise ValueError(f"installed, but the desk is not ready on port {port}; check the service")
+
+
+def unload(domain: str, label: str, agent: Path) -> None:
+    if run("/bin/launchctl", "print", f"{domain}/{label}", optional=True):
+        run("/bin/launchctl", "bootout", domain, agent)
+
+
+def start(domain: str, label: str, agent: Path, root: Path, port: int) -> None:
+    # Isolated Python imports only the installed kit. The wiki is data, never the working directory.
+    code = "import sys;sys.path.insert(0,sys.argv.pop(1));from wiki_core.web.desk import main;sys.exit(main())"
+    args = [sys.executable, "-IB", "-c", code, str(KIT), "--root", str(root), "--ref", "origin/main", "--port", str(port)]
+    data = plistlib.dumps(dict(Label=label, ProgramArguments=args, WorkingDirectory="/", RunAtLoad=True, KeepAlive=True,
+                               EnvironmentVariables={"HOME": str(Path.home()), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"}))
+    agent.parent.mkdir(parents=True, exist_ok=True)
+    if agent.exists() and agent.read_bytes() == data and run("/bin/launchctl", "kickstart", f"{domain}/{label}", optional=True):
+        return
+    if agent.exists():
+        unload(domain, label, agent)
+    with tempfile.NamedTemporaryFile(dir=agent.parent, delete=False) as file:
+        file.write(data)
+    os.replace(file.name, agent)
+    run("/bin/launchctl", "bootstrap", domain, agent)
