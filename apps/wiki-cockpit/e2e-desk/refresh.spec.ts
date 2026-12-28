@@ -527,10 +527,14 @@ test("a phone puts each source action or date below its text", async ({ service,
   const rows = page.locator(".rf-line");
   await expect(rows).toHaveCount(9);
   for (const row of await rows.all()) {
-    const text = await row.locator(".grow").boundingBox(), below = await row.locator(".aside, .mini").boundingBox();
-    expect(text!.width).toBeGreaterThan(240);
-    expect(below!.y).toBeGreaterThanOrEqual(text!.y + text!.height);
-    expect(below!.x + below!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    // Both are measured at once: the page still settles between two questions to the browser
+    const [text, below] = await row.evaluate((el) => [".grow", ".aside, .mini"].map((name) => {
+      const { top, right, bottom, width } = el.querySelector(name)!.getBoundingClientRect();
+      return { top, right, bottom, width };
+    }));
+    expect(text.width).toBeGreaterThan(240);
+    expect(below.top).toBeGreaterThanOrEqual(text.bottom);
+    expect(below.right).toBeLessThanOrEqual(page.viewportSize()!.width);
   }
 });
 
