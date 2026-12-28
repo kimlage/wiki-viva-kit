@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "0e56d9168b80083e61e9f4d640c980c1a3e849405499310241b60ddaed247108",
+  "bundle_hash": "1c8ddd7107a7d6ba12cd1e3f763af11207ab59401fd6e37347cb68538db5a3e8",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -130,8 +130,8 @@
       "sha256": "8b5a8b052656aceef67724b7ab292740ec9e785f5fb353e9187b05d0ff409141"
     },
     "quality.json": {
-      "bytes": 1387,
-      "sha256": "bac3dbcb01de5e223105d129fbf256d53d25d871875399f495ef28fa9b97907c"
+      "bytes": 1318,
+      "sha256": "9585f810707a65096a169bfd2cb1f7ea08765051a6c27c8dd92a956a3f3a2cea"
     },
     "region_groups.json": {
       "bytes": 54,
@@ -186,9 +186,9 @@
   },
   "root_page_id": null,
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-0e56d9168b80083e",
+  "snapshot_id": "wiki-viva-demo-1c8ddd7107a7d6ba",
   "source_commit": null,
-  "source_sha": "uncommitted:0e56d9168b80083e61e9f4d640c980c1a3e849405499310241b60ddaed247108",
+  "source_sha": "uncommitted:1c8ddd7107a7d6ba12cd1e3f763af11207ab59401fd6e37347cb68538db5a3e8",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "5a7479f36ac13b22091c298db1679daa27e80c9b5f6f21fb91270a174eb1ac72",
+  "bundle_hash": "36176b3864de4e089fa122a4b3169bd6d1882ae2975c60499ea5274cdf36f378",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -91,23 +91,23 @@
     },
     "content/artifact-relatorio-recon.8b3a520f.json": {
       "bytes": 1008,
-      "sha256": "744ff069cbb293ef303f683f444db7c53c3c19eb525411e93ad92bcc86bf6fc1"
+      "sha256": "bae764ffbf0dbfaa2870330c0ddb70577d3050b714fa7175f71d0d73d2ccb89a"
     },
     "content/claim-custos-sobem.0be31ee0.json": {
       "bytes": 976,
-      "sha256": "b8bbb1ee0160edb7038c205bc6619f29452ad35c3ee3036811c5b4f59f753599"
+      "sha256": "5322051eec3ee0872d9cb8099698972cd190df4d33e5fecd9e4e14aa89e68642"
     },
     "content/hub-financeiro.405d007d.json": {
       "bytes": 1747,
-      "sha256": "c9b7c9ae729721597b32da0169189dda1bdd62c25f752db84fcded80507b5727"
+      "sha256": "cc9da6c03967f2621cfdabad5151c9a1c744719e87a4859b7bcf1e79e6628fd0"
     },
     "content/person-marina-costa.3db0e184.json": {
       "bytes": 1215,
-      "sha256": "ccb5f7b3d0d368bb34786a891dcd317d43ca35defcea5bd2a111cf7e728d57c1"
+      "sha256": "e487422ee34119010cfd23cd66c2eae0a802e6f3b75aa1e222b466e531325db0"
     },
     "content/root-alex-rivera.f4a10886.json": {
       "bytes": 2270,
-      "sha256": "29f937784c6eb90550e70cd1ce841dcae54904fcd6f4d28d8bddd439cc1a8fe2"
+      "sha256": "e8a5b63c0a791f3e1e700e4df65a006264dbb940a07797f349104d4faaa42c38"
     },
     "decisions.json": {
       "bytes": 57,
@@ -154,8 +154,8 @@
       "sha256": "42b71460176a3b73b665921400a808bdf8a40da8414c203fdc9a5ffe30c6d6f2"
     },
     "quality.json": {
-      "bytes": 2989,
-      "sha256": "7350a069c9eb15053ff40fcb1907c9c504e216f6600e26991dec9c5e9b5d2c2a"
+      "bytes": 2920,
+      "sha256": "760943bb522c246638526dae72dd4cdb0bd87b7e3bd233b443fae07359ba281e"
     },
     "region_groups.json": {
       "bytes": 9068,
@@ -210,9 +210,9 @@
   },
   "root_page_id": "root-alex-rivera",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-5a7479f36ac13b22",
+  "snapshot_id": "wiki-viva-demo-36176b3864de4e08",
   "source_commit": null,
-  "source_sha": "uncommitted:a471857991dcd3f83583bcc250c14212ce0f7699b1f0cb2c412602312e3447d1",
+  "source_sha": "uncommitted:05fadb0aad723e8d0931d5df4c80a2414e3ec4c153e9f6c3384ae160eb066af2",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

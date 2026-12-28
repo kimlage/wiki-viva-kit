@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "dbe8e317e1c3d59edca602dbca2a6aab4829cef08c0d04f841eb7255cc3cdbb3",
+  "bundle_hash": "76fb8843fa16c29b0227a56a7640348615173bc2983408c4768b93370e23cf62",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -104,75 +104,75 @@
     },
     "content/artifact-relatorio-recon.8b3a520f.json": {
       "bytes": 1494,
-      "sha256": "b7ba42a1e0fdadac9b07fd5f0b589e85a6461eb63a0e27e21ac47b712f8251d1"
+      "sha256": "0840ec8ef4ef5332c8e3c970a3249e6cf5cd21a470d4a6b68a27738dae7ef0de"
     },
     "content/block-library-lens.3bdc7ff7.json": {
       "bytes": 1780,
-      "sha256": "e9cb022b58621cefcd19892623bc3737e135ef3292bdfecc7ac1f1bf0eea5102"
+      "sha256": "a8b7a51c3939aa1fd0b871e41dc61d8029f1d5d22b7fcb66a9f8ea9970df8754"
     },
     "content/claim-custos-sobem.0be31ee0.json": {
       "bytes": 1462,
-      "sha256": "6170519a3ad19f2ed3140eada7eab12517ddb576802c53f246dc692bbeddea83"
+      "sha256": "66d1cdc5355c452d5a25c20dd039063bbd3b865a6f052e1dc7b4e26ef93e61a3"
     },
     "content/event-ingest-banco-2026-05.60d41f0b.json": {
       "bytes": 1968,
-      "sha256": "0a1e441ddd01f1cac3191ca782a97aa25ba1b59a8169e578ed19fb45c9f2fa9c"
+      "sha256": "1e397fc6af37f0daba5c710850e02f5b1463cc9862e99970de159d91163042d9"
     },
     "content/hub-financeiro.405d007d.json": {
       "bytes": 1979,
-      "sha256": "53016ff7886fa38f4040f5fad03deb3d9a5286dcf64d95a4f89ef09fb13aec61"
+      "sha256": "499432cec951e2f29c3f5050933364a523fff3ab0ed8995adfe3c3c6ea0b2bd6"
     },
     "content/hub-sistema.ee25ae91.json": {
       "bytes": 3760,
-      "sha256": "96a090c9898aa8fe21040453366ce86ab56ce8f2eaa2721edcdb0ab1a13a104b"
+      "sha256": "ba2ff88ed1528241b6a6cdc29aaa1211f4a374ba638153408da6fc6c1cad98c8"
     },
     "content/person-marina-costa.3db0e184.json": {
       "bytes": 1215,
-      "sha256": "f25df2eb1993b9348900dad1a56d3345d8789e9e137db70117369a3fe44b4f86"
+      "sha256": "477c8f7c0e056eaeb344ce63dacfdabf34849dbbedc4332362a441fca0a8f703"
     },
     "content/perspective-artifacts-evidence.25d8ec03.json": {
       "bytes": 1198,
-      "sha256": "c0e9f32a602229cc8dc61628ac1b5b6a1422c0ed336bdb867e9bba4a347edf4c"
+      "sha256": "6ee337a93451c65bdffba6f6f507b038365c9a43e77b83e38853d202a9b3bc1b"
     },
     "content/perspective-financial.d470a7bf.json": {
       "bytes": 1143,
-      "sha256": "c89b12b9774da9784219ad5506d4e7312009b95eba56a3bf2bfd300868fc462a"
+      "sha256": "3bfdf93e66b16f747ae6ab331c7bfbbba2fd7f2ddbce1f8b8303197a71645aa9"
     },
     "content/perspective-identity-intent.7d6d78eb.json": {
       "bytes": 1204,
-      "sha256": "94b224c84420915147b56c4645bcb713eec09e19b6380e3cadda291d5233fdef"
+      "sha256": "46af041fe02a0e5ca4e0a7afe1c442a75c341e8371b93b081cb52db45e07a334"
     },
     "content/perspective-privacy-publication.de1b090b.json": {
       "bytes": 1205,
-      "sha256": "4967617682b627abcd07ba399617f9032076e847753fadf1e9e21975d841b152"
+      "sha256": "f9e1459cfad9c05f40a24f8bb07dcbdb91863c1755b9a52dd9d7ee31edc8ef08"
     },
     "content/perspective-roles-relationships.f613f6bb.json": {
       "bytes": 1231,
-      "sha256": "3b75733e20138eec0ea24e0b51f842f5b9cfd8f8619101f40912a11bf5a5165f"
+      "sha256": "4c5fb549476fae6b65719b76965533709637a84512e3fdece3c1eadf22c6ef54"
     },
     "content/perspective-systems-processes.f5548ffe.json": {
       "bytes": 1231,
-      "sha256": "0b7b0a6b1ae5b5d801826381326a4e1055828b66a9fbd3dd79ee806205a67d5e"
+      "sha256": "a5dc73884630db5fa1ce28cd143242980930ae6f7470659c5ced45ce843a87fe"
     },
     "content/root-alex-rivera.f4a10886.json": {
       "bytes": 2473,
-      "sha256": "8b09eee463e7447c7b6fc21f079e4cb81982eafe2ce4a9d6d3dc9e4e6eb2ce81"
+      "sha256": "a5ec3d8d5b4a350ebb01bbeafcd379daa94d1ec2c158bceed50e3c5632e64158"
     },
     "content/skill-agent-classify-quadrants.963805cf.json": {
       "bytes": 1200,
-      "sha256": "319d939c8197fa119247d2659f3fb07445e57db5b70c78b418ef406ccb00b2a6"
+      "sha256": "4dc0dd228bd617e9cc5afb32620efd1d39e2e7e9b31ca13816a3a18960b247a9"
     },
     "content/skill-agent-deep-read.7630764e.json": {
       "bytes": 1118,
-      "sha256": "3f7f4b4a934fb05410d1c577676ff10a69dd39d28b42123b5e6866ce1f84a3f5"
+      "sha256": "dc69a47e12aa227491dcb2eb1fdb336eb89e59ddf2b4a6147bed465d42095172"
     },
     "content/skill-human-review-privacy.f31a7680.json": {
       "bytes": 1207,
-      "sha256": "b12df2b25a121cd4fd209d63c77f7b908e92fe827d73b5457494ab9556f46b8d"
+      "sha256": "6debe8f953a28363098f34223f979b128f9eb0731413a93f2f48889c6fe18704"
     },
     "content/source-banco-export.21d8fe1f.json": {
       "bytes": 2978,
-      "sha256": "ae18c88ef56af170851d20667705b8ae066497408b9cb33fc1b4ba8c7282c88f"
+      "sha256": "8cc9a0f9da5302f976e991896da0c992f6cf559ebf090161f0df379e71eb5642"
     },
     "decisions.json": {
       "bytes": 57,
@@ -219,8 +219,8 @@
       "sha256": "71f435e0e5c50b4f0848539c4d4c93f6f925cf4aafa424fbb902d7d8b06af2e6"
     },
     "quality.json": {
-      "bytes": 6993,
-      "sha256": "46a7768fa69666d4f3ad5c4041f98724a5ecad7fe33363ab51471e7a0c932d79"
+      "bytes": 6924,
+      "sha256": "408aa39885a7ccc35b2b0c59be06eb47ab47feb6cf499a33fd796dea2e51dacd"
     },
     "region_groups.json": {
       "bytes": 23358,
@@ -275,9 +275,9 @@
   },
   "root_page_id": "root-alex-rivera",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-dbe8e317e1c3d59e",
+  "snapshot_id": "wiki-viva-demo-76fb8843fa16c29b",
   "source_commit": null,
-  "source_sha": "uncommitted:970bbe0070930ffe782ee9d500c5f9cf80aba5ee110481e7dcbf6b82c42f1e69",
+  "source_sha": "uncommitted:030b90773c2fa8be3908cffa62c6c4442c47a4d4b02a83e0cd8f620965d0483d",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",

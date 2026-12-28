@@ -1,5 +1,5 @@
 {
-  "bundle_hash": "78320ef361c95557c30d09a216a61dee3ddbaf2cd227f9b5e516f6440817f061",
+  "bundle_hash": "89de69485925d7d6b2ee290c9ba2b0bdbbcafabf3d3f71d5b5e141039ad22850",
   "bundle_hash_basis": "normalized_artifacts_without_embedded_snapshot_id.v1",
   "capabilities": [
     "atomic_envelope",
@@ -87,7 +87,7 @@
     },
     "content/root-alex-rivera.f4a10886.json": {
       "bytes": 1749,
-      "sha256": "d514c200baec43090231bc813c4da30ca8b90566b6e066929f667ebd61e1e086"
+      "sha256": "ccfddf348e1635e3dbab3fd668e2907dc04cb73d57f5fb2132502425db3e187c"
     },
     "decisions.json": {
       "bytes": 57,
@@ -134,8 +134,8 @@
       "sha256": "b71c48265d094c11c23cfbacd39226c2450f85c6fbbccff14e160ad8b5b07bdf"
     },
     "quality.json": {
-      "bytes": 1685,
-      "sha256": "26111a5ff67fea6443dd6612e20242d658c81c05bc150ec9ebae428073c1ab6b"
+      "bytes": 1616,
+      "sha256": "4ec46dbdf626cd0802d13855ec71c63e4086455be1c14358f19562d480504652"
     },
     "region_groups.json": {
       "bytes": 4511,
@@ -190,9 +190,9 @@
   },
   "root_page_id": "root-alex-rivera",
   "schema_version": "wiki_web_snapshot.v2",
-  "snapshot_id": "wiki-viva-demo-78320ef361c95557",
+  "snapshot_id": "wiki-viva-demo-89de69485925d7d6",
   "source_commit": null,
-  "source_sha": "uncommitted:e55a637e456870e185c39225e1a1c1e1b83db54a327f1568a13de74ff16064db",
+  "source_sha": "uncommitted:5839cbfdc74c230610180927ed7994b7a246b3f2068d2d992087ff909f89df59",
   "versions": {
     "activity_timeline": "activity_timeline.v1",
     "block_vocabulary": "wiki_blocks.v2",
