@@ -311,11 +311,15 @@ def packages(sandbox, monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
-def test_reinstall_in_place_never_accesses_desktop(sandbox, packages, monkeypatch):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_reinstall_in_place_never_accesses_desktop(sandbox, packages, monkeypatch, interrupted):
     setup_app(sandbox)
     desktop = sandbox / "Desktop"
     shortcut = desktop / packages.name
     old_link = shortcut.lstat()
+    if interrupted:
+        stage = stage_linked_app(packages, packages)
+        assert not packages.exists()
 
     def guard(method):
         def checked(path, *args, **kwargs):
@@ -331,6 +335,73 @@ def test_reinstall_in_place_never_accesses_desktop(sandbox, packages, monkeypatc
 
     assert plistlib.loads((packages / "Contents/Info.plist").read_bytes())["DeskPort"] == 41231
     assert shortcut.readlink() == packages and shortcut.lstat().st_ino == old_link.st_ino
+    if interrupted:
+        assert not stage.exists()
+
+
+def stage_linked_app(previous, new):
+    """Reproduce an interrupted install using the marker written by 9.6.0."""
+    label = "org.wikiviva.desk.sample"
+    stage = previous.parent / f".{label}.install"
+    stage.mkdir()
+    (stage / ".owner").write_text(f"{label}\n{previous.name}\n{new.name}\n")
+    (stage / "linked").touch()
+    previous.rename(stage / previous.name)
+    return stage
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("target", ["expected", "other", "file"])
+def test_resume_rename_after_creating_new_shortcut(sandbox, packages, target):
+    setup_app(sandbox)
+    new = packages.with_name("New Desk.app")
+    stage = stage_linked_app(packages, new)
+    shutil.copytree(stage / packages.name, new)
+    (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+    old_link = sandbox / "Desktop" / packages.name
+    link = old_link.with_name(new.name)
+    if target == "file":
+        link.write_text("keep")
+    else:
+        link.symlink_to(new if target == "expected" else sandbox)
+    inode = link.lstat().st_ino
+
+    if target == "expected":
+        desk_mac.install(sandbox.parent, 41231, shortcut=False, remove=False)
+        assert not stage.exists() and not old_link.is_symlink()
+        assert link.readlink() == new and new.is_dir()
+    else:
+        with pytest.raises(ValueError, match="would replace"):
+            desk_mac.install(sandbox.parent, 41231, shortcut=False, remove=False)
+        assert old_link.readlink() == packages and (stage / packages.name).is_dir()
+        assert link.read_text() == "keep" if target == "file" else link.readlink() == sandbox
+    assert link.lstat().st_ino == inode
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+def test_rename_recovers_inside_install_when_old_link_removal_is_interrupted(sandbox, packages, monkeypatch):
+    setup_app(sandbox)
+    (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+    new = packages.with_name("New Desk.app")
+    old_link = sandbox / "Desktop" / packages.name
+    link = old_link.with_name(new.name)
+    unlink = Path.unlink
+
+    def interrupt(path, *args, **kwargs):
+        if path == old_link:
+            monkeypatch.setattr(Path, "unlink", unlink)
+            assert link.readlink() == new
+            raise KeyboardInterrupt
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        setup_app(sandbox)
+    assert not (packages.parent / ".org.wikiviva.desk.sample.install").exists()
+    assert not old_link.is_symlink() and not packages.exists()
+    assert link.readlink() == new and new.is_dir()
+    setup_app(sandbox)
+    assert link.readlink() == new and not old_link.is_symlink()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
