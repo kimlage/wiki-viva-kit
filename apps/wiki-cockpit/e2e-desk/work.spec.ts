@@ -303,6 +303,36 @@ test("a Work retry waits for the automatic reading and runs once", async ({ serv
   expect(service.reads()).toBe(4);
 });
 
+test("a Work retry that the page was hidden from is made once, when somebody looks again", async ({ service }) => {
+  const page = await service.open();
+  const retry = page.locator('#w-mid [data-do="look"]');
+  const look = (hidden: boolean) => page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  }, hidden);
+  service.now((route: Route) => route.fulfill({ status: 503 }), true);
+  await page.clock.runFor(31_000);
+  await expect(retry).toBeVisible();
+  let release = () => {};
+  service.now(async (route: Route) => {
+    await new Promise<void>(done => { release = done; });
+    await route.fulfill({ status: 503 });
+  }, true);
+  await page.clock.runFor(5_100);
+  await expect.poll(service.reads).toBe(3);
+  service.now(() => {});
+  for (let n = 0; n < 2; n++) await retry.click();
+  await look(true);
+  release();
+  await page.clock.runFor(1_000);
+  expect(service.reads()).toBe(3);
+  await look(false);
+  await expect(retry).toHaveCount(0);
+  expect(service.reads()).toBe(4);
+  await page.clock.runFor(31_000);
+  await expect.poll(service.reads).toBe(5);
+});
+
 test("a part that was not read says so, with the hour and the reason", async ({ service }) => {
   const page = await service.open((work) => {
     Object.assign(work.readers[0], { state: "partial", reason: "the tasks were read, and part of the messages was not" });

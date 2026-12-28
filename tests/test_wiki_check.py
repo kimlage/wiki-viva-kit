@@ -666,8 +666,8 @@ def test_the_reasons_are_in_the_language_of_the_wiki(wiki):
 
 def test_every_rule_has_its_words_and_every_word_a_rule():
     said = {rule.code for rule in RULES} | {"other", "stopped"}
-    advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "history", "main_branch",
-                                              "main_branch_name"}
+    advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "update_copy", "history",
+                                              "main_branch", "main_branch_name"}
     assert (said, advised) == (WHAT["en"].keys(), HOW["en"].keys())
 
 

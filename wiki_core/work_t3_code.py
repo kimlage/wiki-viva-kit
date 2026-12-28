@@ -257,7 +257,7 @@ class _Reader:
     def _command_title(self, row: sqlite3.Row) -> str:
         """Only infer shell syntax when the provider did not supply the command."""
         text, command = (row["description"] or "").strip(), str(row["command"] or "").strip()
-        if text == command:
+        if command.startswith(text):  # the whole script, or the line that it begins with
             return ""
         title = brief(text, self.strings["hidden"], COMMAND_LETTERS)
         if not command and title != self.strings["hidden"] and re.search(

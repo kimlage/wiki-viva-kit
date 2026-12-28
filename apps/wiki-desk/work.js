@@ -130,8 +130,8 @@ function withWork() {
   const watched = () => (S.view === "work" || !S.data && /^#\/work\b/.test(location.hash)) && !document.hidden;
   const plan = () => { clearTimeout(timer); timer = setTimeout(look, W.tries ? Math.min(SOON * 2 ** (W.tries - 1), 2 * EVERY) : EVERY); };
   const look = readings(W, async () => {
-    clearTimeout(timer);
-    if (!watched()) return;
+    if (!watched()) { W.missed = true; return; } // it is made when somebody looks again
+    W.missed = false; clearTimeout(timer);
     try {
       const reply = await fetch("work.json", { cache: "no-store", signal: AbortSignal.timeout(EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !body) throw new Error(body?.error?.message || "");
@@ -525,7 +525,7 @@ function withWork() {
     if ($("#w-find") !== el) $("#w-find").value = W.q;
     show(); move();
     if (el !== document.activeElement) { const same = el?.dataset?.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`, page).find(x => x.offsetParent); focusOn(same || $("#w-mid h1")); }
-    if (!W.at || Date.now() - W.at > EVERY) look();
+    if (W.missed || !W.at || Date.now() - W.at > EVERY) look();
   };
   settle = () => { if (S.view !== "work") return was.settle(); focusOn($("#w-mid h1")); if (rect(page).top < -10) scrollTo({ top: 0 }); };
   route = () => {
@@ -563,6 +563,6 @@ function withWork() {
     else if (!field && e.key === "/") { e.preventDefault(); $("#w-find").focus(); }
     else if (!field && /^[1-9]$/.test(e.key) && W.order?.[e.key - 1]) goto("project", W.order[e.key - 1].id);
   }, true);
-  document.addEventListener("visibilitychange", () => { move(); if (!W.at || Date.now() - W.at > 1e4) look(); });
+  document.addEventListener("visibilitychange", () => { move(); if (W.missed || !W.at || Date.now() - W.at > 1e4) look(); });
   look();
 }

@@ -420,6 +420,7 @@ def test_a_machine_task_never_uses_its_command_as_a_title(t3: T3, language: str)
     ("python confere os dados da planilha", None, True),
     ("Check the --help text", "tool --help", True),
     ("water plants", "water plants", False),
+    ("R=~/some/folder/file.txt", 'R=~/some/folder/file.txt\ncat "$R"', False),
     ("cat ~/some/folder/file.txt", None, False),
     ("cat /tmp/garden", None, False),
     ("cat ./notes", None, False),
