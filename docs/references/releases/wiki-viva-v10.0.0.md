@@ -23,7 +23,7 @@ On a Mac, `wiki desk --install` can replace the app in place without reading the
   for scripts and integrations that need changes.
 
 On 2026-12-28, the tracked Python files under `wiki_core/` and `scripts/` contained
-99,539 lines at v9.6.0 and 85,582 at the end of the two cuts (`2091fe27`). This counts
+99,539 lines at v9.6.0 and 85,588 after the two rounds of removals (`2267c6f0`). This counts
 comments and blank lines and excludes tests, apps, tools and the launcher.
 
 ## Upgrading
@@ -53,7 +53,8 @@ with `--request` and the exact saved request path. Finish readings and close the
 before choosing v7 for the new instructions. Changing prompts creates a new request.
 
 **2. Check access before switching.** Look for denials in `context_access` in
-`wiki.config.yaml` and in `context.yaml` manifests. Git-ignored manifests do not count.
+`wiki.config.yaml` and in `context.yaml` manifests. A tracked file still counts. Only repository
+ignore rules can exclude an untracked manifest. Personal ignore rules do not count.
 Stay on the previous version until the host isolates restricted data outside the checkout,
 including any copies or history that a restricted reader could reach. Verify the separation
 before removing the old denial. Only an operator with full access should continue.
