@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Upgrading
+
+The next major version records action state changes and terminal evidence.
+It includes an optional cleanup for old edit receipts and removes unused
+commands. See the [upgrade steps and removed commands](docs/references/guides/lean-core-upgrade.md).
+
 ## 9.5.0
 
 `wiki work` and the **Work** page of the desk say what waits for the person and what the agents are

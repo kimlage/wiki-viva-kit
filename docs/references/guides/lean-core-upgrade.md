@@ -34,3 +34,29 @@ Review this as a separate change. The audit accepts only the exact compacted
 history against the approved base. Each write uses the action lock and checks
 the original bytes again. If a page changed during the run, inspect that change
 and repeat the preview. Pages already compacted need no further writes.
+
+## Commands to retire
+
+The 2026-12-28 review found no current wiki workflow behind these commands.
+Check local scripts, checklists and tests for these names before upgrading.
+Keep a checkout of the previous release available for historical exports
+or unfinished one-time migrations.
+
+| Removed | What to check |
+| --- | --- |
+| `performance`, `insight-job` | Retire synthetic benchmark plans. Use `wiki find` to locate evidence for a proposal. |
+| `okf-export`, `okf-check`, `okf-import`, `okf-visualize` | Remove the bundle smoke test from PR checklists. Keep any existing exports. |
+| `context-schedule` | Remove requests for wake advice. The kit never installed a scheduler. |
+| `audit-proposal`, `scripts/wiki_sync_guarded.py` | Retire calls to these restricted entry points. Ordinary audits and sync require their own authorization and do not provide the same access limits. |
+| `quadrant-contract` | Python callers can still read `wiki_core.quadrants.quadrant_contract`. |
+| `migration-inventory`, `action-adopt` | Finish any old baseline migration before upgrading. Existing adoption receipts remain verifiable. |
+
+The Python modules for failure routing and its GitHub adapter, performance
+plans, insight proposals, OKF, context schedules and the old frontmatter
+inventory are gone too. Remove imports of them in host adapters. The Drive
+link helper, modular templates, source migration and quadrant projection
+report remain available.
+
+Check downstream tests that assert the exact IDs or positions of historical
+edit receipts before compacting. Test the retained state changes and evidence
+against the base. Historical edit assertions can use the original Git revision.

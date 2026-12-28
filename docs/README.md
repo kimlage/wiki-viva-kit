@@ -5,6 +5,8 @@ retired release-certification machinery.
 
 ## Start here
 
+- [Upgrading to the next major version](references/guides/lean-core-upgrade.md) covers action history and retired commands.
+
 - [Today](references/guides/today.md): what waits for the owner, from actions and one-line requests.
 - [Refresh](references/guides/refresh.md): reading the sources again in one round, and when each one was last read.
 - [Work](references/guides/work.md): what is happening, from the wiki, the proposals and the conversations of the agents.
