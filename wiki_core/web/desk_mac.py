@@ -117,6 +117,19 @@ def validate_stage(stage: Path, label: str) -> None:
             raise ValueError(f"unrecognized installation file: {path}")
 
 
+def discard_unused(stage: Path) -> bool:
+    """An interruption before the marker is written, or after it is deleted, leaves nothing to restore."""
+    marker = stage / ".owner"
+    if stage.stat().st_uid != os.getuid() or any(path != marker for path in stage.iterdir()):
+        return False
+    if marker.is_symlink() or marker.exists():
+        if marker.is_symlink() or not marker.is_file() or marker.stat().st_size:
+            return False
+        marker.unlink()
+    stage.rmdir()
+    return True
+
+
 def cleanup(stage: Path, label: str) -> None:
     validate_stage(stage, label)
     try:
@@ -137,7 +150,7 @@ def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
     """Only a whole bundle in the top of the staging directory is restorable."""
     app = find(folder, label, repo)
     stage = checked(folder / f".{label}.install")
-    if stage.exists():
+    if stage.exists() and not discard_unused(stage):
         validate_stage(stage, label)
         old = find(stage, label, repo)
         if old:

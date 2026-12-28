@@ -75,7 +75,11 @@ function withAnswers() {
   const words = a => a.day || a.time ? said(a).replace(`${a.label}. `, `${a.label}${asks(a) ? ", " : " "}`) : said(a);
   const here = () => t(/Mac/.test(navigator.userAgent) ? "thisMac" : "thisComputer");
 
-  const identify = async () => sameWiki(await (await fetch("answers.json?identity")).json());
+  async function identify() {
+    const reply = await fetch("answers.json?identity", { cache: "no-store", signal: AbortSignal.timeout(1e4) });
+    if (!reply.ok) throw Error();
+    sameWiki(await reply.json());
+  }
   async function ask(path, body) {
     if (body && S.wrong) throw Error();
     if (S.repo) await identify();

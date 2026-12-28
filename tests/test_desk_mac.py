@@ -218,6 +218,12 @@ def test_window_and_service_lifetime(trial):
             session.write_text("0")
         check(True)
         assert probe(port, "example") == "ready"
+        # The version that installed the app is gone, and the desk of another version is running.
+        path = binary.parents[1] / "Info.plist"
+        path.write_bytes(plistlib.dumps({**info, "DeskKit": str(place.base / "missing")}))
+        check(False)
+        path.write_bytes(plistlib.dumps(info))
+        assert probe(port, "example") == "ready"
     check(False)
     assert probe(port, "example") == "down"
     crash = subprocess.run([binary, "--check"], capture_output=True, env={**os.environ, "TEST_CRASH": "1"}, timeout=65)
@@ -235,7 +241,6 @@ def test_window_and_service_lifetime(trial):
     assert probe(port, "example") == "down"
     check_other_pages(place.base, port, binary)
     for dependency in ("DeskKit", "DeskPython"):
-        path = binary.parents[1] / "Info.plist"
         path.write_bytes(plistlib.dumps({**info, dependency: str(place.base / "missing")}))
         result = subprocess.run([binary, "--check"], capture_output=True, timeout=15)
         assert result.returncode and json.loads(result.stdout)["errors"] == ["reinstall"]
@@ -536,6 +541,38 @@ def test_own_desk_with_another_default_and_without_origin(trial):
         report = json.loads(subprocess.check_output([binary, "--check"], timeout=65))
         assert report["page_shown"] and report["title"] and not report["errors"]
         assert report["can_answer"] is remote
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Mac installation folders")
+@pytest.mark.parametrize("remove", [False, True])
+@pytest.mark.parametrize("stopped_at", ["write_text", "rmdir"])
+def test_resume_with_nothing_to_restore(sandbox, packages, monkeypatch, stopped_at, remove):
+    """Stopped after creating the folder and before its marker, or after deleting the marker and before the folder."""
+    setup_app(sandbox)
+    stage = packages.parent / ".org.wikiviva.desk.sample.install"
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, stopped_at, lambda *args, **kw: (_ for _ in ()).throw(KeyboardInterrupt()))
+        with pytest.raises(KeyboardInterrupt):
+            setup_app(sandbox)
+    assert stage.is_dir() and not any(stage.iterdir())
+    setup_app(sandbox, remove=remove)
+    assert not stage.exists() and packages.exists() is not remove
+    # The same, with the marker created and not yet written.
+    stage.mkdir()
+    (stage / ".owner").touch()
+    setup_app(sandbox, remove=remove)
+    assert not stage.exists() and packages.exists() is not remove
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Mac installation folders")
+def test_never_clean_a_marker_with_other_content(sandbox, packages):
+    stage = packages.parent / ".org.wikiviva.desk.sample.install"
+    stage.mkdir(parents=True)
+    (stage / ".owner").write_text("preserve")
+    with pytest.raises(ValueError, match="unrecognized installation folder"):
+        setup_app(sandbox)
+    assert (stage / ".owner").read_text() == "preserve"
+
 
 @pytest.mark.skipif(os.name == "nt", reason="Mac installation folders")
 @pytest.mark.parametrize("mark,extra", [(None, "unrelated.txt"), ("other", "linked"),

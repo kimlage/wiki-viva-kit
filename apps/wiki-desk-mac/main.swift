@@ -104,9 +104,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     }
 
     func ensureDesk(_ ready: @escaping (String) -> Void) {
-        guard FileManager.default.isExecutableFile(atPath: info["DeskPython"] as! String),
-              FileManager.default.fileExists(atPath: (info["DeskKit"] as! String) + "/wiki_core/web/desk.py")
-        else { return ready("reinstall") }
+        guard FileManager.default.isExecutableFile(atPath: info["DeskPython"] as! String) else { return ready("reinstall") }
         // A desk already serving this window may briefly release its port during an upgrade.
         helper(usingExternalDesk ? "wait" : "probe") { status in
             if status == "ready" || status == "readonly" {
@@ -115,6 +113,9 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
             guard status == "down" else { return ready(status) }
             self.usingExternalDesk = false
             if self.service?.isRunning != true {
+                // Only this window's own desk needs the kit. Another desk may outlive the version that installed the app.
+                guard FileManager.default.fileExists(atPath: (info["DeskKit"] as! String) + "/wiki_core/web/desk.py")
+                else { return ready("reinstall") }
                 let child = command("serve")
                 child.standardInput = Pipe()
                 do { try child.run() } catch { return ready("down") }
@@ -202,7 +203,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         if checking {
             errors.append(message)
             report(nil)
-        } else if message != "reinstall" {
+        } else {
             retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in self.connect() }
         }
     }
