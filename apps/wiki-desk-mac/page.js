@@ -10,17 +10,21 @@
     e.preventDefault(); e.stopImmediatePropagation();
     send({ link: a.href });
   }, true);
-  let last, ready = false;
+  let last, ready = false, offline = false;
   function changed() {
     if (document.querySelector("#center #view[role=alert]")) return send({ offline: true });
     if (typeof S === "undefined" || !S.data || !S.mine) return;
-    const badge = S.mine.filter(i => BANDS.slice(0, 2).includes(band(i))).length;
+    if (ready && offline !== Boolean(S.offline)) {
+      offline = Boolean(S.offline);
+      if (offline) send({ disconnected: true });
+    }
+    const badge = S.mine.filter(urgent).length;
     if (last !== badge) { last = badge; send({ badge }); }
     if (ready) return;
     ready = true;
-    if (typeof withAnswers !== "function") return send({ session: false });
-    fetch("/answers.json", {headers: {"X-Desk-Session": localStorage.getItem("wiki-desk:session") || ""}})
-      .then(r => r.json()).then(a => send({ session: a.session === true })).catch(() => send({ offline: true }));
+    // The desk already checked the session while reading. Ask its rule for a regular
+    // question, even on days with an empty queue or only actions that must be copied.
+    send({ title: document.title, session: verb({kind: "question"}) === "record" });
   }
   addEventListener("DOMContentLoaded", () => {
     new MutationObserver(changed).observe(document.body, {childList: true, subtree: true});

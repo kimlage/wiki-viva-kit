@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from wiki_core.config import load_config
+from wiki_core.config import _load_yaml_mapping, config_from_mapping
 from wiki_core.web.desk_connect import probe
 
 KIT = Path(__file__).resolve().parents[2]
@@ -73,7 +73,10 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
         raise ValueError("the app requires macOS; use wiki desk --open with a running desk")
     if not checked(root / "wiki.config.yaml").is_file():
         raise ValueError("the app needs a wiki.config.yaml")
-    config = load_config(root)
+    raw = _load_yaml_mapping(root / "wiki.config.yaml")
+    if not isinstance(raw.get("repo_id"), str):
+        raise ValueError("set a repo_id before installing the app")
+    config = config_from_mapping(raw)
     repo, name = config.repo_id, config.desk_app["name"]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", repo) or not 1 <= port <= 65535:
         raise ValueError("invalid repo_id or port for the Mac app")
@@ -122,6 +125,8 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     if status == "unknown":
         raise ValueError(f"cannot verify this wiki on port {port}; check the service or choose --port")
     managed = agent.exists() or status == "down"
+    if managed:
+        checked(home / ".local/state/wiki-desk" / repo)
     job = service(label, root, port, home) if managed else b""
     settings = dict(DeskJobDigest=hashlib.sha256(job).hexdigest(), CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable="Desk", CFBundlePackageType="APPL",
                     CFBundleIdentifier=label, CFBundleVersion="1", LSMultipleInstancesProhibited=True,
@@ -151,11 +156,12 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
         link.symlink_to(app)
     print(f"Installed {app}" + (f" with {link}" if shortcut else "") + ". Quit and reopen it to use this version.")
     print("Managed login service." if managed else "Kept the running service.")
-    for _ in range(40):
+    deadline = time.monotonic() + 40
+    while managed and time.monotonic() < deadline:
         status = probe(port, repo)
-        if status != "down":
+        if status in ("ready", "readonly"):
             break
-        time.sleep(.25)
+        time.sleep(.5)
     if status == "ready":
         print("Ready for answers.")
     elif status == "readonly":

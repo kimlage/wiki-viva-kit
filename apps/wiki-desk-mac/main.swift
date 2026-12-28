@@ -49,9 +49,11 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     var renewed = false
     var busy = false
     var writable = false
+    var resumePage = false
     var errors = [String]()
     var badge = 0
     var retry: Timer?
+    var deadline: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
@@ -61,9 +63,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800), configuration: config)
         web.underPageBackgroundColor = dark
         web.navigationDelegate = self
-        if checking {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 45) { self.failed("timeout") }
-        } else {
+        if !checking {
             window = NSWindow(contentRect: web.frame, styleMask: [.titled, .resizable, .closable, .miniaturizable],
                               backing: .buffered, defer: false)
             window.title = name
@@ -86,7 +86,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !checking { show() }
+        if !checking { show(); wake() }
         return true
     }
 
@@ -94,15 +94,25 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         guard !busy else { return }
         retry?.invalidate()
         busy = true
+        deadline = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { _ in self.failed("timeout") }
         renewed = false
         helper("probe") { status in
             guard ["ready", "readonly"].contains(status) else { return self.failed("service") }
             self.writable = status == "ready"
-            self.web.load(URLRequest(url: URL(string: origin + "/index.html")!))
+            if self.resumePage {
+                self.resumePage = false
+                self.deadline?.invalidate()
+                self.busy = false
+                self.window.contentView = self.web
+                self.web.evaluateJavaScript("refresh(); void 0")
+                return
+            }
+            self.web.load(URLRequest(url: URL(string: origin + "/index.html?load=" + UUID().uuidString)!))
         }
     }
 
     func failed(_ message: String) {
+        deadline?.invalidate()
         busy = false
         if checking {
             errors.append(message)
@@ -114,8 +124,8 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         }
     }
 
-    func report(_ canAnswer: Bool) {
-        let result: [String: Any] = ["title": web.title ?? "", "can_answer": canAnswer, "errors": errors,
+    func report(_ canAnswer: Bool, title: String? = nil) {
+        let result: [String: Any] = ["title": title ?? web.title ?? "", "can_answer": canAnswer, "errors": errors,
             "elapsed_ms": Int((ProcessInfo.processInfo.systemUptime - started) * 1000), "badge": badge, "renewed": renewed]
         print(String(data: try! JSONSerialization.data(withJSONObject: result), encoding: .utf8)!)
         exit(errors.isEmpty ? 0 : 1)
@@ -126,7 +136,14 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
               let url = message.frameInfo.request.url, local(url),
               let body = message.body as? [String: Any] else { return }
         if let link = body["link"] as? String, let address = URL(string: link) { return external(address) }
-        if body["error"] != nil { if checking { errors.append("page") }; return }
+        if body["error"] != nil {
+            if checking { errors.append("page") }
+            return
+        }
+        if body["disconnected"] != nil && !checking && !busy {
+            resumePage = true
+            return failed("connection")
+        }
         if body["offline"] != nil { return failed("reading") }
         if let count = body["badge"] as? Int {
             badge = count
@@ -143,14 +160,19 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
                 self.web.load(URLRequest(url: URL(string: origin + "/#" + code)!))
             }
         } else {
+            deadline?.invalidate()
             busy = false
-            if checking { report(valid) }
+            if checking { report(valid, title: body["title"] as? String) }
             else { window.contentView = web; window.makeFirstResponder(web) }
         }
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if (error as NSError).code != NSURLErrorCancelled { failed("connection") }
+    }
+
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { failed("loading") }
     }
 
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { failed("webview") }

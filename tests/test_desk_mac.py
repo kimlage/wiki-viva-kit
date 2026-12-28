@@ -26,6 +26,8 @@ def sandbox(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(os, "getuid", lambda: 501, raising=False)
     monkeypatch.setattr(desk_mac, "applications", lambda home: home / "Applications")
     monkeypatch.setattr(sys, "platform", "darwin")
     (tmp_path / "wiki.config.yaml").write_text("repo_id: sample\n", encoding="utf-8")
@@ -55,6 +57,9 @@ def test_invalid_repo_or_port(sandbox):
     for port in (0, 65536):
         with pytest.raises(ValueError, match="repo_id or port"):
             setup_app(sandbox, port)
+    (sandbox.parent / "wiki.config.yaml").write_text("language: en\n")
+    with pytest.raises(ValueError, match="repo_id"):
+        setup_app(sandbox)
     (sandbox.parent / "wiki.config.yaml").write_text("repo_id: ../other\n")
     with pytest.raises(ValueError, match="repo_id or port"):
         setup_app(sandbox)
@@ -174,7 +179,7 @@ def test_mac_app_with_an_existing_service(tmp_path, monkeypatch):
         return args[0] == desk_mac.REGISTER or real(*args, **kwargs)
 
     def check(renewed):
-        result = subprocess.run([binary, "--check"], text=True, capture_output=True, timeout=50)
+        result = subprocess.run([binary, "--check"], text=True, capture_output=True, timeout=65)
         report = json.loads(result.stdout)
         assert result.returncode == 0 and report["title"] and report["elapsed_ms"] > 0
         assert report["can_answer"] and report["renewed"] is renewed and not report["errors"]
@@ -190,7 +195,7 @@ def test_mac_app_with_an_existing_service(tmp_path, monkeypatch):
         for session in (home / ".local/state/wiki-desk/example/sessions").iterdir():
             session.write_text("0")
         check(True)
-    down = subprocess.run([binary, "--check"], capture_output=True, timeout=50)
+    down = subprocess.run([binary, "--check"], capture_output=True, timeout=65)
     assert down.returncode and json.loads(down.stdout)["errors"] == ["service"]
     desk_mac.install(place.root, port, shortcut=False, remove=True)
     assert not binary.exists() and not link.is_symlink()
