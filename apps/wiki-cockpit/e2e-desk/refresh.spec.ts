@@ -263,14 +263,18 @@ test("a proposal that waits after its round ended has the list read again, also 
   const day = structuredClone(DAY), item = day.items.find((each: { code: string }) => each.code === "glaze-delivery");
   await page.route("**/today.json", async (route) => {
     const list = JSON.stringify(day);
-    if (++reads === 2) await new Promise<void>((done) => { free = done; });
+    if (++reads === 1) return route.fulfill({ status: 503 });
+    if (reads === 2) await new Promise<void>((done) => { free = done; });
     await route.fulfill({ body: list, contentType: "application/json" });
   });
   // To read the list is what asks the service for the download
   await page.clock.runFor(121_000);
-  await expect.poll(() => reads).toBe(1);
+  // The retry appears only after the failed reading has finished.
+  const retry = page.locator('[data-do="refresh"]');
+  await expect(retry).toBeVisible();
+  expect(reads).toBe(1);
   // It comes in while a reading of before is on its way: that one brings the old list, and another one the new
-  await page.evaluate("void DO.refresh()"); // the button to try again
+  await retry.click();
   await expect.poll(() => reads).toBe(2);
   item.question = "Did the glaze arrive on Friday?";
   const before = service.reads();
@@ -282,6 +286,28 @@ test("a proposal that waits after its round ended has the list read again, also 
   await until(page, async () => (await page.locator("#card").textContent())!.includes("on Friday?"));
   await expect(page.locator("#card")).toContainText("Did the glaze arrive on Friday?");
   await expect(page.locator("#card .rf-later")).toHaveCount(0);
+});
+
+test("a retry during an automatic reading gets a fresh list after it", async ({ service }) => {
+  const page = await service.open(quiet);
+  await expect(button(page)).toBeVisible();
+  let reads = 0, release = () => {};
+  await page.route("**/today.json", async (route) => {
+    const n = ++reads;
+    if (n === 2) await new Promise<void>((done) => { release = done; });
+    return n <= 2 ? route.fulfill({ status: 503 }) : route.fulfill({ json: DAY });
+  });
+  const retry = page.locator('[data-do="refresh"]');
+  const comeBack = async () => { await hide(page, true); await page.clock.runFor(61_000); await hide(page, false); };
+  await comeBack();
+  await expect(retry).toBeVisible();
+  await comeBack();
+  await expect.poll(() => reads).toBe(2);
+  await retry.click();
+  expect(reads).toBe(2);
+  release();
+  await expect.poll(() => reads).toBe(3);
+  await expect(retry).toHaveCount(0);
 });
 
 test("a source that was read today counts as read, also when it has nothing new", async ({ service }) => {

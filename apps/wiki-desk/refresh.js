@@ -38,6 +38,9 @@ function withRefresh() {
   const hours = r => [r?.started_at, r?.sign_at, r?.finished_at].join();
   refresh = () => reading ||= was.refresh().finally(() => { reading = null; });
 
+  // A retry or a new round needs a reading that starts after the request. Concurrent retries share that next one.
+  const readAgain = async () => { await reading; return refresh(); };
+
   /* Asked only while somebody looks: every 10 seconds while a round reads or was just asked for, and every two minutes
      while it gives no sign or its proposal waits, because both end by themselves */
   const plan = () => {
@@ -61,8 +64,7 @@ function withRefresh() {
       if (R.held) body.proposal = had.proposal;
       // While a proposal waits, to read the list is what asks for the download. A reading that began before may bring the old one
       if (had && (R.held || body.commit !== had.commit || body.proposal && body.round?.state === "finished")) {
-        await reading;
-        await refresh();
+        await readAgain();
       }
       if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
@@ -159,7 +161,7 @@ function withRefresh() {
     }];
   };
 
-  Object.assign(DO, { refresh, rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
+  Object.assign(DO, { refresh: readAgain, rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else again(); });
   addEventListener("focus", again);
   look();
