@@ -394,8 +394,47 @@ def test_a_command_that_runs_without_an_agent_is_work(t3: T3) -> None:
     found = t3.read()
     machines = [thread for thread in found.values() if thread.kind == "machine"]
     assert [(one.title, one.parent, one.since) for one in machines] == [
-        ("Tune the four pumps", "garden", t3_code.moment(at(45))), ("a command", "garden", None)]
+        ("Tune the four pumps", "garden", t3_code.moment(at(45))), ("A command on this computer", "garden", None)]
     assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "working"
+
+
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_a_machine_task_never_uses_its_command_as_a_title(t3: T3, language: str) -> None:
+    strings = WORK_STRINGS[language]
+    script = "R=~/some/folder/file.txt\ncat $R"
+    item = t3.item("garden", "command_execution", command="water flowers")
+    t3.background("garden", {"description": script, "itemId": "a", "awaited": True},
+                  {"description": "water plants", "command": "water plants", "itemId": "b"},
+                  {"description": "Check the soil", "command": "water plants", "itemId": "c"},
+                  {"description": "water flowers", "itemId": item})
+    found = t3_code.read_agents(strings, DAY, file=t3.file, seconds=30).threads
+    assert [task.title for task in found if task.kind == "machine"] == [
+        strings["machine"], strings["machine"], "Check the soil", strings["machine"]]
+    assert all("file.txt" not in task.waits_for for task in found)
+
+
+@pytest.mark.parametrize(("description", "command", "show"), [
+    ("git mostra as mudanças da semana", "git log --since=1.week", True),
+    ("python confere os dados da planilha", "python validar.py", True),
+    ("git mostra as mudanças da semana", None, True),
+    ("python confere os dados da planilha", None, True),
+    ("Check the --help text", "tool --help", True),
+    ("water plants", "water plants", False),
+    ("R=~/some/folder/file.txt", 'R=~/some/folder/file.txt\ncat "$R"', False),
+    ("cat ~/some/folder/file.txt", None, False),
+    ("cat /tmp/garden", None, False),
+    ("cat ./notes", None, False),
+    ("git log --since=1.week", None, False),
+    ("R=~/some/folder/file.txt", None, False),
+    ("ls | sort", None, False),
+    ("build && test", None, False),
+])
+def test_a_command_and_its_description_in_the_title_and_wait(t3: T3, description, command, show):
+    t3.background("garden", {"description": description, "command": command, "itemId": "a", "awaited": True})
+    found = t3.read()
+    machine = next(task for task in found.values() if task.kind == "machine")
+    assert machine.title == (description if show else STRINGS["machine"])
+    assert found["garden"].waits_for == (STRINGS["command_named"].format(title=description) if show else STRINGS["command"])
 
 
 def test_a_command_of_a_helper_is_not_one_more_task_and_the_helper_may_be_waiting_for_it(t3: T3) -> None:

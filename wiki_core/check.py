@@ -694,6 +694,8 @@ def _why_it_stopped(audit: ModuleType, exc: Exception, language: str) -> tuple[s
     if isinstance(exc, _ActionsFirst):
         return NOTES[language]["actions_first"], ways["stopped"]
     reason = reason_in(language, audit._failure_reason(exc))
+    if isinstance(exc, audit.OutdatedCopy):
+        return reason, ways["update_copy"]
     if isinstance(exc, audit.AuditPathBoundaryError):
         return reason, ways["stopped"]
     if isinstance(exc, NotUtf8Error):

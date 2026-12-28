@@ -87,6 +87,10 @@ from wiki_core.today import page_addresses
 from wiki_core.today_answers import replace_answers
 
 
+class OutdatedCopy(RuntimeError):
+    """The selected base exists but its changes are not all in this checkout."""
+
+
 class AuditPathBoundaryError(ValueError):
     """What a check selected cannot be read inside this repository, and why."""
 
@@ -149,7 +153,7 @@ def _failure_reason(exc: BaseException) -> str:
     """
     reasons = []
     for cause in _causes(exc):
-        if isinstance(cause, (AuditPathBoundaryError, GitSafetyError, ProcessSafetyError)):
+        if isinstance(cause, (AuditPathBoundaryError, OutdatedCopy, GitSafetyError, ProcessSafetyError)):
             reasons.append(str(cause))
         elif isinstance(cause, subprocess.CalledProcessError):
             reasons.append(f'Git ended with status {cause.returncode}')
@@ -1644,8 +1648,9 @@ def audit_freshness_budget(
     if scope == "impact":
         from wiki_core.freshness_impact import repository_report
         from scripts.wiki_page_graph import GitCommandError
+        base = base_ref or str(config.audit.get("freshness_base") or "")
         try:
-            report = repository_report(ROOT, config, base_ref or str(config.audit.get("freshness_base") or ""),
+            report = repository_report(ROOT, config, base,
                                        documentary_only=documentary_only, freshness_reviews=freshness_reviews,
                                        query_context=query_context, query_policy_revision=query_policy_revision, query_head=query_head)
             if report_path:
@@ -1662,6 +1667,8 @@ def audit_freshness_budget(
         except AuditPathBoundaryError:
             raise
         except (GitCommandError, OSError, ValueError) as exc:
+            if isinstance(exc, GitCommandError) and exc.returncode == 1 and exc.git_args[:2] == ("merge-base", "--is-ancestor"):
+                raise OutdatedCopy(f"this copy is behind `{base}`") from None
             errors.append(f"freshness impact evidence unavailable: {exc}")
             return
         for row in report["blockers"]:
@@ -4016,7 +4023,7 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
             try:
                 part(ctx)
             except Exception as exc:  # noqa: BLE001 - one check never hides what the others found
-                if not isinstance(exc, AuditPathBoundaryError):
+                if not isinstance(exc, (AuditPathBoundaryError, OutdatedCopy)):
                     traceback.print_exc()
                 ctx.errors.append(f"check {name} stopped: {_failure_reason(exc)}")
                 if name not in stopped:

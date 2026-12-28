@@ -233,6 +233,31 @@ def test_the_first_page_does_not_wait_long_and_the_service_ends_after_its_readin
     assert ended  # what it reads is erased when the service ends, and it is not reading any more
 
 
+def test_the_first_reading_finishes_just_as_the_page_checks_for_it() -> None:
+    with desk.DeskServer(desk.file_reader(EXAMPLE), port=0, refresh=lambda: {}) as server:
+        joined = False
+
+        def join(timeout: float) -> None:
+            nonlocal joined
+            joined = True
+
+        def alive() -> bool:
+            if joined:  # The join timed out, but the result is ready by the time is_alive returns.
+                server._refreshes = True, time.monotonic()
+            return not joined
+
+        server._look_again = SimpleNamespace(is_alive=alive, join=join)
+        assert server.refreshes()
+
+
+def test_a_late_request_cannot_start_a_reading_after_close() -> None:
+    reads = []
+    server = desk.DeskServer(desk.file_reader(EXAMPLE), port=0, refresh=lambda: reads.append(1) or {"lines": [1]})
+    server.server_close()
+    assert not server.refreshes()
+    assert not reads
+
+
 def test_a_ready_file_of_the_sources_goes_with_a_ready_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "wiki.config.yaml").write_text("repo_id: garden\n", encoding="utf-8")
     with pytest.raises(SystemExit):

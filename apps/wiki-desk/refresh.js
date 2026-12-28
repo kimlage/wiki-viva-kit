@@ -1,5 +1,4 @@
-/* The button that asks an agent to read the sources again, and the round until its end. Loaded after desk.js, only when
-   a source says who reads it, to change some of its functions. It sends nothing: the person sends the request. */
+/* Ask for a reading. Only the person sends the request. */
 "use strict";
 Object.assign(DESK_STRINGS, {
 "rfAll":["Update","Actualizar","Atualizar"],
@@ -22,24 +21,22 @@ Object.assign(DESK_STRINGS, {
 "rfAgent":["An agent reads","Un agente lee","Um agente lê"],
 "rfLogin":["Your login is needed","Necesitan que entres en la cuenta","Precisam do seu login"],
 "rfOutside":["This button does not read","Este botón no lee","Este botão não lê"],
+"rfMore":["With {n} more","Con {n} más","Com mais {n}"],
 "rfWith":["With {names}.","Con {names}.","Com {names}."],
 "rfCount":["The button reads {n} of {total} sources, in {lines} readings","El botón lee {n} de {total} fuentes, en {lines} lecturas","O botão lê {n} de {total} fontes, em {lines} leituras"]
 });
 
 function withRefresh() {
-  const was = { center, card, answer, answers, fresh, refresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
   const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
-  let timer, reading, busy = false, last = 0;
+  let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
   const reads = () => { const c = R.data?.counts || {}; return t("rfCount", { n: (c.sources || 0) - (c.outside || 0), total: c.sources || 0, lines: arr(R.data?.lines).length }); };
   const kind = code => kinds.find(k => arr(R.data?.proposal?.[k]).some(i => i.code === code));
 
   // A round has other hours once an agent began, went on or ended
   const hours = r => [r?.started_at, r?.sign_at, r?.finished_at].join();
-  refresh = () => reading ||= was.refresh().finally(() => { reading = null; });
-
-  /* Asked only while somebody looks: every 10 seconds while a round reads or was just asked for, and every two minutes
-     while it gives no sign or its proposal waits, because both end by themselves */
+  // Poll only while visible, more slowly for a silent round or a pending proposal.
   const plan = () => {
     clearTimeout(timer);
     const soon = round()?.state === "open" || R.held || Date.now() - R.asked < ASKED;
@@ -61,8 +58,7 @@ function withRefresh() {
       if (R.held) body.proposal = had.proposal;
       // While a proposal waits, to read the list is what asks for the download. A reading that began before may bring the old one
       if (had && (R.held || body.commit !== had.commit || body.proposal && body.round?.state === "finished")) {
-        await reading;
-        await refresh();
+        await refresh.again();
       }
       if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
@@ -80,13 +76,15 @@ function withRefresh() {
   const tell = text => { R.told = text; say(text); render(); };
   async function ask(r, id = "") {
     if (!r?.text) return;
-    Object.assign(R, { asked: Date.now(), one: id, was: hours(round()) }); plan();
-    if (!opens(r)) { if (await copy(r.text)) tell(t("rfCopiedHere")); return; }
+    const was = hours(round());
+    Object.assign(R, { asked: Date.now(), one: id, was }); plan();
+    const copied = async key => { if (await copy(r.text) && hours(round()) === was) tell(t(key)); };
+    if (!opens(r)) return copied("rfCopiedHere");
     let left = false;
     const gone = () => { left = true; }, off = () => { removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone); };
     addEventListener("blur", gone); document.addEventListener("visibilitychange", gone);
     Object.assign(document.createElement("a"), { href: r.link }).click();
-    setTimeout(async () => { off(); if (hours(round()) !== R.was) return; if (left) tell(t("rfSend")); else if (await copy(r.text)) tell(t("rfCopied")); }, LEFT);
+    setTimeout(() => { off(); if (hours(round()) !== was) return; if (left) tell(t("rfSend")); else copied("rfCopied"); }, LEFT);
   }
 
   const news = (k, i) => (k === "new" ? i.question : k === "changed" ? i.why : i.evidence) || "";
@@ -145,7 +143,10 @@ function withRefresh() {
       const line = s => {
         const with_ = arr(s.with).map(source), bad = ["failed", "login", "blocked"].includes(s.state) || s.by === "login" && s.state !== "read";
         if (!hit(s.title, s.label, ...with_)) return "";
-        return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<span class="grow">${titled(s)}<span>${esc(R.told && R.one === s.id ? R.told : [s.label, with_.length && t("rfWith", { names: join(with_) })].filter(Boolean).join(" "))}</span></span>`
+        const told = R.one === s.id && R.told, n = with_.length, names = join(with_);
+        const more = n > 2 ? `<details><summary>${h("rfMore", { n })}</summary>${esc(names)}</details>` : "";
+        const label = told || [s.label, !more && n && t("rfWith", { names })].filter(Boolean).join(" ");
+        return `<div class="source rf-line ${bad ? "off" : ""}">${badge(s)}<div class="grow">${titled(s)}<span>${esc(label)}</span>${more}</div>`
           + (one(s.id) && round()?.state !== "open" ? act(`rfone:${s.id}`, h(opens(r) ? "rfOne" : "rfCopyOne"), "mini") : "") + "</div>";
       };
       const group = (k, l) => { const html = l.map(line).join(""); return html && `<h2 class="label">${h(k)}</h2>${html}`; };
@@ -159,7 +160,7 @@ function withRefresh() {
     }];
   };
 
-  Object.assign(DO, { refresh, rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
+  Object.assign(DO, { rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else again(); });
   addEventListener("focus", again);
   look();

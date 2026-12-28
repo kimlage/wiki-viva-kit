@@ -126,13 +126,12 @@ function withWork() {
   const W = { view: "all", id: "", task: "", asking: false, q: "", ready: SOME, next: SOME, pages: FEW, tries: 0, at: 0 };
 
   /* The reading: again and again while somebody looks, and never while nobody does */
-  let timer, busy = false;
+  let timer;
   const watched = () => (S.view === "work" || !S.data && /^#\/work\b/.test(location.hash)) && !document.hidden;
   const plan = () => { clearTimeout(timer); timer = setTimeout(look, W.tries ? Math.min(SOON * 2 ** (W.tries - 1), 2 * EVERY) : EVERY); };
-  async function look() {
-    clearTimeout(timer);
-    if (busy || !watched()) return;
-    busy = true;
+  const look = readings(W, async () => {
+    if (!watched()) { W.missed = true; return; } // it is made when somebody looks again
+    W.missed = false; clearTimeout(timer);
     try {
       const reply = await fetch("work.json", { cache: "no-store", signal: AbortSignal.timeout(EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !body) throw new Error(body?.error?.message || "");
@@ -142,10 +141,10 @@ function withWork() {
       W.off = null;
       W.tries = body.readers.some(r => r.state === "unread") ? W.tries + 1 : 0;
     } catch (e) { W.off = e.name === "Error" && e.message || t("errorService"); W.tries++; }
-    busy = false; W.at = Date.now();
+    W.at = Date.now();
     if (S.data && S.view === "work") render();
     plan();
-  }
+  });
   const reader = id => arr(W.data?.readers).find(r => r.id === id) || { state: "off" };
   /* Without the conversations, the last ones that were read stay on the page, and it says of when they are */
   function take(data) {
@@ -526,7 +525,7 @@ function withWork() {
     if ($("#w-find") !== el) $("#w-find").value = W.q;
     show(); move();
     if (el !== document.activeElement) { const same = el?.dataset?.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`, page).find(x => x.offsetParent); focusOn(same || $("#w-mid h1")); }
-    if (!busy && (!W.at || Date.now() - W.at > EVERY)) look();
+    if (W.missed || !W.at || Date.now() - W.at > EVERY) look();
   };
   settle = () => { if (S.view !== "work") return was.settle(); focusOn($("#w-mid h1")); if (rect(page).top < -10) scrollTo({ top: 0 }); };
   route = () => {
@@ -543,7 +542,7 @@ function withWork() {
   }
   const view = DO.view, skip = DO.skip, smooth = () => ({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
   Object.assign(DO, {
-    look: () => { W.tries = 0; look(); }, up: () => goto("all"), skip: () => S.view === "work" ? focusOn($("#w-mid h1")) : skip(),
+    look: () => { W.tries = 0; look.again(); }, up: () => goto("all"), skip: () => S.view === "work" ? focusOn($("#w-mid h1")) : skip(),
     view: v => { if (v === "work") Object.assign(W, { view: "all", id: "", q: "" }); view(v); },
     project: id => goto("project", id), need: key => goto("need", key),
     task: id => { const p = W.projects.find(p => p.tasks.some(x => x.id === id)); if (!p) return; goto("project", p.id, { task: id }); $('.w-task[aria-expanded="true"]')?.scrollIntoView({ block: "nearest" }); },
@@ -564,6 +563,6 @@ function withWork() {
     else if (!field && e.key === "/") { e.preventDefault(); $("#w-find").focus(); }
     else if (!field && /^[1-9]$/.test(e.key) && W.order?.[e.key - 1]) goto("project", W.order[e.key - 1].id);
   }, true);
-  document.addEventListener("visibilitychange", () => { move(); if (!W.at || Date.now() - W.at > 1e4) look(); });
+  document.addEventListener("visibilitychange", () => { move(); if (W.missed || !W.at || Date.now() - W.at > 1e4) look(); });
   look();
 }

@@ -683,6 +683,7 @@ HOW: dict[str, dict[str, str]] = {
         "other": "see what this check asks for in the guide of the wiki check",
         "stopped": "correct the other problems and run it again",
         "stopped_detail": "correct the other problems and run it again; the technical detail is in the error output",
+        "update_copy": "update the copy and run the check again",
         "history": "download the whole history with `git fetch --unshallow`; if it is already here, start the "
                    "change from the main branch",
         "main_branch": "bring it with `{command}`; if the main branch has another name, that name goes before the `:`",
@@ -777,6 +778,7 @@ HOW: dict[str, dict[str, str]] = {
         "stopped": "corrija los otros problemas y ejecútela de nuevo",
         "stopped_detail": "corrija los otros problemas y ejecútela de nuevo; el detalle técnico está en la salida "
                           "de error",
+        "update_copy": "actualice la copia y repita la verificación",
         "history": "descargue el historial completo con `git fetch --unshallow`; si ya está aquí, empiece el "
                    "cambio desde la rama principal",
         "main_branch": "tráigala con `{command}`; si la rama principal tiene otro nombre, ese nombre va antes de "
@@ -871,6 +873,7 @@ HOW: dict[str, dict[str, str]] = {
         "other": "veja no guia da verificação o que ela pede",
         "stopped": "corrija os outros problemas e rode de novo",
         "stopped_detail": "corrija os outros problemas e rode de novo; o detalhe técnico está na saída de erro",
+        "update_copy": "atualize a cópia e rode a verificação de novo",
         "history": "baixe o histórico inteiro com `git fetch --unshallow`; se ele já está aqui, comece a "
                    "mudança a partir da branch principal",
         "main_branch": "traga com `{command}`; se a branch principal tem outro nome, esse nome vai antes dos `:`",

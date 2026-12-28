@@ -577,7 +577,7 @@ def test_a_mark_that_is_not_whole_is_a_file_that_cannot_be_read(begun: Begun, br
 @pytest.mark.parametrize(("state", "extra", "why"), [
     ("read", {"note": f"the key is {SECRET}"}, "password, a code or a key"), ("read", {"note": "the password is lark-482"}, "password, a code or a key"),
     ("read", {"note": "a" * 121}, "120 characters"), ("partial", {}, "what is missing"), ("written", {}, "what was written"),
-    ("failed", {}, "--reason"), ("read", {"reason": "offline"}, "--reason"),
+    ("failed", {}, "--reason"), ("failed", {"reason": "unknown"}, "--reason"), ("read", {"reason": "offline"}, "--reason"),
 ])
 def test_a_mark_that_is_refused_keeps_nothing(begun: Begun, state: str, extra: dict[str, str], why: str) -> None:
     before = begun.store.file.read_bytes()
