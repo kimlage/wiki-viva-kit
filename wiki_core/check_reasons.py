@@ -296,7 +296,7 @@ REASONS: tuple[tuple[str, str, str], ...] = (
     (r"contains an invalid canonical transition|receipt contains invalid transition .+",
      "el estado no puede pasar del valor anterior al nuevo", "o estado não pode passar do valor antigo para o novo"),
     (r"has invalid state-preserving kind|state change must use kind `transition`"
-     r"|state-(?:preserving|changing) receipt .+",
+     r"|state-(?:preserving|changing) receipt .+|state receipt requires a lifecycle change",
      "el tipo del recibo no es el de ese cambio", "o tipo do recibo não é o dessa mudança"),
     (r"has invalid governed support fields|receipt governed support fields are invalid"
      r"|contract-update receipt must bind at least one governed support field",
