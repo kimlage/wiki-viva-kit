@@ -106,6 +106,8 @@ class Thread:
     comments: list[Comment] = field(default_factory=list)
     last_person: dt.datetime | None = None
     previous_need: Question | None = None
+    closing: Question | None = None  # separate from live interactive cards
+    words_key: tuple = ()  # version of the conversation and its last messages
     proposals: list[Proposal] = field(default_factory=list)
     spent: tuple[float, bool] | None = None  # today, in any unit, to compare the projects, and whether it has everything
 

@@ -112,7 +112,7 @@ class WorkService(WorkReader):
         return {"wiki": pages, "proposals": pulls, "agents": agents}
 
     def _read_agents(self, now: dt.datetime, day: dt.datetime) -> _Reading:
-        agents = _agents(self.config, self.strings, now, day)
+        agents = _agents(self.config, self.strings, now, day, self._known)
         if agents.value:
             self._complete(agents.value)
         return agents
@@ -124,7 +124,7 @@ class WorkService(WorkReader):
             if before is None:
                 continue
             thread.spent = thread.spent or before.spent
-            if thread.asked or thread.said or thread.line:  # its words were read
+            if thread.words_key or thread.asked or thread.said or thread.line:  # its words were read
                 continue
             for name in ("asked", "line", "said", "said_at"):
                 setattr(thread, name, getattr(before, name))

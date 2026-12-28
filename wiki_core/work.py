@@ -120,12 +120,14 @@ def wiki_work(root: Path, revision: RevisionFolder | None = None, today: Callabl
     return (reader or WorkReader)(root, today, config)
 
 
-def _agents(config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, day: dt.datetime) -> _Reading:
+def _agents(config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, day: dt.datetime,
+            known: Mapping[str, Thread] | None = None) -> _Reading:
     reasons = strings["reasons"]
     if config.work["agents"] == "off":
         return _Reading("off", reasons["agents_off"], now)
     try:
-        found = AGENT_READERS[config.work["agents"]](strings, day)
+        reader = AGENT_READERS[config.work["agents"]]
+        found = reader(strings, day, known=known) if reader is read_t3_code else reader(strings, day)
     except Unread as why:
         return _Reading("unread", reasons[str(why)], now)
     except Exception as error:  # noqa: BLE001 - only the name of the error, because its text may be of a conversation

@@ -665,3 +665,17 @@ def test_a_missing_link_and_a_timeout_after_tasks_are_partial(t3: T3, monkeypatc
 
     monkeypatch.setattr(t3_code._Reader, "read_words", timeout)
     assert t3.read()["garden"].title == "The garden" and t3.missing == "agents_partial_timeout"
+
+
+def test_only_unchanged_words_are_reused_and_cards_stay_live(t3: T3, monkeypatch: pytest.MonkeyPatch) -> None:
+    t3.message("garden", "I need you to: open the gate", 30)
+    before = t3.read()
+    t3.item("garden", "user_input_request", "waiting", 25, questions=[{"question": "Blue?"}])
+    with monkeypatch.context() as patch:
+        patch.setattr(t3_code._Reader, "requests", lambda *_: pytest.fail("unchanged messages"))
+        same = t3_code.read_agents(STRINGS, DAY, file=t3.file, known=before)
+        assert [row.text for row in same.threads[0].questions] == ["Blue?", "Open the gate"]
+    t3.message("garden", "Done", 15, role="user")
+    changed = t3_code.read_agents(STRINGS, DAY, file=t3.file, known=before)
+    assert [row.text for row in changed.threads[0].questions] == ["Blue?"]
+    assert changed.threads[0].asked[0].text == "Done"
