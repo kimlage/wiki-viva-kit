@@ -136,7 +136,9 @@ def validated_projects(raw: Any, areas=()) -> tuple[dict[str, Any], ...]:
 def project_id(row: Mapping[str, Any]) -> str:
     if "id" in row:
         return row["id"]
-    return row["conversation"].rstrip("/").rsplit("/", 1)[-1]
+    conversation = row["conversation"]
+    # Only an address ends with an id. The title of a conversation may have a slash too.
+    return conversation.rstrip("/").rsplit("/", 1)[-1] if "://" in conversation else conversation
 
 
 def catalog(rows, contexts: Mapping[str, str]) -> list[dict[str, Any]]:
