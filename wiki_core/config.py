@@ -327,6 +327,15 @@ def _validated_work(raw_value: Any) -> dict[str, Any]:
     return work
 
 
+def _desk_app(raw: Any) -> dict[str, str]:
+    if not isinstance(raw, dict) or set(raw) - {"name", "icon"}:
+        raise ValueError("desk_app accepts name and icon")
+    name, icon = raw.get("name", "Wiki Viva"), raw.get("icon", "")
+    if not isinstance(name, str) or not re.fullmatch(r"[\w][\w .-]{0,63}", name) or not isinstance(icon, str):
+        raise ValueError("invalid desk_app name or icon")
+    return {"name": name, "icon": icon}
+
+
 def _validated_today(raw_value: Any) -> dict[str, Any]:
     """Strict `today:` parsing (see docs/references/guides/today.md).
 
@@ -428,6 +437,7 @@ class WikiConfig:
         }
     )
     action_queue: dict[str, str] = field(default_factory=dict)
+    desk_app: dict[str, str] = field(default_factory=lambda: {"name": "Wiki Viva", "icon": ""})
     # What the owner has to answer today (wiki_today.py). Parsed STRICTLY.
     today: dict[str, Any] = field(
         default_factory=lambda: {
@@ -674,6 +684,7 @@ def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
         default_context=default_context,
         paths={**WikiConfig().paths, **dict(raw.get("paths", {}))},
         action_queue=_validated_action_queue(raw.get("action_queue")),
+        desk_app=_desk_app(raw.get("desk_app", {})),
         today=_validated_today(raw.get("today")),
         work=_validated_work(raw.get("work")),
         approval={**WikiConfig().approval, **dict(raw.get("approval", {}))},

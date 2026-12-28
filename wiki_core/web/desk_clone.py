@@ -88,6 +88,18 @@ def remote_of(root: Path) -> tuple[str, str]:
     return url, (_ask(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "origin/main").partition("/")[2]
 
 
+def approved_ref(root: Path) -> str | None:
+    """Use the same branch as answers when available locally, otherwise read the folder."""
+    if not (root / ".git").exists():
+        return None
+    try:
+        _, branch = remote_of(root)
+    except GitProblem:
+        return None
+    ref = f"refs/remotes/origin/{branch}"
+    return ref if _ask(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") else None
+
+
 def bring(root: Path, *branches: str) -> dict[str, str]:
     """Bring these branches of ``origin`` to the repository in ``root``, as `git fetch` does, and return their commits.
 
@@ -127,6 +139,8 @@ class Clone:
         self.url, self.branch = remote_of(root)
         if (root / self.url).exists():  # a path is about the folder of the wiki
             self.url = str((root / self.url).resolve())
+        if shown is None and not ask("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{self.branch}^{{commit}}"):
+            raise GitProblem("not_fetched", "fetch the default branch from origin and reopen the desk")
         if shown is None or shown.removeprefix("refs/remotes/") != f"origin/{self.branch}":
             raise GitProblem("not_approved", f"the page does not show the approved branch: use --ref origin/{self.branch}")
         self.person = ask("config", "user.name"), ask("config", "user.email")

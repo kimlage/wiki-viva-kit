@@ -70,6 +70,18 @@ def _ask(server: desk.DeskServer, path: str = "/", method: str = "GET", hosts: t
 # --- the service --------------------------------------------------------------
 
 
+def test_native_contract_ships_with_the_service_only(server: desk.DeskServer) -> None:
+    from wiki_core import __version__
+
+    assert b"native.js" not in _ask(server).body
+    page = _ask(server, User_Agent="WebKit WikiVivaDesk/0.1").body
+    assert page.index(b"native.js") < page.index(b"desk.js")
+    assert f'data-kit="{__version__}"'.encode() in page
+    script = _ask(server, "/native.js")
+    assert script.status == 200 and script.body == (desk.APP / "native.js").read_bytes()
+    assert b"wikiVivaDesk" in script.body and b"wake()" in script.body
+
+
 def test_it_listens_on_this_computer_only(server: desk.DeskServer) -> None:
     assert server.socket.getsockname()[0] == "127.0.0.1"
     done = subprocess.run([sys.executable, str(ROOT / "scripts/wiki_desk.py"), "--host", "0.0.0.0"], capture_output=True, text=True)

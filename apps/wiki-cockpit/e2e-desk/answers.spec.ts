@@ -1135,3 +1135,54 @@ for (const colorScheme of ["light", "dark"] as const) {
     await look("answered item");
   });
 }
+
+test("a different wiki on this port cannot take the draft or an answer", async ({ page, wiki }) => {
+  await wiki.open();
+  const field = page.locator("#free");
+  await field.fill("half written");
+  const address = page.url(), posts: string[] = [];
+  let sessions = 0;
+  page.on("request", r => {
+    if (r.method() === "POST") posts.push(r.method());
+    if (r.headers()["x-desk-session"]) sessions++;
+  });
+  for (const path of ["today.json", "answers.json"]) {
+    await page.route("**/" + path, async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), repo_id: "another" } });
+    });
+    await page.evaluate("refresh.again()");
+    await expect(page.locator("#top")).toContainText("Another wiki is responding.");
+    if (path === "today.json") expect(sessions).toBe(0);
+    await field.press("Enter");
+    await expect(field).toHaveValue("half written");
+    expect(page.url()).toBe(address);
+    await page.unroute("**/" + path);
+  }
+  await tryAgain(page);
+  expect(posts).toEqual([]);
+  await expect(field).toHaveValue("half written");
+  await field.press("Enter");
+  await expect(notice(page)).toContainText("half written");
+  expect(posts).toEqual(["POST"]);
+});
+
+test("a service that fails to name its wiki is not taken for another one, and the text stays", async ({ page, wiki }) => {
+  await wiki.open();
+  const field = page.locator("#free"), posts: string[] = [], shown: string[] = [];
+  await field.fill("half written");
+  page.on("request", r => { if (r.method() === "POST") posts.push(r.url()); });
+  await page.exposeFunction("seen", (text: string) => { shown.push(text); });
+  await page.evaluate(() => new MutationObserver(() => (window as any).seen(document.body.innerText)).observe(document.body, { childList: true, subtree: true, characterData: true }));
+  await page.route("**/answers.json?identity", route => route.fulfill({ status: 503, json: { error: { message: "busy" } } }));
+  await field.press("Enter");
+  await expect(news(page)).toContainText("Your answer was not saved.");
+  await expect(page.locator("#top")).toContainText("The local service is not answering.");
+  await expect(news(page)).toContainText("half written");
+  expect(posts).toEqual([]);
+  expect(shown.filter(text => text.includes("Another wiki"))).toEqual([]);
+  await page.unroute("**/answers.json?identity");
+  await news(page).getByRole("button", { name: "Try again" }).click();
+  await expect(notice(page)).toContainText("half written");
+  expect(posts).toHaveLength(1);
+});

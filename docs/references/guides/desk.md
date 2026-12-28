@@ -16,6 +16,85 @@ Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
 and `--data FILE` shows a saved `wiki today --json`. The page is in the
 `language` of the wiki.
 
+## The Mac app
+
+From the wiki, with Xcode Command Line Tools installed, run:
+
+```bash
+wiki desk --install --shortcut
+```
+
+Double-click **Wiki Viva** on the desktop. The app has its own dark window and its own WebKit
+session. Closing the window keeps the app running. Click the Dock icon to bring it back. The
+number on that icon counts the items in the overdue and today groups of the queue. Use ⌘R to
+reload, ⌘[ to go back, ⌘+ and ⌘− to zoom, ⌘0 to reset and ⌘Q to quit. The menus follow the
+language of the wiki. Use ⌘H to hide the app and ⌘M to minimize its window. **About**
+shows the kit version installed with the app.
+
+The command compiles Swift locally and signs the app ad hoc. It prints the location, normally
+`/Applications/Wiki Viva.app`, or `~/Applications/Wiki Viva.app` without write access. Omit
+`--shortcut` to leave the desktop alone. If the compiler is missing, run `xcode-select --install`.
+On Linux, or without the compiler, use the service and `wiki desk --open` below.
+
+The command installs only the app and optional shortcut. Use `--port` to choose another port.
+On opening, the window reuses a desk for this wiki. If that desk stops, the window allows
+about 20 seconds for a restart before taking over. A free port on first open needs no wait.
+The app starts its own desk with the wiki, Python and kit recorded at installation. Keep them
+available. If Python or the recorded kit is missing, run `wiki desk --install` again.
+The app reads the local copy of the default branch of `origin` when available. Without
+that branch or remote it reads the folder with recording disabled. If the remote has just
+been added, fetch its default branch and reopen the desk.
+If another service occupies the port, the window says so and retries. An open page rejects
+a different wiki on that port and keeps drafts until the right wiki returns.
+Closing the window keeps the app and its desk running. Quitting or losing the app ends
+only the desk it started. A separately started desk keeps running.
+
+With [answers enabled](#recording-answers), the app checks its session first. Only when needed,
+a local helper passes a one-use code through a pipe to the window. WebKit returns the code only
+to the requesting local page. When a session expires, the app signs in again without reloading,
+leaving the question and draft open. If that fails, use **Sign in to answer**. Signing in never
+submits an answer. A wiki with answers turned off stays read-only. The same single-user trust boundary
+as for the browser applies. The app stays on the local desk. Links to HTTPS, T3, mail and phone
+open outside. The app opens ordinary PDFs, images, audio, video, plain text and Markdown with
+system viewers. Other local files are shown in Finder. Unsupported addresses get a warning.
+
+To change the name and icon before installation, set these optional fields in `wiki.config.yaml`.
+Use a square PNG, ideally 1024 by 1024, or a complete ICNS file inside the wiki. ICNS
+keeps the individual drawings for each size.
+
+```yaml
+desk_app:
+  name: My Desk
+  icon: assets/desk.png
+```
+
+Quit and reinstall after changing the kit, wiki location or app name. The installer finds the
+previous app by wiki identifier and moves its standard desktop shortcut. Other links stay where
+they are. If the command names a custom shortcut, update its destination after a rename.
+After an interruption, rerun the command. It restores a displaced bundle when there is no
+installed app and cleans its own marked staging folder. If the marker or contents are
+unrecognized, it stops and names the path for inspection.
+
+Quit and run `wiki desk --uninstall` to remove the app and its standard shortcut. This keeps
+the wiki, pending answers, sessions and independently started services. Use `wiki desk --forget`
+to revoke sessions too.
+
+For a windowless check as the owner, use the installed path printed by the command:
+
+```bash
+"/Applications/Wiki Viva.app/Contents/MacOS/Desk" --check
+```
+
+The check builds the same window and menus without making them visible. Its JSON reports
+`app_version`, `page_version`, `contract_version`, `title`, `can_answer`, `badge`, `renewed`,
+`errors` and `elapsed_ms`. `page_shown` means the window contains the page rather than the
+connection panel. If the service has a different or missing window contract, the loaded page
+stays usable and the badge and answer status are null. Page errors remain on the page.
+The check may start its own desk and renew the session. It submits no answer. A read-only desk can
+load successfully with `can_answer: false`. A connection or page failure exits nonzero.
+For tests use a synthetic wiki, a separate home and port, and set `CFFIXED_USER_HOME` to that
+home too so macOS keeps WebKit data separate.
+
 ## It only reads, unless answers are on
 
 Tapping an answer copies `code: answer`, to paste in the conversation with the
@@ -134,7 +213,7 @@ paying, sending, deleting or publishing.** It is off by default.
 ```bash
 wiki desk --ref origin/main    # the service
 wiki desk --open               # opens the page, able to answer
-wiki desk --forget             # no browser can answer until the next --open
+wiki desk --forget             # revoke every app and browser session
 ```
 
 An answer is first kept in `~/.local/state/wiki-desk/<repo_id>/`, which only this
@@ -186,14 +265,13 @@ says how many wait for an agent, and **Copy request** copies them to paste in a
 conversation. «Do it for me» and an item that is only the page of an action are
 copied too, because an agent takes them from the conversation.
 
-Only a browser opened with `--open` can answer, for 90 days. Any other window says
-that it only reads, and copies. Keep a shortcut for it. On macOS, this makes one that
-opens with two clicks:
-
-```bash
-printf '#!/bin/sh\nexec /path/to/python3 /path/to/wiki/scripts/wiki_desk.py --open\n' > ~/Desktop/Desk.command
-chmod +x ~/Desktop/Desk.command
-```
+An app or browser session lasts 90 days. A plain browser visit without a session only
+reads and copies. On macOS, `--open` respects `BROWSER` first. Otherwise, with a single
+personal browser process, it uses the standard Mac open command. With several processes
+it targets the oldest regular one without a test profile, automation, remote debugging
+or headless flags. This may require approval in **System Settings → Privacy & Security →
+Automation**. If the browser is closed it starts a new instance. If it cannot identify
+the right process, it gives the plain address for reading and withholds the sign-in page.
 
 ### What it needs
 
@@ -210,26 +288,8 @@ a `Handled` line in a proposal.
 the port of the desk. When the service is stopped, a program of another user of the same
 computer could be there, take the code of `--open` and show a page of its own.
 
-To have the service at every login on macOS, save this as
-`~/Library/LaunchAgents/org.example.wiki-desk.plist`, with your paths, and run
-`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.example.wiki-desk.plist`.
-On Linux, use a systemd user service with the same command. Start it again after a
-change to `today.answers` or to the kit.
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>org.example.wiki-desk</string>
-  <key>ProgramArguments</key><array>
-    <string>/path/to/python3</string>
-    <string>/path/to/wiki/scripts/wiki_desk.py</string>
-    <string>--ref</string><string>origin/main</string>
-  </array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-</dict></plist>
-```
+An independently started service can run without the window. Restart it after a change
+to `today.answers` or to the kit.
 
 ### What the page asks for
 
@@ -242,6 +302,7 @@ page itself.
 | Request | What it does |
 |---|---|
 | `POST /session` `{"code": "…"}` | Returns `{"session": "…"}` |
+| `GET /answers.json?identity` | Only the wiki identifier, before sending the session or an answer |
 | `GET /answers.json` | What is on its way, and whether this browser may answer |
 | `POST /answers` | Keeps one answer |
 | `POST /answers/undo` `{"key": "…"}` | Takes one back |
@@ -289,7 +350,7 @@ The other three return what `GET /answers.json` does:
   `credential`, `protected` or `off`, with a `message` in English. `late` is an answer that
   was undone and may still arrive. `stopped` says that it waits for the person to try
   again. It is `null` again when another try begins.
-- `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`,
+- `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`, `not_fetched`,
   `no_git`, `no_remote`, `no_identity`, `other_desk`, `state` or `system`.
 
 `/today.json` already has the answers that are on their way, so an answered item

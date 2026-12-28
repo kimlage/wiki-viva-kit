@@ -205,6 +205,12 @@ def test_when_nothing_can_be_recorded_the_reason_is_told(place: Place, change: t
             assert Clone(place.root, place.base / "x", "refs/remotes/origin/main").branch == "main"
 
 
+def test_origin_without_a_fetch_explains_what_is_missing(place: Place) -> None:
+    git(place.root, "branch", "-dr", "origin/main")
+    reason = desk.answers_of(place.root, None)
+    assert isinstance(reason, GitProblem) and reason.code == "not_fetched"
+
+
 def test_without_git_and_with_answers_off(place: Place) -> None:
     (place.root / ".git").rename(place.base / "git-away")
     reason = desk.answers_of(place.root, None)
@@ -325,7 +331,7 @@ def test_the_command_says_when_it_only_reads(place: Place, capsys: pytest.Captur
 
 def test_open_without_answers_and_with_the_desk_of_another_wiki(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
-    monkeypatch.setattr(desk.webbrowser, "open", opened.append)
+    monkeypatch.setattr(desk, "_browser", lambda url, _: opened.append(url))
     for answers, said in ((None, "answers are off in this wiki"), (GitProblem("no_remote", "no remote"), "no remote")):
         with serving(answers) as server:
             address = f"http://127.0.0.1:{server.server_port}/"
@@ -334,3 +340,10 @@ def test_open_without_answers_and_with_the_desk_of_another_wiki(place: Place, mo
                 with pytest.raises(desk.DeskError, match="the desk of another wiki, example"):
                     desk.open_desk("other", server.server_port)
     assert opened == [] and not (place.base.parent / "home/.local").exists()
+
+
+def test_ctrl_c_stops_the_service_quietly(place: Place) -> None:
+    with running(place, free_port()) as process:
+        process.send_signal(signal.SIGINT)
+        out, err = process.communicate(timeout=30)
+        assert (process.returncode, out.strip(), err) == (0, "", "")
