@@ -2072,6 +2072,38 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
 DAY_RECORD_PAGE_TYPES = frozenset({"journal_entry", "meeting"})
 
 
+def _check_links(ctx):
+    """Keep old reference-style citations visible when their target disappears."""
+    from collections import Counter
+    from wiki_core.append_only import reference_citations
+
+    audit_clickable_local_links(ctx.errors, ctx.config)
+    base = _audit_base_ref()
+    start = run_git(["merge-base", "HEAD", base]) if base else ""
+    if not start:
+        return
+    removed = set(run_git(["diff", "--relative", "--no-renames", "--diff-filter=D",
+                           "--name-only", "-z", start, "--", "."]).split("\0")) - {""}
+    if not removed:
+        return
+    paths = wiki_paths(ctx.config)
+    for rel in link_audit_files(ctx.config):
+        if not rel.startswith(memory_prefix(ctx.config)):
+            continue
+        text = _audit_read_text(ROOT / rel, errors="replace")
+        if "]:" not in text:
+            continue
+        missing = [row for row in reference_citations(paths, rel, text) if row.cites in removed]
+        if not missing:
+            continue
+        before = _record_at(start, rel)
+        if before is None:
+            continue
+        original = Counter(row.cites for row in reference_citations(paths, rel, before))
+        current = Counter(row.cites for row in missing)
+        ctx.old_entries.extend(row for row in missing if current[row.cites] <= original[row.cites])
+
+
 def _keeps_its_links_as_written(path: Path, config: WikiConfig) -> bool:
     """The log, the ingestion events and the records of a day keep the sections they named."""
     values, _errors = parse_frontmatter(path)
@@ -3253,7 +3285,7 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("old_paths", lambda ctx: audit_old_paths(ctx.errors, ctx.config)),
     ("secrets", lambda ctx: audit_secrets(ctx.errors, ctx.config)),
     ("pii", lambda ctx: audit_pii(ctx.errors, ctx.warnings, ctx.config, public_export=ctx.public_export)),
-    ("clickable_local_links", lambda ctx: audit_clickable_local_links(ctx.errors, ctx.config)),
+    ("clickable_local_links", _check_links),
     ("obsidian_directory_links", lambda ctx: audit_obsidian_directory_links(ctx.warnings, ctx.config)),
     ("page_graph", lambda ctx: audit_page_graph(ctx.errors, ctx.warnings, ctx.config, ctx.page_graph)),
     ("page_type_registry", lambda ctx: audit_page_type_registry(ctx.errors, ctx.config)),

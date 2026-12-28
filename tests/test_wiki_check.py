@@ -1812,7 +1812,7 @@ audit.ROOT, check.LARGE_WIKI, check_apart.processors = Path(sys.argv[1]), 1, lam
 made, start = [], check_apart.start
 check_apart.start = lambda work: made.append(start(work)) or made[-1]
 assert check.run_check(audit).complete
-assert len(made) == 2 and None not in made
+assert len(made) == len(check.APART) and None not in made
 """
 
 
