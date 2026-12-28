@@ -53,6 +53,7 @@ from wiki_core.action_state import (
     resolve_action_state,
     valid_action_transition,
 )
+from wiki_core.config import load_config
 from wiki_core.detectors import scan_text
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_yaml_block
 from wiki_core.git_env import git_tree_blobs, local_git_tree, read_git_blobs
@@ -734,16 +735,26 @@ def _check_pending_legacy_edit(root: Path, page_id: str, history: list[dict]) ->
     from wiki_core.action_queue import base_actions
 
     legacy = [e for e in history if e.get("schema_version") in {_CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION}]
-    if not legacy:
+    if not legacy or not any((folder / ".git").exists() for folder in (root, *root.parents)):
         return
     try:
-        remote = local_git_tree(root, "for-each-ref", "--count=1", "refs/remotes/origin/main")
-        base = local_git_tree(root, "merge-base", "HEAD", "origin/main" if remote else "main").decode().strip()
-    except (OSError, GitSafetyError):
-        return
+        refs = set(local_git_tree(root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes").decode().split())
+        named = load_config(root).approval.get("default_branch")
+        approved = next((ref for name in ([str(named)] if named else ["main", "master"])
+                         for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}") if ref in refs), None)
+        if approved is None:
+            current = local_git_tree(root, "symbolic-ref", "--quiet", "HEAD").decode().strip()
+            if not refs:  # Nothing was committed yet.
+                return
+            if named or refs != {current}:
+                raise ActionTransitionError("action_base_unavailable")
+            approved = "HEAD"  # A wiki made here, with one branch and no other name declared.
+        base = local_git_tree(root, "merge-base", "HEAD", approved).decode().strip()
+    except (OSError, GitSafetyError) as exc:
+        raise ActionTransitionError("action_base_unavailable") from exc
     actions, errors = base_actions(root, base)
     if actions is None:
-        return
+        raise ActionTransitionError("action_base_unavailable")
     prior = _history(actions[page_id][1]) if page_id in actions else []
     if errors or any(entry not in prior for entry in legacy):
         raise ActionTransitionError("pending_legacy_receipt")

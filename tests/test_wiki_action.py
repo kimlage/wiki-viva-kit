@@ -310,15 +310,14 @@ def test_pending_legacy_receipt_blocks_every_new_writer_edit(wiki, capsys, monke
     assert not read_queue(wiki, base="origin/main")[1]
 
 
-def test_pending_legacy_receipt_behind_a_v8_is_still_pending(wiki, capsys):
+def test_pending_legacy_receipt_behind_a_v8_is_still_pending(wiki, capsys, monkeypatch):
     _commit(wiki)
     _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
     transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, page_edit={"body": "# First\n"})
-    # Reproduce a mixed chain written by the previous candidate, without a readable base.
-    _git(wiki, "update-ref", "-d", "refs/remotes/origin/main")
-    _git(wiki, "branch", "-m", "proposal")
-    transition_action_page(wiki, PRUNE, "blocked", blocker_reason="Rain")
-    _git(wiki, "update-ref", "refs/remotes/origin/main", "HEAD")
+    # Reproduce a mixed chain written by a previous candidate, which did not check the base.
+    with monkeypatch.context() as earlier:
+        earlier.setattr("wiki_core.action_transition._check_pending_legacy_edit", lambda *_: None)
+        transition_action_page(wiki, PRUNE, "blocked", blocker_reason="Rain")
     before = (wiki / PRUNE).read_bytes()
     assert not read_queue(wiki, base="origin/main")[1]
     text = wiki / "b.md"
@@ -377,6 +376,99 @@ def test_remote_merge_base_takes_precedence_over_local_main(wiki):
     before = (wiki / PRUNE).read_bytes()
     assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 1
     assert (wiki / PRUNE).read_bytes() == before
+
+
+@pytest.mark.parametrize("shallow", [False, True])
+def test_a_copy_without_the_main_branch_refuses_until_it_arrives(wiki, tmp_path, capsys, monkeypatch, shallow):
+    _commit(wiki)
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, next_action="First")
+    _commit(wiki)
+    _git(wiki, "switch", "-qc", "proposal")
+    _git(wiki, "add", "wiki.config.yaml")
+    _git(wiki, "commit", "-qm", "Proposal")
+    copy = tmp_path / "copy"
+    depth = ["--depth", "1"] if shallow else []
+    _git(wiki, "clone", "-q", "--single-branch", "-b", "proposal", *depth, wiki.as_uri(), str(copy))
+    monkeypatch.setattr(wiki_action, "ROOT", copy)
+    transition_action_page(copy, PRUNE, "in_progress", board_proof=True, next_action="Pending")
+    path = copy / PRUNE
+    edit = ["transition", "action-prune", "done", "--reason", "Finished", "--completion-receipt", "Verified"]
+    pending = path.read_bytes()
+    assert wiki_action.main(edit) == 1
+    assert "git fetch origin main" in capsys.readouterr().err
+    assert path.read_bytes() == pending
+    _git(copy, "fetch", "-q", *(["--unshallow"] if shallow else []), "origin", "main:refs/remotes/origin/main")
+    assert wiki_action.main(edit) == 1
+    assert "previous version" in capsys.readouterr().err
+    assert path.read_bytes() == pending
+    _git(copy, "restore", PRUNE)
+    assert wiki_action.main(["transition", "action-prune", "in_progress", "--next-action", "Review"]) == 0
+    assert not read_queue(copy, base="origin/main")[1]
+
+
+@pytest.mark.parametrize("branch", ["master", "trunk"])
+def test_an_approved_branch_of_another_name_keeps_the_merged_actions_editable(wiki, tmp_path, capsys, monkeypatch, branch):
+    _git(wiki, "init", "-q", "-b", branch)
+    transition_action_page(wiki, PRUNE, "open", board_proof=True, next_action="Inspect again")
+    _git(wiki, "add", "-A")
+    _git(wiki, "commit", "-qm", "An older receipt")
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--reason", "Started"]) == 0
+    _git(wiki, "commit", "-qam", "A newer receipt after it")
+    copy = tmp_path / "copy"
+    _git(wiki, "clone", "-q", wiki.as_uri(), str(copy))
+    _git(copy, "switch", "-qc", "proposal")
+    monkeypatch.setattr(wiki_action, "ROOT", copy)
+    edit = ["transition", "action-prune", "in_progress", "--next-action", "Review"]
+    capsys.readouterr()
+    if branch == "trunk":
+        before = (copy / PRUNE).read_bytes()
+        assert wiki_action.main(edit) == 1
+        assert "approval.default_branch" in capsys.readouterr().err
+        assert (copy / PRUNE).read_bytes() == before
+        with (copy / "wiki.config.yaml").open("a") as config:
+            config.write("approval:\n  default_branch: trunk\n")
+    assert wiki_action.main(edit) == 0
+    assert not read_queue(copy, base=f"origin/{branch}")[1]
+    _git(copy, "restore", PRUNE)
+    transition_action_page(copy, PRUNE, "in_progress", board_proof=True, next_action="Pending")
+    assert wiki_action.main(edit) == 1
+    assert "previous version" in capsys.readouterr().err
+
+
+def test_a_stale_branch_does_not_stand_in_for_the_configured_one(wiki, capsys):
+    (wiki / "wiki.config.yaml").write_text("repo_id: synthetic-garden\napproval:\n  default_branch: trunk\n")
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
+    _commit(wiki)
+    before = (wiki / PRUNE).read_bytes()
+    edit = ["transition", PRUNE, "in_progress", "--next-action", "Review"]
+    for step in (["branch", "-m", "proposal"], ["branch", "main"]):  # Alone, and then beside a stale branch.
+        _git(wiki, *step)
+        assert wiki_action.main(edit) == 1
+        assert "git fetch origin trunk:refs/remotes/origin/trunk" in capsys.readouterr().err
+        assert (wiki / PRUNE).read_bytes() == before
+    _git(wiki, "branch", "trunk")
+    assert wiki_action.main(edit) == 0
+
+
+def test_an_unreadable_base_inventory_refuses_the_edit(wiki, capsys, monkeypatch):
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
+    _commit(wiki)
+    before = (wiki / PRUNE).read_bytes()
+    monkeypatch.setattr("wiki_core.action_queue.base_actions", lambda *_: (None, ["unavailable"]))
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 1
+    assert "git fetch origin main" in capsys.readouterr().err
+    assert (wiki / PRUNE).read_bytes() == before
+
+
+def test_a_wiki_made_here_compares_with_its_only_branch(wiki):
+    _git(wiki, "init", "-q", "-b", "garden")
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "First"]) == 0
+    _git(wiki, "add", "-A")
+    _git(wiki, "commit", "-qm", "First version")
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Second"]) == 0
+    transition_action_page(wiki, PRUNE, "blocked", board_proof=True, blocker_reason="Rain")
+    assert wiki_action.main(["transition", PRUNE, "blocked", "--next-action", "Third"]) == 1
 
 
 def test_without_git_the_new_writer_can_still_edit_a_legacy_action(wiki):
