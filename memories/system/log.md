@@ -14,6 +14,13 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-28] Local source intake and historical records
+
+The [ingestion flow](wiki/ingestion-flow.md) uses the original source, folder
+and recorded request. The [audit guide](wiki/gates-and-audit.md) keeps secret
+and public privacy checks. The [upgrade steps](../../docs/references/guides/lean-core-upgrade.md)
+explain how to retire restricted reads and keep earlier events and receipts.
+
 ## [2026-12-28] Action history and retired commands
 
 The [command reference](wiki/command-reference.md) lists the tools that remain.

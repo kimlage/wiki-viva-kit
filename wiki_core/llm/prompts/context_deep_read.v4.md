@@ -112,13 +112,27 @@ For a required perspective with no relevant material:
 
 ## Record results
 
-Use the exact source, context, folder, index and limits that prepared the request.
-Keep the request identity and repeat any explicit repository selections.
-For a local folder request, run the following from the wiki root.
+For an approved request, use the same authorized source, current approval,
+policy context and byte limits that produced this request:
 
 ```bash
-python3 scripts/wiki_llm_context_pass.py --record-result RESULT.json --source SOURCE --folder FOLDER --context SOURCE_CONTEXT
+python3 scripts/wiki_llm_context_pass.py --source SOURCE --context SOURCE_CONTEXT \
+  --approved-revision APPROVED_SHA --policy-context CONTEXT_ID \
+  --context-max-bytes CONTEXT_MAX_BYTES --request-max-bytes REQUEST_MAX_BYTES \
+  --record-result RESULT.json
 ```
 
-For a request without a folder, use its original selection without adding a folder.
-If the source or selection changed, prepare and read a new request first.
+Replace placeholders with the actual values supplied by the trusted caller;
+they do not grant access. If authority, source, context or limits changed,
+re-emit and read the current request before recording.
+
+For the explicitly trusted working-tree compatibility mode only, an unbound
+recording remains available:
+
+```bash
+python3 scripts/wiki_llm_context_pass.py --record-result RESULT.json --context SOURCE_CONTEXT
+```
+
+Compatibility does not establish approved policy or source freshness.
+Version v4 changes recording guidance; its version and prompt text bind new
+context results, so prior-version results remain inspectable but are not reused.

@@ -43,12 +43,13 @@ has the details.
    Identify any missing context before drawing conclusions.
 2. Read every pending chunk and produce one result with its exact identities.
    Preserve omissions, perspectives and source references.
-3. Use the commands above with the original source, context, folder and limits.
+3. Use `wiki llm-context-pass` with the original source, context, folder and limits.
    If an input changed, prepare and read a new request. Inspect partial writes
    before retrying.
 4. Review the event and proposed targets. Integrate the evidence into the
    affected pages, record `consolidated_into`, check the proposal and follow
    the repository's review policy. Verify the result after integration.
+
 ## Rules
 
 - The authorized integrator may update target memory pages in the proposal;

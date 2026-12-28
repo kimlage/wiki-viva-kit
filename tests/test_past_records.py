@@ -70,8 +70,8 @@ def test_retired_scope_keeps_age_warnings_without_charging_for_past_records(wiki
     wiki.write(pages, "audit:\n  freshness_scope: impact\n  freshness_base: main\n")
     git(wiki.path, "switch", "-qc", "wiki/change")
     (wiki.path / "memories/garden/water.md").write_text(pages["memories/garden/water.md"] + "\nMore water.\n")
-    code, lines = wiki.audit("frontmatter,stale_coverage,freshness_budget")
-    assert code == 0
+    _code, lines = wiki.audit("frontmatter,stale_coverage,freshness_budget")
+    assert not wiki.errors("freshness_budget")
     assert _old(lines) == {"memories/garden/beds.md"}
     (wiki.path / "memories/garden/paths.md").write_text(pages["memories/garden/paths.md"] + "\nA new path.\n")
     assert not wiki.errors("freshness_budget")
@@ -88,8 +88,7 @@ def test_with_the_scope_of_the_change_a_record_whose_age_nobody_can_read_is_stil
     (wiki.path / "memories/garden/water.md").write_text((wiki.path / "memories/garden/water.md").read_text() + "\nMore water.\n")
     _code, lines = wiki.audit("frontmatter,stale_coverage,freshness_budget")
     assert [line for line in lines if event in line] == [
-        f"WARN: {event}: invalid updated_at or stale_after_days",
-        f"WARN: {event}: unknown outside freshness impact (reported, nonblocking)"]
+        f"WARN: {event}: invalid updated_at or stale_after_days"]
 
 
 def test_a_log_is_a_record_only_in_the_memory_and_when_the_wiki_writes_in_another_one(tmp_path):

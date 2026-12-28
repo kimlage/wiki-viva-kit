@@ -112,13 +112,29 @@ For a required perspective with no relevant material:
 
 ## Record results
 
-Use the exact source, context, folder, index and limits that prepared the request.
-Keep the request identity and repeat any explicit repository selections.
-For a local folder request, run the following from the wiki root.
+For a protected folder request, return the result objects to the trusted host.
+The local trusted operator can use the source-stage record command with a JSON
+object on stdin containing the same entry folder, index, source ref, source ID,
+request ID, explicit context selection (including the chosen business root or
+explicit omission), selected perspective refs, byte limits and result objects:
 
 ```bash
-wiki llm-context-pass --record-result RESULT.json --source SOURCE --folder FOLDER --context SOURCE_CONTEXT
+wiki coordination --context-id CONTEXT_ID \
+  --approved-revision APPROVED_SHA --source-stage record < STAGE_PAYLOAD.json
 ```
 
-For a request without a folder, use its original selection without adding a folder.
-If the source or selection changed, prepare and read a new request first.
+Supply the authorized integrator context when it differs from the executor.
+Local operator flags do not create a security boundary against that operator.
+If authority, source, context, selections or limits changed,
+re-emit and read the current request before recording.
+
+For the explicitly trusted working-tree compatibility mode only, an unbound
+recording remains available:
+
+```bash
+wiki llm-context-pass --record-result RESULT.json --context SOURCE_CONTEXT
+```
+
+Compatibility does not establish approved policy or source freshness.
+Version v6 calls the commands by their names; its version and prompt text bind new
+context results, so prior-version results remain inspectable but are not reused.

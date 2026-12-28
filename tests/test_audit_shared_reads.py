@@ -165,7 +165,7 @@ def run(capsys) -> tuple[int, str]:
     return audit.main(), capsys.readouterr().out
 
 
-@pytest.mark.parametrize("arguments", [[], ["--public-export"], ["--only", "templates_registry,page_graph,impact"]])
+@pytest.mark.parametrize("arguments", [[], ["--public-export"], ["--only", "templates_registry,page_graph,action_state_transitions"]])
 def test_the_report_is_the_one_of_a_run_that_shares_nothing(wiki, capsys, monkeypatch, arguments):
     monkeypatch.setattr(sys, "argv", ["wiki_audit.py", "--check", *arguments])
     shared = run(capsys)

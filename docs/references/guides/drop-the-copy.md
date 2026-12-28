@@ -186,28 +186,22 @@ copy. To have one of them in the wiki, bring it back after the commit, in anothe
 `git checkout <commit before the second change> -- <file>`. `wiki check` accepts `packs/`,
 `.skills/` and `LICENSE`, because some commands read them only in the wiki: `wiki pack` needs
 `packs/registry.yaml` and the packs, and the policy of a context may name a skill. `LICENSE`
-is only for a pack without its own. `wiki coordination` takes the role of a coordinator from
-the kit in use when the wiki has no `.skills/wiki-viva/reference/coordinator.md`.
+is only for a pack without its own.
 
 `wiki check` looks at the links of `.skills/` as in any other page, and refuses one to a file
 that is gone. Put in its place the address on GitHub, in the version in use.
 
-After the removal, in another commit of this same change, write in `wiki.config.yaml` the
-version of the text that asks for a deep read, also when another version or none is there:
+The default deep-read prompt works with the installed commands. If the wiki
+pins an earlier prompt, update it after switching to a kit that ships v7.
 
 ```yaml
 llm:
   prompt_versions:
-    context_deep_read: v6
+    context_deep_read: v7
 ```
 
-That text tells an agent which commands to run. When no version is written, `wiki ingest` and
-`wiki llm-context-pass` use version 4. Versions 4 and 5 call the commands by the path that
-they had in the copy. Ask again for a reading that was not recorded yet. One that was recorded
-is still good for `wiki check`, and only `wiki quality-report` and
-`wiki llm-context-pass --check` count it as pending. Do not write this line in the first
-change: a copy from before v9.3.0 does not have version 6, and uses the text of version 1
-without saying so.
+Prepare new requests with this version and read each pending chunk again.
+Keep older results with their original requests.
 
 Folders with only a `__pycache__` may stay in the computer. Nothing reads them.
 

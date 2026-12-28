@@ -101,7 +101,7 @@ a profile, a Git revision or a digest grants no access. The ordinary audit
 can open any file in its inventory. Never convert a partial secret scan
 into a global scan for a restricted caller.
 
-- Remove calls to `wiki context` and `wiki context-flow`. Retire the
+- Remove the `context` and `context-flow` commands from local workflows. Retire the
   `WIKI_COORDINATION_*` settings, packet and source-stage options of
   `wiki coordination`, and protected packet and preflight requests. The
   operator index and dialogue remain. The cockpit reports the protected
@@ -115,8 +115,10 @@ into a global scan for a restricted caller.
   Keep original captures, dates, receipts, results and events. No page
   migration is required. Historical protected caches stay separate and
   are excluded from generic scans. Finish outstanding protected stages with
-  the earlier kit. The recording instructions in prompts v4–v6 changed,
-  so a newly prepared request may need another reading.
+  the earlier kit. Set `llm.prompt_versions.context_deep_read` to `v7`
+  if your wiki pins a prompt with old recording instructions. New requests
+  use the new prompt identity. Keep historical results with their original
+  requests.
 
 ## Reviewing changes
 
