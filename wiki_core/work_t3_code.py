@@ -55,16 +55,6 @@ def _field(name: str, column: str = "payload_json") -> str:
     return f"CASE WHEN json_valid({column}) THEN json_extract({column}, '$.{name}') END"
 
 
-def _description(row: sqlite3.Row) -> str:
-    """Some providers put the command itself in the description when no title was given."""
-    text = (row["description"] or "").strip()
-    if text == str(row["command"] or "").strip() or re.match(
-        r"^(?:[A-Za-z_]\w*=|(?:~|\.{0,2})/|#!|(?:bash|sh|zsh|cd|env|export|git|npm|python3?|sudo)\s|\S+\s+--?\w)", text
-    ):
-        return ""
-    return text
-
-
 def _pending(column: str) -> str:
     return f"CASE WHEN json_valid({column}) THEN json_array_length({column}, '$.pendingBackgroundTasks') > 0 ELSE 0 END"
 
@@ -243,7 +233,7 @@ class _Reader:
                 thread.questions.append(self._question(row["type"], json.loads(row["request"]), row["updated_at"]))
             # Items of a turn that ended may stay open for ever, so only the ones of the current turn count.
             elif run is not None and row["run_id"] == run["run_id"] and row["type"] in ("command_execution", "dynamic_tool"):
-                thread.waits_for = self._command(_description(row))
+                thread.waits_for = self._command(row)
         for row in self.rows(
                 f"SELECT p.thread_id, json_extract(t.value, '$.description') AS description,"
                 f" coalesce(json_extract(t.value, '$.command'), {_field('command', 'i.payload_json')}) AS command,"
@@ -254,7 +244,7 @@ class _Reader:
                 f" WHERE {_pending('p.payload_json')} AND p.thread_id IN ({_marks(alive)})", alive):
             thread = found[row["thread_id"]]
             if row["awaited"]:  # else, the agent left it running and goes on without it
-                thread.waits_for = thread.waits_for or self._command(_description(row))
+                thread.waits_for = thread.waits_for or self._command(row)
             elif row["item"] is None:
                 # A helper left it, and T3 Code does not say which one. Any of them may be waiting for it.
                 for helper in self.helpers:
@@ -264,15 +254,26 @@ class _Reader:
             if not thread.parent:
                 self._add_machine(thread, row)
 
-    def _command(self, description: str | None) -> str:
-        """A command by what its agent wrote about it, which may be a whole script."""
-        title = brief(description or "", self.strings["hidden"], COMMAND_LETTERS)
-        return self.strings["command_named"].format(title=title.rstrip(".")) if title else self.strings["command"]
+    def _command_title(self, row: sqlite3.Row) -> str:
+        """Only infer shell syntax when the provider did not supply the command."""
+        text, command = (row["description"] or "").strip(), str(row["command"] or "").strip()
+        if text == command:
+            return ""
+        title = brief(text, self.strings["hidden"], COMMAND_LETTERS)
+        if not command and title != self.strings["hidden"] and re.search(
+            r"^[A-Za-z_]\w*=|(?:^|\s)[\"']?(?:~|\.{0,2})/\S|\s--?\w|\||&&", text
+        ):
+            return ""
+        return title.rstrip(".")
+
+    def _command(self, row: sqlite3.Row) -> str:
+        title = self._command_title(row)
+        return self.strings["command_named"].format(title=title) if title else self.strings["command"]
 
     def _add_machine(self, project: Thread, row: sqlite3.Row) -> None:
         """A command that a main conversation left running is work, even with no agent beside it."""
         key = f"{project.id}#{row['task'] or row['item']}"
-        title = brief(_description(row), self.strings["hidden"], COMMAND_LETTERS).rstrip(".") or self.strings["machine"]
+        title = self._command_title(row) or self.strings["machine"]
         self.threads[key] = Thread(key, title, project.link, project.id, kind="machine", status="working",
                                    since=moment(row["started"]))
 
