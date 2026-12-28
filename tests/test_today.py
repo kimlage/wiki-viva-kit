@@ -445,7 +445,7 @@ def test_an_action_with_a_complete_card(wiki: Wiki) -> None:
     code = wiki.action("plan", CARD, due_at="2026-03-20", next_action="Answer the card", resolve_ref="https://example.org/plan")
     payload = wiki.today()
     assert payload["items"] == [{
-        "code": code, "title": "Plan", "question": "Keep the paid plan or go back to the free one?",
+        "project": "home", "project_id": "home", "code": code, "title": "Plan", "question": "Keep the paid plan or go back to the free one?",
         "why": "It renews on March 20 for $40.", "text": "Answer the card\n\nThree rooms use it.",
         "checked": [{"text": "3 of 12 months used.", "at": "2026-03-18T09:10",
                      "links": [{"label": "usage", "url": f"{WEB}/home/usage.md"}]}],
@@ -485,7 +485,7 @@ def test_the_contract_has_every_documented_key(wiki: Wiki) -> None:
     assert list(payload) == [
         "schema_version", "repo_id", "owner_label", "language", "now", "today", "today_label", "content", "counts", "front",
         "left_out_due", "items", "with_others", "snoozed", "answered", "to_handle", "undated", "work", "sources", "resolved",
-        "warnings",
+        "projects", "project_catalog", "areas", "warnings",
     ]
     assert (payload["schema_version"], payload["repo_id"], payload["owner_label"]) == ("wiki_today.v1", "example", "Dana Vega")
     assert payload["content"] == {
@@ -502,8 +502,8 @@ def test_closed_rows_of_the_last_seven_days(wiki: Wiki) -> None:
         "| `lamp` | Lamp | 2026-03-18 | Seen. |", "| `rug` | Rug | 2026-03-10 | Old. |",
     )
     assert wiki.today()["resolved"] == [
-        {"code": "lamp", "title": "Lamp", "closed_at": "2026-03-18", "evidence": "Seen."},
-        {"code": "hose", "title": "Hose", "closed_at": "2026-03-17", "evidence": f"[Receipt]({WEB}/home/receipts/hose.md)"},
+        {"project": None, "project_id": None, "code": "lamp", "title": "Lamp", "closed_at": "2026-03-18", "evidence": "Seen."},
+        {"project": None, "project_id": None, "code": "hose", "title": "Hose", "closed_at": "2026-03-17", "evidence": f"[Receipt]({WEB}/home/receipts/hose.md)"},
     ]
 
 
@@ -1245,3 +1245,28 @@ def test_only_safe_source_ids_can_be_refreshed(wiki: Wiki, bad) -> None:
     pages = read_pages(wiki.root, FACTS, now=NOW)
     assert pages.warnings == payload["warnings"]
     assert list(pages.lines) == [row["page_id"] for row in payload["sources"]] == ["a.0_-" + "a" * 116]
+
+
+def test_projects_use_the_subject_and_never_the_list_folder(wiki: Wiki) -> None:
+    wiki.action("plants", action_state="in_progress", owner_kind="agent")
+    wiki.source("mail", context="home")
+    wiki.page("studio/kiln/plan.md", "context: studio")
+    wiki.requests(line("Gas", "gas", more="[Plan](../studio/kiln/plan.md)"), line("Other", "other"))
+    payload = wiki.today()
+    assert [row["id"] for row in payload["project_catalog"]] == ["home", "studio"]
+    assert by_code(payload)["gas"]["project"] == "studio"
+    assert payload["work"][0]["project"] == payload["sources"][0]["project"] == "home"
+    with (wiki.root / "wiki.config.yaml").open("a") as stream:
+        stream.write("""
+work:
+  areas: [{id: art, name: Art}]
+  projects:
+    - {id: pots, area: art, contexts: [studio], paths: [memories/studio]}
+    - {id: heat, paths: [memories/studio/kiln], sources: [source-mail]}
+    - {id: desk, paths: [memories/home]}
+""")
+    payload = wiki.today()
+    assert payload["areas"] == [{"id": "art", "name": "Art"}]
+    assert by_code(payload)["gas"]["project"] == payload["sources"][0]["project"] == "heat"
+    assert by_code(payload)["other"]["project"] is None
+    assert payload["work"][0]["project"] == "desk"

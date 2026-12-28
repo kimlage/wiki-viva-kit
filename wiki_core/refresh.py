@@ -81,6 +81,7 @@ def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
         sync = header.get("sync") if isinstance(header.get("sync"), dict) else {}
         partial = "partial" in (sync.get("last_status"), header.get("ingestion_state"))
         rows[row["page_id"]] = without_secrets({
+            "project": row["project"], "project_id": row["project_id"],
             "id": row["page_id"], "title": row["title"], "url": row["url"], "path": header["path"],
             "rules": str(header.get("config_ref") or "") or header["path"], "last_read": row["last_read"],
             "page_state": "partial" if partial and row["state"] in ("read", "due") else row["state"], "in_part": partial, "needs": row["needs"],
@@ -94,7 +95,7 @@ def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
         if name in lines:
             continue
         if row["together"] in lines:
-            lines[row["together"]]["with"].append({"id": name, "title": row["title"], "url": row["url"]})
+            lines[row["together"]]["with"].append({key: row[key] for key in ("id", "title", "url", "project", "project_id")})
         elif row["together"]:
             outside.append({**row, "reason_code": "declaration", "reason": words["bad_with"].format(value=row["together"])})
         elif row["by"]:
@@ -317,7 +318,7 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
         return in_zone(dt.datetime.fromisoformat(moment), zone)
 
     lines = [_line(row, state, words, local) for row in pages.lines.values()]
-    outside = [{**{name: row[name] for name in ("id", "title", "url", "last_read", "reason_code", "reason")},
+    outside = [{**{name: row[name] for name in ("id", "title", "url", "project", "project_id", "last_read", "reason_code", "reason")},
                 "why": words.text["outside"][row["reason_code"]], "label": _by_page(row, words)} for row in pages.outside]
     proposal, out = state["proposal"], {}
     if proposal:
@@ -381,7 +382,7 @@ def _line(row: dict[str, Any], state: dict[str, Any], words: Words, local: Calla
     if asks:
         label += f" {text['login']}"
     return {
-        **{name: row[name] for name in ("id", "title", "url", "by", "with", "last_read")},
+        **{name: row[name] for name in ("id", "title", "url", "project", "project_id", "by", "with", "last_read")},
         "state": mark["state"] if mark else row["page_state"],
         "at": local(mark["at"]).isoformat() if mark else None,
         "reason": mark["reason"] if mark else None,

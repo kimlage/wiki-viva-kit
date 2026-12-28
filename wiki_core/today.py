@@ -29,6 +29,7 @@ from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.freshness import parse_updated_date
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, parse_frontmatter_flat, unquote
 from wiki_core.paths import WikiPaths
+from wiki_core.project_looks import catalog, project_for
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today_answers import Answered, back_on, item_mark
 from wiki_core.today_dates import Moment, UnreadableDate, in_zone, long_day_label, moment_label, normalized, read_field
@@ -512,6 +513,7 @@ class _Today:
                 {
                     "code": row.code, "title": row.title, "closed_at": row.closed_at.isoformat(),
                     "evidence": self._markdown(row.evidence, rel),
+                    **self.assignment((row.code,), rel, _links_in(row.evidence)),
                 }
                 for row in found.closed if 0 <= (self.today - row.closed_at).days <= RESOLVED_DAYS
             )
@@ -693,6 +695,14 @@ class _Today:
             self._labels[key] = _short_name(self.pages.title(hub), slug)
         return {"context": slug, "context_label": self._labels[key]}
 
+    def assignment(self, items=(), page="", links=(), *, path="", source="") -> dict[str, Any]:
+        # The folder of the daily list says where it is kept, not what its questions are about.
+        paths = [path] if path else [target for link in links if link and
+                                     (target := self.addresses.target(link.href, page)) and target != page]
+        context = next((value for target in paths if (value := self.pages.value(target, "context"))), "")
+        key = project_for(self.config.work["projects"], items=items, source=source, paths=paths, context=context)
+        return {"project": key, "project_id": key}
+
     def _card(self, entry: _Entry) -> Card:
         card = entry.item.card if entry.item else Card()
         action = entry.action
@@ -762,6 +772,8 @@ class _Today:
         chosen = entry.answer.day if entry.answer else None
         return {
             "code": entry.code,
+            **self.assignment((entry.code, action.page_id) if action else (entry.code,), page,
+                              (item.verify, item.resolve, *links) if item else (), path=action.path if action else ""),
             "title": entry.title,
             "question": card.question or entry.title,
             "why": card.why or first_sentences(plain),
@@ -830,6 +842,7 @@ class _Today:
             "depends_on": self._depends_on(action),
             "url": self.addresses.page(action.path),
             **self.context(action.path),
+            **self.assignment((action.page_id,), path=action.path),
         } for action in rows]
 
     def _depends_on(self, action: _Action) -> str | None:
@@ -868,6 +881,7 @@ class _Today:
             self.source_headers[page_id] = {**values, "path": rel}
             rows[page_id] = {
                 "page_id": page_id,
+                **self.assignment(path=rel, source=page_id),
                 "title": self.pages.title(rel) or page_id,
                 "group": "",
                 "last_read": last_read.isoformat() if last_read else None,
@@ -986,6 +1000,15 @@ class _Today:
             "sources": self.sources() if with_sources else [],
             "resolved": resolved,
         }
+        labels = {slug: self._labels.get(f"context:{slug}", _short_name("", slug)) for slug in self.config.contexts}
+        for group in ("items", "work", "sources", "resolved"):
+            for row in payload[group]:
+                if row["project"] and not self.config.work["projects"]:
+                    key = row["project"]
+                    labels.setdefault(key, self._labels.get(f"context:{key}", _short_name("", key)))
+        projects = without_secrets(catalog(self.config.work["projects"], labels), self.language)
+        payload.update(projects=projects, project_catalog=projects, areas=list(self.config.work["areas"]))
+        payload["counts"] = request_counts(payload, 0)
         self._hide_secrets(payload)
         payload["warnings"] = sorted(self.warnings, key=lambda row: (row["severity"], row["path"], row["line"], row["code"]))
         return payload
@@ -1002,6 +1025,15 @@ class _Today:
 
 
 # --- small helpers ------------------------------------------------------------
+
+
+def request_counts(today: dict[str, Any] | None, extra: int) -> dict[str, int]:
+    """Include each open window once, and add only agent requests without a list item."""
+    counts = today["counts"] if today else {}
+    rows = today["items"][:counts["open"]] if today else ()
+    buckets = [row["due"]["bucket"] for row in rows]
+    return {**counts, **{key: buckets.count(key) for key in ("overdue", "today", "tomorrow", "week", "later")},
+            "no_date": buckets.count("undated") + extra, "total": len(rows) + extra}
 
 
 def owner_zone(name: str) -> dt.tzinfo | None:

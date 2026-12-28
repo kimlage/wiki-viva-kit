@@ -575,7 +575,7 @@ def configured(folder: Path, body: str) -> WikiConfig:
 ])
 def test_the_configuration(tmp_path: Path, body: str, expected: dict[str, Any]) -> None:
     assert configured(tmp_path, body).work == {
-        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", "projects": (), **expected}
+        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", "projects": (), "areas": (), **expected}
 
 
 @pytest.mark.parametrize(("value", "message"), [
@@ -631,3 +631,23 @@ def test_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     for folder in (tmp_path / "gone", tmp_path / "memories"):
         with pytest.raises(SystemExit):
             wiki_work.main(["--root", str(folder)])
+
+
+@pytest.mark.parametrize("invalid", ["paths: [../escape]", "paths: [/absolute]", "id: Bad", "area: unknown", "items: a", "repositories: [invalid]"])
+def test_project_errors_include_the_yaml_line(tmp_path, invalid):
+    with pytest.raises(ValueError, match=r"wiki.config.yaml:5: .*work.projects"):
+        configured(tmp_path, "work:\n  projects:\n    - {id: desk, " + invalid + "}\n")
+
+
+def test_shared_conversations_and_conflicting_subjects_are_not_defaults():
+    from wiki_core.project_looks import project_for
+
+    rows = [{"id": "a", "items": ["lamp"], "contexts": ["art"], "conversations": ["both"]},
+            {"id": "b", "repositories": ["org/tools"], "paths": ["home/tools"], "conversations": ["both"]}]
+    assert project_for(rows, conversation="both") is None
+    assert project_for(rows, paths=["home/toolset"], context="art") == "a"
+    assert project_for(rows, paths=["home/tools/box"], context="art") == "b"
+    assert project_for(rows, repository="Org/Tools", context="art") == "b"
+    assert project_for(rows, items=["lamp"], repository="Org/Tools") == "a"
+    assert project_for(rows, cited=["b"], items=["lamp"]) == "b"
+    assert project_for(rows, cited=["a", "b"], context="art") is None
