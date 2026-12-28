@@ -1,6 +1,6 @@
 """Deterministic information-use impact, independent of PR approval and age debt.
 
-This is the shadow comparison engine until consumer activation is reviewed.
+This projection is used by the cockpit source queue.
 It does not renew verification dates, grant access, execute refreshes, or persist
 another backlog. Its pending rows are inputs for the existing source queue.
 """
@@ -12,7 +12,6 @@ import json
 from wiki_core.frontmatter import parse_frontmatter
 from wiki_core.freshness import freshness_state, is_stale_exempt
 from wiki_core.information_relations import dependency_edges, semantic_equal
-from wiki_core.action_state import TERMINAL_ACTION_STATES
 
 
 def changed_fields(previous: str | None, current: str | None) -> set[str]:
@@ -24,189 +23,6 @@ def changed_fields(previous: str | None, current: str | None) -> set[str]:
     if before_body != after_body:
         fields.add('body')
     return fields
-
-
-def retired_legacy_queries(current: dict, base: dict, changed: set[str], *, approved_base: bool = False) -> set[tuple[str, str]]:
-    """A superseded page may drop its old historical query, kept in Git history."""
-    if not changed or not approved_base:
-        return set()
-    candidates = [edge for edge in dependency_edges(base, origin='base')[0]
-                  if 'query' in edge.get('requirement', {})
-                  and edge['requirement'].get('authority_format') != 'folder'
-                  and edge['requirement'].get('temporal') == 'historical'
-                  and edge['dependent'] in changed]
-    if not candidates:
-        return set()
-    current_edges = dependency_edges(current)[0]
-    live = {(edge['dependent'], json.dumps(edge['requirement'], sort_keys=True, ensure_ascii=False))
-            for edge in current_edges if 'query' in edge.get('requirement', {})}
-    retired = set()
-    for edge in candidates:
-        req, path = edge.get('requirement', {}), edge['dependent']
-        key = (path, json.dumps(req, sort_keys=True, ensure_ascii=False))
-        before = base.get('nodes', {}).get(path, {})
-        after = current.get('nodes', {}).get(path, {})
-        is_action = (before.get('page_type') == 'action' or after.get('page_type') == 'action'
-                     or before.get('action_state') is not None or after.get('action_state') is not None)
-        if (before.get('status') == 'active' and after.get('status') == 'superseded'
-                and (not is_action or after.get('action_state') in TERMINAL_ACTION_STATES) and key not in live):
-            retired.add(key)
-    return retired
-
-
-def affected_dynamic_queries(current: dict, base: dict, changed: set[str], reached: set[str], *, legacy_authority_unavailable: bool = False, _retirement_approved: bool = False) -> list[dict]:
-    """Select query declarations touched by paths or dependency closure, without reading members."""
-    from wiki_core.context_policy import within, is_context_instruction
-    found = {}
-    retired = retired_legacy_queries(current, base, changed, approved_base=_retirement_approved)
-    legacy_policy_changed = any(p == 'context.yaml' or p.endswith('/context.yaml') or is_context_instruction(p) for p in changed)
-    for origin, graph in (('base', base), ('current', current)):
-        for edge in dependency_edges(graph, origin=origin)[0]:
-            req = edge.get('requirement', {})
-            if 'query' not in req:
-                continue
-            consumer, anchor, scope = edge['dependent'], req['target'], req['query']['scope']
-            key = (consumer, json.dumps(req, sort_keys=True, ensure_ascii=False))
-            if origin == 'base' and key in retired:
-                continue
-            if req.get('authority_format') == 'folder':
-                entry_folder = req['entry_folder']
-                def affects_folder_policy(path):
-                    if path == 'wiki.config.yaml': return True
-                    if path == req['entry_index']: return True
-                    directory = path.rsplit('/', 1)[0] if '/' in path else '.'
-                    return ((is_context_instruction(path) or path.rsplit('/', 1)[-1] in ('index.md', 'README.md'))
-                            and within(entry_folder, directory))
-                policy_changed = any(affects_folder_policy(path) for path in changed)
-            else:
-                # A folder audit cannot inspect an unbound legacy manifest to
-                # exclude a changed path from its old normative inputs.
-                policy_changed = legacy_policy_changed or (legacy_authority_unavailable and bool(changed))
-            if not (policy_changed or consumer in reached or consumer in changed or anchor in changed or anchor in reached
-                    or any(within(p, scope) for p in changed | reached)):
-                continue
-            found[key] = {'path': consumer, 'requirement': req, 'origin': origin}
-    return [found[key] for key in sorted(found)]
-
-
-def explicit_current_consumption(edge):
-    """Select only canonical, explicitly declared current consumption edges.
-
-    Legacy citations stay in the global graph; they are not proof for scoped
-    query closure. Dynamic query dependencies are revalidated separately.
-    """
-    kind = edge.get('type')
-    requirement = edge.get('requirement')
-    if kind == 'operational_prerequisite':
-        if isinstance(requirement, dict):
-            return 'query' not in requirement and requirement.get('temporal') == 'current'
-        return edge.get('authored_role') == 'operational_prerequisite'
-    if kind in ('projection', 'projection_state'):
-        return edge.get('field') == 'projection_inputs' or edge.get('authored_role') == kind
-    return False
-
-
-def typed_consumption_graph(graph):
-    """Project existing graph edges without reading or changing canonical data."""
-    return {**graph, 'edges': [edge for edge in graph['edges'] if explicit_current_consumption(edge)]}
-
-
-def retirement_current_graph(current, retired_paths):
-    """Follow only live uses of retired content, allowing status-only reads."""
-    def consumes_retired_status_only(edge):
-        req = edge.get('requirement')
-        if not isinstance(req, dict): return False
-        fields = req.get('fields')
-        return (edge.get('type') == 'operational_prerequisite' and edge.get('target') in retired_paths
-                and req.get('temporal') == 'current' and 'query' not in req
-                and isinstance(fields, list) and bool(fields)
-                and all(isinstance(field, str) for field in fields)
-                and set(fields) <= {'status', 'field:status'})
-    return {**current, 'edges': [edge for edge in current['edges'] if not consumes_retired_status_only(edge)]}
-
-
-def authorized_pending_edge(edge, policy, context_id):
-    """Closure never imports another owner's provenance or a denied path."""
-    from wiki_core.context_policy import PolicyError
-    try:
-        source, target = edge['prerequisite'], edge['dependent']
-        if edge.get('requirement', {}).get('source_kind') == 'mandatory':
-            from wiki_core.context_normative import normative_history
-            requirement = edge.get('requirement', {})
-            return (edge.get('type') == 'operational_prerequisite'
-                and edge.get('field') == 'information_requirements'
-                and requirement.get('target') == source
-                and requirement.get('use') == 'normative' and requirement.get('fields') == ['*'] and requirement.get('temporal') == 'current'
-                and policy.owner_of(target) == context_id and policy.permits(context_id, 'read', target)
-                and normative_history(policy, context_id, source, requirement.get('consumed_revision'),
-                    authority_format=requirement.get('authority_format'), entry_folder=requirement.get('entry_folder'), entry_index=requirement.get('entry_index')))
-        if (policy.owner_of(source) != context_id or policy.owner_of(target) != context_id
-                or not policy.permits(context_id, 'read', source) or not policy.permits(context_id, 'read', target)):
-            return False
-        return policy.connection(context_id, context_id, source, edge.get('use', 'interpret'),
-            edge.get('classification', 'internal')) == 'approved'
-    except (PolicyError, ValueError, KeyError, TypeError):
-        return False
-
-
-def authorized_typed_provenance(path, reasons, policy, context_id, *, limit=1000):
-    """Validate every reached typed cause, including convergent upstream paths."""
-    pending = [path]; visited = set(); seen_edges = set()
-    while pending:
-        node = pending.pop()
-        if node in visited: continue
-        visited.add(node)
-        if len(visited) > limit or node not in reasons: return False
-        for edge in reasons[node]['causes']:
-            key = json.dumps({k: v for k, v in edge.items() if k != 'origin'}, sort_keys=True, ensure_ascii=False)
-            if key in seen_edges: continue
-            seen_edges.add(key)
-            if len(seen_edges) > limit or not authorized_pending_edge(edge, policy, context_id): return False
-            pending.append(edge['prerequisite'])
-    return True
-
-
-def propagate_pending_dependencies(current, base, pending_fields, policy, context_id, *, limit=1000):
-    """Propagate review obligations across currently authorized use edges only.
-
-    A pending interpretation may change its produced fields; it is not a fact
-    change. Contextual/navigation and historical relations do not propagate.
-    """
-    edges = []
-    seen_edges = set()
-    for graph in (base, current):
-        for edge in dependency_edges(graph)[0]:
-            key = json.dumps({k: v for k, v in edge.items() if k != 'origin'}, sort_keys=True, ensure_ascii=False)
-            if key not in seen_edges:
-                seen_edges.add(key); edges.append(edge)
-    fields = {path: set(values) for path, values in pending_fields.items()}
-    if len(fields) > limit: raise ValueError('dynamic impact closure limit exceeded')
-    work = deque(sorted(fields)); reached = {}; denied = set(); steps = 0
-    by_source = defaultdict(list)
-    for edge in edges:
-        if not explicit_current_consumption(edge):
-            continue
-        by_source[edge['prerequisite']].append(edge)
-    while work:
-        source = work.popleft()
-        for edge in by_source[source]:
-            steps += 1
-            if steps > limit: raise ValueError('dynamic impact closure limit exceeded')
-            consumed = {('body' if f.startswith('section:') else f.removeprefix('field:')) for f in edge['consumed_fields']}
-            if '*' not in fields[source] and '*' not in consumed and not (fields[source] & consumed): continue
-            target = edge['dependent']
-            if 'nodes' in current and target not in current['nodes']: continue
-            if not authorized_pending_edge(edge, policy, context_id):
-                denied.add(source); continue
-            produced = {('body' if f.startswith('section:') else f.removeprefix('field:')) for f in edge['produced_fields']}
-            previous = fields.get(target, set()); enlarged = previous | produced
-            if '*' in enlarged: enlarged = {'*'}
-            causes = reached.setdefault(target, [])
-            if edge not in causes: causes.append(edge)
-            if enlarged != previous:
-                fields[target] = enlarged; work.append(target)
-                if len(fields) > limit: raise ValueError('dynamic impact closure limit exceeded')
-    return fields, reached, denied
 
 
 def _information_reach(current, base, changed, *, force_all=frozenset()):
@@ -257,21 +73,13 @@ def _information_reach(current, base, changed, *, force_all=frozenset()):
     return seeds, reasons, adjacency, nonpropagating
 
 
-def typed_information_reach(current, base, changed, *, force_all=frozenset()):
-    """Reach over explicitly declared current consumption only."""
-    return _information_reach(typed_consumption_graph(current), typed_consumption_graph(base), changed, force_all=force_all)[1]
-
-
-def evaluate_information_impact(current: dict, base: dict, changed: set[str], *, today: dt.date, _typed_reasons=None, _retirement_approved=False) -> dict:
-    """Propagate global impact while discovering queries from typed reach only.
+def evaluate_information_impact(current: dict, base: dict, changed: set[str], *, today: dt.date) -> dict:
+    """Project source review candidates without resolving historical queries.
 
     Current-use prerequisites are checked separately at execution; this does
     not imply that a review or external verification occurred.
     """
     seeds, reasons, adjacency, nonpropagating = _information_reach(current, base, changed)
-    if _typed_reasons is None:
-        has_queries = any('query' in edge.get('requirement', {}) for graph in (base, current) for edge in graph['edges'])
-        _typed_reasons = typed_information_reach(current, base, changed) if has_queries else {}
     pending = []
     for path, reason in sorted(reasons.items()):
         if path not in current['nodes']:
@@ -285,41 +93,11 @@ def evaluate_information_impact(current: dict, base: dict, changed: set[str], *,
                             'reason': 'information_changed' if reason['causes'] else 'verification_age',
                             'last_recorded_at': str(values['updated_at']) if values.get('updated_at') is not None else None,
                             'verification_performed': False})
-    # This already-materialized graph has no current context authority to
-    # enumerate dynamic members. It must not certify only the anchor edge.
-    retired = retired_legacy_queries(current, base, changed, approved_base=_retirement_approved)
-    retired_paths = {path for path, _query in retired}
-    if retired_paths:
-        retirement_current = retirement_current_graph(current, retired_paths)
-        retirement_base = {**base, 'nodes': {path: values for path, values in base['nodes'].items()
-                                             if path in current['nodes'] or path in retired_paths},
-                           'edges': retirement_current['edges']}
-        retirement_reach = typed_information_reach(retirement_current, retirement_base, retired_paths, force_all=retired_paths)
-        _typed_reasons = {**_typed_reasons, **retirement_reach}
-    affected = affected_dynamic_queries(current, base, changed, set(_typed_reasons), _retirement_approved=_retirement_approved)
-    dynamic_blockers = [{'path':row['path'],'reason':'dynamic_query_requires_authorized_revalidation'} for row in affected]
-    for path in sorted(retired_paths):
-        pending.append({'path': path, 'seed': path, 'fields': ['*'], 'causes': [], 'chain': [],
-                        'state': 'review_pending', 'reason': 'legacy_query_retired', 'priority': 'on_demand',
-                        'verification_performed': False})
-    if retired_paths:
-        dynamic_blockers.extend({'path': path, 'reason': 'legacy_query_current_consumer_requires_review'}
-            for path, row in sorted(retirement_reach.items()) if row.get('causes')
-            and (current['nodes'].get(path, {}).get('page_type') in {'claim', 'action', 'decision'}
-                 or current['nodes'].get(path, {}).get('information_role') == 'factual_unit'))
-    # A manifest change can revoke or remove an inherited normative input even
-    # when neither its body nor its consumer changed. The global caller-trust
-    # audit cannot prove the new authority; preserve a visible review obligation.
-    from wiki_core.context_policy import is_context_instruction
-    if any(path == 'context.yaml' or path.endswith('/context.yaml') or is_context_instruction(path) for path in changed):
-        normative_consumers = {edge['source'] for edge in current['edges']
-            if edge.get('type') == 'operational_prerequisite'
-            and edge.get('field') == 'information_requirements'
-            and edge.get('requirement', {}).get('source_kind') == 'mandatory'}
-        for path in sorted(normative_consumers):
-            pending.append({'path': path, 'seed': path, 'fields': ['*'], 'causes': [], 'chain': [],
-                'state': 'review_pending', 'reason': 'normative_policy_requalification_required',
-                'priority': 'on_demand', 'verification_performed': False})
+    # A source job must not act on a partial selection.
+    dynamic_blockers = [{"path": path, "reason": "historical_selection_unavailable"}
+                        for path in sorted({edge["source"] for graph in (base, current)
+                                            for edge in graph["edges"]
+                                            if "query" in edge.get("requirement", {})})]
     missing = set(current.get('missing_evidence', set()))
     missing_used = sorted({edge['prerequisite'] for edges in adjacency.values() for edge in edges
                            if edge['origin'] == 'current' and edge['prerequisite'] in missing})

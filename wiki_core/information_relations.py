@@ -7,13 +7,12 @@ private operational evidence (paths/IDs), not a sanitized public export.
 
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import posixpath
 from urllib.parse import unquote, urlsplit
 import re
 from bisect import bisect_left, bisect_right
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from collections.abc import Container, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -26,7 +25,6 @@ from markdown_it.token import Token
 from wiki_core.config import WikiConfig
 from wiki_core.detectors import contains_secret_structure
 from wiki_core.git_env import local_git_command, local_git_environment
-from wiki_core.freshness import freshness_state, is_stale_exempt
 from wiki_core.frontmatter import frontmatter_problem, list_values, parse_frontmatter, parse_frontmatter_flat
 from wiki_core.graph.page_graph import FRONTMATTER_REF_FIELDS, MARKDOWN_LINK_RE
 from wiki_core.markdown_link_roles import parse_role_markdown, project_link_role
@@ -672,15 +670,9 @@ def information_requirements(values: dict, resolve, *, resolve_normative=None) -
         if 'source_kind' in entry and (entry['source_kind'] != 'mandatory' or entry.get('use') != 'normative' or entry['fields'] != ['*'] or entry['temporal'] != 'current' or 'consumed_revision' not in entry or dynamic):
             raise ValueError('normative requirement needs current whole pinned input')
         if dynamic:
-            from wiki_core.context_selection import normalize_query, requirement_query
-            if dynamic != {'query','members_digest','selected_digest','query_policy_revision','authority_digest'} or not {'consumed_revision','use','classification'} <= set(entry) or entry['fields'] != ['*']:
-                raise ValueError('query requirement needs pinned collection contract and digests')
-            if any(not isinstance(entry[k],str) or not re.fullmatch(r'[0-9a-f]{64}',entry[k]) for k in ('members_digest','selected_digest')):
-                raise ValueError('invalid query requirement digest')
-            if not isinstance(entry['query_policy_revision'],str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',entry['query_policy_revision']) or not isinstance(entry['authority_digest'],str) or not re.fullmatch(r'[0-9a-f]{64}',entry['authority_digest']):
-                raise ValueError('query authority proof required')
-            normalized = normalize_query(requirement_query(entry))
-            entry = {**entry, 'query': normalized['query']}
+            # The cockpit cannot verify a historical dynamic selection.
+            # Retain its anchor only and report it as unavailable for use.
+            entry = {**entry, 'query': None}
         resolver = resolve_normative if entry.get('source_kind') == 'mandatory' and resolve_normative else resolve
         targets = resolver(entry['target'])
         if len(targets) != 1:

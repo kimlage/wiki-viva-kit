@@ -288,9 +288,6 @@ def _input_stage_problem(run: Run, _date: str) -> object:
 
 
 def _freshness_budget(run: Run) -> None:
-    # In a wiki with impact freshness, the age of a page is judged by who uses it: see ``impact``.
-    if run.config.audit.get("freshness_scope") == "impact":
-        return
     run.audit.audit_freshness_budget(run.context.errors, run.age_warnings, run.config)  # A budget counts every page.
 
 
@@ -311,8 +308,7 @@ def _methodology(run: Run) -> None:
 
 # The parts that judge a change, and see none when they cannot find where it began.
 JUDGE_THE_CHANGE: frozenset[Part] = frozenset({"action_state_transitions", "source_lifecycle_transitions",
-                                               "repeated_text", _mentions, "log_changed", "impact",
-                                               "freshness_budget"})
+                                               "repeated_text", _mentions, "log_changed"})
 
 CHECKS: tuple[Check, ...] = (
     Check("secrets", "wiki", ("secrets",)),
@@ -324,7 +320,7 @@ CHECKS: tuple[Check, ...] = (
     Check("orphans", "wiki", ("page_graph",)),
     Check("actions", "wiki", ("action_state_transitions", _action_queue)),
     Check("sources", "wiki", ("source_lifecycle_transitions", "source_config_perspectives")),
-    Check("events", "wiki", ("ingestion_events", "consolidation", "ingestion_proposals_gate_state", "impact_closure",
+    Check("events", "wiki", ("ingestion_events", "consolidation", "ingestion_proposals_gate_state",
                              "context_pass_gate", "llm_cache_metadata", "perspective_coverage", _integration)),
     Check("repetition", "wiki", ("repeated_text",)),
     Check("quality", "wiki", (_quality,)),
@@ -343,16 +339,13 @@ CHECKS: tuple[Check, ...] = (
     Check("commands", "kit", ("command_reference",)),
     Check("prompts", "kit", ("prompt_checksums",)),
     Check("methodology", "kit", (_methodology,)),
-    # Off in every group: it asked for a review of what did not change, and the
-    # reviews of real changes found nothing in it. The audit still runs it.
-    Check("impact", "", ("freshness_budget", "impact")),
 )
 
 ALWAYS = ("secrets", "personal_data")
 # In a wiki with this many pages, each of these groups runs in a copy of the process while the others run here.
 # No check uses what another one found, and those that use the same reading of the pages are together.
 LARGE_WIKI = 500
-APART: tuple[tuple[str, ...], ...] = (("impact",), ("secrets", "personal_data", "links", "orphans", "quality"))
+APART: tuple[tuple[str, ...], ...] = (("secrets", "personal_data", "links", "orphans", "quality"),)
 # Keys of ``audit`` that turn on, in the audit alone, a check that the list already asks for here.
 ASKED_BY_THE_LIST = ("orphan_check", "reachability_check")
 
@@ -369,7 +362,6 @@ SWITCHES: tuple[tuple[str, tuple[str, ...], Callable[[WikiConfig], object]], ...
     ("audit.page_type_registry_check", ("fields",), lambda config: config.audit.get("page_type_registry_check")),
     ("audit.perspective_coverage_check", ("sources", "events"),
      lambda config: config.audit.get("perspective_coverage_check")),
-    ("audit.impact_closure_check", ("events",), lambda config: config.audit.get("impact_closure_check")),
     ("llm.required_context_pass", ("events",), lambda config: config.llm.get("required_context_pass", True)),
     ("audit.mention_links_on_changed", ("mentions",),
      lambda config: str(config.audit.get("mention_links_on_changed")) == "error"),
@@ -378,8 +370,6 @@ SWITCHES: tuple[tuple[str, tuple[str, ...], Callable[[WikiConfig], object]], ...
      lambda config: config.approval.get("require_log_update", True) is not False),
     ("audit.freshness_budget", ("freshness",), lambda config: config.audit.get("freshness_scope") == "impact"
      or str(config.audit.get("freshness_budget") or 0) != "0"),
-    ("audit.impact_check", ("impact",), lambda config: config.audit.get("information_impact") == "use_scoped"
-     or config.audit.get("impact_check")),
 )
 
 
@@ -455,7 +445,8 @@ class Report:
 
 def selected_checks(names: Iterable[object]) -> tuple[tuple[Check, ...], list[str]]:
     """The checks of a list of groups and names, in the order they run, and the names that do not exist."""
-    wanted = [str(name) for name in names]
+    # Older configurations requested the retired impact gate by name.
+    wanted = [str(name) for name in names if name != "impact"]
     known = {check.name for check in CHECKS}
     chosen = tuple(check for check in CHECKS
                    if check.name in ALWAYS or check.name in wanted or check.group in wanted and check.group)
@@ -743,9 +734,7 @@ def _name_what_is_left_out(report: Report, chosen: Sequence[Check], config: Wiki
     notes = NOTES[report.language]
     names = {check.name for check in chosen}
     report.not_checked.append(notes["truth"])
-    if "impact" not in names:
-        report.not_checked.append(runs_here(notes["use"]))
-    others = [check.name for check in CHECKS if check.name not in names and check.name != "impact"]
+    others = [check.name for check in CHECKS if check.name not in names]
     if others:
         report.not_checked.append(notes["others"].format(names=", ".join(others)))
     off = [f"`{key}` ({', '.join(name for name in inside if name in names)})" for key, inside, is_on in SWITCHES

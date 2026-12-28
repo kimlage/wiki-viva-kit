@@ -337,24 +337,6 @@ def count_processes(monkeypatch) -> list[tuple[str, ...]]:
     return calls
 
 
-def test_a_proposal_does_not_start_one_process_per_page(proposal, monkeypatch):
-    config = WikiConfig()
-    config.audit.update(impact_check=True, information_impact='legacy')
-    calls = count_processes(monkeypatch)
-    totals = []
-    for count in (2, 30):
-        proposal.build(count)
-        calls.clear()
-        errors: list[str] = []
-        audit.audit_impact(errors, config)
-        # The first reader has its acknowledgement; a changed label is metadata.
-        assert errors == [f'memories/reader-{index}.md: impacted by changed page(s) memories/fact-{index}.md; '
-                          'update it in this diff or add a new reasoned line to the impact ack ledger'
-                          for index in sorted(range(1, count), key=str)]
-        totals.append(len(calls))
-    assert totals[0] == totals[1]
-
-
 def base_answers(names) -> dict[str, str]:
     """Ask for every name, as the audit does, and keep a refusal as an answer."""
     answers = {}

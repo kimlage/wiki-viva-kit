@@ -1,100 +1,8 @@
 """Synthetic reproduction of cross-domain freshness amplification."""
 import datetime as dt
 from wiki_core.information_impact import evaluate_information_impact
-from wiki_core.freshness_impact import evaluate_impact
 
 TODAY = dt.date(2026, 10, 30)
-
-def test_only_superseded_inactive_legacy_history_can_be_retired():
-    from copy import deepcopy
-    from wiki_core.information_impact import affected_dynamic_queries, evaluate_information_impact
-    req = {'target':'archive/index.md', 'fields':['*'], 'temporal':'historical', 'max_age_days':30,
-           'consumed_revision':'a'*40, 'query_policy_revision':'b'*40, 'authority_digest':'c'*64,
-           'members_digest':'d'*64, 'selected_digest':'e'*64, 'use':'interpret', 'classification':'synthetic',
-           'query':{'scope':'archive/items', 'filters':{'status':'active'}, 'max_enumerated':20,
-                    'max_matches':10, 'max_scan_bytes':100000}}
-    edge = {'type':'operational_prerequisite', 'source':'consumer.md', 'target':req['target'], 'requirement':req}
-    before = {'nodes':{'consumer.md':{'status':'active'}, 'archive/index.md':{}},
-              'documents':{'consumer.md':'Old interpretation.', 'archive/index.md':'Catalog.'},
-              'edges':[edge], 'errors':[]}
-    after = deepcopy(before)
-    after['nodes']['consumer.md']['status'] = 'superseded'
-    after['documents']['consumer.md'] = 'Historical reference.'
-    after['edges'] = []
-    assert evaluate_information_impact(after, before, {'consumer.md', 'AGENTS.md'}, today=TODAY)['integrity_blockers']
-    result = evaluate_information_impact(after, before, {'consumer.md', 'AGENTS.md'}, today=TODAY, _retirement_approved=True)
-    assert not result['integrity_blockers']
-    assert any(row['reason']=='legacy_query_retired' and not row['verification_performed'] for row in result['pending_reviews'])
-    dependent = {'type':'operational_prerequisite', 'source':'claim.md', 'target':'consumer.md',
-                 'requirement':{'target':'consumer.md','fields':['body'],'temporal':'current','max_age_days':30}}
-    old, new = deepcopy(before), deepcopy(after)
-    for graph in (old, new):
-        graph['nodes']['claim.md'] = {'page_type':'claim'}
-        graph['documents']['claim.md'] = 'Current interpretation.'
-        graph['edges'].append(deepcopy(dependent))
-    new['documents']['consumer.md'] = old['documents']['consumer.md']
-    result = evaluate_information_impact(new, old, {'consumer.md','AGENTS.md'}, today=TODAY, _retirement_approved=True)
-    assert any(row['path']=='claim.md' and row['reason']=='legacy_query_current_consumer_requires_review'
-               for row in result['integrity_blockers'])
-    for graph in (old, new):
-        graph['nodes']['claim.md'] = {'page_type':'custom', 'information_role':'factual_unit'}
-    result = evaluate_information_impact(new, old, {'consumer.md','AGENTS.md'}, today=TODAY, _retirement_approved=True)
-    assert any(row['path']=='claim.md' and row['reason']=='legacy_query_current_consumer_requires_review'
-               for row in result['integrity_blockers'])
-    for graph in (old, new):
-        graph['edges'][-1]['requirement']['fields'] = ['status']
-    result = evaluate_information_impact(new, old, {'consumer.md','AGENTS.md'}, today=TODAY, _retirement_approved=True)
-    assert not any(row['path']=='claim.md' and row['reason']=='legacy_query_current_consumer_requires_review'
-                   for row in result['integrity_blockers'])
-    old, new = deepcopy(before), deepcopy(after)
-    old['nodes'].update({'middle.md':{'page_type':'claim'}, 'action.md':{'page_type':'action','action_state':'open'}})
-    old['documents'].update({'middle.md':'Intermediate.', 'action.md':'Action.'})
-    old['edges'].extend([dict(dependent, source='middle.md'), dict(dependent, source='action.md', target='middle.md',
-        requirement={'target':'middle.md','fields':['body'],'temporal':'current','max_age_days':30})])
-    new['nodes']['action.md'] = old['nodes']['action.md']
-    new['documents']['action.md'] = old['documents']['action.md']
-    result = evaluate_information_impact(new, old, {'consumer.md','middle.md','action.md','AGENTS.md'}, today=TODAY, _retirement_approved=True)
-    assert not any(row['path']=='action.md' and row['reason']=='legacy_query_current_consumer_requires_review'
-                   for row in result['integrity_blockers'])
-    for mutation in ('active', 'open', 'blocked', 'waiting_human', 'missing_action_state', 'removed_action_state', 'current', 'folder', 'still_live'):
-        old, new = deepcopy(before), deepcopy(after)
-        if mutation == 'active': new['nodes']['consumer.md']['status'] = 'active'
-        if mutation in {'open', 'blocked', 'waiting_human'}: new['nodes']['consumer.md'].update(page_type='action', action_state=mutation)
-        if mutation == 'missing_action_state': new['nodes']['consumer.md']['page_type'] = 'action'
-        if mutation == 'removed_action_state': old['nodes']['consumer.md']['action_state'] = 'open'
-        if mutation == 'current': old['edges'][0]['requirement']['temporal'] = 'current'
-        if mutation == 'folder': old['edges'][0]['requirement'].update(authority_format='folder',entry_folder='archive',entry_index='archive/index.md')
-        if mutation == 'still_live': new['edges'] = deepcopy(old['edges'])
-        assert affected_dynamic_queries(new, old, {'consumer.md','AGENTS.md'}, set(), _retirement_approved=True), mutation
-
-
-def test_authority_change_requires_revalidation_of_distinct_current_query_after_retirement():
-    from copy import deepcopy
-
-    historical = {
-        'target': 'archive/index.md', 'fields': ['*'], 'temporal': 'historical', 'max_age_days': 30,
-        'consumed_revision': 'a' * 40, 'query_policy_revision': 'b' * 40,
-        'authority_digest': 'c' * 64, 'members_digest': 'd' * 64, 'selected_digest': 'e' * 64,
-        'use': 'interpret', 'classification': 'synthetic',
-        'query': {'scope': 'archive/items', 'filters': {'status': 'active'},
-                  'max_enumerated': 20, 'max_matches': 10, 'max_scan_bytes': 100000},
-    }
-    base = {'nodes': {'consumer.md': {'status': 'active'}, 'archive/index.md': {}},
-            'documents': {'consumer.md': 'Old', 'archive/index.md': 'Index'},
-            'edges': [{'type': 'operational_prerequisite', 'source': 'consumer.md',
-                       'target': historical['target'], 'requirement': historical}], 'errors': []}
-    candidate = deepcopy(base)
-    candidate['nodes']['consumer.md']['status'] = 'superseded'
-    candidate['documents']['consumer.md'] = 'New'
-    candidate['edges'][0]['requirement']['temporal'] = 'current'
-    # The authority path is marked changed and approval is simulated; no Git base is read.
-    result = evaluate_information_impact(candidate, base, {'consumer.md', 'AGENTS.md'},
-                                         today=TODAY, _retirement_approved=True)
-    assert any(row['path'] == 'consumer.md' and row['reason'] == 'legacy_query_retired'
-               and row['verification_performed'] is False for row in result['pending_reviews'])
-    assert any(row['path'] == 'consumer.md' and row['reason'] == 'dynamic_query_requires_authorized_revalidation'
-               for row in result['integrity_blockers'])
-
 
 def graph():
     nodes = {p: {'updated_at': '2026-01-01', 'stale_after_days': 10}
@@ -110,8 +18,6 @@ def graph():
 def test_metadata_projection_does_not_import_unconsumed_sources():
     base=graph(); current=graph(); current['documents']['action']=base['documents']['action'].replace('open','done')
     new=evaluate_information_impact(current,base,{'action'},today=TODAY)
-    old=evaluate_impact(current,base,{'action'},today=TODAY)
-    assert len(old['blockers']) >= 12
     assert not new['integrity_blockers']
     assert {x['path'] for x in new['included']} == {'action','queue','panel'}
     assert all(not x['verification_performed'] for x in new['pending_reviews'])
@@ -214,28 +120,6 @@ def test_dates_in_shadow_diagnostics_are_serializable():
     g['documents']['action']=g['documents']['action'].replace('open','done')
     result=evaluate_information_impact(g,graph(),{'action'},today=TODAY)
     assert json.loads(json.dumps(result))['schema_version']=='wiki_information_impact.v1'
-
-def test_git_backed_scoped_audit_has_one_authority_and_no_age_waiver(tmp_path,monkeypatch):
-    from tests.test_freshness_impact import page,commit,git
-    from wiki_core.config import load_config
-    from wiki_core.freshness_impact import repository_report
-    from scripts import wiki_audit as audit
-    import pytest
-    (tmp_path/'wiki.config.yaml').write_text('audit:\n  freshness_scope: impact\n  information_impact: use_scoped\n')
-    git(tmp_path,'init','-q');git(tmp_path,'config','user.name','Synthetic');git(tmp_path,'config','user.email','fixture@example.invalid')
-    p=page(tmp_path,'action',stale=False,body='Technical state.',action_state='open')
-    page(tmp_path,'old',stale=True,body='Preserved unrelated history.')
-    base=commit(tmp_path);p.write_text(p.read_text().replace('action_state: open','action_state: done'))
-    config=load_config(tmp_path)
-    report=repository_report(tmp_path,config,base,today=TODAY)
-    assert report['ok'] and report['blockers']==[]
-    with pytest.raises(ValueError,match='does not accept'):
-        repository_report(tmp_path,config,base,today=TODAY,documentary_only={'memories/action.md':'A waiver'})
-    monkeypatch.setattr(audit,'ROOT',tmp_path)
-    ctx=audit.AuditContext(config);ctx.freshness_base=base
-    audit._run_impact_check(ctx);before=(list(ctx.errors),list(ctx.warnings))
-    audit._run_freshness_check(ctx)
-    assert (ctx.errors,ctx.warnings)==before and ctx.information_audited
 
 def test_projection_declaration_preserves_exact_field_scope(tmp_path):
     from wiki_core.markdown_link_roles import declare_projection, parse_role_markdown, project_link_role

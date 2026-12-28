@@ -627,7 +627,6 @@ def build_quality_report(
 
     events_total = 0
     events_without_consolidated_into: list[str] = []
-    events_without_impact_closure: list[str] = []
     for path in _event_pages(paths):
         rel = path.relative_to(root).as_posix()
         values = parse_frontmatter(path)
@@ -637,9 +636,6 @@ def build_quality_report(
         consolidated = _list_values(values.get("consolidated_into"))
         if not consolidated:
             events_without_consolidated_into.append(rel)
-        text = read_page_text(path, errors="replace")
-        if "affected_pages:" in text and "impact_closure:" not in text:
-            events_without_impact_closure.append(rel)
 
     coverage = operational_coverage(
         root, graph, config.contexts, default_context=config.default_context
@@ -660,7 +656,6 @@ def build_quality_report(
             "bad_repetition_blocks": len(bad_repetition),
             "ingestion_events": events_total,
             "events_without_consolidated_into": len(events_without_consolidated_into),
-            "events_without_impact_closure": len(events_without_impact_closure),
             "quality_exempt_pages": len(quality_exempt_pages),
             "quality_exemption_missing_reason": len(quality_exemption_missing_reason),
             "responsibilities_without_action": len(coverage["responsibilities_without_action"]),
@@ -690,7 +685,6 @@ def build_quality_report(
             "repeated_blocks": repeated_blocks,
             **({"repetition_unknown_metadata": repetition_unknown_metadata} if repetition_unknown_metadata else {}),
             "events_without_consolidated_into": events_without_consolidated_into,
-            "events_without_impact_closure": events_without_impact_closure,
             "quality_exempt_pages": quality_exempt_pages,
             "quality_exemption_missing_reason": quality_exemption_missing_reason,
             "responsibilities_without_action": coverage["responsibilities_without_action"],
@@ -724,7 +718,6 @@ def render_markdown(report: dict[str, Any]) -> str:
         "bad_repetition_blocks",
         "ingestion_events",
         "events_without_consolidated_into",
-        "events_without_impact_closure",
         "quality_exempt_pages",
         "quality_exemption_missing_reason",
         "responsibilities_without_action",
@@ -770,7 +763,6 @@ def render_markdown(report: dict[str, Any]) -> str:
         ("Thin link pages", "thin_link_pages"),
         ("Relation pages without parent", "relation_pages_without_parent"),
         ("Events without consolidated_into", "events_without_consolidated_into"),
-        ("Events without impact_closure", "events_without_impact_closure"),
         ("Quality exemptions missing reason", "quality_exemption_missing_reason"),
     ):
         lines.extend([f"### {title}", ""])

@@ -33,7 +33,7 @@
 ## Commands run
 
 - [ ] `python3 scripts/wiki_check.py --public-export`  Links: [scripts/wiki_check.py](../scripts/wiki_check.py), [what it checks](../docs/references/guides/wiki-check.md).
-- [ ] `python3 scripts/wiki_ingest.py --source <source> --context <context> --approved-revision <approved-sha> --policy-context <context-id> --dry-run`  Links: [scripts/wiki_ingest.py](../scripts/wiki_ingest.py).
+- [ ] `python3 scripts/wiki_ingest.py --source <source> --context <context> --folder <folder> --index <index> --dry-run`  Links: [scripts/wiki_ingest.py](../scripts/wiki_ingest.py).
 - [ ] `python3 scripts/wiki_pr_summary.py`  Links: [scripts/wiki_pr_summary.py](../scripts/wiki_pr_summary.py).
 - [ ] `git diff --check`
 

@@ -16,20 +16,16 @@ CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
-from wiki_core.append_only import already_there, citations_of_records  # noqa: E402
 from wiki_core.config import WikiConfig, load_config  # noqa: E402
 from wiki_core.git_env import git_tree_blobs, read_git_blobs  # noqa: E402
 from wiki_core.git_safety import GitSafetyError  # noqa: E402
 from wiki_core.graph import (  # noqa: E402
-    PageGraph,
     build_page_graph,
-    compute_impact,
     graph_to_dict,
     min_outbound_violations,
     orphan_pages,
     unreachable_pages,
 )
-from wiki_core.page_reads import read_page_text  # noqa: E402
 from wiki_core.paths import WikiPaths  # noqa: E402
 
 
@@ -91,31 +87,6 @@ def run_git(args: list[str], *, root: Path | None = None) -> str:
     return _git_output(args, root=root).decode("utf-8", errors="surrogateescape")
 
 
-def resolve_base(base: str) -> str | None:
-    """Resolve an explicit impact base to its full commit SHA."""
-    try:
-        resolved = run_git(
-            ["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"]
-        ).strip()
-    except GitCommandError as exc:
-        if exc.returncode == 1:
-            return None
-        raise
-    return resolved or None
-
-
-def base_is_ancestor(base_sha: str) -> bool:
-    """Return whether the exact review base is an ancestor of HEAD."""
-
-    try:
-        run_git(["merge-base", "--is-ancestor", base_sha, "HEAD"])
-    except GitCommandError as exc:
-        if exc.returncode == 1:
-            return False
-        raise
-    return True
-
-
 def _git_paths(args: list[str], *, root: Path | None = None) -> set[str]:
     """Read a NUL-delimited Git path list without corrupting unusual names."""
 
@@ -160,24 +131,6 @@ def collect_git_changes(base_sha: str, *, root: Path | None = None) -> GitChange
         deleted_paths=frozenset(deleted),
         untracked_paths=frozenset(untracked),
     )
-
-
-def changed_paths(base_sha: str) -> set[str]:
-    """Compatibility wrapper returning the complete current path set."""
-
-    return set(collect_git_changes(base_sha).paths)
-
-
-def _unrepresented_base_deletions(changes: GitChanges, base_graph, base_sha: str, *, root: Path | None = None) -> list[str]:
-    """Require graph coverage only for deleted paths that existed at the base."""
-    prefix = base_graph.memory_root.rstrip('/') + '/'
-    candidates = {path for path in changes.deleted_paths
-                  if path.startswith(prefix) and path.lower().endswith('.md')
-                  and path not in base_graph.nodes}
-    if not candidates:
-        return []
-    base_paths = _git_paths(['ls-tree', '-r', '--name-only', '-z', base_sha], root=root)
-    return sorted(candidates & base_paths)
 
 
 def _safe_materialized_path(root: Path, rel: str) -> Path:
@@ -254,23 +207,6 @@ def project_memory_at_commit(
         return projection(base_root, base_config)
 
 
-def build_page_graph_at_commit(base_sha: str) -> PageGraph:
-    return project_memory_at_commit(base_sha, build_page_graph)
-
-
-def without_old_citations(errors: Sequence[str], base_sha: str, config: WikiConfig) -> list[str]:
-    """The errors, without what an old entry of a page that only grows already cited at the base."""
-    paths = WikiPaths(ROOT, config)
-    found = citations_of_records(errors, paths)
-    pages = _git_paths(["ls-tree", "-r", "--name-only", "-z", base_sha]) if found else set()
-    old = set()
-    for rel in sorted({citation.path for citation in found.values()} & pages):
-        before = b"".join(_bodies_at_commit(base_sha, rel, [rel])).decode("utf-8", errors="replace")
-        old |= already_there((citation for citation in found.values() if citation.path == rel), before,
-                             read_page_text(ROOT / rel, errors="replace"), paths)
-    return [error for error in errors if found.get(error) not in old]
-
-
 def graph_path(config: WikiConfig) -> Path:
     return WikiPaths(ROOT, config).derived_root / "page-graph" / "page-graph.json"
 
@@ -285,50 +221,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--check", action="store_true", help="return non-zero for graph errors"
     )
-    parser.add_argument(
-        "--impact",
-        action="store_true",
-        help="print impacted memory pages for the current diff",
-    )
-    parser.add_argument(
-        "--base", help="explicit commit or ref for --impact (required with --impact)"
-    )
     args = parser.parse_args(argv)
-
-    base_sha: str | None = None
-    head_sha: str | None = None
-    base_graph: PageGraph | None = None
-    changes: GitChanges | None = None
-    if args.impact:
-        if not args.base:
-            parser.error(
-                "--impact requires --base <ref-or-sha> (base=null, base_sha=null)"
-            )
-        try:
-            base_sha = resolve_base(args.base)
-        except GitCommandError as exc:
-            parser.error(f"could not resolve impact base safely: {exc}")
-        if not base_sha:
-            parser.error(
-                f"--impact base={args.base!r} could not be resolved to a commit (base_sha=null)"
-            )
-        try:
-            is_ancestor = base_is_ancestor(base_sha)
-        except GitCommandError as exc:
-            parser.error(f"could not validate impact-base ancestry: {exc}")
-        if not is_ancestor:
-            parser.error(
-                f"--impact base={args.base!r} base_sha={base_sha} is not an "
-                "ancestor of HEAD; refusing hidden merge-base semantics"
-            )
-        try:
-            changes = collect_git_changes(base_sha)
-            base_graph = build_page_graph_at_commit(base_sha)
-            head_sha = resolve_base("HEAD")
-            if not head_sha:
-                raise ValueError("HEAD could not be resolved to a commit")
-        except (GitCommandError, OSError, ValueError) as exc:
-            parser.error(f"could not collect exact-base impact evidence: {exc}")
 
     config = load_config(ROOT)
     graph = build_page_graph(ROOT, config)
@@ -342,7 +235,6 @@ def main(argv=None) -> int:
         )
         print(
             f"wrote {out.relative_to(ROOT).as_posix()}",
-            file=sys.stderr if args.impact else sys.stdout,
         )
 
     errors: list[str] = []
@@ -365,87 +257,11 @@ def main(argv=None) -> int:
         for rel in min_outbound_violations(graph, minimum=minimum):
             warnings.append(f"{rel}: fewer than {minimum} outbound graph links")
 
-    if args.impact:
-        assert (
-            args.base is not None
-            and base_sha is not None
-            and head_sha is not None
-            and base_graph is not None
-            and changes is not None
-        )
-        try:
-            unrepresented_deletions = _unrepresented_base_deletions(changes, base_graph, base_sha)
-        except GitCommandError as exc:
-            parser.error(f"could not collect exact-base impact evidence: {exc}")
-        if unrepresented_deletions:
-            parser.error(
-                "deleted memory paths were not represented in the exact base graph: "
-                + ", ".join(unrepresented_deletions)
-            )
-        information_report = None
-        if audit_config.get('information_impact') == 'use_scoped':
-            from wiki_core.freshness_impact import repository_report
-            from wiki_core.graph.page_graph import ImpactResult
-            information_report = repository_report(ROOT, config, base_sha)
-            affected = {row['path']: row for row in information_report['pending_reviews'] if row['causes']}
-            result = ImpactResult(changed_pages=tuple(information_report['seeds']),
-                removed_pages=tuple(information_report['removed_pages']),
-                affected_pages=tuple(sorted(affected)),
-                references={path: tuple(sorted({edge['prerequisite'] for edge in row['causes']}))
-                            for path,row in affected.items()})
-            errors.extend('information integrity: '+row['path'] for row in information_report['blockers'])
-            told = information_report['relation_errors']
-            try:
-                judged = without_old_citations(told, base_sha, config)
-            except (GitCommandError, OSError) as exc:
-                parser.error(f"could not collect exact-base impact evidence: {exc}")
-            errors.extend(judged)
-            if len(judged) < len(told):
-                warnings.append(f"{len(told) - len(judged)} citation(s) in old entries of append-only pages no longer "
-                                "match the files; the entries stay as they were written")
-        else:
-            result = compute_impact(
-                graph,
-                set(changes.paths),
-                exempt_types=set(audit_config.get("impact_exempt_types") or []),
-                base_graph=base_graph,
-            )
-        print(
-            json.dumps(
-                {
-                    "schema_version": "wiki_page_graph_impact.v1",
-                    **({"information_impact": information_report} if information_report else {}),
-                    "base": args.base,
-                    "base_sha": base_sha,
-                    "head_sha": head_sha,
-                    "changed_pages": list(result.changed_pages),
-                    "removed_pages": list(result.removed_pages),
-                    "affected_pages": list(result.affected_pages),
-                    "references": {k: list(v) for k, v in result.references.items()},
-                    "git_changes": {
-                        "path_count": len(changes.paths),
-                        "deleted_paths": sorted(changes.deleted_paths),
-                        "untracked_paths": sorted(changes.untracked_paths),
-                    },
-                    "diagnostics": {
-                        "errors": errors,
-                        "warnings": warnings,
-                    },
-                    "summary": {
-                        "error_count": len(errors),
-                        "warning_count": len(warnings),
-                    },
-                },
-                indent=2,
-                sort_keys=True,
-            )
-        )
-    else:
-        for warning in warnings:
-            print(f"WARN: {warning}")
-        for error in errors:
-            print(f"ERROR: {error}")
-        print(f"wiki_page_graph: {len(errors)} error(s), {len(warnings)} warning(s)")
+    for warning in warnings:
+        print(f"WARN: {warning}")
+    for error in errors:
+        print(f"ERROR: {error}")
+    print(f"wiki_page_graph: {len(errors)} error(s), {len(warnings)} warning(s)")
     return 1 if args.check and errors else 0
 
 

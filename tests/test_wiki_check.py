@@ -505,10 +505,10 @@ def test_what_only_the_comparison_with_the_cockpit_says(wiki, plant):
 
 
 def test_every_check_has_a_planted_mistake_and_every_check_of_the_audit_a_place():
-    assert {mistake.check for mistake in MISTAKES.values()} == CHECKS.keys() - {"impact"}
+    assert {mistake.check for mistake in MISTAKES.values()} == CHECKS.keys()
     assert {script for mistake in MISTAKES.values() for script in mistake.old} == OLD_COMMANDS.keys()
     named = {part for row in check.CHECKS for part in row.parts if isinstance(part, str)}
-    assert named | check.ONLY_WARN.keys() == set(audit.CHECK_NAMES)
+    assert named | {"freshness_budget"} | check.ONLY_WARN.keys() == set(audit.CHECK_NAMES)
     assert not named & check.ONLY_WARN.keys()
 
 
@@ -543,7 +543,7 @@ def _sample(node: ast.expr) -> str | None:
 
 SOURCES = ("scripts/wiki_audit.py", "wiki_core/page_types.py", "wiki_core/action_queue.py", "wiki_core/context_hubs.py",
            "wiki_core/information_relations.py", "wiki_core/action_transition.py", "wiki_core/source_lifecycle.py",
-           "wiki_core/context_selection.py", "wiki_core/context_policy.py", "wiki_core/short_pages.py",
+           "wiki_core/validation.py", "wiki_core/short_pages.py",
            "scripts/wiki_check_methodology_coverage.py")
 # Functions that answer the sentence, and what the caller writes before it.
 ANSWERS = {"field_type_error": "", "template_coverage_error": "", "_lifecycle_contract_error": "", "short_text_problem": "",
@@ -740,7 +740,7 @@ def _without_main_branch(wiki: Wiki) -> None:
 
 def test_the_end_says_what_was_not_checked(wiki):
     off = NOTES["en"]["off"].format(keys="`audit.wiki_text_storage` (storage)")
-    assert wiki.check()["not_checked"] == [*(runs_here(NOTES["en"][name]) for name in ("truth", "use")), off]
+    assert wiki.check()["not_checked"] == [NOTES["en"]["truth"], off]
     assert "Not checked:\n- " in wiki.text
 
 
@@ -948,7 +948,7 @@ def _names(rows: object) -> list[str]:
 def test_the_list_takes_groups_and_names_and_never_leaves_out_what_protects():
     group = [row.name for row in check.CHECKS if row.group == "wiki"]
     assert _names(check.selected_checks(WikiConfig().check["run"])[0]) == group
-    assert _names(check.selected_checks(["links", "impact"])[0]) == ["secrets", "personal_data", "links", "impact"]
+    assert _names(check.selected_checks(["links", "impact"])[0]) == ["secrets", "personal_data", "links"]
     assert _names(check.selected_checks([])[0]) == ["secrets", "personal_data"]
     assert check.selected_checks(["wiki", "watering"])[1] == ["watering"]
 
@@ -996,9 +996,6 @@ OFF = {
     "audit.page_type_registry_check": ("false", MISTAKES["a required field"].plant),
     "audit.perspective_coverage_check": ("false", lambda wiki: wiki.swap(
         GARDEN + "beds.md", "title: Beds\n", "title: Beds\nperspective_bundle_required: [water]\n")),
-    "audit.impact_closure_check": ("false", lambda wiki: wiki.swap(
-        "memories/system/ingestion/events/sowing.md", "sem_claim:",
-        f"affected_pages:\n  must_update: [{GARDEN}water.md]\nsem_claim:")),
     "llm.required_context_pass": ("false", _part_that_nobody_read),
     "audit.mention_links_on_changed": ("warning", MISTAKES["a name without its link"].plant),
     "audit.wiki_text_storage": ("{enabled: false, roots: [memories]}", lambda wiki: (
@@ -1006,7 +1003,6 @@ OFF = {
     "approval.require_log_update": ("false", lambda wiki: (
         wiki.swap("memories/system/log.md", TOLD, ""), wiki.add(GARDEN + "beds.md", "\nOne more line.\n"))),
     "audit.freshness_budget": ("0", _spend_budget),
-    "audit.impact_check": ("false", None),
 }
 
 
@@ -1039,32 +1035,11 @@ def test_a_key_that_leaves_something_off_is_named(wiki, key):
     assert any(f"`{key}` ({', '.join(names)})" in note for note in report["not_checked"]), wiki.text
 
 
-@pytest.mark.parametrize(("language", "reason", "how"), [
-    ("en", "this copy is behind", "update the copy and run the check again"),
-    ("es", "esta copia está atrasada", "actualice la copia y repita la verificación"),
-    ("pt", "esta cópia está atrás", "atualize a cópia e rode a verificação de novo"),
-])
-def test_a_copy_behind_main_stops_impact_without_a_configuration_error(wiki, language, reason, how, capsys):
-    wiki.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [impact]")
-    wiki.commit()
-    git(wiki.path, "switch", "-q", "main")
-    wiki.commit("Main moved on")
-    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
-    git(wiki.path, "switch", "-q", "wiki/change")
-    report = wiki.check()
-    assert not report["ok"] and not report["complete"] and not report["errors"], wiki.text
-    assert _stopped(report).keys() == {"impact"}
-    assert reason in _stopped(report)["impact"] and "origin/main" in wiki.text and how in wiki.text
-    assert not capsys.readouterr().err
-    git(wiki.path, "rebase", "-q", "origin/main")
-    assert wiki.check()["ok"], wiki.text
-
-
-def test_the_uses_of_what_changed_can_be_asked_for(wiki):
+def test_a_legacy_impact_entry_keeps_mandatory_checks(wiki):
     wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [impact]")
     report = wiki.check()
-    assert "impact" in [row["name"] for row in report["checks"]]
-    assert runs_here(NOTES["en"]["use"]) not in report["not_checked"]
+    assert [row["name"] for row in report["checks"]] == ["secrets", "personal_data"]
+    assert report["complete"]
 
 
 @pytest.mark.parametrize("section", [["wiki"], {}, {"run": "wiki"}, {"run": [""]}, {"run": [1]},
@@ -1483,7 +1458,7 @@ def test_a_copy_without_the_main_branch_is_not_a_change_that_touches_nothing(wik
     copy = Wiki(tmp_path / "copy")
     report = copy.check(*filter(None, [option]))
     assert (report["ok"], report["complete"]) == (False, False)
-    assert [row["name"] for row in report["checks"] if row["state"] == "stopped"] == [*COMPARED, "impact"]
+    assert [row["name"] for row in report["checks"] if row["state"] == "stopped"] == list(COMPARED)
     assert NOTES["en"]["incomplete"] in copy.text and NOTES["en"]["clean"] not in copy.text
     told = [line for line in copy.text.splitlines() if NOTES["en"]["no_main_branch"] in line]
     assert len(told) == 1 and way_out.replace("master main", "NAME main") in told[0], copy.text
@@ -1539,7 +1514,7 @@ def test_two_branches_that_never_met_are_not_compared(wiki):
     report = wiki.check()
     assert report["errors"] == []  # What the use of a page says without a base is about Git, not about a page.
     assert {row["name"]: row["state"] for row in report["checks"] if row["state"] != "done"} == {
-        "log": "stopped", "impact": "stopped"}
+        "log": "stopped"}
     assert "start the change from the main branch" in wiki.text
 
 
@@ -1681,7 +1656,7 @@ def test_the_copies_of_a_large_wiki_answer_what_one_process_does(wiki, large, op
     alone = _one_after_the_other(wiki, *option)
     assert large == []
     assert _answer(wiki, *option) == alone
-    assert len(large) == 2 and None not in large
+    assert len(large) == 1 and None not in large
     assert {problem["check"] for problem in alone[0]["errors"]} >= planted
     assert multiprocessing.active_children() == []
 
@@ -1711,7 +1686,7 @@ def test_a_copy_that_ends_before_the_end_leaves_its_checks_to_be_done_here(wiki,
     alone = _one_after_the_other(wiki)
     monkeypatch.setattr(audit, "audit_clickable_local_links", killed)
     assert _answer(wiki) == alone
-    assert len(large) == 2 and "links" in planted
+    assert len(large) == 1 and "links" in planted
 
 
 def _no_process(*_args: object, **_more: object) -> None:

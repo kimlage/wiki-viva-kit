@@ -206,30 +206,6 @@ def test_a_page_that_only_old_entries_name_can_be_deleted(cited):
     assert cited.old(audit, "--check") == 0
 
 
-def test_the_command_of_the_graph_says_the_same_of_the_header_of_an_old_event(cited, capsys):
-    cited.setting("information_impact", "use_scoped")
-    _approve(cited)
-    _take_the_fence_out(cited)
-    capsys.readouterr()
-
-    def told() -> tuple[int, dict]:
-        code = cited.old(wiki_page_graph, "--check", "--impact", "--base", "origin/main")
-        return code, json.loads(capsys.readouterr().out)["diagnostics"]
-
-    code, said = told()
-    assert (code, said["errors"]) == (0, [])
-    assert [line for line in said["warnings"] if line.startswith("3 citation(s) in old entries")]
-    # What the change itself writes there is judged.
-    cited.swap(FROST, f"related_pages:\n  - {FENCE}\n", f"related_pages:\n  - {FENCE}\n  - {GARDEN}shed.md\n")
-    cited.write(EVENTS + "thaw.md", cited.read(FROST).replace("event-frost", "event-thaw"))
-    cited.commit()
-    code, said = told()
-    assert code == 1
-    assert [line for line in said["errors"] if line.startswith(FROST)] == [
-        line for line in said["errors"] if line.startswith(FROST) and "shed.md" in line] != []
-    assert [line for line in said["errors"] if line.startswith(EVENTS + "thaw.md") and FENCE in line]
-
-
 def test_the_audit_tells_the_old_entries_apart_also_when_a_check_stops(cited, capsys, monkeypatch):
     (cited.path / SCRIPT).unlink()
     cited.add(GARDEN + "beds.md", "\nSee [the shed](shed.md).\n")
@@ -308,7 +284,7 @@ def test_a_file_that_appears_does_not_ask_for_a_link_in_an_old_entry(cited):
     (True, "- 2026-01-11: see [the helper](../../scripts/old_helper.py).\n"),
     (True, "- 2026-01-11: see [the helper][helper].\n\n[helper]: ../../scripts/old_helper.py\n"),
 ], ids=["nothing new", "a new link", "a new link with its address in another line"])
-@pytest.mark.parametrize(("mode", "reason"), [("use_scoped", "missing_evidence"), ("legacy", "changed_page")])
+@pytest.mark.parametrize(("mode", "reason"), [("use_scoped", "missing_evidence")])
 def test_the_impact_of_a_deleted_file_does_not_come_from_an_old_entry(cited, new, text, mode, reason):
     cited.setting("information_impact", mode)
     _approve(cited)
@@ -338,7 +314,7 @@ def test_a_copy_that_cannot_say_what_is_old_stops_instead_of_asking_to_rewrite(c
     copy = _copy_without_history(cited, tmp_path / "copy", monkeypatch)
     report = copy.check()
     assert (report["errors"], report["old_entries"], report["ok"], report["complete"]) == ([], [], False, False)
-    assert _stopped(report).keys() == {*COMPARED, "links", "impact"}
+    assert _stopped(report).keys() == {*COMPARED, "links"}
     assert "git fetch --unshallow" in copy.text and NOTES["en"]["clean"] not in copy.text
     assert copy.old(audit, "--check", "--only", "clickable_local_links") == 1
     told = capsys.readouterr().out
@@ -346,7 +322,7 @@ def test_a_copy_that_cannot_say_what_is_old_stops_instead_of_asking_to_rewrite(c
     assert "ERROR: " + LOG not in told
 
     git(copy.path, "update-ref", "-d", "refs/remotes/origin/main")
-    assert _stopped(copy.check()).keys() == {*COMPARED, "links", "impact"}
+    assert _stopped(copy.check()).keys() == {*COMPARED, "links"}
     assert copy.old(audit, "--check", "--only", "clickable_local_links") == 1
     told = capsys.readouterr().out
     assert f"ERROR: {LOG}:" in told and "2 citation(s) of append-only pages were judged as new" in told

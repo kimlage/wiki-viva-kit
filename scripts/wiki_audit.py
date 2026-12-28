@@ -58,7 +58,7 @@ from wiki_core.frontmatter import (
 )
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.gate import STATES as GATE_STATES
-from wiki_core.graph import PageGraph, build_page_graph, compute_impact, min_outbound_violations, orphan_pages, unreachable_pages
+from wiki_core.graph import PageGraph, build_page_graph, min_outbound_violations, orphan_pages, unreachable_pages
 from wiki_core.graph.page_graph import is_context_instruction
 from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
@@ -853,95 +853,6 @@ def _base_source_texts_by_page_id() -> dict[str, tuple[tuple[str, str], ...]]:
     }
 
 
-def _semantic_impact_text(text: str) -> str:
-    """Text used by impact propagation.
-
-    Impact review is about downstream meaning. Link retargeting, date stamps and
-    markdown reflow are validated elsewhere, so they should not force every
-    backlink to be re-reviewed.
-    """
-    normalized: list[str] = []
-    in_frontmatter = False
-    for index, line in enumerate(text.splitlines()):
-        if index == 0 and line.strip() == "---":
-            in_frontmatter = True
-            continue
-        if in_frontmatter and line.strip() == "---":
-            in_frontmatter = False
-            continue
-        if in_frontmatter and IMPACT_METADATA_FRONTMATTER_RE.match(line):
-            continue
-        if IMPACT_METADATA_BODY_RE.match(line):
-            continue
-        normalized.append(MARKDOWN_LINK_LABEL_RE.sub(lambda match: match.group(1), line))
-    return re.sub(r"\s+", " ", "\n".join(normalized)).strip()
-
-
-
-def _logical_comment_only(previous: str, current: str) -> bool:
-    """Recognize a single logical comment without asserting physical preimage proof.
-
-    Legacy v4 writers normalized input newlines; v7 can bind a logical Git
-    revision while its physical checkout preimage is unavailable to this audit.
-    This classification never supplies a CAS value or an exact-byte receipt.
-    """
-    from wiki_core.action_transition import (
-        ActionTransitionError, _comment_payload_matches, _comment_suffix_preserves_content, _logical_eol,
-        _parse_document, _render_document, action_transition_diagnostics,
-        operational_comment_receipt,
-    )
-    if operational_comment_receipt(previous, current) is not None:
-        return True
-    before, after = _logical_eol(previous), _logical_eol(current)
-    try:
-        old_fm, old_body = _parse_document(before)
-        new_fm, new_body = _parse_document(after)
-        old_history = old_fm.get('action_state_history') or []
-        new_history = new_fm.get('action_state_history') or []
-        if (not isinstance(old_history, list) or not isinstance(new_history, list)
-                or len(new_history) != len(old_history) + 1
-                or not isinstance(new_history[-1], dict)):
-            return False
-        version = new_history[-1].get('schema_version')
-        if version == 'wiki_action_transition_receipt.v4':
-            return operational_comment_receipt(before, after) is not None
-        if version != 'wiki_action_transition_receipt.v7':
-            return False
-        return (_comment_suffix_preserves_content(old_fm, new_fm, old_body, new_body)
-                and _comment_payload_matches(new_history[-1], new_fm)
-                and not action_transition_diagnostics(before, after)
-                and _render_document(new_fm, new_body) == after)
-    except (ActionTransitionError, TypeError, ValueError):
-        return False
-
-
-def _link_or_metadata_only_change(rel: str) -> bool:
-    if not rel.endswith(".md"):
-        return False
-    current = ROOT / rel
-    if not current.exists():
-        return False
-    previous = _text_at_audit_base(rel)
-    if previous is None:
-        return False
-    try:
-        current_text = _audit_read_bytes(current).decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    # A logical comment is not a physical preimage witness. Physical changes
-    # remain visible to integrity, authorization and CAS.
-    if _logical_comment_only(previous, current_text):
-        return True
-    return _semantic_impact_text(previous) == _semantic_impact_text(current_text)
-
-
-def _impact_relevant_changed_paths() -> set[str]:
-    changed = changed_paths_for_audit()
-    pages = [rel for rel in changed if rel.endswith(".md") and (ROOT / rel).exists()]
-    with _audit_base_batch(pages):
-        return {rel for rel in changed if not _link_or_metadata_only_change(rel)}
-
-
 def _action_adoption_baseline(
     errors: list[str], config: WikiConfig
 ) -> tuple[str | None, bool]:
@@ -1620,87 +1531,10 @@ LOCAL_ARTIFACT_LINK_RE = re.compile(
 )
 
 
-def audit_freshness_budget(
-    errors: list[str], warnings: list[str], config: WikiConfig, *,
-    base_ref: str | None = None, report_path: Path | None = None,
-    documentary_only: dict[str, str] | None = None,
-    freshness_reviews: dict[str, dict[str, str]] | None = None,
-    query_context: str | None = None, query_policy_revision: str | None = None, query_head: str | None = None,
-    old_entries: list[Citation] | None = None,
-) -> None:
-    """Freshness budget with a gate that BITES (P1 of the critical review).
-
-    Isolated staleness is a warning; but when the total of stale pages exceeds the
-    budget (`audit.freshness_budget` in the config), it becomes an ERROR — it forces
-    triage before the freshness debt piles up beyond what the owner can review.
-    The daily cron (manual addition) reuses this same gate.
-    """
-    scope = config.audit.get("freshness_scope", "global")
-    if any((query_context, query_policy_revision, query_head)) and scope != "impact":
-        errors.append("query audit options require impact freshness")
-        return
-    if config.audit.get('information_impact') == 'use_scoped' and scope != 'impact':
-        errors.append('use-scoped information impact requires an explicit impact review base')
-        return
-    if scope not in ("global", "impact"):
-        errors.append("config: audit.freshness_scope must be global or impact")
-        return
-    if scope == "impact":
-        from wiki_core.freshness_impact import repository_report
-        from scripts.wiki_page_graph import GitCommandError
-        base = base_ref or str(config.audit.get("freshness_base") or "")
-        try:
-            report = repository_report(ROOT, config, base,
-                                       documentary_only=documentary_only, freshness_reviews=freshness_reviews,
-                                       query_context=query_context, query_policy_revision=query_policy_revision, query_head=query_head)
-            if report_path:
-                # Never replace an existing canonical file with a diagnostic.
-                try:
-                    report_path.absolute().relative_to(ROOT.absolute())
-                except ValueError:
-                    pass  # An explicitly selected external report keeps its existing behavior.
-                else:
-                    _guard_audit_path(report_path)
-                with report_path.open("x", encoding="utf-8") as stream:
-                    json.dump(report, stream, indent=2, sort_keys=True, ensure_ascii=False)
-                    stream.write("\n")
-        except AuditPathBoundaryError:
-            raise
-        except (GitCommandError, OSError, ValueError) as exc:
-            if isinstance(exc, GitCommandError) and exc.returncode == 1 and exc.git_args[:2] == ("merge-base", "--is-ancestor"):
-                raise OutdatedCopy(f"this copy is behind `{base}`") from None
-            errors.append(f"freshness impact evidence unavailable: {exc}")
-            return
-        for row in report["blockers"]:
-            errors.append(f"{row['path']}: {row['state']} in freshness impact ({row['reason']}; seed={row['seed']})")
-        errors.extend(report["relation_errors"])
-        if old_entries is not None:
-            old_entries.extend(Citation(**row) for row in report["old_entries"])
-        for row in report.get("pending_reviews", []):
-            if row.get("reason") == "legacy_query_retired":
-                warnings.append(f"{row['path']}: obsolete historical query retired; no revalidation performed")
-        for row in report.get("reviewed_findings", []):
-            message = (f"{row['path']}: stale; reviewed {row['disposition']} for this proposal "
-                       f"(evidence={row['evidence']}; date unchanged)")
-            generic = f"{row['path']}: stale page"
-            if generic in warnings:
-                warnings[warnings.index(generic)] = message
-            else:
-                warnings.append(message)
-        for row in report["unrelated_debt"]:
-            message = f"{row['path']}: {row['state']} outside freshness impact (reported, nonblocking)"
-            generic = f"{row['path']}: stale page"
-            # Frontmatter/coverage already report the same stale page. Enrich
-            # that diagnostic with its scope instead of counting the debt twice.
-            # Unknown evidence and other diagnostics remain independent.
-            if row["state"] == "stale" and generic in warnings:
-                warnings[warnings.index(generic)] = message
-            else:
-                warnings.append(message)
-        return
-    if report_path or base_ref or documentary_only or freshness_reviews:
-        errors.append("freshness impact options require audit.freshness_scope: impact")
-        return
+def audit_freshness_budget(errors: list[str], warnings: list[str], config: WikiConfig) -> None:
+    """Apply a global budget only if it was configured for the whole wiki."""
+    if config.audit.get("freshness_scope") == "impact":
+        return  # The retired scope never counted all pages against this budget.
     try:
         budget = int(str(config.audit.get("freshness_budget", 0) or 0))
     except (TypeError, ValueError):
@@ -2145,197 +1979,6 @@ def audit_secrets(errors: list[str], config: WikiConfig) -> None:
             for finding in findings if finding.category == "secret"
         ]
         errors.extend(dict.fromkeys(messages))
-
-
-def _context_bound_audit_inventory() -> list[str]:
-    """Get a complete bounded inventory using the authority Git environment."""
-    from wiki_core.git_env import local_git_tree
-
-    def git(*args: str) -> bytes:
-        # `ls-files` can otherwise execute a repository-configured fsmonitor.
-        return local_git_tree(ROOT, '-c', 'core.fsmonitor=false',
-                              '-c', 'core.untrackedCache=false',
-                              '-c', 'core.hooksPath=/dev/null',
-                              '-c', 'core.useReplaceRefs=false', *args)
-
-    top = git('rev-parse', '--show-toplevel').rstrip(b'\r\n')
-    if not top or Path(os.fsdecode(top)).resolve(strict=True) != ROOT.resolve(strict=True):
-        raise AuditPathBoundaryError('qualified audit requires the Git root')
-    names = set()
-    for args in (('ls-files', '-z'), ('ls-files', '--others', '--exclude-standard', '-z')):
-        data = git(*args)
-        if data and not data.endswith(b'\0'):
-            raise AuditPathBoundaryError('qualified audit inventory unavailable')
-        names.update(os.fsdecode(raw) for raw in data.split(b'\0') if raw)
-    return sorted(names)
-
-
-def audit_context_bound_secrets(context_id: str, approved_revision: str, approved_selection: str) -> int:
-    """Run only the secrets selection after explicit host/policy qualification.
-
-    This is not an operating-system access boundary or a global wiki audit.
-    The independently configured host must authorize the policy bootstrap and
-    Git path inventory. Any unavailable or denied candidate stops the gate.
-    """
-    from wiki_core.context_packet import _check_trusted_binding, qualify_folder_context
-    from wiki_core.coordination_context import CoordinationBinding, _policy
-    from wiki_core.context_policy import revision
-
-    def unavailable() -> int:
-        print('ERROR: context-bound secrets selection denied or unavailable')
-        print('wiki_audit: secrets coverage unavailable; check not completed')
-        return 1
-
-    try:
-        binding = CoordinationBinding.from_environment()
-        if binding is None or binding.manifest != 'wiki.config.yaml':
-            return unavailable()
-        policy = _policy(ROOT, binding, context_id, approved_revision)
-        _check_trusted_binding(ROOT, policy, context_id, binding)
-
-        # The Git inventory may itself consult ignore files. Refuse before
-        # inventory unless the approved policy has a single root context,
-        # root-wide reads, and no contextual read denies anywhere. This is
-        # deliberately stricter than a per-target authorization.
-        if (context_id != '.' or set(policy.contexts) != {'.'}
-                or '.' not in policy.effective['.']['read']
-                or any(item['deny']['read'] for item in policy.effective.values())):
-            return unavailable()
-
-        # Inventory consists of path metadata; never open a selected target
-        # before the entire candidate selection passes this authorization.
-        inventory = _context_bound_audit_inventory()
-        candidates = [rel for rel in inventory if not rel.startswith(SECRET_SCAN_SKIP_PREFIXES)
-                      and Path(rel).suffix.lower() in TEXT_SCAN_SUFFIXES]
-        # The host must independently approve this exact path list. A digest
-        # binds the selection; it does not itself authenticate that approval.
-        selection_contract = {'schema_version': 'wiki.audit-secrets-selection/v1',
-                              'context_id': context_id, 'policy_revision': approved_revision,
-                              'trusted_ref': binding.trusted_ref, 'check': 'secrets', 'paths': candidates}
-        selection_bytes = json.dumps(selection_contract, sort_keys=True, ensure_ascii=True,
-                                     separators=(',', ':')).encode('utf-8')
-        selection_sha256 = hashlib.sha256(selection_bytes).hexdigest()
-        if selection_sha256 != approved_selection:
-            return unavailable()
-        for rel in candidates:
-            if (policy.owner_of(rel) != context_id or
-                    policy._connection(context_id, context_id, rel, 'interpretation', 'context', qualified=False) != 'approved'):
-                return unavailable()
-        # The existing context qualifier reads the approved instruction/index
-        # only after checking their own policy; they are bootstrap inputs.
-        entry_index = policy._context_indexes.get(context_id)
-        if not entry_index:
-            return unavailable()
-        qualify_folder_context(ROOT, policy, context_id, context_id, entry_index, 1_000_000)
-
-        # Refuse boundaries rather than silently dropping an inventoried path.
-        for rel in inventory:
-            path = ROOT / rel
-            # Git may report an untracked nested repository as a directory
-            # entry ending in `/`, rather than enumerating its inner files.
-            if is_in_nested_git(path, wiki_root=ROOT):
-                return unavailable()
-            try:
-                mode = path.lstat().st_mode
-            except FileNotFoundError:
-                continue  # Eligible missing targets are refused below.
-            if stat.S_ISDIR(mode) and is_in_nested_git(path / '_audit_selection_', wiki_root=ROOT):
-                return unavailable()
-        selected = []
-        states = {}
-        for rel in candidates:
-            path = _guard_audit_path(ROOT / rel)
-            state = path.stat()
-            if not stat.S_ISREG(state.st_mode):
-                return unavailable()
-            states[rel] = (state.st_dev, state.st_ino, state.st_mode, state.st_size, state.st_mtime_ns, state.st_ctime_ns)
-            selected.append(rel)
-
-        def still_current() -> bool:
-            if revision(ROOT, binding.trusted_ref) != approved_revision:
-                return False
-            return _context_bound_audit_inventory() == inventory
-
-        if not still_current():
-            return unavailable()
-        errors = []
-        for rel in selected:
-            # Recheck the pinned authority and boundary immediately before
-            # each read. The host must prevent concurrent filesystem swaps.
-            if revision(ROOT, binding.trusted_ref) != approved_revision:
-                return unavailable()
-            if (policy.owner_of(rel) != context_id or
-                    policy.connection(context_id, context_id, rel, 'interpretation', 'context') != 'approved'):
-                return unavailable()
-            path = _guard_audit_path(ROOT / rel)
-            current = path.stat()
-            if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != states[rel]:
-                return unavailable()
-            for finding in scan_file(path, reject_binary=True):
-                if finding.category == 'secret':
-                    errors.append(f"{rel}:{finding.line}: possible {finding.kind} secret ({finding.excerpt})")
-        if not still_current():
-            return unavailable()
-        for rel in candidates:
-            path = _guard_audit_path(ROOT / rel)
-            current = path.stat()
-            if (current.st_dev, current.st_ino, current.st_mode, current.st_size, current.st_mtime_ns, current.st_ctime_ns) != states[rel]:
-                return unavailable()
-        for error in errors:
-            print(f'ERROR: {error}')
-        print(f'wiki_audit: context-bound secrets check: {len(errors)} error(s); '
-              f'{len(candidates)} selected; selection_sha256={selection_sha256}; not a global audit')
-        return 1 if errors else 0
-    except (OSError, ValueError, KeyError, TypeError):
-        return unavailable()
-
-
-def audit_context_bound_history(*, context_id, approved_revision, base, head, branch,
-                                normative_paths, check, inventory_sha256=None,
-                                plan_sha256=None, plan_only=False):
-    """Run only the admitted base-history search, never a full audit check.
-
-    The host must independently qualify bootstrap, actor, history, output and
-    concurrency. Matching digests bind a selection but do not authenticate it.
-    """
-    from wiki_core.audit_history_selection import (plan_base_markdown, precheck_history_refs,
-                                                    search_base_markdown)
-    from wiki_core.audit_r1_inventory import inventory
-    from wiki_core.config import config_from_mapping
-    from wiki_core.context_policy import git_file, safe_path
-    from wiki_core.coordination_context import CoordinationBinding
-
-    binding = CoordinationBinding.from_environment()
-    precheck_history_refs(ROOT, binding, approved_revision=approved_revision,
-                          base=base, head=head, branch=branch)
-    snapshot = inventory(ROOT, binding, context_id=context_id, approved_revision=approved_revision,
-                         base=base, head=head, branch=branch, normative_paths=normative_paths)
-    # The approved configuration is a separately host-admitted bootstrap read;
-    # the candidate worktree never chooses the selection root.
-    approved_config = git_file(ROOT, approved_revision, 'wiki.config.yaml')
-    config = config_from_mapping(yaml.safe_load(approved_config.decode('utf-8')))
-    configured_root = config.paths['memory_root']
-    if not isinstance(configured_root, str) or not configured_root:
-        raise ValueError('history memory root unavailable')
-    memory_root = safe_path(configured_root.rstrip('/'))
-    plan = plan_base_markdown(snapshot, check=check, memory_root=memory_root)
-    if plan_only:
-        return {'state': 'selection_only', 'scope': 'base_markdown_history_search_only',
-                'inventory_sha256': snapshot['inventory_sha256'], 'plan': plan,
-                'gate_state': 'blocked_incomplete_coverage', 'global_audit': 'not_performed',
-                'bootstrap': 'external_not_verified', 'host_admission': 'external_not_verified'}
-    report = search_base_markdown(ROOT, binding, context_id=context_id,
-        approved_revision=approved_revision, base=base, head=head, branch=branch,
-        normative_paths=normative_paths, inventory_sha256=inventory_sha256,
-        plan_sha256=plan_sha256, check=check, memory_root=memory_root,
-        admit=lambda candidate: candidate['plan_sha256'] == plan_sha256)
-    # The complete transition check is not run; a match list would reveal
-    # content-derived paths without adding gate coverage to this CLI report.
-    report.pop('matching_paths', None)
-    report['scope'] = 'base_markdown_history_search_only'
-    report['gate_state'] = 'blocked_incomplete_coverage'
-    report['bootstrap'] = 'external_not_verified'
-    return report
 
 
 def audit_pii(errors: list[str], warnings: list[str], config: WikiConfig, public_export: bool = False) -> None:
@@ -2798,79 +2441,6 @@ def _added_lines_for_path(rel: str) -> list[str]:
             if line.startswith("+") and not line.startswith("+++"):
                 lines.append(line[1:])
     return lines
-
-
-def _impact_ack_lines(config: WikiConfig) -> list[str]:
-    """Lines that this proposal adds to the impact ack ledger."""
-    ledger = ROOT / str(config.paths.get("impact_acks_page") or "")
-    if not str(config.paths.get("impact_acks_page") or "").strip():
-        ledger = wiki_paths(config).ingest_dir / "impact-acks.md"
-    try:
-        ledger_rel = ledger.relative_to(ROOT).as_posix()
-    except ValueError:
-        return []
-    tracked = bool(run_git(["ls-files", "--error-unmatch", ledger_rel]))
-    if not ledger.exists() and not tracked:
-        return []
-    return (
-        _audit_read_text(ledger, errors="replace").splitlines()
-        if ledger.exists() and not tracked
-        else _added_lines_for_path(ledger_rel)
-    )
-
-
-def _impact_ack_added(config: WikiConfig, affected_rel: str, lines: list[str] | None = None) -> bool:
-    for line in _impact_ack_lines(config) if lines is None else lines:
-        low = line.lower()
-        if affected_rel not in line:
-            continue
-        if ("afetada:" in low or "affected:" in low) and (
-            "sem_impacto:" in low or "no_change:" in low or "reason:" in low
-        ):
-            return True
-    return False
-
-
-def audit_impact(errors: list[str], config: WikiConfig,
-                 page_graph: Callable[[], PageGraph] | None = None) -> None:
-    if config.audit.get('information_impact') == 'use_scoped':
-        return audit_freshness_budget(errors, [], config,
-            base_ref=str(config.audit.get('freshness_base') or ''))
-    if not config.audit.get("impact_check", False):
-        return
-    graph = page_graph() if page_graph else build_page_graph(ROOT, config)
-    changed_all = changed_paths_for_audit()
-    changed = _impact_relevant_changed_paths()
-    result = compute_impact(
-        graph,
-        changed,
-        exempt_types=set(config.audit.get("impact_exempt_types") or []),
-    )
-    if not result.changed_pages:
-        return
-    ack_lines: list[str] | None = None  # one ledger answers for every page
-    for affected in result.affected_pages:
-        if affected in changed_all:
-            previous = _text_at_audit_base(affected)
-            current = ROOT / affected
-            # Receiving a comment cannot discharge an incoming factual impact.
-            try:
-                current_text = _audit_read_bytes(current).decode("utf-8") if current.is_file() else None
-            except UnicodeDecodeError:
-                current_text = None
-            if previous is None:
-                continue
-            if current_text is not None and not _logical_comment_only(previous, current_text):
-                continue
-        if ack_lines is None:
-            ack_lines = _impact_ack_lines(config)
-        if _impact_ack_added(config, affected, ack_lines):
-            continue
-        refs = ", ".join(result.references.get(affected, ()))
-        errors.append(
-            f"{affected}: impacted by changed page(s) {refs}; update it in this diff "
-            "or add a new reasoned line to the impact ack ledger"
-        )
 
 
 def audit_page_type_registry(errors: list[str], config: WikiConfig) -> None:
@@ -3576,41 +3146,6 @@ def _closure_pages(value: object) -> tuple[set[str], dict[str, str]]:
     return pages, reasons
 
 
-def audit_impact_closure(errors: list[str], config: WikiConfig) -> None:
-    if not config.audit.get("impact_closure_check", False):
-        return
-    events_dir = wiki_paths(config).ingest_events_dir
-    if not events_dir.is_dir():
-        return
-    for path in sorted(_audit_glob(events_dir, "*.md")):
-        if path.name == "README.md":
-            continue
-        rel = path.relative_to(ROOT).as_posix()
-        values = parse_yaml_frontmatter(path)
-        affected = values.get("affected_pages")
-        if not isinstance(affected, dict):
-            continue
-        must_update = {str(item) for item in affected.get("must_update") or []}
-        if not must_update:
-            continue
-        closure = values.get("impact_closure")
-        if not isinstance(closure, dict):
-            errors.append(f"{rel}: affected_pages.must_update present without impact_closure")
-            continue
-        updated, _ = _closure_pages(closure.get("updated"))
-        no_change, no_change_reasons = _closure_pages(closure.get("no_change"))
-        blocked, blocked_reasons = _closure_pages(closure.get("blocked"))
-        closed = updated | no_change | blocked
-        for page in sorted(must_update - closed):
-            errors.append(f"{rel}: must_update `{page}` is not closed in impact_closure")
-        for page in sorted(no_change):
-            if not no_change_reasons.get(page):
-                errors.append(f"{rel}: impact_closure.no_change `{page}` missing reason")
-        for page in sorted(blocked):
-            if not blocked_reasons.get(page):
-                errors.append(f"{rel}: impact_closure.blocked `{page}` missing reason")
-
-
 def audit_templates_registry(warnings: list[str], config: WikiConfig,
                              page_graph: Callable[[], PageGraph] | None = None) -> None:
     """WARN if wiki.templates.yaml composes a primitive outside the fixed
@@ -3676,48 +3211,21 @@ class AuditContext:
     positional/keyword arguments the old hand-written main() used.
     """
 
-    __slots__ = ("errors", "warnings", "config", "public_export", "freshness_base", "freshness_report", "documentary_only", "freshness_reviews", "information_audited", "query_context", "query_policy_revision", "query_head", "_page_graph", "old_entries")
+    __slots__ = ("errors", "warnings", "config", "public_export", "_page_graph", "old_entries")
 
     def __init__(self, config: WikiConfig, public_export: bool = False) -> None:
         self._page_graph: PageGraph | None = None
-        self.information_audited = False
-        self.query_context = self.query_policy_revision = self.query_head = None
         self.errors: list[str] = []
         self.warnings: list[str] = []
         self.old_entries: list[Citation] = []  # What cites a file that is gone and nobody may rewrite.
         self.config = config
         self.public_export = public_export
-        self.freshness_base: str | None = None
-        self.freshness_report: Path | None = None
-        self.documentary_only: dict[str, str] = {}
-        self.freshness_reviews: dict[str, dict[str, str]] = {}
 
     def page_graph(self) -> PageGraph:
         """The link graph of the audited tree, built once for the checks that use it."""
         if self._page_graph is None:
             self._page_graph = build_page_graph(ROOT, self.config)
         return self._page_graph
-
-
-def _run_freshness_check(ctx):
-    scoped = ctx.config.audit.get('information_impact') == 'use_scoped'
-    if scoped and ctx.information_audited:
-        return
-    # Also when it stops: the impact check would only stop again for the same reason.
-    ctx.information_audited = scoped
-    audit_freshness_budget(ctx.errors, ctx.warnings, ctx.config,
-        base_ref=ctx.freshness_base, report_path=ctx.freshness_report,
-        documentary_only=ctx.documentary_only, freshness_reviews=ctx.freshness_reviews,
-        query_context=ctx.query_context, query_policy_revision=ctx.query_policy_revision, query_head=ctx.query_head,
-        old_entries=ctx.old_entries)
-
-
-def _run_impact_check(ctx):
-    if ctx.config.audit.get('information_impact') == 'use_scoped':
-        # The same authority also runs with --only impact. No backlinks/ACK
-        # fallback can bypass or contradict scoped information obligations.
-        return _run_freshness_check(ctx)
-    return audit_impact(ctx.errors, ctx.config, ctx.page_graph)
 
 
 # Declarative audit registry: ordered (name, runner) pairs. The order and the
@@ -3737,7 +3245,7 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("action_state_transitions", lambda ctx: audit_action_state_transitions(ctx.errors)),
     ("source_lifecycle_transitions", lambda ctx: audit_source_lifecycle_transitions(ctx.errors)),
     ("stale_coverage", lambda ctx: audit_stale_coverage(ctx.warnings, ctx.config)),
-    ("freshness_budget", _run_freshness_check),
+    ("freshness_budget", lambda ctx: audit_freshness_budget(ctx.errors, ctx.warnings, ctx.config)),
     ("drive_artifact_links", lambda ctx: (audit_drive_artifact_links(ctx.warnings, ctx.config),
                                         audit_wiki_text_storage(ctx.errors, ctx.config))),
     ("command_reference", lambda ctx: audit_command_reference(ctx.errors, ctx.config)),
@@ -3752,7 +3260,6 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("duplicate_entity_names", lambda ctx: audit_duplicate_entity_names(ctx.errors, ctx.config)),
     ("entity_mention_links", lambda ctx: audit_entity_mention_links(ctx.warnings, ctx.config, ctx.errors)),
     ("operational_concept_links", lambda ctx: audit_operational_concept_links(ctx.errors, ctx.config)),
-    ("impact", _run_impact_check),
     ("operation_page", lambda ctx: audit_operation_page(ctx.errors, ctx.warnings, ctx.config)),
     ("ingestion_events", lambda ctx: audit_ingestion_events(ctx.errors, ctx.config)),
     ("consolidation", lambda ctx: audit_consolidation(ctx.errors, ctx.warnings, ctx.config)),
@@ -3767,7 +3274,6 @@ CHECKS: tuple[tuple[str, "callable"], ...] = (
     ("perspective_coverage", lambda ctx: audit_perspective_coverage(ctx.errors, ctx.config)),
     ("templates_registry", lambda ctx: audit_templates_registry(ctx.warnings, ctx.config, ctx.page_graph)),
     ("source_recipes", lambda ctx: audit_source_recipes(ctx.warnings, ctx.config)),
-    ("impact_closure", lambda ctx: audit_impact_closure(ctx.errors, ctx.config)),
     ("log_changed", lambda ctx: audit_log_changed(ctx.errors, ctx.config)),
     ("repeated_text", lambda ctx: audit_repeated_text(ctx.errors, ctx.config)),
 )
@@ -3835,78 +3341,7 @@ def main() -> int:
         action="store_true",
         help="print the registered check names in run order and exit",
     )
-    parser.add_argument("--documentary-only", action="append", default=[], metavar="PATH=RATIONALE",
-                        help="Reviewed documentary-only edit; suppress this seed, never dependencies; repeatable")
-    parser.add_argument("--freshness-reviewed", action="append", default=[],
-                        metavar="PATH=DISPOSITION|EVIDENCE|RATIONALE|LIMITS",
-                        help="Independently reviewed age finding, scoped to this proposal; repeatable")
-    parser.add_argument("--freshness-base", help="exact ancestor ref/SHA for configured impact freshness")
-    parser.add_argument("--freshness-report", type=Path, help="write impact evidence to a NEW JSON file (may contain private paths)")
-    parser.add_argument("--query-context", help="trusted global integration operator only; context limits query recomputation, not the global audit or its private output")
-    parser.add_argument("--query-policy-revision", help="exact current trusted policy SHA")
-    parser.add_argument("--query-head", help="exact clean proposal HEAD SHA")
-    parser.add_argument("--context-guard", help="host-bound context for a bounded audit route")
-    parser.add_argument("--context-policy-revision", help="exact current approved policy SHA for the bounded route")
-    parser.add_argument("--context-selection-sha256", help="externally approved SHA-256 of the versioned selection contract")
-    parser.add_argument('--context-base', help='approved base full Git revision for bounded history search')
-    parser.add_argument('--context-head', help='candidate head full Git revision for bounded history search')
-    parser.add_argument('--context-branch', help='candidate wiki branch for bounded history search')
-    parser.add_argument('--context-normative', action='append', default=[], help='host-declared normative path; include wiki.config.yaml')
-    parser.add_argument('--context-inventory-sha256', help='externally admitted R1 inventory digest')
-    parser.add_argument('--context-plan', action='store_true', help='prepare history selection only; not an audit check')
     args = parser.parse_args()
-
-    # A guarded request must never fall back to the unqualified global audit.
-    # Dispatch before loading the worktree configuration or running checks.
-    # An explicitly supplied empty value is still a request for a guarded
-    # route, and must not fall through to the unrestricted audit.
-    history_options = (args.context_base, args.context_head, args.context_branch,
-                       args.context_inventory_sha256)
-    history_options_present = (any(value is not None for value in history_options)
-                               or bool(args.context_normative) or args.context_plan)
-    incompatible_modes = (args.public_export or args.strict_local or args.list_stale_gaps or args.list_checks
-                          or args.documentary_only or args.freshness_reviewed
-                          or any(value is not None for value in
-                                 (args.freshness_base, args.freshness_report, args.query_context,
-                                  args.query_policy_revision, args.query_head)))
-    if (args.context_guard is not None or args.context_policy_revision is not None
-            or args.context_selection_sha256 is not None or history_options_present):
-        history_checks = ('action_state_transitions', 'source_lifecycle_transitions')
-        if args.only in history_checks:
-            common_ok = (args.check and args.context_guard and args.context_policy_revision
-                and args.context_base and args.context_head and args.context_branch and args.context_normative
-                and all(path.strip() for path in args.context_normative)
-                and not incompatible_modes)
-            digests_ok = ((args.context_plan and args.context_inventory_sha256 is None and args.context_selection_sha256 is None)
-                or (not args.context_plan and all(isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value)
-                    for value in (args.context_inventory_sha256, args.context_selection_sha256))))
-            if not common_ok or not digests_ok:
-                print('ERROR: bounded history search requires one check, context, revisions, branch and normative scope')
-                print('wiki_audit: transition check coverage unavailable; check not completed')
-                return 1
-            try:
-                output = audit_context_bound_history(context_id=args.context_guard,
-                    approved_revision=args.context_policy_revision, base=args.context_base,
-                    head=args.context_head, branch=args.context_branch, normative_paths=args.context_normative,
-                    check=args.only, inventory_sha256=args.context_inventory_sha256,
-                    plan_sha256=args.context_selection_sha256, plan_only=args.context_plan)
-            except (ValueError, OSError, RuntimeError, TypeError, KeyError):
-                output = {'state': 'refused', 'scope': 'base_markdown_history_search_only',
-                          'gate_state': 'blocked_incomplete_coverage', 'global_audit': 'not_performed',
-                          'bootstrap': 'external_not_verified', 'host_admission': 'external_not_verified'}
-            print(json.dumps(output, ensure_ascii=False, sort_keys=True))
-            # Neither a plan nor this candidate search executes the transition
-            # check or proves host admission, so neither can pass its gate.
-            return 1
-        if (not args.context_guard or not args.context_policy_revision
-                or not isinstance(args.context_selection_sha256, str)
-                or not re.fullmatch(r'[0-9a-f]{64}', args.context_selection_sha256) or args.only != 'secrets'
-                or history_options_present
-                or incompatible_modes):
-            print('ERROR: context-bound mode requires only the secrets check and an approved context, policy and selection digest')
-            print('wiki_audit: secrets coverage unavailable; check not completed')
-            return 1
-        return audit_context_bound_secrets(args.context_guard, args.context_policy_revision, args.context_selection_sha256)
 
     if args.list_checks:
         for name in CHECK_NAMES:
@@ -3923,12 +3358,6 @@ def main() -> int:
         wanted = set(requested)
         # Preserve registry order regardless of the order names were passed.
         selected = tuple((name, run) for name, run in CHECKS if name in wanted)
-
-    query_options = (args.query_context, args.query_policy_revision, args.query_head)
-    if any(query_options) and not all(query_options):
-        parser.error("query audit requires --query-context, --query-policy-revision and --query-head")
-    if any(query_options) and not any(name in {"freshness_budget", "impact"} for name, _ in selected):
-        parser.error("query audit requires the freshness_budget or impact check")
 
     return _run_global_audit(parser, args, selected)
 
@@ -3957,8 +3386,7 @@ def one_run() -> Iterator[None]:
 
 
 # Most checks ask about the same pages. During one run each text is interpreted
-# once and each folder is checked once; nothing is remembered after the run. The
-# guarded routes above keep checking their boundaries before every read.
+# once and each folder is checked once; nothing is remembered after the run.
 @one_run()
 @frontmatter_parsing_cache()
 @body_link_cache()
@@ -3979,36 +3407,11 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
     build_local_path_regexes(config)
 
     ctx = AuditContext(config, public_export=args.public_export)
-    for declaration in args.documentary_only:
-        path, separator, rationale = declaration.partition("=")
-        if not separator or not rationale.strip() or path in ctx.documentary_only:
-            parser.error("--documentary-only requires a unique PATH=RATIONALE")
-        ctx.documentary_only[path] = rationale
-    for declaration in args.freshness_reviewed:
-        path, separator, value = declaration.partition("=")
-        fields = value.split("|", 3)
-        if (not separator or not path or path in ctx.freshness_reviews
-                or len(fields) != 4 or any(not field.strip() for field in fields)):
-            parser.error("--freshness-reviewed requires a unique PATH=DISPOSITION|EVIDENCE|RATIONALE|LIMITS")
-        ctx.freshness_reviews[path] = dict(zip(("disposition", "evidence", "rationale", "limits"), fields))
-    ctx.query_context, ctx.query_policy_revision, ctx.query_head = args.query_context, args.query_policy_revision, args.query_head
-    ctx.freshness_base = args.freshness_base
-    ctx.freshness_report = args.freshness_report
     # This coverage boundary applies even when optional checks are disabled or
     # --only selects a single audit. Inventory paths are metadata, not bodies.
     audit_nested_repository_boundary(ctx.errors)
     audit_configured_path_boundaries(ctx.errors, config)
     audit_selected_path_boundaries(ctx.errors, config, selected)
-    if ctx.freshness_report is not None:
-        try:
-            ctx.freshness_report.absolute().relative_to(ROOT.absolute())
-        except ValueError:
-            pass
-        else:
-            try:
-                _guard_audit_path(ctx.freshness_report)
-            except AuditPathBoundaryError:
-                ctx.errors.append('audit report path crosses a repository or symlink boundary')
     if ctx.errors:
         for error in ctx.errors:
             print(f"ERROR: {error}")
