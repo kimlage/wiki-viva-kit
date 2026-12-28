@@ -210,7 +210,9 @@ def reconcile_pr_identity(pr, prepared):
 def test_prepare_preserves_real_canonical_suffix_and_disjoint_wip(tmp_path):
     p, request = fixture(tmp_path)
     original = p.read_text()
-    transition_action_page(tmp_path, p, "open", next_action="Clarify target", expected_sha256=sha(original))
+    # The board permits a concurrent suffix only when every edit has its board proof.
+    transition_action_page(tmp_path, p, "open", next_action="Clarify target",
+                           board_proof=True, expected_sha256=sha(original))
     transition_action_page(tmp_path, p, "open", dialogue_event={"event_id": "question-test-1",
         "kind": "question", "coordinator": "research", "text": "Which synthetic source?"},
         dialogue_actor="coordinator:research", expected_sha256=sha(p.read_text()))

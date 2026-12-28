@@ -11,6 +11,10 @@ A v8 receipt binds the page, prior state and chain, the exact file read by
 the writer, and terminal evidence. Next steps, priorities, blocker details
 and text can change before or after the transition in one proposal. The
 existing board and contribution workflows keep their separate proofs.
+Finish pending board answers or contributions before editing the same action
+in the CLI. Their replay requires a receipt for every intervening edit.
+Python integrations that implement those board workflows must pass
+`board_proof=True` when calling `transition_action_page`.
 Readers must support v8 before writers switch. No conversion is required
 for v1–v7 chains.
 

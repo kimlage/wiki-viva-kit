@@ -143,9 +143,9 @@ def test_reconciliation_uses_canonical_event_and_only_retained_receipt_id(app):
     root, p, request, _ = setup(app)
     status, result = app.post("/api/actions/transition", request)
     assert status == 200
-    # A later legitimate suffix must neither erase the answer nor force a
+    # A later board receipt must neither erase the answer nor force a
     # forged original afterSHA/HTTP receipt during reconciliation.
-    transition_action_page(root, p, "open", priority="high")
+    transition_action_page(root, p, "open", board_proof=True, priority="high")
     out = observe_canonical_answer(root, request["page_ref"], "answer-fixture-one",
         {"receipt_id": result["receipt_id"]}, reconciliation=True,
         active_policy_sha256=app.server.answer_observer_policy_sha256)
@@ -204,7 +204,7 @@ def test_reconciliation_refuses_changed_original_payload_even_after_new_receipt(
     if later:
         # Even a subsequent valid receipt over the altered state must not
         # authenticate the original answer/prefix against the old receipt.
-        transition_action_page(root, p, "open", priority="high")
+        transition_action_page(root, p, "open", board_proof=True, priority="high")
     out = observe_canonical_answer(root, request["page_ref"], "answer-fixture-one",
         {"receipt_id": result["receipt_id"]}, reconciliation=True,
         active_policy_sha256=app.server.answer_observer_policy_sha256)
@@ -218,7 +218,7 @@ def test_reconciliation_keeps_honest_bound_when_original_support_was_overwritten
     request["priority"] = "high"
     status, result = app.post("/api/actions/transition", request)
     assert status == 200
-    transition_action_page(root, p, "open", priority="low")
+    transition_action_page(root, p, "open", board_proof=True, priority="low")
     out = observe_canonical_answer(root, request["page_ref"], "answer-fixture-one",
         {"receipt_id": result["receipt_id"]}, reconciliation=True,
         active_policy_sha256=app.server.answer_observer_policy_sha256)
