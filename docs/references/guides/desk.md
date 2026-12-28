@@ -37,9 +37,12 @@ The command compiles Swift locally and signs the app ad hoc. It prints the locat
 On Linux, or without the compiler, use the service and `wiki desk --open` below.
 
 The command installs only the app and optional shortcut. Use `--port` to choose another port.
-On opening, the window reuses a desk for this wiki. If the port is free it starts its own
-`wiki desk --ref origin/main` with the wiki, Python and kit recorded at installation.
-Keep them available. If another service occupies the port, the window says so and retries.
+On opening, the window reuses a desk for this wiki. If that desk stops, the window allows
+about 20 seconds for a restart before taking over. A free port on first open needs no wait.
+The app starts its own desk with the wiki, Python and kit recorded at installation. Keep them
+available. It reads the local copy of the default branch of `origin` when available. Without
+that branch or remote it reads the files in the folder, with recording disabled.
+If another service occupies the port, the window says so and retries.
 Quitting stops only a desk started by that instance. If a crash leaves the desk running,
 the next window reuses it. Closing the window keeps the app and its desk running.
 

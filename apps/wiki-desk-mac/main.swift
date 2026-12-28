@@ -63,6 +63,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     var badge: Int?
     var retry: Timer?
     var service: Process?
+    var usingExternalDesk = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
@@ -103,8 +104,13 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     }
 
     func ensureDesk(_ ready: @escaping (String) -> Void) {
-        helper("probe") { status in
+        // A desk already serving this window may briefly release its port during an upgrade.
+        helper(usingExternalDesk ? "wait" : "probe") { status in
+            if status == "ready" || status == "readonly" {
+                self.usingExternalDesk = self.service?.isRunning != true
+            }
             guard status == "down" else { return ready(status) }
+            self.usingExternalDesk = false
             if self.service?.isRunning != true {
                 let child = command("serve")
                 do { try child.run() } catch { return ready("down") }

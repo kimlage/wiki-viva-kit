@@ -431,3 +431,67 @@ def test_expire_wake_and_answer_in_one_window(trial, manual):
         assert result.returncode == 0 and result.stdout.strip() == "submitted", (result.returncode, result.stdout)
         answers = send(port, "/answers.json").body["answers"]
         assert [(a["code"], a["text"]) for a in answers] == [("paid-plan", "keep these words")]
+
+
+@swift
+def test_external_desk_restart_and_takeover(trial):
+    """Drop a real external desk while its WebKit window stays open."""
+    import time
+    from test_desk_service import running
+
+    place, port, binary, main = trial
+    # Pause the test build after the first page has loaded, then use the production reconnect path.
+    hook = """
+        guard canAnswer == true else { exit(10) }
+        print("connected"); fflush(stdout)
+        guard readLine() != nil else { exit(11) }
+        let lost = ProcessInfo.processInfo.systemUptime
+        self.ensureDesk { status in
+            let elapsed = ProcessInfo.processInfo.systemUptime - lost
+            print(status, self.service?.isRunning == true ? "child" : "external", elapsed)
+            self.stopDesk()
+            exit(0)
+        }
+        return
+    """
+    anchor = "    func report(_ canAnswer: Bool?, title: String? = nil) {"
+    main.write_text(main.read_text().replace(anchor, anchor + hook))
+    desk_mac.install(place.root, port, shortcut=False, remove=False)
+    for restart in (True, False):
+        with running(place, port):
+            app = subprocess.Popen([binary, "--check"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            assert app.stdout.readline().strip() == "connected"
+        with app:
+            app.stdin.write("reconnect\n")
+            app.stdin.flush()
+            if restart:
+                time.sleep(5)
+                with running(place, port) as external:
+                    result, _ = app.communicate(timeout=55)
+                    assert result.split()[:2] == ["ready", "external"]
+                    assert external.poll() is None and probe(port, "example") == "ready"
+            else:
+                result, _ = app.communicate(timeout=55)
+                assert result.split()[:2] == ["ready", "child"]
+                assert float(result.split()[2]) >= 20
+                assert probe(port, "example") == "down"
+            assert app.returncode == 0
+
+
+@swift
+def test_own_desk_with_another_default_and_without_origin(trial):
+    from test_desk_answers import git
+
+    place, port, binary, _ = trial
+    git(place.remote, "branch", "stable", "main")
+    git(place.remote, "symbolic-ref", "HEAD", "refs/heads/stable")
+    git(place.root, "fetch", "origin", "stable:refs/remotes/origin/stable")
+    git(place.root, "remote", "set-head", "origin", "stable")
+    git(place.root, "branch", "-dr", "origin/main")
+    desk_mac.install(place.root, port, shortcut=False, remove=False)
+    for remote in (True, False):
+        if not remote:
+            git(place.root, "remote", "remove", "origin")
+        report = json.loads(subprocess.check_output([binary, "--check"], timeout=65))
+        assert report["page_shown"] and report["title"] and not report["errors"]
+        assert report["can_answer"] is remote

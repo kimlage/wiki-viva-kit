@@ -530,8 +530,10 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                         print(f"Desk, read only: {address}" + (f" No answers here: {answers}." if answers else ""), flush=True)
                     server.serve_forever()
     except KeyboardInterrupt:
-        print("Interrupted. Run the command again to finish.", file=sys.stderr)
-        return 130
+        if args.install or args.uninstall:
+            print("Interrupted. Run the command again to finish.", file=sys.stderr)
+            return 130
+        print()
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2

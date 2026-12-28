@@ -334,3 +334,10 @@ def test_open_without_answers_and_with_the_desk_of_another_wiki(place: Place, mo
                 with pytest.raises(desk.DeskError, match="the desk of another wiki, example"):
                     desk.open_desk("other", server.server_port)
     assert opened == [] and not (place.base.parent / "home/.local").exists()
+
+
+def test_ctrl_c_stops_the_service_quietly(place: Place) -> None:
+    with running(place, free_port()) as process:
+        process.send_signal(signal.SIGINT)
+        out, err = process.communicate(timeout=30)
+        assert (process.returncode, out.strip(), err) == (0, "", "")

@@ -42,8 +42,13 @@ if __name__ == "__main__":
     if action == "serve":
         sys.path.insert(0, info["DeskKit"])
         from wiki_core.web.desk import main
+        from wiki_core.web.desk_clone import approved_ref
 
-        raise SystemExit(main(["--root", info["DeskRoot"], "--ref", "origin/main", "--port", str(port)]))
+        root = Path(info["DeskRoot"])
+        args = ["--port", str(port)]
+        if ref := approved_ref(root):
+            args.extend(["--ref", ref])
+        raise SystemExit(main(args, root=root))
     status = probe(port, repo)
     if action == "wait":
         for _ in range(80):
