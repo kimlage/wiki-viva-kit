@@ -156,11 +156,13 @@ on individual objects. Today also has the alias `project`. Work keeps `projects`
 conversation tree and existing `project` values as conversation ids. Use `project_id` to join.
 The examples below show the legacy fields so saved files still work.
 
-When agents are enabled, the desk shares the local reading and `needs_you` across the two
-views for five seconds. Today starts a background read and returns the last known result,
-including its time and any failure. It never waits for T3 or starts a GitHub request.
+Today and Work build the queue from the same page, agent and proposal readings on each
+request. Pages carry their own configuration. The agent reading is reused for five
+seconds. While it is refreshed, the previous result keeps its time and a partial status.
+A new local day clears old readings. It never waits for T3 or starts a GitHub request.
 Requests linked to items that were put aside appear in `set_aside` with both links and
-stay outside the open count. Sum `counts.overdue`, `today`,
+stay outside the open count. When several conversations cite the same code, `origins`
+keeps their individual links and questions in one row. Sum `counts.overdue`, `today`,
 `tomorrow`, `week`, `later` and `no_date` to get `total`. Windows count once, by opening
 when still ahead. Unmatched agent requests have no date. The original `open` and `undated`
 counts cover only the list. Check `agents.state` on Today and `readers` on Work for gaps.
@@ -172,7 +174,8 @@ passage and the person's comment are separate. Neither changes the list. A proje
 alone never supplies evidence. If an item has only a start day, the hint needs a later day.
 The reader examines up to 40 recent human messages per main conversation for comments
 and five per child, and shows the last five requests. It retains the first human reply
-after each coded closing request in that window. A citation must identify one code
+after a closing request in that window. Without a code the full question must match
+a single list item. A citation must identify one code
 or contain one complete, unambiguous question. Similar wording is insufficient. A missing hint cannot establish that nobody replied.
 
 ## When a task is stopped

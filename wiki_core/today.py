@@ -363,6 +363,14 @@ class _Entry:
         return [record for record in self.history[since:] if record.answered and not record.answered.leaves_until]
 
 
+class TodayPayload(dict):
+    """Keep the configuration with its pages in memory, outside the JSON fields."""
+
+    def __init__(self, payload, config: WikiConfig):
+        super().__init__(payload)
+        self.config = config
+
+
 class _Today:
     def __init__(self, root: Path, config: WikiConfig, *, now: dt.datetime | None, max_items: int | None,
                  links: str, facts: Future[RepositoryFacts], texts: Mapping[str, str], own_answers: Collection[str]) -> None:
@@ -1010,7 +1018,7 @@ class _Today:
         payload["counts"] = request_counts(payload, 0)
         self._hide_secrets(payload)
         payload["warnings"] = sorted(self.warnings, key=lambda row: (row["severity"], row["path"], row["line"], row["code"]))
-        return payload
+        return TodayPayload(payload, self.config)
 
     def _hide_secrets(self, payload: dict[str, Any]) -> None:
         """The list is pasted into conversations, so an access secret stays in its page."""

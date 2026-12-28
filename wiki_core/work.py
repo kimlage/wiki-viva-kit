@@ -48,13 +48,17 @@ class _Reading:
     places: tuple[str, ...] = ()  # the repositories that answered, also the ones with nothing to show
 
 
+def _strings(config: WikiConfig) -> dict[str, Any]:
+    lines = {name: config.work[name] for name in ("ready_line", "needs_line") if config.work[name]}
+    return {**work_strings(config.language), **lines}
+
+
 class WorkReader:
     """Reads everything again each time, except for the proposals, which are kept for a minute in the memory of the process."""
 
     def __init__(self, root: Path, today: Callable[[], dict[str, Any]], config: WikiConfig) -> None:
         self.root, self.today, self.config = root, today, config
-        lines = {name: config.work[name] for name in ("ready_line", "needs_line") if config.work[name]}
-        self.strings = {**work_strings(config.language), **lines}
+        self.strings = _strings(config)
         self._proposals: tuple[float, tuple[str, ...], dt.date, _Reading] | None = None
 
     def read(self, now: dt.datetime | None = None) -> dict[str, Any]:
@@ -84,14 +88,14 @@ class WorkReader:
         reason = strings["reasons"]["wiki_broken_one" if broken == 1 else "wiki_broken_many"].format(count=broken)
         return _Reading("partial", reason, now, payload)
 
-    def _read_proposals(self, config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, day: dt.datetime) -> _Reading:
+    def _read_proposals(self, config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, day: dt.datetime, *, cache: bool = True) -> _Reading:
         reasons = strings["reasons"]
         if config.work["proposals"] == "off":
             return _Reading("off", reasons["off"], now)
         names = tuple(dict.fromkeys(name for name in (origin_repository(self.root), *config.work["repositories"]) if name))
         if not names:
             return _Reading("off", reasons["proposals_nowhere"], now)
-        if (kept := self._proposals) and time.monotonic() - kept[0] < KEEP_PROPOSALS and kept[1:3] == (names, day.date()):
+        if cache and (kept := self._proposals) and time.monotonic() - kept[0] < KEEP_PROPOSALS and kept[1:3] == (names, day.date()):
             return kept[3]
         try:
             found, missing, cut = read_proposals(names, day, strings["hidden"])
@@ -103,7 +107,8 @@ class WorkReader:
         except Exception as error:  # noqa: BLE001
             reading = _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
         # A reading that failed is kept too: with GitHub out, each one waits for all the time that it has.
-        self._proposals = (time.monotonic(), names, day.date(), reading)
+        if cache:
+            self._proposals = (time.monotonic(), names, day.date(), reading)
         return reading
 
 
@@ -160,6 +165,16 @@ class _Work:
 
     def iso(self, moment: dt.datetime | None) -> str | None:
         return moment.astimezone(self.now.tzinfo).isoformat(timespec="seconds") if moment else None
+
+    def day_payload(self) -> dict[str, Any]:
+        if self.config.work["agents"] == "off" or "project_catalog" not in self.today:
+            return self.today
+        agents = self.readings["agents"]
+        rows, counts = self.requests()
+        hints = {row["code"]: row["maybe_answered"] for row in rows if row["code"]}
+        return {**self.today, "counts": counts, "needs_you": rows, "set_aside": self.set_aside,
+                "agents": {"state": agents.state, "reason": agents.reason, "read_at": agents.at.isoformat()},
+                "items": [{**item, "maybe_answered": hints.get(item["code"])} for item in self.today["items"]]}
 
     def payload(self) -> dict[str, Any]:
         linked = self._link_proposals()

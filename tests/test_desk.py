@@ -696,3 +696,34 @@ def test_review_button_rejects_invalid_source_ids():
     if (one('source-mail').text !== '--only source-mail') throw Error('rejected a valid id');
     """
     subprocess.run(["node", "-e", code + script], check=True)
+
+
+def test_round_two_config_travels_with_revision(repository, monkeypatch):
+    from wiki_core import work
+    from wiki_core.work_agents import Thread, Agents, Question
+
+    cfg = repository / "wiki.config.yaml"
+    original = cfg.read_text()
+    calls = []
+    def agents(*args):
+        calls.append(True)
+        return Agents([Thread("garden", "Garden", questions=[Question("Choose?", "", None)])])
+    monkeypatch.setitem(work.AGENT_READERS, "t3-code", agents)
+    with RevisionFolder(repository, "main") as rev:
+        reader = None
+        for key, mode in (("red", "t3-code"), ("blue", "t3-code"), ("green", "off")):
+            cfg.write_text(original + f"\nwork:\n  agents: {mode}\n  proposals: off\n  projects: [{{id: {key}, conversations: [garden]}}]\n")
+            _git(repository, "commit", "-qam", key)
+            reader = reader or work.wiki_work(repository, rev, desk.wiki_reader(repository, rev), desk.WorkService)
+            before = len(calls)
+            reader.list_of_the_day()
+            if mode != "off":
+                reader._agents.get(5, fresh=True)
+            day = reader.list_of_the_day()
+            data = reader.read()
+            assert day["project_catalog"] == data["project_catalog"]
+            if mode == "off":
+                assert len(calls) == before and data["projects"] == []
+            else:
+                assert data["projects"][0]["project_id"] == key
+                assert next(r for r in day["needs_you"] if r["project"])["project_id"] == key

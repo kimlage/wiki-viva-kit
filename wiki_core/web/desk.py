@@ -40,7 +40,7 @@ from wiki_core.config import load_config
 from wiki_core.refresh import SCHEMA as REFRESH_SCHEMA, Status
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.source_lifecycle import valid_source_id
-from wiki_core.today import build_today, owner_zone, repository_facts
+from wiki_core.today import TodayPayload, build_today, owner_zone, repository_facts
 from wiki_core.today_dates import in_zone
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
 from wiki_core.web.desk_clone import GitProblem
@@ -138,7 +138,7 @@ def wiki_reader(root: Path, revision: RevisionFolder | None = None, lock: thread
             if last != version:
                 payload = build_today(folder, config=config, repository=facts, now=now)
                 last = version
-            return {**payload, "now": now.isoformat(timespec="seconds")}
+            return TodayPayload({**payload, "now": now.isoformat(timespec="seconds")}, config)
 
     return read
 

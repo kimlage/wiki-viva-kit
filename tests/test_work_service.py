@@ -151,7 +151,8 @@ def test_one_reading_serves_the_windows_that_ask_together(place: Place, monkeypa
     monkeypatch.setattr(service, "SHARED", 60)
     place.read()
     place.settle()
-    place.reader._shown = None
+    place.reader._agents.keep = 60
+    place.reader._agents._at -= 120
     place.agents.asked = 0
     place.agents.open.clear()
     given: list[dict[str, Any]] = []
@@ -163,7 +164,8 @@ def test_one_reading_serves_the_windows_that_ask_together(place: Place, monkeypa
         window.join(5)
     assert len(given) == 6 and place.agents.asked == 1
     # A failure keeps the last known reading and its time.
-    place.reader._shown, place.agents.value = None, Unread("agents_slow")
+    place.reader._agents._at -= 120
+    place.agents.value = Unread("agents_slow")
     assert states(place.read())["agents"] == "partial"
     assert place.agents.asked == 2
 
@@ -212,9 +214,11 @@ def test_the_list_that_the_desk_reads_serves_here_too(place: Place) -> None:
 
 
 def test_today_and_work_share_one_count_and_one_reading_without_github_on_today(place: Place, monkeypatch) -> None:
-    monkeypatch.setattr(service, "SHARED", 5)
+    place.reader._agents.keep = 5
     place.pages.value.update(project_catalog=[], areas=[])
     place.agents.value.threads[0].questions = [Question("Which plants?", "", NOW)]
+    place.reader.list_of_the_day()
+    place.settle()
     today = place.reader.list_of_the_day()
     assert place.pulls.asked == 0
     work = place.read()
@@ -229,7 +233,7 @@ def test_today_and_work_share_one_count_and_one_reading_without_github_on_today(
 
 
 def test_review_today_never_waits_for_agents(place: Place, monkeypatch):
-    monkeypatch.setattr(service, "SHARED", 5)
+    place.reader._agents.keep = 5
     place.pages.value.update(project_catalog=[], areas=[])
     place.agents.open.clear()
     release = threading.Timer(1, place.agents.open.set)
@@ -246,7 +250,7 @@ def test_review_today_never_waits_for_agents(place: Place, monkeypatch):
 
 
 def test_review_today_and_work_share_failure(place: Place, monkeypatch):
-    monkeypatch.setattr(service, "SHARED", 5)
+    place.reader._agents.keep = 5
     place.pages.value.update(project_catalog=[], areas=[])
     place.agents.value = Unread("agents_failed")
     first = place.reader.list_of_the_day()
@@ -268,3 +272,69 @@ def test_review_today_keeps_last_agent_time_while_refreshing(place: Place):
         assert shown["counts"]["total"] == 1
     finally:
         place.agents.open.set()
+
+
+def test_round_two_older_today_finishes_last(place, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from test_work import today, item
+
+    started, resume = threading.Event(), threading.Event()
+    def pages():
+        if not started.is_set():
+            started.set()
+            assert resume.wait(5)
+            return today(now=NOW.isoformat(), project_catalog=[], areas=[])
+        return today(item("pot"), now=NOW.isoformat(), project_catalog=[], areas=[])
+    place.reader._agents.keep = 5
+    place.reader.today = pages
+    with ThreadPoolExecutor(1) as pool:
+        old = pool.submit(place.reader.list_of_the_day)
+        assert started.wait(5)
+        current = place.reader.list_of_the_day()
+        resume.set()
+        old.result()
+    assert place.read()["counts"]["total"] == current["counts"]["total"] == 1
+
+
+def test_round_two_work_rechecks_pages_after_wait(place, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from test_work import today, item
+
+    place.pages.value = today(now=NOW.isoformat(), project_catalog=[], areas=[])
+    place.reader._agents.keep = 5
+    place.reader.list_of_the_day()
+    started, resume = threading.Event(), threading.Event()
+    original = place.reader._pulls.get
+    def paused(*args, **kwargs):
+        started.set()
+        assert resume.wait(5)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(place.reader._pulls, "get", paused)
+    with ThreadPoolExecutor(1) as pool:
+        inflight = pool.submit(place.read)
+        assert started.wait(5)
+        place.pages.value = today(item("pot"), now=NOW.isoformat(), project_catalog=[], areas=[])
+        place.reader.list_of_the_day()
+        resume.set()
+        assert inflight.result()["counts"]["total"] == 1
+
+
+def test_round_two_completion_expiry_and_midnight(place, monkeypatch):
+    from test_work import today, item
+
+    place.reader._agents.keep = 5
+    place.pages.value = today(item("pot"), now=NOW.isoformat(), project_catalog=[], areas=[])
+    place.agents.value.threads[0].questions = [Question("Which plants?", "", NOW)]
+    place.agents.open.clear()
+    assert place.reader.list_of_the_day()["counts"]["total"] == 1
+    place.agents.open.set()
+    place.settle()
+    assert place.read()["counts"]["total"] == 2
+    place.reader._agents._at -= 3600
+    place.agents.open.clear()
+    old = place.reader.list_of_the_day()
+    assert old["agents"]["state"] == "partial" and old["agents"]["reason"]
+    place.agents.open.set()
+    place.settle()
+    place.pages.value = today(now=(NOW + dt.timedelta(days=1)).isoformat(), project_catalog=[], areas=[])
+    assert place.read(1440)["counts"]["open"] == 0
