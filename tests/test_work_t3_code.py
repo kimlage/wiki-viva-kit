@@ -463,13 +463,13 @@ def test_what_an_agent_needs_waits_until_the_person_says_something_there(t3: T3)
     t3.message("garden", "The task ended", 45, role="user", by="agent")
     t3.message("garden", "The pump is new", 44, role="user", notification={"source": {"kind": "monitor"}})
     t3.message("garden", "Six pots are ready.\nFor you: Six blue pots", 40)
-    assert needs(t3) == [("Open the gate", t3_code.moment(at(70)))]
+    assert needs(t3) == [("Open the gate", t3_code.moment(at(60)))]
     assert Tree(t3.read().values(), NOW, STRINGS).project_state(t3.read()["garden"]) == "needs_you"
     t3.message("garden", "It is open", 30, role="user")
     assert needs(t3) == []
 
 
-def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
+def test_only_the_person_answers_even_in_a_child(t3: T3) -> None:
     t3.thread("kiln", parent="garden")
     t3.task("garden", "kiln", ago=60)
     t3.message("kiln", "Fire the plates", 60, role="user", by="agent")
@@ -477,6 +477,8 @@ def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
     assert needs(t3, "kiln") == [("Buy gas", t3_code.moment(at(50)))]
     assert t3.states() == {"kiln": ("waiting", "your answer")}
     t3.message("kiln", "Use wood", 40, role="user", by="agent")
+    assert needs(t3, "kiln") == [("Buy gas", t3_code.moment(at(50)))]
+    t3.message("kiln", "Use wood", 30, role="user")
     assert needs(t3, "kiln") == [] and t3.states() == {"kiln": ("delivered", "")}
 
 
@@ -511,7 +513,8 @@ def test_no_need_is_left_out_for_coming_after_many(t3: T3) -> None:
     wanted = ["Open the gate", "Buy gas", "Choose the plants", "Call the shop", "Sign the paper", "Pay the water", "Read the map"]
     for index, text in enumerate(wanted):
         t3.message("garden", f"{'I NEED YOU TO' if index % 2 else 'I need you to'}: {text}.", 100 - index)
-    assert [text for text, _since in needs(t3)] == wanted
+    [latest] = t3.read()["garden"].questions
+    assert [q.text for q in latest.earlier] + [latest.text] == wanted
 
 
 def test_a_conversation_beside_that_rests_is_a_task_only_when_it_waits_for_the_person(t3: T3) -> None:
@@ -626,3 +629,39 @@ def test_what_each_project_spent_today(t3: T3) -> None:
     t3.turn("shed", model="model-c", inputTokens=5)
     found = t3.read()
     assert found["garden"].spent == (30 * 10 + 60 + 200 + 200, True) and found["shed"].spent == (50, False)
+
+
+def test_comments_keep_their_own_passage_beyond_the_five_visible_messages(t3: T3) -> None:
+    from urllib.parse import urlencode
+
+    def citation(number):
+        query = urlencode({"text": f"Agent {number}?", "comment": f"My answer {number}."})
+        return f"[Quote](t3-citation://v1/env-1/garden/msg?{query})"
+
+    text = " ".join(citation(n) for n in range(4))
+    t3.message("garden", text, 30, role="user")
+    for minute in range(10, 20):
+        t3.message("garden", "Continue", minute, role="user")
+    t3.message("garden", text, 8, role="user", by="agent")
+    t3.message("garden", text, 7, role="user", notification={"source": "system"})
+    t3.message("garden", "Necesito de ti: agua", 5)
+    t3.message("garden", "Preciso de você: luz", 3)
+    t3.message("garden", "[T3 Code: sent by another agent] Keep going", 2, role="user")
+    thread = t3.read()["garden"]
+    assert [(row.quote, row.text) for row in thread.comments] == [(f"Agent {n}?", f"My answer {n}.") for n in range(4)]
+    assert len(thread.asked) == 5
+    [question] = thread.questions
+    assert question.text == "Luz" and [row.text for row in question.earlier] == ["Agua"]
+
+
+def test_a_missing_link_and_a_timeout_after_tasks_are_partial(t3: T3, monkeypatch: pytest.MonkeyPatch) -> None:
+    (t3.file.parent / "environment-id").unlink()
+    assert t3.read()["garden"].link is None and t3.missing == "agents_links"
+
+    def timeout(*_):
+        error = sqlite3.OperationalError(SECRET)
+        error.sqlite_errorcode = 9
+        raise error
+
+    monkeypatch.setattr(t3_code._Reader, "read_words", timeout)
+    assert t3.read()["garden"].title == "The garden" and t3.missing == "agents_partial_timeout"
