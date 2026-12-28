@@ -68,12 +68,20 @@ def _transition(args: argparse.Namespace) -> int:
     try:
         page = _page(args.page)
         receipt = transition_action_page(
-            ROOT, page, args.state, reason=args.reason, next_action=args.next_action, blocked_by=args.blocked_by,
+            ROOT, page, args.state, reason=args.reason, require_transition_reason=True,
+            next_action=args.next_action, blocked_by=args.blocked_by,
             blocker_reason=args.blocker_reason, completion_receipt=args.completion_receipt,
             cancellation_receipt=args.cancellation_receipt,
             page_edit={"body": _text(args.body_file)} if args.body_file else None,
         )
     except (OSError, ValueError, TypeError) as exc:  # A refusal of the writer is a ValueError.
+        if getattr(exc, "code", "") == "missing_transition_reason":
+            print("ERROR: give a nonempty --reason for a change of state or terminal proof", file=sys.stderr)
+            return 1
+        if getattr(exc, "code", "") == "pending_legacy_receipt":
+            print("ERROR: merge the pending action change made with the earlier kit before editing this page",
+                  file=sys.stderr)
+            return 1
         allowed = getattr(exc, "allowed_next_states", ())
         print(f"ERROR: {exc}" + (f". It can go to: {', '.join(allowed)}" if allowed else ""), file=sys.stderr)
         return 1
@@ -122,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     change = commands.add_parser("transition", help="change the state of one action, its next step or its text")
     change.add_argument("page", help="path from the root of the wiki, or page_id")
     change.add_argument("state", choices=states, help="the new state, or the current one to change only the rest")
-    change.add_argument("--reason", required=True)
+    change.add_argument("--reason", help="required for a change of state or terminal proof")
     change.add_argument("--next-action")
     change.add_argument("--blocked-by", action="append", help="may be repeated")
     change.add_argument("--blocker-reason")

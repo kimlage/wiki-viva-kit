@@ -729,6 +729,24 @@ def _atomic_write(path: Path, text: str) -> bool:
     return True
 
 
+def _check_pending_legacy_edit(root: Path, ref: str, after: str) -> None:
+    """Refuse an edit that would strand a legacy proof in the pending Git diff."""
+    try:
+        names = ("refs/remotes/origin/main", "refs/heads/main")
+        refs = local_git_tree(root, "for-each-ref", "--format=%(refname)", *names).decode().splitlines()
+        head = local_git_tree(root, "rev-parse", "--verify", "HEAD").decode().strip()
+        bases = {head}
+        main = next((name for name in names if name in refs), None)
+        if main:
+            bases.add(local_git_tree(root, "merge-base", head, main).decode().strip())
+        for base in bases:
+            previous = local_git_tree(root, "cat-file", "blob", f"{base}:{ref}").decode()
+            if action_transition_diagnostics(previous, after):
+                raise ActionTransitionError("pending_legacy_receipt")
+    except (OSError, UnicodeError, GitSafetyError) as exc:
+        raise ActionTransitionError("pending_legacy_receipt") from exc
+
+
 def _transition_action_page_locked(
     root: Path,
     page: Path | str,
@@ -745,6 +763,7 @@ def _transition_action_page_locked(
     dialogue_actor: str = "operator",
     page_edit: dict[str, Any] | None = None,
     board_proof: bool = False,
+    require_transition_reason: bool = False,
     expected_sha256: str | None = None,
     recorded_at: str | None = None,
 ) -> ActionTransitionReceipt:
@@ -802,6 +821,8 @@ def _transition_action_page_locked(
         )
 
     reason_text = _safe_text(reason, field="reason", limit=_MAX_REASON_CHARS)
+    if require_transition_reason and not reason_text and (current != target or target in {"done", "cancelled"}):
+        raise ActionTransitionError("missing_transition_reason")
     supplied: dict[str, Any] = {}
     for field, value in (
         ("next_action", next_action),
@@ -1077,6 +1098,9 @@ def _transition_action_page_locked(
         updated["updated_at"] = _calendar_date(parsed_at, calendar_offset).isoformat()
     after_text = _render_document(updated, edited_body)
     _assert_no_secrets(after_text)
+    if (not entry and history and (root / ".git").exists()
+            and history[-1].get("schema_version") in {_CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION}):
+        _check_pending_legacy_edit(root, page_ref, after_text)
     directory_synced = _atomic_write(path, after_text)
     after_sha256 = _sha256_text(after_text)
 
@@ -1120,6 +1144,7 @@ def transition_action_page(
     dialogue_actor: str = "operator",
     page_edit: dict[str, Any] | None = None,
     board_proof: bool = False,
+    require_transition_reason: bool = False,
     expected_sha256: str | None = None,
     recorded_at: str | None = None,
 ) -> ActionTransitionReceipt:
@@ -1145,6 +1170,7 @@ def transition_action_page(
                 dialogue_actor=dialogue_actor,
                 page_edit=page_edit,
                 board_proof=board_proof,
+                require_transition_reason=require_transition_reason,
                 expected_sha256=expected_sha256,
                 recorded_at=recorded_at,
             )
@@ -2056,12 +2082,25 @@ def action_transition_diagnostics(
         if len(matches) != 1 or matches[0].get("kind") != "comment":
             return (ActionTransitionDiagnostic("invalid_action_transition_receipt",
                     "comment receipt requires its exact appended comment"),)
+    # A v6/v7 CLI transition binds the entire support record. If the step
+    # was inherited, replay that exact hash with the base step substituted.
+    # Never drop the check or infer a value supplied midway through the PR.
+    last_schema_version = str(additions[-1].get("schema_version") or "")
+    inherited_step = (
+        last_schema_version in {_CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION}
+        and additions[-1].get("kind") == "transition"
+        and expected_state in NON_TERMINAL_ACTION_STATES
+        and previous.get("next_action") != current.get("next_action")
+        and not any("next_action" in e["support_fields"] for e in additions)
+        and additions[-1]["governed_support_sha256"] == _governed_support_sha256(
+            {**current, "next_action": previous.get("next_action")}, schema_version=last_schema_version)
+    )
     if additions and expected_prior_at is not None:
         factual = [entry for entry in additions if entry.get("kind") not in {"comment", "body_consolidation"}]
         receipt_date = (_receipt_calendar_date(factual[-1])
                         if factual else previous_updated_at)
         # A later ordinary edit can advance the date of an active action.
-        later_edit = (factual and factual[-1].get("schema_version") == _STATE_RECEIPT_VERSION
+        later_edit = (factual and (inherited_step or factual[-1].get("schema_version") == _STATE_RECEIPT_VERSION)
                       and expected_state in NON_TERMINAL_ACTION_STATES
                       and current_updated_at and receipt_date and current_updated_at > receipt_date)
         if current_updated_at != receipt_date and not later_edit:
@@ -2080,7 +2119,6 @@ def action_transition_diagnostics(
                 "terminal completed_at does not match its transition receipt instant",
             ),
         )
-    last_schema_version = str(additions[-1].get("schema_version") or "")
     unsupported_fields = set(_SUPPORT_FIELDS) - set(_support_fields_for_version(last_schema_version))
     if any(
         _governed_support_value(previous, field)
@@ -2093,7 +2131,7 @@ def action_transition_diagnostics(
                 "a legacy receipt cannot bind fields introduced by the current action contract",
             ),
         )
-    if str(additions[-1].get("governed_support_sha256") or "") != (
+    if not inherited_step and str(additions[-1].get("governed_support_sha256") or "") != (
         _governed_support_sha256(
             current,
             schema_version=last_schema_version,

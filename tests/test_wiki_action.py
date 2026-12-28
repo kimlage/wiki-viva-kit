@@ -284,3 +284,59 @@ def test_review_contribution_key_survives_compaction_and_a_new_commit(wiki):
     with pytest.raises(ActionTransitionError, match="contribution_effect_already_recorded"):
         deliver("# Prune\n\nSecond submission.\n")
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("when", [None, "2026-01-03T12:00:00Z"])
+def test_review_next_step_after_pending_v6_transition_preserves_other_bindings(wiki, when):
+    _commit(wiki)
+    original = (wiki / PRUNE).read_text()
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, reason="Started",
+                           recorded_at=when)
+    history = parse_frontmatter(wiki / PRUNE)[0]["action_state_history"]
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--reason", "Prepare", "--next-action", "Review"]) == 0
+    assert not read_queue(wiki, base="HEAD")[1]
+    assert parse_frontmatter(wiki / PRUNE)[0]["action_state_history"] == history
+    after = (wiki / PRUNE).read_text()
+    for forged in [after.replace("reason: Started", "reason: Fake"),
+                   after.replace("next_action: Review", "priority: urgent\nnext_action: Review")]:
+        assert action_transition_diagnostics(original, forged)
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_review_refuses_to_guess_a_step_only_known_to_an_unmerged_v6_receipt(wiki, capsys, committed):
+    _commit(wiki)
+    _git(wiki, "switch", "-qc", "proposal")
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True, reason="Started", next_action="First")
+    if committed:
+        _commit(wiki)
+    before = (wiki / PRUNE).read_bytes()
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--reason", "Prepare", "--next-action", "Second"]) == 1
+    assert "merge" in capsys.readouterr().err
+    assert (wiki / PRUNE).read_bytes() == before
+
+
+def test_review_simple_edit_needs_no_reason(wiki):
+    assert wiki_action.main(["transition", PRUNE, "open", "--next-action", "Review"]) == 0
+    fm = parse_frontmatter(wiki / PRUNE)[0]
+    assert fm["next_action"] == "Review" and not fm.get("action_state_history")
+
+
+@pytest.mark.parametrize("request_args", [["in_progress"], ["done", "--completion-receipt", "Evidence"],
+                                          ["cancelled", "--cancellation-receipt", "Duplicate"]])
+@pytest.mark.parametrize("reason", [[], ["--reason", "  "]])
+def test_review_state_change_requires_a_nonempty_reason(wiki, request_args, reason, capsys):
+    before = (wiki / PRUNE).read_bytes()
+    assert wiki_action.main(["transition", PRUNE, *request_args, *reason]) == 1
+    assert "--reason" in capsys.readouterr().err
+    assert (wiki / PRUNE).read_bytes() == before
+
+
+@pytest.mark.parametrize(("state", "field"), [("done", "completion_receipt"), ("cancelled", "cancellation_receipt")])
+def test_legacy_step_compatibility_never_relaxes_terminal_evidence(wiki, state, field):
+    path = wiki / PRUNE
+    original = path.read_text()
+    transition_action_page(wiki, PRUNE, state, board_proof=True, reason="Closed", **{field: "Original proof"})
+    closed = path.read_text()
+    assert action_transition_diagnostics(original, closed) == ()
+    changed = closed.replace("Original proof", "Altered proof")
+    assert action_transition_diagnostics(original, changed)[0].code == "action_transition_receipt_support_mismatch"
