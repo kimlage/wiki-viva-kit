@@ -13,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from wiki_core import __version__
 from wiki_core.config import _load_yaml_mapping, config_from_mapping
 from wiki_core.web.desk_connect import probe
 
@@ -51,8 +52,7 @@ def build(app: Path, settings: dict, icon: Path) -> None:
     binary = contents / "MacOS/Desk"
     binary.parent.mkdir()
     (contents / "Info.plist").write_bytes(plistlib.dumps(settings))
-    for script in ("page.js", "browser.js"):
-        shutil.copyfile(checked(SOURCE / script), resources / script)
+    shutil.copyfile(checked(SOURCE / "browser.js"), resources / "browser.js")
     for module in ("connect", "state"):
         shutil.copyfile(checked(Path(__file__).with_name(f"desk_{module}.py")), resources / f"{module}.py")
     run("/usr/bin/swiftc", *(checked(SOURCE / f) for f in ("main.swift", "Window.swift", "Links.swift", "Destination.swift")), "-o", binary)
@@ -129,7 +129,9 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
         checked(home / ".local/state/wiki-desk" / repo)
     job = service(label, root, port, home) if managed else b""
     settings = dict(DeskJobDigest=hashlib.sha256(job).hexdigest(), CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable="Desk", CFBundlePackageType="APPL",
-                    CFBundleIdentifier=label, CFBundleVersion="1", LSMultipleInstancesProhibited=True,
+                    CFBundleIdentifier=label, CFBundleVersion=__version__, CFBundleShortVersionString=__version__,
+                    CFBundleLocalizations=[config.language], CFBundleDevelopmentRegion=config.language,
+                    LSMultipleInstancesProhibited=True,
                     NSAppleEventsUsageDescription="Open links in your browser.", CFBundleIconFile="Desk", NSHighResolutionCapable=True,
                     NSAppTransportSecurity={"NSAllowsLocalNetworking": True}, DeskPort=port, DeskRepo=repo,
                     DeskPython=sys.executable, DeskLanguage=config.language, DeskAgent=label if managed else "")

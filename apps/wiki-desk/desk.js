@@ -1,4 +1,4 @@
-/* An answer is copied, and its mark stays in this browser. answers.js and work.js may replace some functions. */
+/* Answers and Work can extend these views. */
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
@@ -325,13 +325,14 @@ function center() {
   const offline = S.offline ? box({ bad: true, title: t("errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
   const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
   paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
-  // What is written in a question goes on in the same field, with its cursor, even half a date
+  // Keep the field, its cursor and partial dates.
   if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
 function render() {
   const el = document.activeElement; header(); queue(); center(); side(); layGround();
+  globalThis.wikiVivaDesk?.update();
   if (!el || el === document.activeElement) return;
   const again = el.id ? $(`#${el.id}`) : el.dataset.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`).find(x => x.offsetParent);
   focusOn(again || $("#center h1"));
@@ -468,6 +469,7 @@ async function boot() {
   try { apply(await read()); S.readAt = Date.now(); route(); render(); enter(); } catch (e) {
     const why = e.message === "format" ? t("errorFormat", { version: e.version || "?" }) : e.note || t("errorService");
     paint("#center", `<div class="view" id="view" role="alert"><h1>${h("errorTitle")}</h1><p class="none">${esc(why)}${act("boot", h("tryAgain"), "cta")}</p></div>`);
+    globalThis.wikiVivaDesk?.update("reading");
   }
 }
 

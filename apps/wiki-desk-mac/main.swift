@@ -5,6 +5,7 @@ let checking = CommandLine.arguments.contains("--check")
 let bundle = Bundle.main
 let info = bundle.infoDictionary!
 let name = info["CFBundleName"] as! String
+let appVersion = info["CFBundleShortVersionString"] as! String
 let port = info["DeskPort"] as! Int
 let origin = "http://127.0.0.1:\(port)"
 let resources = bundle.resourceURL!
@@ -49,34 +50,36 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     var renewed = false
     var busy = false
     var writable = false
-    var resumePage = false
+    var pageVersion: String?
+    var contract: Int?
     var errors = [String]()
-    var badge = 0
+    var badge: Int?
     var retry: Timer?
-    var deadline: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
-        let script = try! String(contentsOf: resources.appendingPathComponent("page.js"), encoding: .utf8)
-        config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.applicationNameForUserAgent = "WikiVivaDesk/" + appVersion
         config.userContentController.add(self, name: "desk")
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800), configuration: config)
         web.underPageBackgroundColor = dark
         web.navigationDelegate = self
-        if !checking {
-            window = NSWindow(contentRect: web.frame, styleMask: [.titled, .resizable, .closable, .miniaturizable],
-                              backing: .buffered, defer: false)
-            window.title = name
-            window.backgroundColor = dark
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.isReleasedWhenClosed = false
-            window.center()
-            window.setFrameAutosaveName("Desk")
-            menus()
-            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
-                name: NSWorkspace.didWakeNotification, object: nil)
-            show()
-        }
+        window = NSWindow(contentRect: web.frame, styleMask: [.titled, .resizable, .closable, .miniaturizable],
+                          backing: .buffered, defer: false)
+        window.title = name
+        window.backgroundColor = dark
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.setFrameAutosaveName("Desk")
+        menus()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
+            name: NSWorkspace.didWakeNotification, object: nil)
+        if checking {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 55) {
+                self.errors.append("timeout")
+                self.report(nil)
+            }
+        } else { show() }
         connect()
     }
 
@@ -94,39 +97,62 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         guard !busy else { return }
         retry?.invalidate()
         busy = true
-        deadline = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { _ in self.failed("timeout") }
         renewed = false
         helper("probe") { status in
             guard ["ready", "readonly"].contains(status) else { return self.failed("service") }
             self.writable = status == "ready"
-            if self.resumePage {
-                self.resumePage = false
-                self.deadline?.invalidate()
-                self.busy = false
-                self.window.contentView = self.web
-                self.web.evaluateJavaScript("refresh(); void 0")
-                return
-            }
             self.web.load(URLRequest(url: URL(string: origin + "/index.html?load=" + UUID().uuidString)!))
         }
     }
 
+    // A loaded document always wins, even when an older or newer page has no compatible adapter.
+    func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+        retry?.invalidate()
+        contract = nil
+        pageVersion = nil
+        updateBadge(nil)
+        window.contentView = web
+        window.makeFirstResponder(web)
+    }
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        view.evaluateJavaScript("[window.wikiVivaDesk?.version ?? null, window.wikiVivaDesk?.kit ?? null]") { result, _ in
+            let fields = result as? [Any]
+            self.contract = fields?.first as? Int
+            self.pageVersion = fields?.last as? String
+            if self.contract != 1 {
+                self.busy = false
+                self.updateBadge(nil)
+                if checking { self.report(nil) }
+            }
+        }
+    }
+
+    func updateBadge(_ count: Int?) {
+        badge = count
+        if !checking { NSApp.dockTile.badgeLabel = count.flatMap { $0 > 0 ? String($0) : nil } }
+    }
+
+    // Only connection and navigation failures have a native retry panel.
     func failed(_ message: String) {
-        deadline?.invalidate()
         busy = false
+        outage()
         if checking {
             errors.append(message)
-            report(false)
+            report(nil)
         } else {
-            outage()
             retry?.invalidate()
             retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in self.connect() }
         }
     }
 
-    func report(_ canAnswer: Bool, title: String? = nil) {
-        let result: [String: Any] = ["title": title ?? web.title ?? "", "can_answer": canAnswer, "errors": errors,
-            "elapsed_ms": Int((ProcessInfo.processInfo.systemUptime - started) * 1000), "badge": badge, "renewed": renewed]
+    func report(_ canAnswer: Bool?, title: String? = nil) {
+        let result: [String: Any] = [
+            "title": title ?? web.title ?? "", "can_answer": canAnswer as Any, "errors": errors,
+            "elapsed_ms": Int((ProcessInfo.processInfo.systemUptime - started) * 1000),
+            "badge": badge as Any, "renewed": renewed, "page_shown": window.contentView === web,
+            "app_version": appVersion, "page_version": pageVersion as Any, "contract_version": contract as Any
+        ]
         print(String(data: try! JSONSerialization.data(withJSONObject: result), encoding: .utf8)!)
         exit(errors.isEmpty ? 0 : 1)
     }
@@ -134,36 +160,36 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, own(message.frameInfo.securityOrigin),
               let url = message.frameInfo.request.url, local(url),
-              let body = message.body as? [String: Any] else { return }
+              let body = message.body as? [String: Any], body["version"] as? Int == 1 else { return }
+        contract = 1
+        pageVersion = body["kit"] as? String
         if let link = body["link"] as? String, let address = URL(string: link) { return external(address) }
-        if body["error"] != nil {
-            if checking { errors.append("page") }
+        if let error = body["error"] as? String {
+            if checking { errors.append(["reading", "offline", "adapter"].contains(error) ? error : "page") }
+            if error == "page" { return }
+            busy = false
+            if checking { report(nil) }
+            if error == "offline" { helper("probe") { _ in } }
             return
         }
-        if body["disconnected"] != nil && !checking && !busy {
-            resumePage = true
-            return failed("connection")
-        }
-        if body["offline"] != nil { return failed("reading") }
-        if let count = body["badge"] as? Int {
-            badge = count
-            if !checking { NSApp.dockTile.badgeLabel = count > 0 ? String(count) : nil }
-        }
-        guard let valid = body["session"] as? Bool else { return }
-        if writable && !valid {
-            if renewed { return failed("session") }
+        updateBadge(body["badge"] as? Int)
+        guard let valid = body["canAnswer"] as? Bool, busy else { return }
+        if writable && !valid && !renewed {
             renewed = true
             helper("code") { code in
                 guard code.range(of: "^[a-zA-Z0-9_-]{43}$", options: .regularExpression) != nil else {
-                    return self.failed("session")
+                    self.busy = false
+                    if checking { self.errors.append("session"); self.report(false) }
+                    return
                 }
                 self.web.load(URLRequest(url: URL(string: origin + "/#" + code)!))
             }
         } else {
-            deadline?.invalidate()
             busy = false
-            if checking { report(valid, title: body["title"] as? String) }
-            else { window.contentView = web; window.makeFirstResponder(web) }
+            if checking {
+                if writable && !valid { errors.append("session") }
+                report(valid, title: body["title"] as? String)
+            }
         }
     }
 

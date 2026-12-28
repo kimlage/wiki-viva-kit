@@ -11,6 +11,7 @@ import sys
 
 import pytest
 
+from wiki_core import __version__
 from wiki_core.config import config_from_mapping
 from wiki_core.web import desk, desk_mac
 from wiki_core.web.desk_connect import probe
@@ -183,7 +184,8 @@ def test_mac_app_with_an_existing_service(tmp_path, monkeypatch):
         report = json.loads(result.stdout)
         assert result.returncode == 0 and report["title"] and report["elapsed_ms"] > 0
         assert report["can_answer"] and report["renewed"] is renewed and not report["errors"]
-        assert set(report) == {"title", "can_answer", "errors", "elapsed_ms", "renewed", "badge"}
+        assert report["page_shown"] and report["badge"] == 1
+        assert report["contract_version"] == 1 and report["app_version"] == report["page_version"] == __version__
 
     monkeypatch.setattr(desk_mac, "run", command)
     with running(place, port):
@@ -197,5 +199,49 @@ def test_mac_app_with_an_existing_service(tmp_path, monkeypatch):
         check(True)
     down = subprocess.run([binary, "--check"], capture_output=True, timeout=65)
     assert down.returncode and json.loads(down.stdout)["errors"] == ["service"]
+    assert json.loads(down.stdout)["page_shown"] is False
+    check_other_pages(tmp_path.resolve(), port, binary)
     desk_mac.install(place.root, port, shortcut=False, remove=True)
     assert not binary.exists() and not link.is_symlink()
+
+
+def check_other_pages(folder, port, binary):
+    """A page update without an app update, including one with no adapter at all."""
+    import shutil
+    import threading
+
+    from wiki_core.web.desk_clone import GitProblem
+
+    app = folder / "changed"
+    shutil.copytree(desk.APP, app)
+    adapter = app / "native.js"
+    original = adapter.read_text(encoding="utf-8")
+    blocked = GitProblem("no_remote", "no remote")
+
+    def run():
+        result = subprocess.run([binary, "--check"], capture_output=True, timeout=20)
+        report = json.loads(result.stdout)
+        assert report["page_shown"] and report["elapsed_ms"] < 20000
+        assert report["renewed"] is False
+        return report
+
+    def bad_list():
+        raise ValueError("A broken list that the page can explain")
+
+    with desk.DeskServer(bad_list, port, app=app, answers=blocked, repo_id="example") as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert run()["errors"] == ["reading"]
+            server.read = desk.file_reader(desk.APP / "example/today.json")
+            adapter.write_text(original.replace("S.mine", "S.renamed"), encoding="utf-8")
+            assert run()["errors"] == ["adapter"]
+            adapter.write_text(original.replace("version = 1,", "version = 42,"), encoding="utf-8")
+            unknown = run()
+            assert unknown["contract_version"] == 42 and unknown["badge"] is None and not unknown["errors"]
+            adapter.unlink()
+            absent = run()
+            assert absent["contract_version"] is None and absent["badge"] is None and not absent["errors"]
+        finally:
+            server.shutdown()
+            thread.join()

@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from wiki_core import __version__
 from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.refresh import SCHEMA as REFRESH_SCHEMA, Status
@@ -55,7 +56,7 @@ PAGES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
     "/desk.css": ("desk.css", "text/css"),
-    **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "desk.js")},
+    **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "desk.js", "native.js")},
 }
 PAYLOAD = "/today.json"
 REFRESH = "/refresh.json"  # what is known of each source, and of the round that reads them
@@ -198,7 +199,8 @@ class Handler(BaseHTTPRequestHandler):
             self.payload(self.answers)
         elif address in self.server.pages or address in REFRESH_PAGES and self.server.refreshes():
             name, kind = self.server.pages.get(address) or REFRESH_PAGES[address]
-            self.reply(HTTPStatus.OK, self.server.page(name), kind)
+            native = "WikiVivaDesk/" in self.headers.get("User-Agent", "")
+            self.reply(HTTPStatus.OK, self.server.page(name, native=native), kind)
         else:
             self.refuse(HTTPStatus.NOT_FOUND, "there is nothing at this address")
 
@@ -349,11 +351,14 @@ class DeskServer(ThreadingHTTPServer):
         with suppress(Exception):  # without the state of the sources, the page stays as it is, and asks again next time
             self._refreshes = bool(self.refresh().get("lines")), time.monotonic()
 
-    def page(self, name: str) -> bytes:
+    def page(self, name: str, *, native: bool = False) -> bytes:
         """A file of the page. The index asks for the answers, the Work page and the button only when they have something to do."""
         text = (self.app / name).read_bytes()
         if name == "index.html":
             last, style = b'<script src="desk.js" defer></script>', b'<link rel="stylesheet" href="desk.css">\n'
+            if native and (self.app / "native.js").is_file():
+                adapter = f'<script src="native.js" data-kit="{__version__}" defer></script>\n'
+                text = text.replace(last, adapter.encode() + last)
             for script in (ANSWERS_SCRIPT, "work.js"):
                 if f"/{script}" in self.pages:
                     text = text.replace(last, last.replace(b"desk.js", script.encode()) + b"\n" + last)

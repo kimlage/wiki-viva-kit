@@ -18,6 +18,10 @@ extension Desk {
             return menu
         }
         let app = menu(name)
+        app.addItem(withTitle: words("About ", "Acerca de ", "Sobre ") + name,
+                    action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: words("Hide ", "Ocultar ", "Ocultar ") + name, action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: words("Quit ", "Salir de ", "Sair de ") + name, action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
         let edit = menu(words("Edit", "Editar", "Editar"))
         for (title, key, selector) in [
@@ -39,6 +43,7 @@ extension Desk {
         ] {
             view.addItem(withTitle: title, action: selector, keyEquivalent: key).target = self
         }
+        view.addItem(withTitle: words("Minimize", "Minimizar", "Minimizar"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         view.addItem(withTitle: words("Close", "Cerrar", "Fechar"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = main
     }
@@ -62,12 +67,10 @@ extension Desk {
     }
 
     @objc func wake() {
-        guard !busy else { return }
         if window.contentView !== web { connect(); return }
+        guard contract == 1 else { return }
         // Refresh in place so an answer being typed survives sleep.
-        web.evaluateJavaScript("due(60000)") { _, error in
-            if error != nil { self.connect() }
-        }
+        web.evaluateJavaScript("window.wikiVivaDesk?.wake?.(); void 0")
     }
 
     @objc func back() { if web.canGoBack { web.goBack() } }
