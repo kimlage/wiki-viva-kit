@@ -40,18 +40,6 @@ from wiki_core.page_reads import read_page_text
 from wiki_core.paths import WikiPaths
 
 
-class _LocalReads:
-    """Read local pages with the shared traversal and text caches."""
-
-    def exists(self, path): return path.exists()
-    def read_text(self, path, *, errors='strict'): return read_page_text(path, errors=errors)
-    def glob(self, path, pattern): return sorted(path.glob(pattern))
-    def markdown(self, path, root): return sorted(wiki_markdown_files(path, wiki_root=root))
-
-
-def _reads(value):
-    return value if value is not None else _LocalReads()
-
 # Minimum number of body bytes (outside the frontmatter) for a .md file not to
 # be considered empty/placeholder.
 MIN_BODY_BYTES = 40
@@ -169,12 +157,11 @@ def body_bytes(text: str) -> int:
     return len(body.strip().encode("utf-8"))
 
 
-def check_page_file(name: str, rel: str, reads=None) -> dict[str, Any]:
-    reads = _reads(reads)
+def check_page_file(name: str, rel: str) -> dict[str, Any]:
     path = ROOT / rel
-    if not reads.exists(path):
+    if not path.exists():
         return {"name": name, "path": rel, "ok": False, "detail": "missing file"}
-    text = reads.read_text(path, errors="replace")
+    text = read_page_text(path, errors="replace")
     if body_bytes(text) <= MIN_BODY_BYTES:
         return {"name": name, "path": rel, "ok": False, "detail": "empty body/placeholder"}
     fm = parse_frontmatter(text)
@@ -193,11 +180,10 @@ def shipped_template(name: str, rel: str, root: Path) -> Path | None:
     return home / shipped if home.resolve() != Path(root).resolve() and (home / shipped).is_file() else None
 
 
-def check_template_file(name: str, rel: str, reads=None) -> dict[str, Any]:
-    reads = _reads(reads)
+def check_template_file(name: str, rel: str) -> dict[str, Any]:
     path = ROOT / rel
-    if reads.exists(path):
-        text = reads.read_text(path, errors="replace")
+    if path.exists():
+        text = read_page_text(path, errors="replace")
     elif shipped := shipped_template(name, rel, ROOT):
         text = shipped.read_text(encoding="utf-8")
     else:
@@ -210,23 +196,21 @@ def check_template_file(name: str, rel: str, reads=None) -> dict[str, Any]:
     return {"name": name, "path": rel, "ok": True}
 
 
-def check_support_file(name: str, rel: str, reads=None) -> dict[str, Any]:
-    reads = _reads(reads)
+def check_support_file(name: str, rel: str) -> dict[str, Any]:
     path = ROOT / rel
     return {
         "name": name,
         "path": rel,
-        "ok": reads.exists(path),
-        **({} if reads.exists(path) else {"detail": "missing file"}),
+        "ok": path.exists(),
+        **({} if path.exists() else {"detail": "missing file"}),
     }
 
 
-def check_operation_dashboard(rel: str, reads=None) -> dict[str, Any]:
-    reads = _reads(reads)
+def check_operation_dashboard(rel: str) -> dict[str, Any]:
     path = ROOT / rel
-    if not reads.exists(path):
+    if not path.exists():
         return {"name": "operation_dashboard", "path": rel, "ok": False, "detail": "missing file"}
-    fm = parse_frontmatter(reads.read_text(path, errors="replace"))
+    fm = parse_frontmatter(read_page_text(path, errors="replace"))
     if str(fm.get("page_type", "")) != "dashboard":
         return {
             "name": "operation_dashboard",
@@ -239,11 +223,10 @@ def check_operation_dashboard(rel: str, reads=None) -> dict[str, Any]:
     return {"name": "operation_dashboard", "path": rel, "ok": True}
 
 
-def check_ingestion_events(paths: WikiPaths, reads=None) -> list[dict[str, Any]]:
-    reads = _reads(reads)
+def check_ingestion_events(paths: WikiPaths) -> list[dict[str, Any]]:
     event_dir = paths.ingest_events_dir
     events_rel = paths.rel(event_dir)
-    if not reads.exists(event_dir):
+    if not event_dir.exists():
         # FAIL LOUD: the configured events directory must exist; a missing
         # target never silently passes the gate.
         return [
@@ -255,11 +238,11 @@ def check_ingestion_events(paths: WikiPaths, reads=None) -> list[dict[str, Any]]
             }
         ]
     results: list[dict[str, Any]] = []
-    for path in reads.glob(event_dir, "*.md"):
+    for path in sorted(event_dir.glob("*.md")):
         if path.name == "README.md":
             continue
         rel = path.relative_to(ROOT).as_posix()
-        text = reads.read_text(path, errors="replace")
+        text = read_page_text(path, errors="replace")
         if any(h in text for h in QUADRANTS_HEADERS):
             results.append({"name": "ingestion_event_quadrants", "path": rel, "ok": True})
         else:
@@ -283,17 +266,16 @@ def check_ingestion_events(paths: WikiPaths, reads=None) -> list[dict[str, Any]]
     return results
 
 
-def check_coverage_matrix_sections(rel: str, language: str = "en", reads=None) -> dict[str, Any]:
-    reads = _reads(reads)
+def check_coverage_matrix_sections(rel: str, language: str = "en") -> dict[str, Any]:
     path = ROOT / rel
-    if not reads.exists(path):
+    if not path.exists():
         return {
             "name": "coverage_matrix_sections",
             "path": rel,
             "ok": False,
             "detail": "missing file",
         }
-    low = reads.read_text(path, errors="replace").lower()
+    low = read_page_text(path, errors="replace").lower()
     mentions = COVERAGE_REQUIRED_MENTIONS_BY_LANG.get(language, COVERAGE_REQUIRED_MENTIONS_BY_LANG["en"])
     missing = [term for term in mentions if term not in low]
     if missing:
@@ -306,16 +288,15 @@ def check_coverage_matrix_sections(rel: str, language: str = "en", reads=None) -
     return {"name": "coverage_matrix_sections", "path": rel, "ok": True}
 
 
-def discover_source_ids(paths: WikiPaths, reads=None) -> list[str]:
+def discover_source_ids(paths: WikiPaths) -> list[str]:
     """Discovers source_ids by scanning the versioned derived manifests."""
-    reads = _reads(reads)
     directory = paths.source_manifests
-    if not reads.exists(directory):
+    if not directory.exists():
         return []
     ids: list[str] = []
-    for path in reads.glob(directory, "*.json"):
+    for path in sorted(directory.glob("*.json")):
         try:
-            data = json.loads(reads.read_text(path))
+            data = json.loads(read_page_text(path))
         except (ValueError, OSError):
             continue
         source_id = data.get("source_id") if isinstance(data, dict) else None
@@ -331,16 +312,15 @@ PERCEPTIVE_MAP_TYPES = {"relationship_map", "infographic", "moodboard", "media_c
 PERCEPTIVE_TYPES = PERCEPTIVE_JOURNAL_TYPES | PERCEPTIVE_MAP_TYPES
 
 
-def _real_perceptive_pages(paths: WikiPaths, reads=None) -> list[dict[str, Any]]:
+def _real_perceptive_pages(paths: WikiPaths) -> list[dict[str, Any]]:
     """REAL perceptive pages under the memory root: perceptive page_type, status
     not 'template', non-empty body and `perception_policy` marker in the frontmatter."""
-    reads = _reads(reads)
     memory_root = paths.memory_root
     pages: list[dict[str, Any]] = []
-    if not reads.exists(memory_root):
+    if not memory_root.exists():
         return pages
-    for path in reads.markdown(memory_root, paths.root):
-        text = reads.read_text(path, errors="replace")
+    for path in sorted(wiki_markdown_files(memory_root, wiki_root=paths.root)):
+        text = read_page_text(path, errors="replace")
         fm = parse_frontmatter(text)
         page_type = str(fm.get("page_type", ""))
         if page_type not in PERCEPTIVE_TYPES:
@@ -355,10 +335,10 @@ def _real_perceptive_pages(paths: WikiPaths, reads=None) -> list[dict[str, Any]]
     return pages
 
 
-def check_perceptive_usage(paths: WikiPaths, reads=None) -> list[dict[str, Any]]:
+def check_perceptive_usage(paths: WikiPaths) -> list[dict[str, Any]]:
     """Requires real USE of the perceptive layer, not just the presence of templates:
     at least one real journal and at least one real map/infographic."""
-    pages = _real_perceptive_pages(paths, reads)
+    pages = _real_perceptive_pages(paths)
     journals = [p for p in pages if p["page_type"] in PERCEPTIVE_JOURNAL_TYPES]
     maps = [p for p in pages if p["page_type"] in PERCEPTIVE_MAP_TYPES]
     fallback = f"{paths.config.paths['memory_root']}/**"
@@ -379,7 +359,7 @@ def check_perceptive_usage(paths: WikiPaths, reads=None) -> list[dict[str, Any]]
     return results
 
 
-def check_llm_context_pass(paths: WikiPaths, config: WikiConfig, reads=None) -> list[dict[str, Any]]:
+def check_llm_context_pass(paths: WikiPaths, config: WikiConfig) -> list[dict[str, Any]]:
     """Portable LLM pass gate.
 
     For each `*-llm-context-request.json` file present in extraction-events, if
@@ -388,15 +368,13 @@ def check_llm_context_pass(paths: WikiPaths, config: WikiConfig, reads=None) -> 
     request files, does NOT fail (clean environment/CI). The existence of a
     `-llm-context-plan.json` file NEVER counts as proof of a pass.
     """
-    guarded = reads is not None
-    reads = _reads(reads)
     if not config.llm.get("required_context_pass", True):
         return []
     req_dir = paths.extraction_events
     cache_dir = paths.llm_cache
-    if not reads.exists(req_dir):
+    if not req_dir.exists():
         return []
-    requests = reads.glob(req_dir, "*-llm-context-request.json")
+    requests = sorted(req_dir.glob("*-llm-context-request.json"))
     if not requests:
         return []
     results: list[dict[str, Any]] = []
@@ -405,9 +383,9 @@ def check_llm_context_pass(paths: WikiPaths, config: WikiConfig, reads=None) -> 
         try:
             if re.fullmatch(r'folder-[0-9a-f]{64}-[0-9a-f]{64}-llm-context-request\.json', path.name):
                 from wiki_core.llm.context_pass import load_local_request
-                data = load_local_request(paths, path, read_bytes=reads.read_bytes if guarded else None)
+                data = load_local_request(paths, path)
             else:
-                data = json.loads(reads.read_text(path))
+                data = json.loads(read_page_text(path))
         except (ValueError, OSError):
             results.append(
                 {
@@ -424,8 +402,7 @@ def check_llm_context_pass(paths: WikiPaths, config: WikiConfig, reads=None) -> 
             pending = [
                 chunk for chunk in chunks
                 if read_matching_result(cache_dir, data, chunk,
-                    root=ROOT if is_local_folder_request(data) else None,
-                    read_text=reads.read_text if guarded else None) is None
+                    root=ROOT if is_local_folder_request(data) else None) is None
             ]
         except (ValueError, OSError):
             results.append({'name': 'llm_context_pending', 'path': rel, 'ok': False,
@@ -445,7 +422,7 @@ def check_llm_context_pass(paths: WikiPaths, config: WikiConfig, reads=None) -> 
     return results
 
 
-def run_checks(root: Path | None = None, *, reads=None, config=None) -> dict[str, Any]:
+def run_checks(root: Path | None = None, *, config=None) -> dict[str, Any]:
     global ROOT
     if root is not None:
         ROOT = root
@@ -457,22 +434,22 @@ def run_checks(root: Path | None = None, *, reads=None, config=None) -> dict[str
 
     page_files = required_page_files(config)
     for name, rel in page_files.items():
-        checks.append(check_page_file(name, rel, reads))
+        checks.append(check_page_file(name, rel))
     for name, rel in required_template_files(config, paths).items():
-        checks.append(check_template_file(name, rel, reads))
-    checks.append(check_support_file("config", "wiki.config.yaml", reads))
+        checks.append(check_template_file(name, rel))
+    checks.append(check_support_file("config", "wiki.config.yaml"))
 
-    checks.append(check_operation_dashboard(page_files["operation_page"], reads))
-    checks.extend(check_ingestion_events(paths, reads))
-    checks.append(check_coverage_matrix_sections(page_files["coverage_matrix"], config.language, reads))
-    checks.extend(check_perceptive_usage(paths, reads))
+    checks.append(check_operation_dashboard(page_files["operation_page"]))
+    checks.extend(check_ingestion_events(paths))
+    checks.append(check_coverage_matrix_sections(page_files["coverage_matrix"], config.language))
+    checks.extend(check_perceptive_usage(paths))
 
     # Discovered derived artifacts (no absolute path): we only report the
     # discovery for diagnostics, without failing for the absence of a specific
     # source (the environment may be clean).
     # Informational: the derived manifests are gitignored, so a clean clone/CI
     # does not have them. We do not fail for absence; we just report the discovery.
-    source_ids = discover_source_ids(paths, reads)
+    source_ids = discover_source_ids(paths)
     checks.append(
         {
             "name": "source_manifests_present",
@@ -482,7 +459,7 @@ def run_checks(root: Path | None = None, *, reads=None, config=None) -> dict[str
         }
     )
 
-    checks.extend(check_llm_context_pass(paths, config, reads))
+    checks.extend(check_llm_context_pass(paths, config))
 
     errors = [check for check in checks if not check["ok"]]
     return {"checks": checks, "errors": errors, "complete": not errors}

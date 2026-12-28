@@ -8,7 +8,6 @@ from wiki_core.config import WikiConfig
 from wiki_core.frontmatter import list_values as _list_values
 from wiki_core.frontmatter import parse_frontmatter as parse_yaml_frontmatter
 from wiki_core.frontmatter import parse_frontmatter_flat as parse_frontmatter
-from wiki_core.frontmatter import split_frontmatter
 from wiki_core.paths import WikiPaths
 
 # What a `config_ref` may name. One page may hold a source and its rules: the
@@ -28,22 +27,10 @@ def _dedupe(values: list[str]) -> list[str]:
     return out
 
 
-def _repo_path(root: Path, source: str, reads=None) -> Path | None:
+def _repo_path(root: Path, source: str) -> Path | None:
     path = Path(source)
     if not path.is_absolute():
         path = root / source
-    if reads is not None:
-        try:
-            relative = path.relative_to(root)
-        except ValueError:
-            raise RuntimeError('selected path unavailable') from None
-        from wiki_core.validation import safe_path
-        try:
-            if safe_path(relative.as_posix()) != relative.as_posix():
-                raise ValueError('noncanonical')
-        except ValueError:
-            raise RuntimeError('selected path unavailable') from None
-        return path
     try:
         require_wiki_boundaries(root, files=(path,))
     except ValueError:
@@ -65,11 +52,11 @@ def config_ref_path(root: Path, source: Path) -> Path | None:
     return _repo_path(root, ref) if ref else None
 
 
-def _read_config_page(path: Path, paths: WikiPaths, reads=None) -> dict[str, Any] | None:
+def _read_config_page(path: Path, paths: WikiPaths) -> dict[str, Any] | None:
     """The rules of a page that a ``config_ref`` names: a configuration page, or a source that holds them."""
-    if not (path.is_file() if reads is None else reads.is_file(path)):
+    if not (path.is_file()):
         return None
-    values = parse_frontmatter(path if reads is None else reads.read_text(path, errors='replace'))
+    values = parse_frontmatter(path)
     if values.get("page_type") not in CONFIG_PAGE_TYPES:
         return None
     return {
@@ -85,7 +72,7 @@ def _read_config_page(path: Path, paths: WikiPaths, reads=None) -> dict[str, Any
     }
 
 
-def find_source_config(root: Path, config: WikiConfig, source: str, *, reads=None) -> dict[str, Any] | None:
+def find_source_config(root: Path, config: WikiConfig, source: str) -> dict[str, Any] | None:
     """Return the page with the rules that govern a repo-local source page.
 
     The preferred link is `config_ref` on the source page. It names the source
@@ -97,48 +84,33 @@ def find_source_config(root: Path, config: WikiConfig, source: str, *, reads=Non
     """
 
     paths = WikiPaths(root, config)
-    source_path = _repo_path(root, source, reads)
-    if (source_path is None or not (source_path.exists() if reads is None else reads.exists(source_path))
+    source_path = _repo_path(root, source)
+    if (source_path is None or not (source_path.exists())
             or source_path.suffix.lower() != ".md"):
         return None
 
-    source_text = source_path if reads is None else reads.read_text(source_path, errors='replace')
+    source_text = source_path
     values = parse_frontmatter(source_text)
-    if reads is not None:
-        # The flat parser conflates an empty scalar and an empty sequence.
-        # Preserve the optional empty scalar while rejecting non-text refs;
-        # use the already-admitted bytes and never reread the source path.
-        typed_values, _ = split_frontmatter(source_text)
-        typed_ref = (typed_values or {}).get('config_ref')
-        if typed_ref is not None and not isinstance(typed_ref, str):
-            raise RuntimeError('explicit source configuration invalid')
-        typed_ref = (typed_ref or '').strip()
     source_keys = {key for key in (str(values.get("page_id") or ""), paths.rel(source_path)) if key}
 
-    config_path = (config_ref_path(root, source_path) if reads is None
-                   else _repo_path(root, typed_ref, reads) if typed_ref else None)
+    config_path = (config_ref_path(root, source_path))
     if config_path is not None:
-        direct = _read_config_page(config_path, paths, reads)
+        direct = _read_config_page(config_path, paths)
         if direct is not None:
             return direct
-        if reads is not None:
-            # The guarded caller cannot call an explicit unavailable or invalid
-            # input complete merely because a different fallback exists.
-            raise RuntimeError('explicit source configuration unavailable')
 
     local_root = paths.collection_root(source_path, "sources_dirname")
     config_dirs = list(dict.fromkeys(base / "config" for base in (local_root, paths.sources_dir) if base is not None))
     for config_dir in config_dirs:
-        if not (config_dir.exists() if reads is None else reads.exists(config_dir)):
+        if not (config_dir.exists()):
             continue
-        candidates = (wiki_markdown_files(config_dir, wiki_root=root) if reads is None
-                      else reads.markdown(config_dir, root))
+        candidates = (wiki_markdown_files(config_dir, wiki_root=root))
         for path in candidates:
-            values = parse_frontmatter(path if reads is None else reads.read_text(path, errors='replace'))
+            values = parse_frontmatter(path)
             if values.get("page_type") != "source_config":
                 continue
             if source_keys & set(_list_values(values.get("source_refs"))):
-                return _read_config_page(path, paths, reads)
+                return _read_config_page(path, paths)
     return None
 
 

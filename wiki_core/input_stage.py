@@ -19,7 +19,6 @@ from typing import Any
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.config import WikiConfig
 from wiki_core.frontmatter import list_values, parse_frontmatter
-from wiki_core.kit_files import KIT_ROOT, TEMPLATE_VIEWS
 from wiki_core.paths import WikiPaths
 from wiki_core.quadrants import (
     DEFAULT_QUADRANT_MAP,
@@ -81,24 +80,12 @@ def _rel(root: Path, path: Path) -> str:
         return path.as_posix()
 
 
-def _repo_path(root: Path, value: str, reads=None) -> Path | None:
+def _repo_path(root: Path, value: str) -> Path | None:
     if not value:
         return None
     path = Path(value)
     if not path.is_absolute():
         path = root / value
-    if reads is not None:
-        try:
-            relative = path.relative_to(root)
-        except ValueError:
-            raise RuntimeError('selected path unavailable') from None
-        from wiki_core.validation import safe_path
-        try:
-            if safe_path(relative.as_posix()) != relative.as_posix():
-                raise ValueError('noncanonical')
-        except ValueError:
-            raise RuntimeError('selected path unavailable') from None
-        return path
     try:
         path.resolve().relative_to(root.resolve())
     except ValueError:
@@ -106,9 +93,7 @@ def _repo_path(root: Path, value: str, reads=None) -> Path | None:
     return path
 
 
-def _md_pages(paths: WikiPaths, reads=None) -> list[Path]:
-    if reads is not None:
-        return reads.markdown(paths.memory_root, paths.root) if reads.is_dir(paths.memory_root) else []
+def _md_pages(paths: WikiPaths) -> list[Path]:
     if not paths.memory_root.exists():
         return []
     return sorted(path for path in wiki_markdown_files(paths.memory_root, wiki_root=paths.root)
@@ -117,8 +102,8 @@ def _md_pages(paths: WikiPaths, reads=None) -> list[Path]:
                               if parent != paths.root and paths.root in parent.parents))
 
 
-def _read_page(root: Path, path: Path, reads=None) -> dict[str, Any]:
-    values, body = parse_frontmatter(path if reads is None else reads.read_text(path, errors='replace'))
+def _read_page(root: Path, path: Path) -> dict[str, Any]:
+    values, body = parse_frontmatter(path)
     title = str(values.get("title") or "").strip()
     if not title:
         for line in body.splitlines():
@@ -135,39 +120,39 @@ def _read_page(root: Path, path: Path, reads=None) -> dict[str, Any]:
     }
 
 
-def _pages_by_type(root: Path, paths: WikiPaths, page_type: str, reads=None) -> list[dict[str, Any]]:
+def _pages_by_type(root: Path, paths: WikiPaths, page_type: str) -> list[dict[str, Any]]:
     pages = []
-    for path in _md_pages(paths, reads):
-        page = _read_page(root, path, reads)
+    for path in _md_pages(paths):
+        page = _read_page(root, path)
         if page["page_type"] == page_type:
             pages.append(page)
     return pages
 
 
-def _source_pages(root: Path, paths: WikiPaths, reads=None) -> list[dict[str, Any]]:
+def _source_pages(root: Path, paths: WikiPaths) -> list[dict[str, Any]]:
     pages = []
-    for path in paths.source_files(reads=reads):
+    for path in paths.source_files():
         if path.name in {"index.md", "README.md"}:
             continue
-        page = _read_page(root, path, reads)
+        page = _read_page(root, path)
         if page["page_type"] in SOURCE_PAGE_TYPES:
             pages.append(page)
     return pages
 
 
-def _configured_root_page(root: Path, config: WikiConfig, reads=None) -> Path | None:
+def _configured_root_page(root: Path, config: WikiConfig) -> Path | None:
     page = str((config.root_entity or {}).get("page") or "").strip()
-    return _repo_path(root, page, reads) if page else None
+    return _repo_path(root, page) if page else None
 
 
-def find_root_entity(root: Path, config: WikiConfig, paths: WikiPaths, reads=None) -> dict[str, Any] | None:
-    configured = _configured_root_page(root, config, reads)
-    if configured and (configured.exists() if reads is None else reads.exists(configured)):
-        page = _read_page(root, configured, reads)
+def find_root_entity(root: Path, config: WikiConfig, paths: WikiPaths) -> dict[str, Any] | None:
+    configured = _configured_root_page(root, config)
+    if configured and (configured.exists()):
+        page = _read_page(root, configured)
         if page["page_type"] == "root_entity":
             return _root_payload(page, config)
 
-    candidates = _pages_by_type(root, paths, "root_entity", reads)
+    candidates = _pages_by_type(root, paths, "root_entity")
     if candidates:
         return _root_payload(candidates[0], config)
     return None
@@ -219,15 +204,14 @@ def _config_page_for_source(
     root: Path,
     config: WikiConfig,
     source_page: dict[str, Any],
-    reads=None,
 ) -> dict[str, Any] | None:
-    found = find_source_config(root, config, str(source_page["path"]), reads=reads)
+    found = find_source_config(root, config, str(source_page["path"]))
     if found is None:
         return None
-    config_path = _repo_path(root, str(found.get("path") or ""), reads)
-    if config_path is None or not (config_path.exists() if reads is None else reads.exists(config_path)):
+    config_path = _repo_path(root, str(found.get("path") or ""))
+    if config_path is None or not (config_path.exists()):
         return found
-    page = _read_page(root, config_path, reads)
+    page = _read_page(root, config_path)
     values = dict(page["values"])
     return {
         **found,
@@ -371,7 +355,6 @@ def compile_input_stage(
     config: WikiConfig,
     *,
     generated_at: dt.date | str | None = None,
-    reads=None,
 ) -> dict[str, Any]:
     """Compile root/channel/source configuration into a deterministic catalog."""
     if generated_at is None:
@@ -385,13 +368,13 @@ def compile_input_stage(
     if context_memory_root(root, config) is None:
         raise ValueError("unsafe context memory root")
     paths = WikiPaths(root, config)
-    root_entity = find_root_entity(root, config, paths, reads)
-    channels = [_channel_payload(page) for page in _pages_by_type(root, paths, "input_channel", reads)]
-    source_pages = _source_pages(root, paths, reads)
+    root_entity = find_root_entity(root, config, paths)
+    channels = [_channel_payload(page) for page in _pages_by_type(root, paths, "input_channel")]
+    source_pages = _source_pages(root, paths)
     from wiki_core.context_hubs import discover_context_hubs, is_editorial_context_hub
     contexts = _dedupe([str(p["values"].get("context") or p.get("context") or config.default_context)
                         for p in source_pages])
-    hubs, hub_errors = discover_context_hubs(root, config, contexts=contexts, reads=reads)
+    hubs, hub_errors = discover_context_hubs(root, config, contexts=contexts)
     warnings: list[str] = list(hub_errors)
     resolved_hubs: dict[str, str | None] = {}
     for context in contexts:
@@ -404,12 +387,12 @@ def compile_input_stage(
         invalid = any(error.startswith(f"context {context}:") for error in hub_errors)
         resolved_hubs[context] = None
         if not invalid and not unexpected and len(candidates) == 1:
-            candidate = _repo_path(root, candidates[0], reads)
-            if candidate and (candidate.is_file() if reads is None else reads.is_file(candidate)):
-                page = _read_page(root, candidate, reads)
+            candidate = _repo_path(root, candidates[0])
+            if candidate and (candidate.is_file()):
+                page = _read_page(root, candidate)
                 # Fallback paths are diagnostic, not qualified hub identities.
                 # Check original typed metadata, not _read_page's display strings.
-                configured_root = _configured_root_page(root, config, reads)
+                configured_root = _configured_root_page(root, config)
                 flat_root = (page["page_type"] == "root_entity"
                              and configured_root == candidate
                              and (root_entity or {}).get("path") == page["path"])
@@ -417,32 +400,13 @@ def compile_input_stage(
                     resolved_hubs[context] = page["path"]
         if resolved_hubs[context] is None and (registered or invalid):
             warnings.append(f"context {context}: context hub unavailable; root/channel/config targets do not substitute for it")
-    # Use the same guarded reader as the rest of the input-stage compiler.
-    pages = [_read_page(root, path, reads) for path in _md_pages(paths, reads)]
+    pages = [_read_page(root, path) for path in _md_pages(paths)]
     has_local_bundles = any(p["page_type"] != "root_entity" and
         (p["values"].get("perspective_bundle_required") or p["values"].get("perspective_bundle_optional")) for p in pages)
     anchor_types = {"root_entity", "context_hub", "project", "holon", "source", "template_block", "ontology_index", "source_registry"}
     if has_local_bundles:
-        if reads is not None:
-            # Registry bytes must be in the admitted selection, never bypass the reader.
-            from wiki_core.templates_registry import TemplateRegistry, _merge_named_section
-            data = {}
-            for name in (TEMPLATE_VIEWS, "wiki.templates.local.yaml"):
-                path = root / name
-                if reads.exists(path):
-                    text = reads.read_text(path)
-                elif name == TEMPLATE_VIEWS and (KIT_ROOT / name).is_file():
-                    # The kit ships it, so it is not a page of the selection.
-                    text = (KIT_ROOT / name).read_text(encoding="utf-8")
-                else:
-                    continue
-                part = yaml.safe_load(text) or {}
-                for section in ("bases", "types"):
-                    data[section] = _merge_named_section(data.get(section), part.get(section))
-            registry = TemplateRegistry(None, "", data.get("types", {}), data.get("bases", {}))
-        else:
-            from wiki_core.templates_registry import load_template_registry
-            registry = load_template_registry(root, config)
+        from wiki_core.templates_registry import load_template_registry
+        registry = load_template_registry(root, config)
         if registry.raw_types:
             anchor_types = {name for name in registry.raw_types if registry.resolve(name).can_anchor_blocks}
     # Validate configured root declarations as well as every page declaration.
@@ -455,7 +419,7 @@ def compile_input_stage(
     source_rows: list[dict[str, Any]] = []
 
     for source_page in source_pages:
-        source_config = _config_page_for_source(root, config, source_page, reads)
+        source_config = _config_page_for_source(root, config, source_page)
         channel = _match_channel(source_page, source_config, channels)
         values = dict(source_page["values"])
         context = str(values.get("context") or source_page.get("context") or config.default_context)
@@ -535,7 +499,7 @@ def compile_input_stage(
     ]
     return {
         "schema_version": INPUT_STAGE_SCHEMA_VERSION,
-        "config_ref": "wiki.config.yaml" if ((root/"wiki.config.yaml").is_file() if reads is None else reads.is_file(root/"wiki.config.yaml")) else "",
+        "config_ref": "wiki.config.yaml" if ((root/"wiki.config.yaml").is_file()) else "",
         "generated_at": date_text,
         "root_entity": root_entity,
         "quadrant_map": DEFAULT_QUADRANT_MAP,
@@ -1033,19 +997,19 @@ def write_input_stage(
     return catalog
 
 
-def existing_generated_at(paths: WikiPaths, reads=None) -> str | None:
-    if short_text(paths.input_stage_page, reads) is not None:
+def existing_generated_at(paths: WikiPaths) -> str | None:
+    if short_text(paths.input_stage_page) is not None:
         return None  # Its date is the one of the text, and what is shown is made now.
-    if paths.input_stage_page.exists() if reads is None else reads.exists(paths.input_stage_page):
-        values, _body = parse_frontmatter(paths.input_stage_page if reads is None else reads.read_text(paths.input_stage_page, errors='replace'))
+    if paths.input_stage_page.exists():
+        values, _body = parse_frontmatter(paths.input_stage_page)
         date_text = str(values.get("updated_at") or "")
         try:
             return date_text if dt.date.fromisoformat(date_text).isoformat() == date_text else None
         except ValueError:
             return None
-    if paths.input_stage_catalog.exists() if reads is None else reads.exists(paths.input_stage_catalog):
+    if paths.input_stage_catalog.exists():
         try:
-            data = json.loads(paths.input_stage_catalog.read_text(encoding="utf-8") if reads is None else reads.read_text(paths.input_stage_catalog))
+            data = json.loads(paths.input_stage_catalog.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             return None
         if isinstance(data, dict):

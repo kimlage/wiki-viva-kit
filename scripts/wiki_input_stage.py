@@ -28,27 +28,27 @@ from wiki_core.paths import WikiPaths
 from wiki_core.short_pages import checked, not_written, short_text, short_text_problem
 
 
-def _check_input_stage(root, config, reads=None):
-    """Run the same freshness comparison on the supplied reader."""
+def _check_input_stage(root, config):
+    """Compare the input stage with the current pages."""
     paths = WikiPaths(root, config)
-    if (text := short_text(paths.input_stage_page, reads)) is not None:
+    if (text := short_text(paths.input_stage_page)) is not None:
         # The local catalog is not compared either: the only command that writes it refuses this page.
         problem = short_text_problem(paths.rel(paths.input_stage_page), text, 'input-stage')
         return {'complete': problem is None, 'errors': [problem] if problem else []}
-    generated_at = existing_generated_at(paths, reads)
-    catalog = compile_input_stage(root, config, generated_at=generated_at, reads=reads)
+    generated_at = existing_generated_at(paths)
+    catalog = compile_input_stage(root, config, generated_at=generated_at)
     render_input_stage_markdown(catalog, config)
     errors = []
-    page_exists = paths.input_stage_page.exists() if reads is None else reads.exists(paths.input_stage_page)
+    page_exists = paths.input_stage_page.exists()
     if not page_exists:
         errors.append(f'missing input-stage page: {paths.input_stage_page.relative_to(root).as_posix()}')
     else:
-        page = read_page_bytes(paths.input_stage_page) if reads is None else reads.read_bytes(paths.input_stage_page)
+        page = read_page_bytes(paths.input_stage_page)
         if matching_input_stage_catalog(catalog, config, page) is None:
             errors.append(f'stale input-stage page: {paths.input_stage_page.relative_to(root).as_posix()}')
-    cache_exists = paths.input_stage_catalog.exists() if reads is None else reads.exists(paths.input_stage_catalog)
+    cache_exists = paths.input_stage_catalog.exists()
     if cache_exists:
-        cache = paths.input_stage_catalog.read_bytes() if reads is None else reads.read_bytes(paths.input_stage_catalog)
+        cache = paths.input_stage_catalog.read_bytes()
         if matching_input_stage_cache(catalog, cache) is None:
             errors.append(f'stale input-stage catalog: {paths.input_stage_catalog.relative_to(root).as_posix()}')
     return {'complete': not errors, 'errors': errors}
