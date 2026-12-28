@@ -18,7 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT  # noqa: E402
 from wiki_core.action_queue import read_actions  # noqa: E402
 from wiki_core.action_state import CANONICAL_ACTION_STATES  # noqa: E402
-from wiki_core.action_transition import compact_action_receipts, transition_action_page  # noqa: E402
+from wiki_core.action_transition import (  # noqa: E402
+    UncommittedActionPages, compact_action_receipts, transition_action_page,
+)
 
 
 def _list(args: argparse.Namespace) -> int:
@@ -92,6 +94,10 @@ def _compact(args: argparse.Namespace) -> int:
                 print(f"ERROR: {error}", file=sys.stderr)
             return 1
         pages, removed = compact_action_receipts(ROOT, [row["path"] for row in rows], dry_run=args.dry_run)
+    except UncommittedActionPages as exc:
+        for page in exc.pages:
+            print(f"ERROR: {page}: no identical copy verified in HEAD. Commit the page before cleanup.", file=sys.stderr)
+        return 1
     except (OSError, ValueError, TypeError, KeyError) as exc:
         print(f"ERROR: {getattr(exc, 'code', type(exc).__name__)}", file=sys.stderr)
         return 1

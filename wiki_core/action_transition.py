@@ -55,6 +55,8 @@ from wiki_core.action_state import (
 )
 from wiki_core.detectors import scan_text
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_yaml_block
+from wiki_core.git_env import git_tree_blobs, local_git_tree, read_git_blobs
+from wiki_core.git_safety import GitSafetyError
 
 
 ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v4"
@@ -1655,7 +1657,10 @@ def _compact_history(fm: dict[str, Any]) -> list[dict[str, Any]]:
         raise ActionTransitionError("invalid_action_state_history")
     kept = []
     for row in history:
+        # The contribution writer checks these keys even after integration.
+        contribution = row.get("contribution")
         if (row["from"] == row["to"]
+                and not (isinstance(contribution, dict) and contribution.get("effect_key"))
                 and not _IMMUTABLE_TERMINAL_FIELDS.intersection(row["support_fields"])):
             continue
         entry = dict(row)
@@ -1691,6 +1696,31 @@ def _replace_history(text: str, kept: list[dict[str, Any]]) -> str:
     return text[:start] + block + text[end:]
 
 
+class UncommittedActionPages(ValueError):
+    """Candidate files without an identical copy in HEAD."""
+
+    def __init__(self, pages: list[str]):
+        super().__init__("commit action edits before compacting receipts")
+        self.pages = pages
+
+
+def _require_committed_actions(root: Path, changes: list[tuple[str, bytes, str]]) -> None:
+    """Compare the exact preimages with a single tree, independent of the index."""
+    if not changes:
+        return
+    try:
+        tree = git_tree_blobs(local_git_tree(root, "ls-tree", "-r", "-z", "HEAD"))
+        tracked = [ref for ref, _, _ in changes if ref in tree]
+        contents = read_git_blobs(lambda args, data: local_git_tree(root, *args, input_bytes=data),
+                                  [tree[ref] for ref in tracked])
+        committed = dict(zip(tracked, contents, strict=True))
+    except (OSError, GitSafetyError) as exc:
+        raise UncommittedActionPages([ref for ref, _, _ in changes]) from exc
+    missing = [ref for ref, before, _ in changes if committed.get(ref) != before]
+    if missing:
+        raise UncommittedActionPages(missing)
+
+
 def compact_action_receipts(root: Path, pages: list[str], *, dry_run: bool) -> tuple[int, int]:
     """Preflight the entire inventory, then compare and replace under each writer lock."""
     if os.name == "nt" and not dry_run:
@@ -1716,6 +1746,7 @@ def compact_action_receipts(root: Path, pages: list[str], *, dry_run: bool) -> t
             raise ActionTransitionError("invalid_receipt_compaction")
         changes.append((ref, before, after))
         removed += count
+    _require_committed_actions(root, changes)
     if not dry_run:
         for ref, before, after in changes:
             with _TRANSITION_LOCK, _action_file_lock(root, ref):

@@ -22,8 +22,9 @@ for v1–v7 chains.
 
 Work on a clean branch with the new kit. Finish pending board reviews and
 answer reconciliation first. The cleanup removes same-state entries,
-including old comment and contribution receipts. The dialogue, body,
-terminal facts and every state transition stay on the page. Relinking the
+including old comment receipts. Receipts with contribution keys stay to
+prevent duplicate submissions. Dialogue, body, terminal facts and every
+state transition stay on the page. Relinking the
 remaining entries changes their IDs. Older IDs and edit reasons remain in
 Git. Skip cleanup if another system still depends on those IDs.
 
@@ -35,7 +36,9 @@ wiki check
 ```
 
 Review this as a separate change. The audit accepts only the exact compacted
-history against the approved base. Each write uses the action lock and checks
+history against the approved base. Preview and apply both refuse the entire
+cleanup if any file to be compacted differs from HEAD or is untracked.
+Commit those files first. Each write uses the action lock and checks
 the original bytes again. If a page changed during the run, inspect that change
 and repeat the preview. Pages already compacted need no further writes.
 
