@@ -16,9 +16,13 @@
 .rf-later{padding:10px 0;color:var(--warn)}
 .rf-line .grow b a{text-decoration-color:var(--line2)}.rf-line .mini{flex:none;min-height:40px;white-space:nowrap}
 .rf-line .aside{flex:none}
+.rf-line details{color:var(--t2);font-size:13px}
 @media(max-width:640px){
   .rf{padding:10px 12px;border-radius:14px}.rf-head .cta{width:100%}
-  .rf-line{flex-wrap:wrap}.rf-line .mini{margin-left:48px}.rf-line .aside{text-align:left;margin-left:48px;max-width:none}
+  .rf-line{display:grid;grid-template-columns:34px minmax(0,1fr);gap:2px 12px;align-items:start;overflow-wrap:anywhere}
+  .rf-line .mini,.rf-line .aside{grid-column:2;text-align:left;max-width:100%}
+  .rf-line .mini{justify-self:start;margin-left:-4px;white-space:normal}
+  .rf-line .mini,.rf-line summary{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){.rf-on{animation:none}}
 .view #part>.notice:first-child{margin-top:12px}

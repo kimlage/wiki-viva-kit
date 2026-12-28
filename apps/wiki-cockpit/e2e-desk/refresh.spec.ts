@@ -492,6 +492,22 @@ test("each source says its last reading and has its own button; the others come 
   await expect(page.locator(".rf-line")).toHaveCount(1);
 });
 
+test("a phone puts each source action or date below its text", async ({ service, page: tab }) => {
+  test.skip(!isPhone(tab), "phone layout");
+  const page = await service.open((round) => {
+    finished("Checked 5 of 6 at 07:40.", false)(round);
+    round.outside[0].label = "Last successful reading on Thursday, February 5 at 18:20.";
+  }, "#/sources");
+  const rows = page.locator(".rf-line");
+  await expect(rows).toHaveCount(9);
+  for (const row of await rows.all()) {
+    const text = await row.locator(".grow").boundingBox(), below = await row.locator(".aside, .mini").boundingBox();
+    expect(text!.width).toBeGreaterThan(240);
+    expect(below!.y).toBeGreaterThanOrEqual(text!.y + text!.height);
+    expect(below!.x + below!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+});
+
 test("a long group of sources opens on demand and its names remain searchable", async ({ service }) => {
   const page = await service.open((round) => {
     round.lines[0].with = Array.from({ length: 13 }, (_, i) => ({ title: "Mailbox " + (i + 1), id: "mail-" + i }));
