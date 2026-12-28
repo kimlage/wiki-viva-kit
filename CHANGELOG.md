@@ -2,12 +2,46 @@
 
 ## Unreleased
 
+## 9.6.0
+
+The desk is an app on the Mac, with a window and an icon of its own. The data of the list of the
+day and of the work name the same projects.
+
+- **To do in a wiki without a copy:** `wiki use v9.6.0`, `wiki check`, and the commit. The check may
+  now refuse the `page_id` of a source.
+- **To do in a wiki with a copy:** the sync, as before.
+- See [Upgrading](docs/references/releases/wiki-viva-v9.6.0.md#upgrading) for the ids, the desk that is
+  running, the app and the projects.
+
+### Changes
+
 - Install [Wiki Viva for Mac](docs/references/guides/desk.md#the-mac-app) with
   `wiki desk --install --shortcut`. It opens the desk in its own window, remembers
   the session and can check the page off screen. It reuses a running desk or starts
-  one for the life of the app. Remove it with `wiki desk --uninstall`.
+  one for the life of the app. Remove it with `wiki desk --uninstall`. **To do in a wiki that
+  wants its own name and icon:** `desk_app` in `wiki.config.yaml`, before the installation.
 - On macOS, `wiki desk --open` respects `BROWSER` and avoids sending the sign-in
   page to a second, invisible browser process ([#591](https://github.com/kimlage/wiki-viva-kit/issues/591)).
+- Keep an open page of the desk with the wiki that it read first. When it finds another wiki on the
+  same port, the page says so, stops the answers and keeps what was written.
+- Group conversations, pages, sources, repositories and items in one project, and projects in areas,
+  with `work.projects` and `work.areas`. The data of the list of the day and of the work name the same
+  project in `project_id`, or `null` when there is no clear evidence. A list of projects from before
+  keeps working. The page of the desk does not group by project yet. See
+  [Projects across the desk](docs/references/guides/work.md#projects-across-the-desk).
+- With `work.agents` on, the data of the desk may flag a possible reply of the person, in
+  `maybe_answered`, with a link to the conversation. It closes no item, and its absence does not mean
+  that nobody replied. The page does not show it yet.
+- Put the request of an agent and the item of the list together, when the request names the code of
+  the item, also when several conversations ask about it. What was put aside stays outside the count.
+- Read the agents in the background, so that the list of the day never waits for them, and do not
+  build again the list of a revision when nothing changed.
+- Hide a recognized command from the name of what an agent is doing, and open a long group of sources
+  only on demand.
+- Show the result of a round of the sources also when the copy of the request is slow, and look again
+  for the button when the state of the sources could not be read.
+- Refuse a source whose `page_id` is not safe in a command or a link, in `wiki check`, with the page
+  and the line. The list of the day and the state of the sources leave it out and say so.
 
 ## 9.5.0
 

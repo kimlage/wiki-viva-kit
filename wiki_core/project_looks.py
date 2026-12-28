@@ -56,7 +56,9 @@ def _wrong(row: Any) -> str:
                 return f"use a list of nonempty strings for {name}"
             continue
         # An unquoted color is a comment for YAML, and would be lost in silence.
-        if isinstance(value, bool) or not isinstance(value, (str, int)) or not str(value).strip():
+        if isinstance(value, bool):
+            return f'{name} needs quotes, as in {name}: "On"'
+        if not isinstance(value, (str, int)) or not str(value).strip():
             return f'{name} is empty. A color goes between quotes, as in "#4aa8ff"'
     from wiki_core.work_proposals import REPOSITORY_RE
     from wiki_core.source_lifecycle import valid_source_id
@@ -133,10 +135,13 @@ def validated_projects(raw: Any, areas=()) -> tuple[dict[str, Any], ...]:
     return tuple(projects)
 
 
+def _conversation(name: str) -> str:
+    """The id at the end of an address. An id and a title stay whole, because a title may have a slash too."""
+    return name.rstrip("/").rsplit("/", 1)[-1] if "://" in name else name
+
+
 def project_id(row: Mapping[str, Any]) -> str:
-    if "id" in row:
-        return row["id"]
-    return row["conversation"].rstrip("/").rsplit("/", 1)[-1]
+    return row["id"] if "id" in row else _conversation(row["conversation"])
 
 
 def catalog(rows, contexts: Mapping[str, str]) -> list[dict[str, Any]]:
@@ -165,7 +170,7 @@ def project_for(rows, *, cited=(), items=(), source="", repository="", paths=(),
             rank = 3, depth
         elif contexts and not contexts.isdisjoint(row.get("contexts", ())):
             rank = 2, 0
-        elif conversation and (any(name.rstrip("/").rsplit("/", 1)[-1] == conversation
+        elif conversation and (any(_conversation(name) == conversation
                                    for name in (*row.get("conversations", ()), row.get("conversation", "")))
                                or title and row.get("conversation") and normalized(row["conversation"]) == normalized(title)):
             rank = 1, 0

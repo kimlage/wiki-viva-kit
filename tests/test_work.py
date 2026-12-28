@@ -723,6 +723,26 @@ def test_review_code_beats_text_and_shared_child_beats_parent(desk: Desk):
         desk.wiki["items"].reverse()
 
 
+def test_the_projects_from_before_that_name_titles_with_a_slash_stay_apart() -> None:
+    from wiki_core.project_looks import catalog, project_for, validated_projects
+
+    rows = validated_projects([
+        {"conversation": "Plants/Tools", "name": "Plants"}, {"conversation": "Garden/Tools", "name": "Garden"},
+        {"conversation": "t3code://threads/home/shed", "name": "Shed"},
+    ])
+    assert [row["id"] for row in catalog(rows, {})] == ["Plants/Tools", "Garden/Tools", "shed"]
+    assert project_for(rows, conversation="one", title="Garden/Tools") == "Garden/Tools"
+    assert project_for(rows, conversation="shed", title="Another title") == "shed"
+    # The end of a title is not the id of another conversation.
+    pair = [{"conversation": "tools", "name": "My Tools"}, {"conversation": "Garden/tools", "name": "My Garden"}]
+    for order in (pair, pair[::-1]):
+        rows = validated_projects(order)
+        assert project_for(rows, conversation="tools", title="Repair") == "tools"
+        assert project_for(rows, conversation="garden", title="Garden/tools") == "Garden/tools"
+    with pytest.raises(ValueError, match='short needs quotes, as in short: "On"'):
+        validated_projects([{"conversation": "garden", "short": True}])
+
+
 def test_a_helper_of_a_helper_belongs_to_the_project_of_the_conversation_above_them(desk: Desk):
     """And a shared conversation in the middle says that nobody knows, instead of asking the ones above it."""
     asks = [Question("Which glaze?", "", ago(15))]
