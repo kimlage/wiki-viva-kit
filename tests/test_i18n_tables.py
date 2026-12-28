@@ -6,8 +6,7 @@ exactly the same keys, and each key's template must use exactly the same
 silently drop data — for one language only).
 
 Covered tables: COCKPIT_STRINGS (scripts/wiki_operation_compile.py),
-PROPOSAL_STRINGS (scripts/wiki_new_ingest.py), INSIGHT_STRINGS
-(wiki_core/insight/job.py), TODAY_STRINGS (wiki_core/today_text.py), WORK_STRINGS
+PROPOSAL_STRINGS (scripts/wiki_new_ingest.py), TODAY_STRINGS (wiki_core/today_text.py), WORK_STRINGS
 (wiki_core/work_text.py) and — when present in the tree — the karma display
 tables (BADGE_DISPLAY/LEVEL_DISPLAY in wiki_core/score/karma.py). Values may be
 nested (dicts/tuples); they are flattened to {path: string} before comparing.
@@ -34,7 +33,6 @@ if str(ROOT) not in sys.path:
 import wiki_core.score.karma as karma_module
 from wiki_core import check_messages, check_reasons
 from wiki_core.consolidate import CONSOLIDATE_STRINGS
-from wiki_core.insight.job import INSIGHT_STRINGS, _proposal_markdown
 from wiki_core.operational_pass import _strings as operational_pass_strings
 from wiki_core.today_text import TODAY_STRINGS
 from wiki_core.work_text import WORK_STRINGS
@@ -60,7 +58,6 @@ SOURCE_REGISTRY = _load_script("wiki_source_registry")
 TABLES: dict[str, dict[str, object]] = {
     "COCKPIT_STRINGS": OPERATION_COMPILE.COCKPIT_STRINGS,
     "PROPOSAL_STRINGS": NEW_INGEST.PROPOSAL_STRINGS,
-    "INSIGHT_STRINGS": INSIGHT_STRINGS,
     "CONSOLIDATE_STRINGS": CONSOLIDATE_STRINGS,
     "PR_SUMMARY_STRINGS": PR_SUMMARY.STRINGS,
     "SOURCE_REGISTRY_STRINGS": SOURCE_REGISTRY.STRINGS,
@@ -135,21 +132,6 @@ def test_languages_have_identical_placeholders_per_key(table_name: str) -> None:
 def test_a_reason_keeps_the_same_details_in_each_language(pattern: str, es: str, pt: str) -> None:
     taken = {f"{{{name.rstrip('0123456789')}}}" for name in re.compile(pattern).groupindex}
     assert set(PLACEHOLDER_RE.findall(es)) == set(PLACEHOLDER_RE.findall(pt)) == taken
-
-
-def test_insight_chunk_bullet_comes_from_language_table() -> None:
-    # The per-chunk evidence bullet is rendered via INSIGHT_STRINGS, so the
-    # proposal body follows config.language ("fonte" in pt, "source" in en).
-    chunks = [{"chunk_id": "chunk-1", "source_id": "source-1"}]
-    date = dt.date(2026, 6, 9)
-    pt = _proposal_markdown("theme", "system", date, [], chunks, [], language="pt")
-    en = _proposal_markdown("theme", "system", date, [], chunks, [], language="en")
-    es = _proposal_markdown("theme", "system", date, [], chunks, [], language="es")
-    assert "  - `chunk-1` (fonte `source-1`)" in pt
-    assert "(source `source-1`)" not in pt
-    assert "  - `chunk-1` (source `source-1`)" in en
-    assert "(fonte `source-1`)" not in en
-    assert "- `chunk-1` (fuente `source-1`)" in es
 
 
 def test_new_ingest_source_name_fallback_is_one_functional_constant(

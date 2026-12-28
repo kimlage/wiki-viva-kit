@@ -121,7 +121,7 @@ For a local protected operator, see the [host binding and API guide](../guides/c
 The [finite context operation runbook](../guides/context-operation.md) describes
 selection, packet, worktree, result, preflight, independent review, integration,
 readback and optional wake. The [bounded ingestion guide](../guides/bounded-ingestion.md)
-explains source admission, separate context/request byte limits and recording. The [schedule advice contract](../context-schedules.md)
+explains source admission, separate context/request byte limits and recording. The `schedule advice contract`
 does not install or start an automation.
 
 ## Rollback

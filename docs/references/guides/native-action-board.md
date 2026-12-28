@@ -48,8 +48,9 @@ wiki action transition action-prune blocked --reason "It rained" \
 
 The action is named by its `page_id` or by the path of its page. Name the state that it
 already has to change only the next step or the text. `--body-file` takes a file with the
-new text of the page: all that comes after the header, with the title. The change and its
-receipt stay in the file of the page, for the commit and the review of the wiki. A change
+new text of the page: all that comes after the header, with the title. A change of state appends a v8 receipt. For other edits,
+put the reason in the commit or in the page. The command checks the supplied reason for secrets
+but does not keep it on the page. A change
 that the state does not allow is refused with exit code 1, and the page stays as it was.
 `wiki action list` shows the actions in any state; `wiki action-queue` has only the active
 ones, and `--check` compares them with the approved branch.
@@ -160,8 +161,8 @@ Historical v1–v5 receipts retain their UTC calendar. A new factual receipt may
 normalize a legacy UTC-generated future day only when the previous date exactly
 matches its last factual receipt, the new instant is strictly later, and the new
 local day is no earlier than that prior instant in the captured calendar. A v6
-date or an unreceipted date cannot use this exception. History is never rewritten.
-Audit accepts v1–v7 and verifies interleaved edits, dialogue and contributions
+date or an unreceipted date cannot use this exception. Only the explicit [upgrade](lean-core-upgrade.md) compacts history.
+Audit accepts v1–v8 and verifies interleaved edits, dialogue and contributions
 without treating an operator edit as an independently reviewed contribution.
 The operator advertises `wiki_web_server.v9` and `action_page_authoring_v1`;
 the browser handshake detects an old running process before a mutation.

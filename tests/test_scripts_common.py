@@ -24,8 +24,8 @@ SAID = "WIKI_INSTALLED_CONTENT_ROOT"
 # These read the current folder, or only what is written in the call, and wiki_check.py takes the wiki of
 # wiki_audit.py. The subject of wiki_build_demo.py is always the kit. Any other command follows the rule.
 WITHOUT_A_ROOT_OF_ITS_OWN = {
-    "wiki_build_demo", "wiki_check", "wiki_context", "wiki_context_flow", "wiki_context_schedule", "wiki_repo_read",
-    "wiki_session_hook", "wiki_sync_from_kit", "wiki_sync_guarded", "wiki_template_sections",
+    "wiki_build_demo", "wiki_check", "wiki_context", "wiki_context_flow", "wiki_repo_read",
+    "wiki_session_hook", "wiki_sync_from_kit", "wiki_template_sections",
 }
 # Each command is opened as Python opens a file by its path, with nothing left from the one before.
 OPEN_EVERY_COMMAND = """

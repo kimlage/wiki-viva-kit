@@ -478,7 +478,7 @@ def test_a_library_that_is_missing_stops_and_says_what_to_install(kit, computer,
 # The kit as it is ----------------------------------------------------------------
 
 LISTED = wiki_launcher.lines_of((ROOT / wiki_launcher.PROGRAM_FILES).read_text(encoding="utf-8"))
-LEFT_OUT = {"build-demo", "sync-from-kit", "sync-guarded"}
+LEFT_OUT = {"build-demo", "sync-from-kit"}
 
 
 def tracked(*paths: str) -> set[str]:

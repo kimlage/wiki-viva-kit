@@ -9,7 +9,7 @@ is stricter:
 * every state change follows ``ACTION_STATE_TRANSITIONS``;
 * legacy sources are canonicalized once, without deleting the legacy field;
 * terminal/blocking contract fields are present before the atomic write;
-* a chained, content-bound transition receipt is appended to frontmatter;
+* only lifecycle edges append state receipts, binding the terminal facts;
 * diagnostics never echo page contents, reasons, receipts or absolute paths.
 
 The local operator endpoint ``/api/actions/transition`` is the first real
@@ -53,19 +53,31 @@ from wiki_core.action_state import (
     resolve_action_state,
     valid_action_transition,
 )
+from wiki_core.config import load_config
 from wiki_core.detectors import scan_text
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_yaml_block
+from wiki_core.git_env import git_tree_blobs, local_git_tree, read_git_blobs
+from wiki_core.git_safety import GitSafetyError
 
 
 ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v4"
 _PAGE_EDIT_RECEIPT_VERSION = "wiki_action_transition_receipt.v5"
 _CALENDAR_RECEIPT_VERSION = "wiki_action_transition_receipt.v6"
 _EOL_RECEIPT_VERSION = "wiki_action_transition_receipt.v7"
+_STATE_RECEIPT_VERSION = "wiki_action_transition_receipt.v8"
 _PAGE_EDIT_FIELDS = ("title", "owner_kind", "owner_ref", "body")
 _PAGE_EDIT_HASH_FIELDS = ("title_sha256", "owner_kind_sha256", "owner_ref_sha256", "body_revision")
 _V3_ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v3"
 _V2_ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v2"
 _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v1"
+_CONTENT_RECEIPT_SCHEMAS = frozenset({
+    _PAGE_EDIT_RECEIPT_VERSION, _CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION,
+    _STATE_RECEIPT_VERSION,
+})
+_RECEIPT_SCHEMAS = _CONTENT_RECEIPT_SCHEMAS | {
+    _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION, _V2_ACTION_TRANSITION_RECEIPT_VERSION,
+    _V3_ACTION_TRANSITION_RECEIPT_VERSION, ACTION_TRANSITION_RECEIPT_VERSION,
+}
 _RECEIPT_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _INSTANT_RE = re.compile(
@@ -245,8 +257,8 @@ class _AuditCompatibleSafeDumper(yaml.SafeDumper):
         return super().increase_indent(flow, indentless=False)
 
 
-def _render_document(frontmatter: Mapping[str, Any], body: str) -> str:
-    dumped = yaml.dump(
+def _dump_header(frontmatter: Mapping[str, Any]) -> str:
+    return yaml.dump(
         dict(frontmatter),
         Dumper=_AuditCompatibleSafeDumper,
         sort_keys=False,
@@ -255,7 +267,10 @@ def _render_document(frontmatter: Mapping[str, Any], body: str) -> str:
         indent=2,
         width=1_000_000,
     )
-    return f"---\n{dumped}---\n{body}"
+
+
+def _render_document(frontmatter: Mapping[str, Any], body: str) -> str:
+    return f"---\n{_dump_header(frontmatter)}---\n{body}"
 
 
 def _contained_action_path(root: Path, page: Path | str) -> tuple[Path, str]:
@@ -450,6 +465,15 @@ def _support_fields_for_version(schema_version: str) -> tuple[str, ...]:
     return _SUPPORT_FIELDS
 
 
+def _state_revision(fm: Mapping[str, Any], state: str) -> str:
+    """Stable across ordinary edits before the first transition in a PR.
+
+    The chain separately verifies every prior receipt. The file lock and
+    before_sha256 still cover the exact bytes read by the writer.
+    """
+    return _sha256_text(json.dumps([fm.get("page_id"), state, _last_receipt_id(_history(fm))]))
+
+
 def _governed_support(
     frontmatter: Mapping[str, Any],
     *,
@@ -458,6 +482,7 @@ def _governed_support(
     return {
         field: _governed_support_value(frontmatter, field)
         for field in _support_fields_for_version(schema_version)
+        if schema_version != _STATE_RECEIPT_VERSION or field in _IMMUTABLE_TERMINAL_FIELDS or field == "action_dialogue"
     }
 
 
@@ -584,7 +609,7 @@ def _receipt_calendar_date(entry: Mapping[str, Any]) -> date | None:
     if instant is None:
         return None
     offset = entry.get("calendar_utc_offset_minutes")
-    if (entry.get("schema_version") == _CALENDAR_RECEIPT_VERSION
+    if (entry.get("schema_version") in {_CALENDAR_RECEIPT_VERSION, _STATE_RECEIPT_VERSION}
             or (entry.get("schema_version") == _EOL_RECEIPT_VERSION
                 and entry.get("kind") not in {"comment", "body_consolidation"})):
         if type(offset) is not int or not -840 <= offset <= 840:
@@ -623,15 +648,7 @@ def _history_last_instant(history: list[dict[str, Any]]) -> datetime | None:
     previous: datetime | None = None
     for entry in history:
         schema_version = str(entry.get("schema_version") or "")
-        if schema_version not in {
-            _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION,
-            _V2_ACTION_TRANSITION_RECEIPT_VERSION,
-            _V3_ACTION_TRANSITION_RECEIPT_VERSION,
-            _PAGE_EDIT_RECEIPT_VERSION,
-            _CALENDAR_RECEIPT_VERSION,
-            _EOL_RECEIPT_VERSION,
-            ACTION_TRANSITION_RECEIPT_VERSION,
-        }:
+        if schema_version not in _RECEIPT_SCHEMAS:
             raise ActionTransitionError("invalid_action_state_history")
         current = _parsed_transition_instant(entry.get("at"))
         if current is None:
@@ -713,6 +730,36 @@ def _atomic_write(path: Path, text: str) -> bool:
     return True
 
 
+def _check_pending_legacy_edit(root: Path, page_id: str, history: list[dict]) -> None:
+    """Only the old writer can extend a pending v6/v7 history."""
+    from wiki_core.action_queue import base_actions
+
+    legacy = [e for e in history if e.get("schema_version") in {_CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION}]
+    if not legacy or not any((folder / ".git").exists() for folder in (root, *root.parents)):
+        return
+    try:
+        refs = set(local_git_tree(root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes").decode().split())
+        named = load_config(root).approval.get("default_branch")
+        approved = next((ref for name in ([str(named)] if named else ["main", "master"])
+                         for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}") if ref in refs), None)
+        if approved is None:
+            current = local_git_tree(root, "symbolic-ref", "--quiet", "HEAD").decode().strip()
+            if not refs:  # Nothing was committed yet.
+                return
+            if named or refs != {current}:
+                raise ActionTransitionError("action_base_unavailable")
+            approved = "HEAD"  # A wiki made here, with one branch and no other name declared.
+        base = local_git_tree(root, "merge-base", "HEAD", approved).decode().strip()
+    except (OSError, GitSafetyError) as exc:
+        raise ActionTransitionError("action_base_unavailable") from exc
+    actions, errors = base_actions(root, base)
+    if actions is None:
+        raise ActionTransitionError("action_base_unavailable")
+    prior = _history(actions[page_id][1]) if page_id in actions else []
+    if errors or any(entry not in prior for entry in legacy):
+        raise ActionTransitionError("pending_legacy_receipt")
+
+
 def _transition_action_page_locked(
     root: Path,
     page: Path | str,
@@ -728,6 +775,8 @@ def _transition_action_page_locked(
     dialogue_event: dict[str, Any] | None = None,
     dialogue_actor: str = "operator",
     page_edit: dict[str, Any] | None = None,
+    board_proof: bool = False,
+    require_transition_reason: bool = False,
     expected_sha256: str | None = None,
     recorded_at: str | None = None,
 ) -> ActionTransitionReceipt:
@@ -785,6 +834,8 @@ def _transition_action_page_locked(
         )
 
     reason_text = _safe_text(reason, field="reason", limit=_MAX_REASON_CHARS)
+    if require_transition_reason and not reason_text and (current != target or target in {"done", "cancelled"}):
+        raise ActionTransitionError("missing_transition_reason")
     supplied: dict[str, Any] = {}
     for field, value in (
         ("next_action", next_action),
@@ -1000,53 +1051,64 @@ def _transition_action_page_locked(
             warnings=resolution.warnings,
         )
 
-    if comment_only:
-        kind = "comment"
-    elif current != target:
-        kind = "transition"
-    elif canonicalized_legacy:
-        kind = "legacy_canonicalization"
-    else:
-        kind = "contract_update"
-    support_payload = {
-        field: _governed_support_value(updated, field) for field in support_fields
-    }
-    payload_sha256 = _sha256_text(
-        json.dumps(
-            {"reason": reason_text, "support": support_payload},
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
+    # Board proposals, dialogue and reviewed contributions have independent
+    # proof consumers. Keep their original formats until those readers migrate.
+    board_proof = board_proof or dialogue_event is not None
+    if not board_proof:
+        _check_pending_legacy_edit(root, page_id, history)
+    state_receipt = current != target and not board_proof
+    terminal_fact = bool(_IMMUTABLE_TERMINAL_FIELDS.intersection(support_fields))
+    entry: dict[str, Any] = {}
+    if state_receipt or board_proof or terminal_fact:
+        if comment_only:
+            kind = "comment"
+        elif current != target:
+            kind = "transition"
+        elif canonicalized_legacy:
+            kind = "legacy_canonicalization"
+        else:
+            kind = "contract_update"
+        support_payload = {
+            field: _governed_support_value(updated, field) for field in support_fields
+        }
+        payload_sha256 = _sha256_text(
+            json.dumps(
+                {"reason": reason_text, "support": support_payload},
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            )
         )
-    )
-    entry: dict[str, Any] = {
-        "schema_version": (_EOL_RECEIPT_VERSION if logical_eol else
-                           ACTION_TRANSITION_RECEIPT_VERSION if comment_only else _CALENDAR_RECEIPT_VERSION),
-        "kind": kind,
-        "page_id": page_id,
-        "from": current,
-        "to": target,
-        "at": at,
-        "state_source": resolution.source,
-        "before_sha256": before_sha256,
-        "before_revision": (_logical_revision_sha256(before_text) if logical_eol else _revision_sha256(before_text)),
-        "payload_sha256": payload_sha256,
-        "support_fields": support_fields,
-        "governed_support_sha256": _governed_support_sha256(updated),
-        "prior_receipt_id": _last_receipt_id(history),
-        "reason_recorded": bool(reason_text),
-    }
-    if edit_binding:
-        entry["page_edit"] = edit_binding
-    if not comment_only:
-        entry["calendar_utc_offset_minutes"] = calendar_offset
-    entry["receipt_id"] = _receipt_id(entry)
-    if reason_text:
-        entry["reason"] = reason_text
-        # The receipt id intentionally covers the actual recorded reason.
+        entry = {
+            "schema_version": (_STATE_RECEIPT_VERSION if state_receipt else
+                               _EOL_RECEIPT_VERSION if logical_eol else
+                               ACTION_TRANSITION_RECEIPT_VERSION if comment_only else _CALENDAR_RECEIPT_VERSION),
+            "kind": kind,
+            "page_id": page_id,
+            "from": current,
+            "to": target,
+            "at": at,
+            "state_source": resolution.source,
+            "before_sha256": before_sha256,
+            "before_revision": (_state_revision(frontmatter, current) if state_receipt else
+                                _logical_revision_sha256(before_text) if logical_eol else _revision_sha256(before_text)),
+            "payload_sha256": payload_sha256,
+            "support_fields": support_fields,
+            "governed_support_sha256": _governed_support_sha256(
+                updated, schema_version=_STATE_RECEIPT_VERSION if state_receipt else ACTION_TRANSITION_RECEIPT_VERSION
+            ),
+            "prior_receipt_id": _last_receipt_id(history),
+            "reason_recorded": bool(reason_text),
+        }
+        if edit_binding and not state_receipt:
+            entry["page_edit"] = edit_binding
+        if not comment_only:
+            entry["calendar_utc_offset_minutes"] = calendar_offset
+        if reason_text:
+            entry["reason"] = reason_text
         entry["receipt_id"] = _receipt_id(entry)
-    history.append(entry)
-    updated[_HISTORY_FIELD] = history
+        history.append(entry)
+        updated[_HISTORY_FIELD] = history
     if not comment_only:
         updated["updated_at"] = _calendar_date(parsed_at, calendar_offset).isoformat()
     after_text = _render_document(updated, edited_body)
@@ -1060,7 +1122,7 @@ def _transition_action_page_locked(
     if not directory_synced:
         warnings.append("directory_fsync_unavailable")
     return ActionTransitionReceipt(
-        receipt_id=str(entry["receipt_id"]),
+        receipt_id=str(entry.get("receipt_id", "")),
         page_id=page_id,
         page_ref=page_ref,
         previous_state=current,
@@ -1069,12 +1131,12 @@ def _transition_action_page_locked(
         changed=True,
         idempotent=False,
         canonicalized_legacy=canonicalized_legacy,
-        reason_recorded=bool(reason_text),
+        reason_recorded=bool(entry and reason_text),
         before_sha256=before_sha256,
         after_sha256=after_sha256,
         recorded_at=at,
         warnings=tuple(warnings),
-        schema_version=str(entry["schema_version"]),
+        schema_version=str(entry.get("schema_version", "")),
     )
 
 
@@ -1093,6 +1155,8 @@ def transition_action_page(
     dialogue_event: dict[str, Any] | None = None,
     dialogue_actor: str = "operator",
     page_edit: dict[str, Any] | None = None,
+    board_proof: bool = False,
+    require_transition_reason: bool = False,
     expected_sha256: str | None = None,
     recorded_at: str | None = None,
 ) -> ActionTransitionReceipt:
@@ -1117,6 +1181,8 @@ def transition_action_page(
                 dialogue_event=dialogue_event,
                 dialogue_actor=dialogue_actor,
                 page_edit=page_edit,
+                board_proof=board_proof,
+                require_transition_reason=require_transition_reason,
                 expected_sha256=expected_sha256,
                 recorded_at=recorded_at,
             )
@@ -1486,15 +1552,7 @@ def _receipt_entry_error(
     expected_prior_at: datetime | None,
 ) -> str:
     schema_version = str(entry.get("schema_version") or "")
-    if schema_version not in {
-        _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION,
-        _V2_ACTION_TRANSITION_RECEIPT_VERSION,
-        _V3_ACTION_TRANSITION_RECEIPT_VERSION,
-        _PAGE_EDIT_RECEIPT_VERSION,
-        _CALENDAR_RECEIPT_VERSION,
-        _EOL_RECEIPT_VERSION,
-        ACTION_TRANSITION_RECEIPT_VERSION,
-    }:
+    if schema_version not in _RECEIPT_SCHEMAS:
         return "receipt schema is missing or unsupported"
     if str(entry.get("page_id") or "") != expected_page_id:
         return "receipt page_id does not match the audited action"
@@ -1509,6 +1567,8 @@ def _receipt_entry_error(
         return "receipt chain starts from a state different from the prior action"
     kind = str(entry.get("kind") or "")
     if previous == target:
+        if schema_version == _STATE_RECEIPT_VERSION:
+            return "state receipt requires a lifecycle change"
         if kind not in {"legacy_canonicalization", "contract_update", "body_integration", "body_consolidation", "comment"}:
             return "state-preserving receipt has an invalid kind"
     else:
@@ -1527,7 +1587,7 @@ def _receipt_entry_error(
     parsed_at = _parsed_transition_instant(entry.get("at"))
     if parsed_at is None:
         return "receipt has an invalid timestamp"
-    if (schema_version == _CALENDAR_RECEIPT_VERSION
+    if (schema_version in {_CALENDAR_RECEIPT_VERSION, _STATE_RECEIPT_VERSION}
             or (schema_version == _EOL_RECEIPT_VERSION and kind not in {"comment", "body_consolidation"})):
         if ("calendar_utc_offset_minutes" not in entry
                 or _receipt_calendar_date(entry) is None
@@ -1621,6 +1681,118 @@ def _receipt_entry_error(
     if not _SHA256_RE.fullmatch(str(entry.get("governed_support_sha256") or "")):
         return "receipt is missing its governed support hash"
     return ""
+
+
+def _compact_history(fm: dict[str, Any]) -> list[dict[str, Any]]:
+    """Drop ordinary edits and rebuild only the two chain links of retained entries."""
+    from wiki_core.page_types import _action_history_shape_errors
+
+    history = _history(fm)
+    state = fm.get("action_state")
+    if (fm.get("page_type") != "action" or state not in CANONICAL_ACTION_STATES
+            or _lifecycle_contract_error(fm, state)
+            or _action_history_shape_errors("action", fm, state)):
+        raise ActionTransitionError("invalid_action_state_history")
+    kept = []
+    for row in history:
+        # The contribution writer checks these keys even after integration.
+        contribution = row.get("contribution")
+        if (row["from"] == row["to"]
+                and not (isinstance(contribution, dict) and contribution.get("effect_key"))
+                and not _IMMUTABLE_TERMINAL_FIELDS.intersection(row["support_fields"])):
+            continue
+        entry = dict(row)
+        prior = _last_receipt_id(kept)
+        if entry.get("prior_receipt_id", "") != prior:
+            entry["prior_receipt_id"] = prior
+            entry["receipt_id"] = _receipt_id(entry)
+        kept.append(entry)
+    return kept
+
+
+def _replace_history(text: str, kept: list[dict[str, Any]]) -> str:
+    """Preserve unrelated YAML comments, formatting, line endings and the exact body."""
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        raise ActionTransitionError("missing_frontmatter")
+    header = match[1]
+    document = yaml.compose(header, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    fields = [(key, value) for key, value in document.value if key.value == _HISTORY_FIELD]
+    if len(fields) != 1 or document.flow_style:
+        raise ActionTransitionError("ambiguous_action_history")
+    key, value = fields[0]
+    start = match.start(1) + key.start_mark.index
+    # A block sequence's end mark can include the comments before the
+    # following key. Stop at the last scalar or flow collection instead.
+    last = value
+    while isinstance(last, yaml.CollectionNode) and not last.flow_style and last.value:
+        last = last.value[-1][1] if isinstance(last, yaml.MappingNode) else last.value[-1]
+    end = match.start(1) + last.end_mark.index
+    end = len(text[:end].rstrip(" \t\r\n"))
+    newline = text[3:match.start(1)]
+    block = _dump_header({_HISTORY_FIELD: kept}).rstrip("\n").replace("\n", newline)
+    return text[:start] + block + text[end:]
+
+
+class UncommittedActionPages(ValueError):
+    """Candidate files without an identical copy in HEAD."""
+
+    def __init__(self, pages: list[str]):
+        super().__init__("commit action edits before compacting receipts")
+        self.pages = pages
+
+
+def _require_committed_actions(root: Path, changes: list[tuple[str, bytes, str]]) -> None:
+    """Compare the exact preimages with a single tree, independent of the index."""
+    if not changes:
+        return
+    try:
+        tree = git_tree_blobs(local_git_tree(root, "ls-tree", "-r", "-z", "HEAD"))
+        tracked = [ref for ref, _, _ in changes if ref in tree]
+        contents = read_git_blobs(lambda args, data: local_git_tree(root, *args, input_bytes=data),
+                                  [tree[ref] for ref in tracked])
+        committed = dict(zip(tracked, contents, strict=True))
+    except (OSError, GitSafetyError) as exc:
+        raise UncommittedActionPages([ref for ref, _, _ in changes]) from exc
+    missing = [ref for ref, before, _ in changes if committed.get(ref) != before]
+    if missing:
+        raise UncommittedActionPages(missing)
+
+
+def compact_action_receipts(root: Path, pages: list[str], *, dry_run: bool) -> tuple[int, int]:
+    """Preflight the entire inventory, then compare and replace under each writer lock."""
+    if os.name == "nt" and not dry_run:
+        raise ActionTransitionError("action_writes_unsupported_on_windows")
+    changes = []
+    removed = 0
+    for page in pages:
+        path, ref = _contained_action_path(root, page)
+        before = path.read_bytes()
+        text = before.decode("utf-8")
+        fm, _ = _parse_document(text)
+        if not _history(fm):
+            continue
+        kept = _compact_history(fm)
+        count = len(fm[_HISTORY_FIELD]) - len(kept)
+        if not count:
+            continue
+        after = _replace_history(text, kept)
+        if _history(_parse_document(after)[0]) != kept:
+            raise ActionTransitionError("invalid_receipt_compaction")
+        _assert_no_secrets(after)
+        if action_transition_diagnostics(text, after):
+            raise ActionTransitionError("invalid_receipt_compaction")
+        changes.append((ref, before, after))
+        removed += count
+    _require_committed_actions(root, changes)
+    if not dry_run:
+        for ref, before, after in changes:
+            with _TRANSITION_LOCK, _action_file_lock(root, ref):
+                path, _ = _contained_action_path(root, ref)
+                if path.read_bytes() != before:
+                    raise ActionTransitionError("stale_action_revision")
+                _atomic_write(path, after)
+    return len(changes), removed
 
 
 def action_transition_diagnostics(
@@ -1718,6 +1890,15 @@ def action_transition_diagnostics(
             ),
         )
     if current_history[: len(previous_history)] != previous_history:
+        # A migration is the exact deterministic projection of the base.
+        # No combined content, metadata, state or evidence change is allowed.
+        try:
+            if (len(current_history) < len(previous_history)
+                    and _logical_eol(previous_body).rstrip("\n") == _logical_eol(current_body).rstrip("\n")
+                    and _comment_typed_equal({**previous, _HISTORY_FIELD: _compact_history(previous)}, current)):
+                return ()
+        except (ActionTransitionError, KeyError, TypeError, ValueError):
+            pass
         return (
             ActionTransitionDiagnostic(
                 "action_history_rewritten",
@@ -1774,24 +1955,17 @@ def action_transition_diagnostics(
         )
 
     additions = current_history[len(previous_history) :]
-    # Adopting ``action_state: open`` over an equivalent legacy ``status: open``
-    # is schema migration, not a lifecycle edge.  The central writer receipts
-    # that canonicalization when used, but the PR gate must not block existing
-    # migration/generator paths that preserve the exact semantic state.
     lifecycle_changed = previous_resolution.state != current_resolution.state
-    support_changed = _governed_support(previous) != _governed_support(current)
-    if (lifecycle_changed or support_changed) and not additions:
-        message = (
-            "action_state changed without a transition receipt"
-            if lifecycle_changed
-            else "governed action support changed without a transition receipt"
-        )
-        return (
-            ActionTransitionDiagnostic(
-                "missing_action_transition_receipt",
-                message,
-            ),
-        )
+    proof_changed = any(
+        _governed_support_value(previous, field) != _governed_support_value(current, field)
+        for field in _IMMUTABLE_TERMINAL_FIELDS
+    )
+    if not additions and (lifecycle_changed or proof_changed or new_dialogue != old_dialogue):
+        return (ActionTransitionDiagnostic(
+            "missing_action_transition_receipt",
+            "action_state changed without a transition receipt" if lifecycle_changed
+            else "governed action support changed without a transition receipt",
+        ),)
     if not additions:
         return ()
 
@@ -1848,7 +2022,9 @@ def action_transition_diagnostics(
     prior_receipt_id = _last_receipt_id(
         [dict(item) for item in previous_history if isinstance(item, dict)]
     )
-    first_revision: str | None = (_logical_revision_sha256(previous_text)
+    first_revision: str | None = (_state_revision(previous, expected_state)
+        if additions[0].get("schema_version") == _STATE_RECEIPT_VERSION else
+        _logical_revision_sha256(previous_text)
         if additions[0].get("schema_version") == _EOL_RECEIPT_VERSION else _revision_sha256(previous_text))
     terminal_transition_at = ""
     for raw_entry in additions:
@@ -1895,7 +2071,7 @@ def action_transition_diagnostics(
     ):
         first_factual = next((e for e in additions if e.get("kind") not in {"comment", "body_consolidation"}), None)
         normalized_previous = (_prior_calendar_date(previous, previous_history, first_factual["calendar_utc_offset_minutes"], _receipt_calendar_date(first_factual))
-                               if first_factual and first_factual.get("schema_version") in {_CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION}
+                               if first_factual and first_factual.get("schema_version") in {_CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION, _STATE_RECEIPT_VERSION}
                                else previous_updated_at)
         if normalized_previous is None or current_updated_at < normalized_previous:
             return (
@@ -1904,6 +2080,12 @@ def action_transition_diagnostics(
                     "action updated_at regressed across an audited lifecycle change",
                 ),
             )
+    if new_dialogue != old_dialogue and not any(
+        "action_dialogue" in e["support_fields"] and e["schema_version"] != _STATE_RECEIPT_VERSION
+        for e in additions
+    ):
+        return (ActionTransitionDiagnostic("invalid_action_transition_receipt",
+                                           "dialogue requires its own receipt"),)
     comments = [entry for entry in additions if entry.get("kind") == "comment"]
     for entry in comments:
         matches = [event for event in new_dialogue[len(old_dialogue):]
@@ -1916,7 +2098,11 @@ def action_transition_diagnostics(
         factual = [entry for entry in additions if entry.get("kind") not in {"comment", "body_consolidation"}]
         receipt_date = (_receipt_calendar_date(factual[-1])
                         if factual else previous_updated_at)
-        if current_updated_at != receipt_date:
+        # A later ordinary edit can advance the date of an active action.
+        later_edit = (factual and factual[-1].get("schema_version") == _STATE_RECEIPT_VERSION
+                      and expected_state in NON_TERMINAL_ACTION_STATES
+                      and current_updated_at and receipt_date and current_updated_at > receipt_date)
+        if current_updated_at != receipt_date and not later_edit:
             return (
                 ActionTransitionDiagnostic(
                     "action_transition_timestamp_mismatch",

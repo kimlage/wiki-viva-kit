@@ -121,6 +121,25 @@ def read_actions(root: Path, *, config: WikiConfig | None = None) -> tuple[list[
     return sorted(rows, key=lambda row: row['path'].split('/')), errors
 
 
+def base_actions(root: Path, base: str, *, paths: WikiPaths | None = None,
+                 parsed: dict[str, tuple[dict, str]] | None = None):
+    """Index the base by stable page ID, including actions renamed since the fork."""
+    paths = paths or WikiPaths(root, load_config(root))
+    try:
+        blobs = git_tree_blobs(local_git_tree(root, 'ls-tree', '-r', '-z', base))
+    except (OSError, GitSafetyError):
+        return None, ['base action inventory unavailable']
+    dirname = paths.config.paths['actions_dirname']
+    selected = [rel for rel in blobs if rel.endswith('.md') and dirname in rel
+                and paths.collection_root(root / rel, 'actions_dirname') is not None]
+    try:
+        contents = read_git_blobs(lambda args, data: local_git_tree(root, *args, input_bytes=data),
+                                  [blobs[rel] for rel in selected])
+        return _inventory({rel: raw.decode('utf-8') for rel, raw in zip(selected, contents)}, parsed=parsed)
+    except (OSError, GitSafetyError, UnicodeError):
+        return None, ['base action blob unavailable']
+
+
 def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None = None,
                allow_legacy: bool = False) -> tuple[list[dict], list[str]]:
     """Read all configured action collections; optionally audit against a Git base."""
@@ -130,22 +149,9 @@ def read_queue(root: Path, *, base: str | None = None, config: WikiConfig | None
     current, errors = _inventory(_documents(root, paths), allow_legacy=allow_legacy, parsed=parsed)
     if base is not None:
         errors.extend(pointer_errors(root, paths))
-        try:
-            blobs = git_tree_blobs(local_git_tree(root, 'ls-tree', '-r', '-z', base))
-        except (OSError, GitSafetyError):
-            return [], errors + ['base action inventory unavailable']
-        dirname = paths.config.paths['actions_dirname']
-        selected = [rel for rel in blobs if rel.endswith('.md') and dirname in rel
-                    and paths.collection_root(root / rel, 'actions_dirname') is not None]
-        try:
-            # One Git process per action dominated the queue of a wiki with a long history.
-            contents = read_git_blobs(lambda args, input_bytes: local_git_tree(root, *args, input_bytes=input_bytes),
-                                      [blobs[rel] for rel in selected])
-            base_docs = {rel: raw.decode('utf-8') for rel, raw in zip(selected, contents)}
-        except (OSError, GitSafetyError):
-            return [], errors + ['base action blob unavailable']
-        # Most actions are the same in the base: interpret each text once.
-        previous, base_errors = _inventory(base_docs, parsed=parsed)
+        previous, base_errors = base_actions(root, base, paths=paths, parsed=parsed)
+        if previous is None:
+            return [], errors + base_errors
         errors.extend(f'base: {error}' for error in base_errors)
         for page_id, (old_path, _fm, old_text) in previous.items():
             if page_id not in current:

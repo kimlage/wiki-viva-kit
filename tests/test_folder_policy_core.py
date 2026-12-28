@@ -487,16 +487,6 @@ def test_legacy_receipts_require_requalification_without_read(repo):
                         expected_authority='0' * 64)
 
 
-def test_schedule_without_host_binding_blocks_before_opening_request(repo, tmp_path):
-    root = Path(__file__).resolve().parents[1]
-    missing = tmp_path / 'does-not-exist.json'
-    command = [sys.executable, str(root / 'scripts/wiki_context_schedule.py'), '--repo', str(repo),
-               '--approved-revision', git(repo, 'rev-parse', 'HEAD'), '--request', str(missing)]
-    result = subprocess.run(command, capture_output=True, text=True)
-    assert result.returncode != 0
-    assert 'trusted host binding and requalification; request not opened' in result.stderr
-
-
 def revoked_policy_commit(repo):
     base = git(repo, 'rev-parse', 'HEAD')
     config = yaml.safe_load((repo / 'wiki.config.yaml').read_text())

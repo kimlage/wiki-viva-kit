@@ -790,24 +790,6 @@ The default daily loop is:
 
 The detailed daily loop belongs in the consumer's configured method pages.
 
-## OKF interoperability
-
-Open Knowledge Format support is an adapter layer, not a replacement for the
-internal wiki contract. The internal model keeps richer `page_type`, context,
-privacy, provenance, perspective and PR-gate semantics. OKF export/check/import
-lets another tool consume or preview a portable bundle.
-
-Useful commands:
-
-```sh
-wiki okf-export --out tmp/okf-bundle --clean
-wiki okf-check --bundle tmp/okf-bundle --check
-wiki okf-visualize --bundle tmp/okf-bundle
-wiki okf-import --bundle tmp/okf-bundle --context system --dry-run
-```
-
-The adapter code is [okf.py](../../../wiki_core/okf.py).
-
 ## What is deliberately not in the default kit
 
 The default open-source process excludes these by design:

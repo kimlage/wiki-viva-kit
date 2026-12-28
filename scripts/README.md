@@ -162,7 +162,7 @@ wiki its own `repo_id`: without one, a wiki is only the same as itself.
 
 The commands that take a repository in the call, such as `wiki repo-read` and
 `wiki_sync_from_kit.py`, say so in `--help` and do not follow this list. `wiki context`,
-`wiki context-flow`, `wiki context-schedule` and `wiki template-sections` take the wiki
+`wiki context-flow` and `wiki template-sections` take the wiki
 that the command `wiki` gave, and the current folder only when they run by their file. The one that builds the demo of the kit always works on the kit.
 
 ## Exit codes
@@ -265,11 +265,7 @@ merge is performed automatically.
 
 `wiki template-sections` previews an opt-in modular
 section contract on a trusted working tree; it does not prove approval or access.
-`wiki context-schedule` currently blocks folder-policy
-requests before opening them because trusted binding and requalification are not
-yet connected. It installs nothing and never admits an effect. See
-[modular sections](../docs/references/guides/modular-template-sections.md) and
-[context schedule advice](../docs/references/context-schedules.md).
+See [modular sections](../docs/references/guides/modular-template-sections.md).
 
 ## Source identity and index reconciliation
 

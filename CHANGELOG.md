@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Upgrading
+
+The next major version records action state changes and terminal evidence.
+It includes an optional cleanup for old edit receipts and removes unused
+commands. See the [upgrade steps and removed commands](docs/references/guides/lean-core-upgrade.md).
+
 ## 9.6.0
 
 The desk is an app on the Mac, with a window and an icon of its own. The data of the list of the

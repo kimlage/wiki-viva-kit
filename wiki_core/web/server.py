@@ -1675,6 +1675,7 @@ class CockpitRequestHandler(BaseHTTPRequestHandler):
                     self.server.root,
                     page_ref,
                     next_state,
+                    board_proof=True,
                     reason=(
                         str(payload["reason"])
                         if payload.get("reason") is not None

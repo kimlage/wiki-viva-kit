@@ -14,6 +14,14 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-28] Action history and retired commands
+
+The [command reference](wiki/command-reference.md) lists the tools that remain.
+The [upgrade guide](../../docs/references/guides/lean-core-upgrade.md) explains
+how to keep the state changes and evidence when removing ordinary edits.
+The [perceptive layer](wiki/perceptual-layer-insight.md) describes how to review
+a proposal from the underlying sources.
+
 ## [2026-12-25] A button on the desk to read the sources again
 
 The [command reference](wiki/command-reference.md) says that the desk has an Update button, in a

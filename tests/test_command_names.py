@@ -103,7 +103,7 @@ def _by_path(text: str) -> list[str]:
 def test_only_these_files_call_a_command_by_its_path(version):
     # A version does not have the commands of the sync and of the demo. They run in a clone of the kit, always by their path.
     only_there = set(wiki_launcher.commands(ROOT)) - _commands_of(version)
-    assert only_there == {"build-demo", "sync-from-kit", "sync-guarded"}
+    assert only_there == {"build-demo", "sync-from-kit"}
     found = {name: sum(command not in only_there for command in _by_path(text)) for name, text in version.items()}
     assert {name: count for name, count in found.items() if count} == LEFT
 

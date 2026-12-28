@@ -72,16 +72,6 @@ After an authorized merge, update the trusted approved reference through the ins
 
 A changed authorized slice may produce an immediate review candidate for each eligible consumer in the authorized inventory; coverage is limited to that inventory, and each context interprets independently. Do not copy a producer's conclusion, treat an unpinned legacy dependency as current, or propagate transitively before a new output actually changes. Preserve trace and handle fan-out continuations; a cycle/limit is a visible blocker, not permission to drop remaining work. A review disposition is reported evidence, not proof of fact freshness. Actual external facts require their own authorized observation and validity policy.
 
-## 6. Optional wake
-
-The current [context schedule advice](../context-schedules.md) CLI blocks the
-folder-policy route before opening its request: it requires a trusted host
-binding and requalification that are not yet connected. Do not treat this
-advice as available for a folder context or as an installed schedule. Any
-future external scheduler and adapter must separately qualify its binding,
-pause state, due times, reservations, attempts, effects and reconciliation;
-no schedule is started by this runbook.
-
 ## Stop and preserve
 
 If current policy or the host binding changes, the source selection becomes unavailable, a review/gate is missing, or an external effect is uncertain, stop the dependent effect and retain its task ID, exact blocker and evidence. Do not turn the approved packet into a sandbox claim, use a new branch to bypass a denial, or call a prepared proposal installed. Public/private installation, restart, bundle replacement and rollback require their own qualified runbook and readback.

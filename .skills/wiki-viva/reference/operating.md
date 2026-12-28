@@ -175,8 +175,6 @@ Gate semantics and privacy: [gates-and-privacy.md](gates-and-privacy.md).
   wiki score --add --event ingestar_fonte_valida --actor owner --context system
   wiki score --summary
   ```
-- **Information → Insight cycle**: gather signals about a theme and emit an
-  insight proposal with `wiki insight-job`.
 - **Raw via Drive**: keep raw sources (statements, invoices) outside Git and
   retrieve authorized existing sources with [wiki-raw-drive](../../wiki-raw-drive/SKILL.md).
   Publish authorized artifacts through `wiki drive-publish`

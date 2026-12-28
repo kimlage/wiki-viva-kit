@@ -7,7 +7,6 @@ apps/wiki-desk-mac
 docs/references/guides
 docs/references/schemas
 docs/references/templates
-docs/references/context-schedules.md
 docs/references/freshness-impact.md
 wiki.page-types.yaml
 wiki.templates.yaml
@@ -18,4 +17,3 @@ wiki.program-files.txt
 :(exclude).skills/README.md
 :(exclude)scripts/wiki_build_demo.py
 :(exclude)scripts/wiki_sync_from_kit.py
-:(exclude)scripts/wiki_sync_guarded.py

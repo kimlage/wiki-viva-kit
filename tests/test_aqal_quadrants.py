@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
 from pathlib import Path
 
 from wiki_core.config import load_config
@@ -177,20 +174,3 @@ def test_quadrant_contract_is_authoritative_for_external_consumers() -> None:
     assert "q2 only" in contract["boundary_rule"]
     assert "they belong to q4" in contract["boundary_rule"]
     assert "Q3 = any person, role list, roster, org chart or RACI" in contract["anti_patterns"]
-
-
-def test_quadrant_contract_cli_matches_python_contract() -> None:
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "scripts/wiki_quadrant_contract.py"),
-            "--format",
-            "json",
-        ],
-        cwd=ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-
-    assert json.loads(result.stdout) == quadrant_contract(CONFIG.language)

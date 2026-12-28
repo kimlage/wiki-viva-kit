@@ -42,10 +42,6 @@ packet; `--check` detects a missing event or empty `consolidated_into`. The
 source backlinks and synthesis beyond the source catalogue. Normal independent
 PR review, applicable gates and privacy remain required.
 
-To close the **Information -> Insight** cycle, [scripts/wiki_insight_job.py](../../scripts/wiki_insight_job.py)
-gathers events+chunks+pages by theme and emits a PROPOSAL of an insight (candidate)
-for a PR review gate — without writing canonical memory.
-
 The orchestrated path, end to end:
 
 ```mermaid

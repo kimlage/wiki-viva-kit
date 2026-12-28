@@ -14,10 +14,8 @@ from wiki_core.index import build_index, index_pages
 from wiki_core.paths import WikiPaths
 from wiki_core.repository_reader import RepositoryReader
 from wiki_core.traversal import wiki_markdown_files
-from wiki_core.okf import _all_markdown
 from wiki_core.source_manifest import sha256_directory_listing
 from wiki_core.web.source_operations import _inventory_raw_path
-from wiki_core.insight.job import _gather_chunks
 from scripts.wiki_llm_context_pass import _chunks_for_query
 from wiki_core import consolidate
 
@@ -41,7 +39,6 @@ def test_node_stays_visible_and_child_git_file_and_dir_are_pruned(tmp_path):
     assert wiki_markdown_files(tmp_path) == [node / 'index.md', tmp_path / 'outside.md']
     assert wiki_markdown_files(node / 'one') == [node / 'one' / 'nested.md']
     assert wiki_markdown_files(node / 'one', wiki_root=tmp_path) == []
-    assert _all_markdown(node / 'one', tmp_path) == []
     assert wiki_markdown_files(tmp_path / '..' / tmp_path.name, wiki_root=tmp_path) == []
 
 
@@ -109,18 +106,12 @@ def test_legacy_wiki_query_consumers_refuse_index_across_boundary(tmp_path, monk
         m.setattr(sqlite3, 'connect', lambda *args, **kwargs: pytest.fail('nested SQLite connected'))
         with pytest.raises(ValueError, match='index_path_crosses_repository_boundary'):
             _chunks_for_query(paths, 'nodeword')
-        with pytest.raises(ValueError, match='index_path_crosses_repository_boundary'):
-            _gather_chunks(paths, 'nodeword', 10)
         from scripts import wiki_llm_context_pass
         m.setattr(wiki_llm_context_pass, 'load_config', lambda _: cfg)
         m.setattr(sys, 'argv', ['wiki_llm_context_pass.py', '--root', str(tmp_path),
                                 '--query', 'nodeword', '--context', 'system'])
         assert wiki_llm_context_pass.main() == 2
         assert json.loads(capsys.readouterr().out)['error_code'] == 'query_index_unavailable'
-        from wiki_core.insight import job
-        m.setattr(job, '_gather_events', lambda *args: pytest.fail('nested derived events opened'))
-        with pytest.raises(ValueError, match='index_path_crosses_repository_boundary'):
-            job.run('nodeword', 'system', tmp_path, cfg, write=False)
         packet = consolidate.build_packet({'claims': ['nodeword']}, tmp_path, cfg, paths)
         assert packet['claims'][0]['related'] == []
         assert any('index_path_crosses_repository_boundary' in warning for warning in packet['warnings'])
@@ -171,8 +162,6 @@ def test_rebuild_removes_previously_indexed_clone_but_explicit_git_read_works(tm
     stale = find(tmp_path, cfg, 'repoword')
     assert stale['status'] == 'index_error'
     assert stale['error'] == 'wiki_page_index_stale_or_unverified_rebuild_required'
-    with pytest.raises(ValueError, match='wiki_page_index_stale_or_unverified'):
-        _gather_chunks(paths, 'repoword', 10)
     with pytest.raises(ValueError, match='wiki_page_index_stale_or_unverified'):
         _chunks_for_query(paths, 'repoword')
     subprocess.run(['git', '-C', str(repo), 'add', 'code.md'], check=True)
@@ -271,7 +260,7 @@ def test_source_only_index_and_new_wiki_pages_require_explicit_scope_or_rebuild(
     assert source['status'] == 'ok'
     assert source['coverage']['page_index'] == 'not_checked_source_only'
     with pytest.raises(ValueError, match='wiki_page_index_stale_or_unverified'):
-        _gather_chunks(paths, 'sourceword', 10)
+        _chunks_for_query(paths, 'sourceword')
     index_pages(db, [])  # stale empty page index must not mask a newly created page
     assert find(tmp_path, cfg, 'nodeword')['status'] == 'index_error'
     index_pages(db, collect_page_chunks(tmp_path, paths, cfg))
