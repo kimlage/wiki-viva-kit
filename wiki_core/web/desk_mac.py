@@ -148,12 +148,12 @@ def cleanup(stage: Path, label: str) -> None:
         raise ValueError(f"could not finish cleanup; files remain in {stage}") from error
 
 
-def check_link_target(desktop: Path, app: Path, *, reuse: bool) -> None:
-    """Only a shortcut to this exact bundle can already occupy the destination."""
+def check_link_target(desktop: Path, app: Path) -> None:
+    """Only a shortcut to this exact path can already be there, also one that an interruption left."""
     try:
         link = checked(desktop) / app.name
         mode = link.lstat().st_mode
-        if reuse and stat.S_ISLNK(mode) and desktop / link.readlink() == app:
+        if stat.S_ISLNK(mode) and desktop / link.readlink() == app:
             return
     except FileNotFoundError:
         return
@@ -184,7 +184,7 @@ def check_shortcuts(desktop: Path, previous: Path | None, app: Path | None, shor
     except PermissionError:
         raise ValueError("macOS denied access to the Desktop folder.") from None
     if app and (linked or shortcut):
-        check_link_target(desktop, app, reuse=previous == app)
+        check_link_target(desktop, app)
     return linked
 
 
@@ -199,7 +199,7 @@ def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
             previous = folder / old.name
             linked = old_name != new_name and (stage / "linked").exists()
             if linked:
-                check_link_target(desktop, app or previous, reuse=True)
+                check_link_target(desktop, app or previous)
             if not app:
                 if checked(previous).exists():
                     raise ValueError(f"cannot restore {old}; {previous} is occupied")

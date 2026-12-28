@@ -405,6 +405,31 @@ def test_rename_recovers_inside_install_when_old_link_removal_is_interrupted(san
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("renamed", [False, True])
+def test_first_shortcut_can_be_repeated_after_an_interruption(sandbox, packages, monkeypatch, renamed):
+    app = packages
+    if renamed:
+        desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+        (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+        app = packages.with_name("New Desk.app")
+    symlink_to = Path.symlink_to
+
+    def interrupt(path, *args, **kwargs):
+        monkeypatch.setattr(Path, "symlink_to", symlink_to)
+        symlink_to(path, *args, **kwargs)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "symlink_to", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        setup_app(sandbox)
+    link = sandbox / "Desktop" / app.name
+    assert link.readlink() == app and packages.is_dir() is renamed
+    setup_app(sandbox)
+    assert link.readlink() == app and app.is_dir()
+    assert [path.name for path in app.parent.iterdir()] == [app.name]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
 @pytest.mark.parametrize("operation", ["first shortcut", "shortcut", "rename", "uninstall"])
 def test_denied_desktop_read_leaves_app_and_shortcut_alone(sandbox, packages, monkeypatch, capsys, operation):
     desktop = sandbox / "Desktop"
