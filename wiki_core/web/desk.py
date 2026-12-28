@@ -197,6 +197,10 @@ class Handler(BaseHTTPRequestHandler):
             self.payload(self.server.work)
         elif address == ANSWERS and self.server.answers is not None:
             self.payload(self.answers)
+        elif address == ANSWERS and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", self.server.repo_id):
+            # Answers are off. A broken list must not prevent the window from recognizing
+            # its service and showing the page's explanation. Only a safe ID goes in a header.
+            self.refuse(HTTPStatus.NOT_FOUND, "there is nothing at this address", **{"X-Desk-Repo": self.server.repo_id})
         elif address in self.server.pages or address in REFRESH_PAGES and self.server.refreshes():
             name, kind = self.server.pages.get(address) or REFRESH_PAGES[address]
             native = "WikiVivaDesk/" in self.headers.get("User-Agent", "")
@@ -510,7 +514,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 read = answers.read if isinstance(answers, Answers) else read
                 refresh = file_reader(args.refresh, REFRESH_SCHEMA) if args.refresh else None if args.data else \
                     refresh_reader(root, revision, lock, answers)
-                repo_id = load_config(root).repo_id if answers else ""
+                repo_id = "" if args.data else load_config(root).repo_id
                 work, work_page = file_reader(args.work, WORK_SCHEMA_VERSION) if args.work else None, bool(args.work)
                 if not args.data:
                     service = wiki_work(root, revision, read, WorkService)

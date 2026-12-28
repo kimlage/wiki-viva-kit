@@ -250,6 +250,10 @@ def check_other_pages(folder, port, binary):
         thread.start()
         try:
             assert run()["errors"] == ["reading"]
+            server.answers = None
+            server.pages.pop("/answers.js")
+            assert probe(port, "wrong") == "unknown" and probe(port, "example") == "readonly"
+            assert run()["errors"] == ["reading"]
             server.read = desk.file_reader(desk.APP / "example/today.json")
             adapter.write_text(original.replace("S.mine", "S.renamed"), encoding="utf-8")
             assert run()["errors"] == ["adapter"]

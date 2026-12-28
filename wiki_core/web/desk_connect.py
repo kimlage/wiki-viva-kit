@@ -17,6 +17,9 @@ def probe(port: int, repo: str) -> str:
         server.request("GET", "/answers.json")
         reply = server.getresponse()
         if reply.status == 404:
+            if identity := reply.getheader("X-Desk-Repo"):
+                return "readonly" if identity == repo else "unknown"
+            # Older services only identify themselves in the list.
             reply.read()
             server.request("GET", "/today.json")
             reply = server.getresponse()
