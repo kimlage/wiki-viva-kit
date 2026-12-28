@@ -29,7 +29,7 @@ sys.path.insert(0, str(CODE_ROOT))
 from scripts._common import ROOT
 
 from wiki_core.command_names import runs_here
-from wiki_core.config import DEFAULT_CONTEXT_DEEP_READ_PROMPT_VERSION, load_config
+from wiki_core.config import DEFAULT_CONTEXT_DEEP_READ_PROMPT_VERSION, legacy_access_problem, load_config
 from wiki_core.ids import sha256_text
 from wiki_core.index.sqlite import search
 from wiki_core.index.page_collection import current_page_signature
@@ -425,6 +425,12 @@ def main() -> int:
                                      or args.optional_perspective or not args.source or not args.source.strip()):
         parser.error('folder entry requires an explicit source and its requested result')
     config = load_config(root)
+    try:
+        problem = legacy_access_problem(root, config)
+    except PermissionError:
+        parser.error("Cannot inspect access rules without permission to list the wiki folders.")
+    if problem:
+        parser.error(" ".join(problem))
     paths = WikiPaths(root, config)
     try:
         limits = request_limits(args.context_max_bytes, args.request_max_bytes)

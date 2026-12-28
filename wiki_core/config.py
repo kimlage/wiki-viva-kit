@@ -592,6 +592,9 @@ class WikiConfig:
         default_factory=lambda: {"takezo_easter_egg": True, "takezo_companion": False}
     )
 
+    # Do not carry the old rules or their private paths into reports.
+    legacy_denial: bool = False
+
     @property
     def admin_enabled(self) -> bool:
         value = self.admin.get("enabled", True)
@@ -627,6 +630,46 @@ class WikiConfig:
         if isinstance(value, bool):
             return value
         return _as_bool(value, field_name="claude.enabled")
+
+
+def _has_denial(context: object) -> bool:
+    policy = context.get("policy") if isinstance(context, dict) else None
+    deny = policy.get("deny") if isinstance(policy, dict) else None
+    return any(deny.values()) if isinstance(deny, dict) else bool(deny)
+
+
+def _access_denied(access: object) -> bool:
+    return isinstance(access, dict) and any(_has_denial(context) for context in access.values())
+
+
+def legacy_access_problem(root: Path, config: WikiConfig) -> tuple[str, str] | None:
+    """Stop before ordinary reads. This migration check grants no access."""
+    from wiki_core.traversal import wiki_files
+
+    if not config.legacy_denial:
+        try:
+            # The old manifests could also live below the root. Only read
+            # regular manifests in this wiki, never links or nested checkouts.
+            for path in wiki_files(root, wiki_root=root, suffix="context.yaml"):
+                if path.name == "context.yaml" and _has_denial(_load_yaml_mapping(path)):
+                    break
+            else:
+                return None
+        except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+            # Report traversal errors separately. Never include a manifest's
+            # path, contents or parser diagnostics in the migration notice.
+            if isinstance(exc, PermissionError) and exc.filename and Path(exc.filename).is_dir():
+                raise
+            return ("A legacy access policy could not be checked safely.",
+                    "Verify the policy and isolate restricted data before upgrading.")
+    return {
+        "en": ("This version cannot enforce legacy denials in context_access or context.yaml.",
+               "Before upgrading, move restricted data outside the wiki folder. Remove the denial only after isolation."),
+        "pt": ("Esta versão não aplica as restrições antigas de context_access ou context.yaml.",
+               "Antes de atualizar, tire os dados restritos da pasta da wiki. Só então remova a regra de negação."),
+        "es": ("Esta versión no aplica las restricciones anteriores de context_access o context.yaml.",
+               "Antes de actualizar, saque los datos restringidos de la carpeta de la wiki. Solo entonces retire la regla."),
+    }[config.language]
 
 
 def load_config(root: Path) -> WikiConfig:
@@ -673,6 +716,7 @@ def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
 
     return WikiConfig(
         repo_id=str(raw.get("repo_id", "wiki-repo")),
+        legacy_denial=_access_denied(raw.get("context_access")),
         owner_label=str(raw.get("owner_label", "Owner")),
         language=language,
         default_visibility=str(raw.get("default_visibility", "private_self")),

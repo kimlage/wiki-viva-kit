@@ -101,6 +101,12 @@ a profile, a Git revision or a digest grants no access. The ordinary audit
 can open any file in its inventory. Never convert a partial secret scan
 into a global scan for a restricted caller.
 
+`wiki check`, `wiki ingest`, `wiki llm-context-pass` and `wiki consolidate`
+stop on a legacy denial in `context_access` or a `context.yaml` manifest.
+Move restricted data outside the checkout before switching. Only after verifying
+isolation, remove the old denial and repeat the checks. This migration check
+does not protect the checkout from other tools or enforce per-path permissions.
+
 - Remove the `context` and `context-flow` commands from local workflows. Retire the
   `WIKI_COORDINATION_*` settings, packet and source-stage options of
   `wiki coordination`, and protected packet and preflight requests. The

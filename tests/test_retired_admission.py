@@ -63,3 +63,59 @@ impact_closure: {}""")
     report = wiki.check()
     assert report["ok"], wiki.text
     assert "impact" not in {row["name"] for row in report["checks"]}
+
+
+@pytest.mark.parametrize("manifest", ["wiki.config.yaml", "context.yaml", "memories/garden/context.yaml"])
+def test_denial_stops_before_ordinary_reads_until_removed(wiki, manifest, monkeypatch):
+    import json
+    import yaml
+    from scripts import wiki_audit
+    from wiki_core.check import report_to_dict, run_check
+    from wiki_core.config import load_config
+    from wiki_core.ingest import run
+
+    source = "memories/garden/beds.md"
+    rule = {"owner": "Synthetic", "policy": {"read": ["self"], "deny": {"read": ["self/" + source]}}}
+    if manifest == "wiki.config.yaml":
+        wiki.add(manifest, yaml.safe_dump({"context_access": {".": rule}}))
+    else:
+        wiki.write(manifest, yaml.safe_dump({"schema_version": "wiki.context/v1", **rule}))
+    original = Path.open
+
+    def guard(path, *args, **kwargs):
+        if path == wiki.path / source:
+            pytest.fail("opened denied content")
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", guard)
+        report = report_to_dict(run_check(wiki_audit))
+        assert not report["ok"] and not report["complete"] and report["pages_read"] == 0
+        assert report["errors"][0]["code"] == "legacy_denial"
+        result = run(str(wiki.path / source), "garden", wiki.path, load_config(wiki.path), entry_folder="memories/garden")
+        assert result.context_error_code == "legacy_access_denied" and not result.written
+        for response in (report, result.to_dict()):
+            message = json.dumps(response)
+            assert "outside the wiki folder" in message and "Remove the denial" in message
+            assert source not in message
+
+    rule["policy"]["deny"] = {}
+    if manifest == "wiki.config.yaml":
+        config = yaml.safe_load(wiki.read(manifest))
+        config["context_access"] = {".": rule}
+        wiki.write(manifest, yaml.safe_dump(config))
+    else:
+        wiki.write(manifest, yaml.safe_dump(rule))
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.commit()
+    assert wiki.check()["ok"], wiki.text
+
+
+def test_legacy_rules_do_not_cross_repository_or_symlink_boundaries(tmp_path):
+    from wiki_core.config import WikiConfig, legacy_access_problem
+    root = tmp_path / "wiki"
+    other = root / "other"
+    (other / ".git").mkdir(parents=True)
+    (other / "context.yaml").write_text("policy: {deny: {read: [self]}}\n")
+    (root / "linked").symlink_to(other, target_is_directory=True)
+    assert legacy_access_problem(root, WikiConfig()) is None

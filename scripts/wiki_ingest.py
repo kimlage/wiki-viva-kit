@@ -96,6 +96,9 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    if result.context_error_code == "legacy_access_denied":
+        print(result.blockers[0]["reason"], file=sys.stderr)
+        return 2
     if result.blocked:
         print("BLOCKED: request preparation requires the reported context/budget action." if result.blockers else
               "BLOCKED: extraction retry was not accepted; the complete capture was retained.", file=sys.stderr)

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 from wiki_core.chunking import chunk_text
-from wiki_core.config import DEFAULT_CONTEXT_DEEP_READ_PROMPT_VERSION, WikiConfig
+from wiki_core.config import DEFAULT_CONTEXT_DEEP_READ_PROMPT_VERSION, WikiConfig, legacy_access_problem
 from wiki_core.detectors import scan_file, scan_text
 from wiki_core.extractors import extract_source
 from wiki_core.index.sqlite import index_source
@@ -180,6 +180,8 @@ def run(
                 'v1_ingestion_retired',
                 'New approved ingestion through the v1 entry is retired. Historical artifacts remain unchanged.',
             )
+        if problem := legacy_access_problem(root, config):
+            raise ContextRequestBlocked("legacy_access_denied", " ".join(problem))
         request_limits(context_max_bytes, request_max_bytes)
         from wiki_core.traversal import require_wiki_boundaries
         db_path = paths.indexes / 'wiki.sqlite'

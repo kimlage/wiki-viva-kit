@@ -173,6 +173,11 @@ def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
         exc = ContextRequestBlocked("context_budget_exceeded", "Required context cannot fit its explicit byte budget; choose an authorized narrower stage or revise the budget.")
     if isinstance(exc, ContextRequestBlocked):
         code, reason, status = exc.code, str(exc), "denied" if exc.code.endswith("_denied") else "pending"
+        if code == "legacy_access_denied":
+            return {"error_code": code, "blocker": blocker(
+                "prepare_context_request", "source:" + source_id, reason, owner,
+                "Isolate restricted data before removing the legacy rule.",
+                "Restricted data is isolated and the old rule is removed.", status="denied")}
         required = ("Inspect possible partial local artifacts and resolve them before retrying."
                     if code == "local_persistence_partial" else
                     "Check the selected folder and index; for an auxiliary folder explicitly select its indexed ancestor."

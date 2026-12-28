@@ -31,7 +31,7 @@ from wiki_core.append_only import Citation
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, Problem, explain, stopped, unexplained
 from wiki_core.check_reasons import reason_in
 from wiki_core.command_names import runs_here
-from wiki_core.config import WikiConfig, load_config
+from wiki_core.config import WikiConfig, legacy_access_problem, load_config
 from wiki_core.detectors import detector_scan_cache
 from wiki_core.frontmatter import frontmatter_parsing_cache, parse_frontmatter, yaml_problem
 from wiki_core.git_env import is_partial_clone
@@ -515,6 +515,20 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[st
         audit.audit_nested_repository_boundary(context.errors)
         audit.audit_configured_path_boundaries(context.errors, config)
         audit.audit_selected_path_boundaries(context.errors, config, [row for row in audit.CHECKS if row[0] in named])
+    try:
+        problem = legacy_access_problem(root, config)
+    except PermissionError as exc:
+        if not context.errors:
+            report.outcomes.append(outcome := Outcome("boundary"))
+            outcome.stop(*_why_it_stopped(audit, exc, report.language))
+            return frozenset()
+        problem = None  # Report the inaccessible folder already found by the boundary check.
+    if problem:
+        what, how = problem
+        report.found.append(Found("configuration", Problem(
+            CONFIG_FILE, None, "legacy_denial", what, how, "")))
+        report.outcomes.append(Outcome("configuration", state="stopped", errors=1))
+        return frozenset()
     if tell("boundary", context.errors):
         report.outcomes.extend(Outcome(check.name, "not_run") for check in chosen)
         return frozenset()
