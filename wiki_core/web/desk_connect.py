@@ -1,5 +1,6 @@
 """Private command of the signed app. Never print an address, key or exception."""
 
+import hashlib
 import http.client
 import json
 import os
@@ -10,7 +11,7 @@ import sys
 import time
 
 
-def probe(port, repo):
+def probe(port: int, repo: str) -> str:
     server = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         server.request("GET", "/answers.json")
@@ -33,6 +34,24 @@ def probe(port, repo):
     return "unknown"
 
 
+def restart(info: dict) -> None:
+    """Only bootstrap the exact job installed alongside this signed bundle."""
+    label = info["DeskAgent"]
+    domain = f"gui/{os.getuid()}"
+    agent = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
+    if any(part.is_symlink() for part in (agent, *agent.parents)) or not agent.is_file():
+        return
+    if hashlib.sha256(agent.read_bytes()).hexdigest() != info["DeskJobDigest"]:
+        return
+
+    def launch(*args: str) -> int:
+        return subprocess.run(["/bin/launchctl", *args], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=5).returncode
+
+    if launch("kickstart", f"{domain}/{label}"):
+        launch("bootstrap", domain, str(agent))
+
+
 if __name__ == "__main__":
     resources = Path(__file__).resolve().parent
     info = plistlib.loads((resources.parent / "Info.plist").read_bytes())
@@ -40,8 +59,7 @@ if __name__ == "__main__":
     status = probe(port, repo)
     if sys.argv[1] == "probe":
         if status == "down" and info.get("DeskAgent"):
-            subprocess.run(["/bin/launchctl", "kickstart", f"gui/{os.getuid()}/{info['DeskAgent']}"],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            restart(info)
             for _ in range(20):
                 time.sleep(.25)
                 status = probe(port, repo)

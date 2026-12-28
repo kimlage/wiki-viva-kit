@@ -3,6 +3,13 @@
   const send = data => window.webkit.messageHandlers.desk.postMessage(data);
   addEventListener("error", () => send({ error: true }), true);
   addEventListener("unhandledrejection", () => send({ error: true }));
+  // On the web these are copied because browsers refuse local documents.
+  addEventListener("click", e => {
+    const a = e.target.closest("a[data-do^='path:']");
+    if (!a || !e.isTrusted) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    send({ link: a.href });
+  }, true);
   let last, ready = false;
   function changed() {
     if (document.querySelector("#center #view[role=alert]")) return send({ offline: true });

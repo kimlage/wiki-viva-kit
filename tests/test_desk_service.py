@@ -325,7 +325,7 @@ def test_the_command_says_when_it_only_reads(place: Place, capsys: pytest.Captur
 
 def test_open_without_answers_and_with_the_desk_of_another_wiki(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
-    monkeypatch.setattr(desk.webbrowser, "open", opened.append)
+    monkeypatch.setattr(desk, "_browser", lambda url, _: opened.append(url))
     for answers, said in ((None, "answers are off in this wiki"), (GitProblem("no_remote", "no remote"), "no remote")):
         with serving(answers) as server:
             address = f"http://127.0.0.1:{server.server_port}/"

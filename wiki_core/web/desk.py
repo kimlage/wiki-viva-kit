@@ -19,9 +19,11 @@ import errno
 import hashlib
 import http.client
 import json
+import os
 import re
 import signal
 import socketserver
+import subprocess
 import sys
 import tempfile
 import threading
@@ -376,6 +378,25 @@ def answers_of(root: Path, revision: RevisionFolder | None) -> Answers | GitProb
         return why
 
 
+def _browser(url: str, address: str) -> None:
+    if sys.platform != "darwin":
+        webbrowser.open(url)
+        return
+    if browser := os.environ.get("BROWSER"):
+        for choice in browser.split(os.pathsep):
+            with suppress(webbrowser.Error, OSError):
+                if choice and webbrowser.get(choice).open(url):
+                    return
+    else:
+        try:
+            subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", APP.parent / "wiki-desk-mac/browser.js"],
+                           input=url, text=True, capture_output=True, check=True, timeout=30)
+            return
+        except (OSError, subprocess.SubprocessError):
+            pass
+    raise DeskError(f"could not identify or open your browser; open {address} to read, or set BROWSER and try again")
+
+
 def open_desk(repo_id: str, port: int) -> str:
     """Open the running desk in the browser, with a code that lets it answer. Returns what to tell the person.
 
@@ -395,14 +416,14 @@ def open_desk(repo_id: str, port: int) -> str:
     if found.get("repo_id", repo_id) != repo_id:
         raise DeskError(f"port {port} has the desk of another wiki, {found['repo_id']}: choose another one with --port")
     if found.get("read_only"):
-        webbrowser.open(address)
+        _browser(address, address)
         return f"Opened {address}, read only: {found['read_only']['message']}."
     sessions = Sessions(private_folder(state_folder(repo_id)))
     with tempfile.TemporaryDirectory(prefix="wiki-desk-") as folder:
         page = Path(folder) / "desk.html"
         write_private(page, '<!doctype html><meta charset="utf-8"><title>Desk</title>\n'
                             f'<meta http-equiv="refresh" content="0;url={address}#{sessions.new_code()}">\n')
-        webbrowser.open(page.as_uri())
+        _browser(page.as_uri(), address)
         last = time.monotonic() + OPEN_SECONDS
         while sessions.waits() and time.monotonic() < last:
             time.sleep(0.2)

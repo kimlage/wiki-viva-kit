@@ -10,6 +10,10 @@ let origin = "http://127.0.0.1:\(port)"
 let resources = bundle.resourceURL!
 let dark = NSColor(srgbRed: 0.07, green: 0.08, blue: 0.10, alpha: 1)
 
+func own(_ source: WKSecurityOrigin) -> Bool {
+    source.protocol == "http" && source.host == "127.0.0.1" && source.port == port
+}
+
 func local(_ url: URL) -> Bool {
     url.scheme == "http" && url.host == "127.0.0.1" && url.port == port &&
         url.user == nil && url.password == nil && ["/", "/index.html"].contains(url.path)
@@ -47,6 +51,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     var writable = false
     var errors = [String]()
     var badge = 0
+    var retry: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
@@ -67,7 +72,9 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
             window.isReleasedWhenClosed = false
             window.center()
             window.setFrameAutosaveName("Desk")
-            window.contentView = web
+            menus()
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
+                name: NSWorkspace.didWakeNotification, object: nil)
             show()
         }
         connect()
@@ -85,6 +92,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
 
     @objc func connect() {
         guard !busy else { return }
+        retry?.invalidate()
         busy = true
         renewed = false
         helper("probe") { status in
@@ -100,7 +108,9 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
             errors.append(message)
             report(false)
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.connect() }
+            outage()
+            retry?.invalidate()
+            retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in self.connect() }
         }
     }
 
@@ -112,11 +122,11 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        let source = message.frameInfo.securityOrigin
-        guard message.frameInfo.isMainFrame, source.protocol == "http", source.host == "127.0.0.1",
-              source.port == port, let url = message.frameInfo.request.url, local(url),
+        guard message.frameInfo.isMainFrame, own(message.frameInfo.securityOrigin),
+              let url = message.frameInfo.request.url, local(url),
               let body = message.body as? [String: Any] else { return }
-        if body["error"] != nil { errors.append("page"); return }
+        if let link = body["link"] as? String, let address = URL(string: link) { return external(address) }
+        if body["error"] != nil { if checking { errors.append("page") }; return }
         if body["offline"] != nil { return failed("reading") }
         if let count = body["badge"] as? Int {
             badge = count
@@ -135,15 +145,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         } else {
             busy = false
             if checking { report(valid) }
-        }
-    }
-
-    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let url = action.request.url, action.targetFrame?.isMainFrame == true, local(url) {
-            decisionHandler(.allow)
-        } else {
-            decisionHandler(.cancel)
+            else { window.contentView = web; window.makeFirstResponder(web) }
         }
     }
 
