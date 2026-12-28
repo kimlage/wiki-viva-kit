@@ -37,7 +37,7 @@ Called from inside another wiki, the command answers about neither of the two: i
 with the exit code 125. The page of the commands says
 [which wiki a command works on](../../../scripts/README.md#which-wiki-a-command-works-on).
 
-`actions`, `sources`, `repetition`, `mentions`, `log` and `impact` compare the change
+`actions`, `sources`, `repetition`, `mentions` and `log` compare the change
 with the commit where it left the main branch, which has to be called `main`, here or
 in `origin`. A copy may not have that commit: `git clone --depth` leaves the history
 out, and `--single-branch` leaves the main branch out. Nobody can then say what
@@ -87,13 +87,11 @@ end of the answer names the ones that leave something off:
 | `audit.forbid_access_secrets: false` | All of `secrets` |
 | `audit.page_type_registry_check` | In `fields`, what each type of page requires. A type without its template is a problem with the key off too. |
 | `audit.perspective_coverage_check` | In `sources` and `events`, the perspectives that a reading has to cover |
-| `audit.impact_closure_check` | In `events`, if the pages that an event has to change were changed |
 | `llm.required_context_pass: false` | In `events`, a source with a part that nobody read |
 | `audit.mention_links_on_changed`, unless it is `error` | All of `mentions` |
 | `audit.wiki_text_storage` | All of `storage` |
 | `approval.require_log_update: false` | All of `log` |
 | `audit.freshness_budget` | All of `freshness` |
-| `audit.impact_check` | All of `impact`, unless `audit.information_impact` is `use_scoped` |
 
 `orphans` needs no other key: it runs when it is in the list, also with
 `audit.orphan_check` and `audit.reachability_check` off, as `wiki page-graph
@@ -116,12 +114,11 @@ end of the answer names the ones that leave something off:
 | `wiki` | `storage` | A file that is not text inside a wiki that only keeps text |
 | `wiki` | `kit_copy` | In a wiki that runs the [installed kit](drop-the-copy.md): a file in the path of a file of the kit. A type, a template, `pyproject.toml` or `scripts/README.md` is a problem only when it is the same as the one of the kit. What the program reads only in the wiki is not one: `packs/`, `.skills/` and `LICENSE`. |
 | `wiki` | `log` | A change that the log of the wiki does not tell |
-| `wiki` | `freshness` | More old pages than `audit.freshness_budget` accepts. With `freshness_scope: impact` the age of a page is part of `impact`. |
+| `wiki` | `freshness` | More old pages than the configured global `audit.freshness_budget` accepts. |
 | `wiki` | `input_stage`, `operation_page`, `operational_pass`, `source_registry` | A generated page that is not the current one |
 | `kit` | `commands` | A command of the wiki itself that its command reference does not list, or one listed there that does not exist |
 | `kit` | `prompts` | An instruction for the model that changed without its checksum |
 | `kit` | `methodology` | A page that the method requires, or a template that neither the wiki nor the kit has |
-| none | `impact` | Who uses what changed and was not reviewed. Only runs when its name is in the list. |
 
 `secrets` reads the files that end in `.md`, `.py`, `.yaml`, `.yml`, `.json`, `.txt`,
 `.csv`, `.toml`, `.ini`, `.cfg` or `.sh`. A new file is read before `git add`, unless
@@ -134,7 +131,7 @@ of a page in `.js`, `.ts` or `.html`. It also leaves out the folders `tests/` an
 - `related_pages`, `source_refs`, `moc_parent`, `consolidated_into`, `collection_refs`,
   `participants`, `previous_refs`, `proposal_ids`, and in an action also `blocked_by`,
   `owner_ref` and the evidence, always have to name a page of the memory.
-  `wiki audit` accepts more in a wiki without impact freshness: also a file or
+  `wiki audit` also accepts a file or
   folder of the repository, an address and a local cache.
 - In the folders of the ontology, such as `claims`, `sources` or `decisions`, the
   fields `owner`, `roles`, `responsibilities`, `related_holons`, `claims`, `decisions`,
@@ -185,8 +182,7 @@ No problem found.
   new in that page.
 - It is about what other files do to the entry: a link or a field of the header that
   names a file that is gone, and a path in plain text, which asks for a link once the
-  file exists. In `impact`, a link of an old entry does not ask for a review of what it
-  cites, as if it had the label `review_record`. Everything else, such as a password or
+  file exists. Everything else, such as a password or
   a header that cannot be read, is a problem in any entry. So are, in the header of an
   event, a case in `relation_cases` and a member of a `collection` that are gone.
 
@@ -220,8 +216,7 @@ way; without any main branch it takes every entry for a new one and says so.
   the end of the answer has the number.
 - If the contents of a generated page are the ones of now, where the wiki keeps a
   [short text](generated-pages.md) in it.
-- Who uses what changed, and the record of those reviews, unless `impact` is in
-  the list. It asked for a review of what did not change.
+- Who uses what changed and whether those uses were reviewed.
 - If the lists of what waits for the owner can be read, and if an answer of the owner
   is gone. `wiki today --check` says it, and which line is wrong.
   The [Today guide](today.md) has the format.

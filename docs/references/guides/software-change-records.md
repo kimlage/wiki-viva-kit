@@ -5,10 +5,7 @@ source dates and financial or personal facts unchanged during technical work.
 Record actual commands, results, unresolved failures and the exact reviewed SHA
 in the PR. Applicable privacy, authority and publication limits still govern.
 
-Use [scoped freshness](../freshness-impact.md) for actual changed assertions and
-their dependencies. A short, independently reviewed documentary-only path and
-rationale can distinguish a spelling, navigation or catalogue edit from a new
-factual claim. It never exempts a dependency reached from another factual seed.
+Review changed assertions and their dependencies in the proposal.
 Do not raise freshness budgets, renew dates or repeatedly alter the last
 reported dependency simply to obtain a passing check.
 

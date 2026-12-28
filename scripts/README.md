@@ -75,7 +75,7 @@ this route without migrating existing objects or reconciling their manifests.
 | Refresh | `wiki refresh` | `status` says when each source was last read, who reads it and what is missing. `start`, `mark`, `proposal` and `finish` are for the agent that reads the sources again when the owner asks for it: one conversation at a time, with what happened with each source. It reads no source and writes nothing in the wiki. See the [Refresh guide](../docs/references/guides/refresh.md). |
 | Work | `wiki work` | Say what is happening: what waits for the person, what the agents are doing in each project, what stopped, what is ready today and what comes next. It reads the list of the day, the proposals on GitHub and, when `work.agents` is on, the conversations of the agents on this computer. A part that could not be read is said, with the reason. It writes nothing. See the [Work guide](../docs/references/guides/work.md). |
 | Find | `wiki find` | Search the existing lexical index, or use `--path` for explicit local selections. Read origin and coverage gaps before treating results as evidence. No index or model is started. |
-| Context | Use `wiki read` for a scoped Git read, `wiki context` or the approved mode of `wiki coordination` for an explicit task packet. | Choose explicit paths and revisions; follow original evidence. Local folder preparation is a separate route described in [bounded ingestion](../docs/references/guides/bounded-ingestion.md), not an approved packet. The profile packet path is retired; the operator index remains `caller_trust`. See [context operation](../docs/references/guides/context-operation.md). |
+| Context | Use `wiki read` to inspect an explicit path at a Git revision. | Use authorized paths only. See [local reads](../docs/references/guides/context-reader.md) and [folder ingestion](../docs/references/guides/bounded-ingestion.md). |
 | Source | Use the existing source workspace, `GET /api/sources` for identity/location and `GET /api/sources/{source_id}/operations` for receipts, described in [source access](../docs/references/guides/source-access-and-ingestion.md). | Inspect retained identity, location and receipts first. [Refresh preview/run](../docs/references/guides/source-refresh-cadence.md) may contact external systems and requires the existing account and authorized scope; an unavailable original is an explicit gap. |
 | Action | `wiki action list` shows the actions in any state, and `wiki action transition` changes one. Or open the same [board card](../docs/references/guides/native-action-board.md), and use its existing transition/dialogue writer for allowed local changes; reconcile retained agent results through [contributions](../docs/references/guides/agent-contributions.md). | Keep the same action and origin run/effect references; revalidate its current revision before writing. A received-result comment has its own event identity, does not consume the contribution effect, and does not incorporate its factual proposal. Other documents, rules or required generators use the existing normal multipage proposal with review and gates. |
 | Desk | `wiki desk` | Open the list of the day as a local page on `127.0.0.1`, from the files or from a Git revision, or write it to one HTML file. It writes nothing, and a tapped answer is copied to the clipboard. With `today.answers` on in the approved branch, the service also takes answers of the owner and puts them there: `--open` starts a session in the browser and `--forget` ends them all. An agent never uses it to answer. With `work.agents` on, a second page shows what the agents are doing. See the [Desk guide](../docs/references/guides/desk.md). |
@@ -106,7 +106,7 @@ from one version to another without a notice.
 **Which wiki:** the one in `--root`, or the nearest folder with a `wiki.config.yaml`, the
 current one or above it, inside the same Git repository. A variable that a command of
 another wiki left in the environment does not count. The commands with a `--repo` of their
-own, such as `wiki context`, take the repository of that wiki when `--repo` is not written.
+own, such as `wiki template-sections`, use the selected wiki by default.
 
 **Which code:** the kit in `WIKI_KIT`; or the copy in the repository of the wiki, when it has
 `wiki_core/__init__.py`; or the version in `wiki.lock`.
@@ -161,8 +161,7 @@ that is read, and `wiki check` says it in its first line. So give each
 wiki its own `repo_id`: without one, a wiki is only the same as itself.
 
 The commands that take a repository in the call, such as `wiki repo-read` and
-`wiki_sync_from_kit.py`, say so in `--help` and do not follow this list. `wiki context`,
-`wiki context-flow` and `wiki template-sections` take the wiki
+`wiki_sync_from_kit.py`, say so in `--help` and do not follow this list. `wiki template-sections` takes the wiki
 that the command `wiki` gave, and the current folder only when they run by their file. The one that builds the demo of the kit always works on the kit.
 
 ## Exit codes
@@ -217,52 +216,12 @@ wiki ingest -> wiki llm-context-pass -> wiki consolidate
   -> wiki semantic-inventory / wiki web-snapshot -> wiki audit
 ```
 
-## Revision-bound context
+## Local context
 
-`wiki read` requires `--revision`, `--mode` and exact
-`--allow-path` values; reads require `--section`, `--field` or explicit
-`--whole-body`. `wiki context` resolves a physical context
-or builds a bounded packet under the approved `wiki.config.yaml` access policy
-with `--approved-revision` and a separate `--content-revision`. A `resolve`
-result does not qualify the context. The caller supplies the trust boundary; selecting a
-revision does not grant access. `wiki coordination`
-has separate approved packet flags (`--context-id`, `--approved-revision`,
-`--revision`, `--packet-request`) while profile reads return a migration response without content.
-The protected local API additionally requires a host binding and an authenticated
-operator session. See [protected coordination](../docs/references/guides/context-coordination-protected.md).
-The [context reader guide](../docs/references/guides/context-reader.md)
-explains historical evidence, current policy bodies, ingestion flags and
-unsupported selections. Optional owner-only `queries` bind dynamic sets to an
-existing collection contract, with explicit read/enumeration/match limits; see
-[dynamic selection](../docs/references/guides/context-dynamic-selection.md).
-
-## Bounded canonical ingestion
-
-`wiki ingest` and `wiki llm-context-pass`
-retain the working-tree compatibility route. Their approved-v1 flags are refused
-for new operations, including recording and checks; existing artifacts are
-preserved. For an approved folder-policy source use the existing
-`wiki coordination --source-stage` interface or the
-in-process host-bound stages. Those stages use v6 of the prompt, or v5 where the
-configuration names it, include context with the source chunks and check the full
-canonical request budget before persistence.
-Approved failures do not fall back to compatibility. See [bounded ingestion](../docs/references/guides/bounded-ingestion.md)
-for payloads, trusted caller boundary, formats and coverage.
-
-For a separately authorized local entry, `--folder` selects the physical
-instructions and index instead of an approved-policy packet. The guide documents
-the distinct recording and consolidation selectors, explicit independent Git
-reads and partial coverage. The two routes cannot be combined; an approved-route
-failure never silently falls back to local preparation.
-
-`wiki context-flow` reads canonical requirements for
-impact by selected content/revision and independently preflights proposals.
-Its `revalidate --context OWNER --consumer PATH` reports current dynamic-set and
-selected-byte equivalence under approved authority, separately from fact freshness.
-See [context impact and integration](../docs/references/guides/context-impact-integration.md):
-requirements stay on the canonical page; no additional graph/queue, approval or
-merge is performed automatically.
-
+Use [local Git reads](../docs/references/guides/context-reader.md) for a specific
+revision, path and section. A folder selects instructions for
+[local ingestion](../docs/references/guides/bounded-ingestion.md). These commands
+run with the caller's permissions. A profile cannot authorize a read.
 `wiki template-sections` previews an opt-in modular
 section contract on a trusted working tree; it does not prove approval or access.
 See [modular sections](../docs/references/guides/modular-template-sections.md).
@@ -384,16 +343,14 @@ The [standalone action board](../docs/references/guides/native-action-board.md)
 is served by `wiki web-server --frontend`; it does not require a native host.
 The retired Hermes installer is retained in Git history only.
 
-`wiki coordination` reads the caller-trust operator index, records exact-path dialogue and prepares explicit approved context packets without dispatching agents. See [context coordinators](../docs/references/guides/context-coordinators.md).
+`wiki coordination` reads the operator index and records exact-path dialogue. See [context coordinators](../docs/references/guides/context-coordinators.md).
 
 `wiki contribution` prepares and reconciles independently
 reviewed action-body proposals with optional local agents. See the
 [provider-neutral contribution contract](../docs/references/guides/agent-contributions.md)
 for Git policy gates, conflict handling and adoption coverage.
 
-`wiki page-graph` reports authored dependencies and
-exact-base impact. See [scoped freshness](../docs/references/freshness-impact.md)
-for reasoned documentary-only edits and conservative source review.
+`wiki page-graph` reports authored links, orphan pages and unreachable pages.
 
 
 ## Context-bound reading and directory captures

@@ -31,7 +31,7 @@ flowchart LR
 The input stage is a deterministic catalog compiled from the configured root
 entity, input channels, source pages and source configs. It does not fetch
 external systems. An authorized coordinator may use it for global routing; a
-scoped executor does not need to open it or expand beyond its selected packet.
+scoped executor stays within the authorized assignment.
 
 ```sh
 wiki input-stage --check
@@ -53,49 +53,17 @@ wiki llm-context-pass --record-result result.json --folder FOLDER --source path/
 wiki consolidate --source SOURCE_ID --request REQUEST_PATH --emit-event --source-ref SOURCE_PAGE_ID --candidate PAGE
 ```
 
-The host-bound stages below are only for a wiki whose `wiki.config.yaml` has a
-`context_access` block with the read lists; elsewhere they refuse.
-
-For a new approved folder-policy request, use the existing host-bound
-`prepare` source stage via `wiki coordination`.
-Select the authorized context, current approved revision, physical entry and
-index, source and explicit context inputs. When the executor cannot own the
-derived artifacts, select an already authorized ancestor integrator. Exact
-payloads, formats, budgets and limits are in [bounded ingestion](../../../docs/references/guides/bounded-ingestion.md).
-An independently authorized Git file can be included as evidence only through
-the host-pinned [repository selection](../../../docs/references/guides/protected-independent-git.md).
-
-The old `--approved-revision` and `--policy-context` flags on
-`wiki ingest` are refused for new v1
-operations. The separately authorized working-tree folder route remains
-available without those flags, but does not apply approved folder policy.
+The [bounded ingestion guide](../../../docs/references/guides/bounded-ingestion.md)
+describes formats, budgets and selection limits. Only read authorized files.
 
 ## 3. Deep read (delegated LLM pass)
 
-Read the complete prepared request, selected context, v6 prompt (or v5, where the
-configuration names it) and source chunks. Produce result objects bound to each
-chunk. In any wiki, record them with `wiki llm-context-pass --record-result`, as
-above; where `context_access` gives the read lists, submit them using
-`wiki coordination --source-stage record` with the same selectors, limits
-and authorization. The agent performs the reading; the scripts do not call a
-model. Missing coverage, unsupported formats and denied inputs remain explicit
-blockers or limitations. See [wiki-llm-context-agent](../../wiki-llm-context-agent/SKILL.md).
-
-The old approved-v1 flags on `wiki llm-context-pass`
-are refused for new recording and checks. The compatibility route has its own
-local cache and selectors; do not use its result as an approved folder result.
-Generic audit, cache and batch-export commands do not inspect protected
-artifacts and cannot establish that the protected request was read.
-
+Read the prompt, selected context and every pending chunk. Record each result
+with the same source, context, folder and limits. Keep missing coverage visible.
+See [wiki-llm-context-agent](../../wiki-llm-context-agent/SKILL.md).
 ## 4. Consolidate and integrate
 
-In any wiki, use `wiki consolidate`, as above. Where `context_access` gives the read
-lists, use the host-bound `consolidate` source stage with the same selections, a
-permitted source page, canonical event path and explicit candidates. Repository
-evidence needs the separate host-pinned publication grant for a derived event.
-The stage produces event and packet proposal material; it does not review or
-incorporate the information. The source-page association is operator-selected
-and not automatically proven. Inspect any partial effects before retrying.
+Use `wiki consolidate` with the retained request and inspect the event.
 
 An authorized integrator reviews the packet, updates the affected pages and
 closes `consolidated_into` according to the applicable repository policy. Run
@@ -161,8 +129,7 @@ Canonical memory changes go on a `wiki/<theme>` branch; the PR review follows
 the `AGENTS.md` of your wiki. Select additional local tests for the actual
 change as specified there; normal public CI runs the full suites. Consumers
 retain their own review policy.
-Generic checks do not inspect protected source caches; inspect the bound
-request, results and event through the applicable protected stages as well.
+Generic checks exclude historical protected caches.
 The PR summary is a helper, not an approval: its current implementation reads
 configuration and examines the local Git/worktree diff, so its own read scope
 also needs qualification.

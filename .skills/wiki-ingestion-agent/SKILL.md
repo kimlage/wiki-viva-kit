@@ -24,44 +24,21 @@ per chunk, the third writes the event and the last says what is still pending. T
 [bounded ingestion guide](../../docs/references/guides/bounded-ingestion.md#working-tree-folder-entry)
 has the details.
 
-The protected stages of `wiki coordination --source-stage` are only for a wiki whose
-`wiki.config.yaml` has a `context_access` block with the read lists; elsewhere they refuse.
-
 ## Workflow
 
 1. Follow the [memory router](../wiki-memory-router/SKILL.md) for your role.
    An authorized coordinator selects applicable root, channel, source config,
-   template and perspective inputs. A packet-bound executor uses those bodies
-   and exact slices; it does not read the global index/input-stage catalog or
-   other fronts automatically. Missing required context is a structured blocker.
-2. Where `context_access` gives the read lists, for an approved folder-policy source, use
-   `wiki coordination --source-stage prepare` with the source, context selection,
-   approved revision and any authorized integrator. Folder and index may be selected explicitly or
-   resolved from cwd within the wiki; the approved `index.md` takes precedence
-   over `README.md`. Without an explicit context ID, an existing host binding
-   must authorize the discovered context. Cwd grants no access and must not cross
-   an independent Git repository. Use the same folder and index for each stage.
-   Read the
-   [bounded ingestion guide](../../docs/references/guides/bounded-ingestion.md)
-   for stage payloads, byte limits, formats and coverage. Host-pinned independent
-   Git selections require their own grants and remain supporting evidence.
+   template and perspective inputs. Report any missing evidence.
+2. Prepare the source using the local commands above. The caller needs access
+   to each selected file. The folder and index do not grant permission.
 3. Read the complete returned request and selected context. The agent performs
    the contextual deep read; `wiki_core` does not call a model. Retain omissions
    and produce results bound to the request's chunk identities.
-4. Record results through `--source-stage record` with the same selections,
-   policy, limits and integrator. Use `--source-stage inspect` for authorized
-   readback of explicitly selected results or a retained integration proposal.
-   Recording and inspection do not prove comprehension or incorporation.
-5. Prepare the event and integration packet through `--source-stage consolidate`
-   with the same bound request, authorized source page, canonical event target
-   and explicitly selected candidates. Git-derived events need a separate
-   host publication grant. A failed write can leave partial effects to inspect.
-6. The standalone manifest/text/index tools and the local commands above work
-   in the working tree for authorized callers; they do not apply folder policy. The old approved-v1 ingestion and recording flags
-   are refused for new operations. Generic shared-cache checks do not inspect
-   protected artifacts.
-7. INTEGRATE — ingesting = integrating, the work does not end at the recorded
-   result: the authorized integrator, guided by the packet, must update target
+4. Record one result per chunk with the same source, context and folder.
+5. Prepare the event and integration packet with `wiki consolidate`. Inspect
+   partial writes before retrying. Historical protected caches remain separate.
+6. Integrate the
+   result. The authorized integrator uses the packet to update target
    hubs/concepts in the authorized proposal incrementally
    before creating parallel relation pages;
    create/update load-bearing claim pages (conflict fields `supersedes`/
@@ -75,14 +52,12 @@ The protected stages of `wiki coordination --source-stage` are only for a wiki w
    `subject_role`, `parent_projection` for nested roots/templates, and
    `projection_overrides` for exceptions) instead of flattening everything
    against the wiki root; run `wiki check`
-   green within its coverage, and separately inspect the bound
-   protected request, results and event. This check does not prove that the
+   and inspect the request, results and event. This check does not prove that the
    agent read or incorporated content. Apply the proposal to the approved
    version only through the repository's approval and PR policy.
-8. When the project requires a separate flat ingestion proposal, use its
+7. When the project requires a separate flat ingestion proposal, use its
    existing process and `wiki new-ingest`
-   within the authorized scope. A protected event is not itself a flat gate
-   proposal, and neither a proposal nor an event proves integration.
+   within the authorized scope. Verify the actual integration separately.
 
 ## Output
 

@@ -34,19 +34,9 @@ non-deterministic step, the deep read, is delegated to the agent that runs the r
 corresponding high-level operational process is in
 [ingestion process](../ingestion-process.md); the blocking criteria and the
 gate mechanics are in [gates and auditing](gates-and-audit.md).
-For a new approved folder-policy source, the existing
-[wiki_coordination.py](../../../scripts/wiki_coordination.py) source stages
-select the physical folder, index, source and explicit context under the host
-binding. A business root is selected or explicitly omitted; the global input
-stage and its perspectives are not automatically loaded. `prepare`, `record`,
-`inspect` and `consolidate` have distinct selectors and return bounded artifacts,
-not proof of reading, review or integration. See [bounded ingestion](../../../docs/references/guides/bounded-ingestion.md).
-Generic shared-cache checks do not inspect the reserved protected cache.
-
-The separately authorized working-tree route does not enforce folder policy or
-prove native session loading. The pipeline diagram and manual stages below
-describe that compatibility path and historical shared-cache behavior; they are
-not a substitute for the host-bound stages or a mandate to index every source.
+Use the [bounded ingestion guide](../../../docs/references/guides/bounded-ingestion.md)
+to select the folder, source and supporting evidence. Generic shared-cache
+checks exclude historical protected caches.
 
 ## Overview of the path
 
@@ -208,21 +198,8 @@ via skill) reads the package, executes the deep read of each chunk with
 `claims`, `decisions`, `actions`, `risks`, `uncertainties`, `relationships` and
 `sensitivity` (with `has_pii`), using the same `cache_key` of the chunk.
 
-For the approved folder-policy route, submit result objects through
-`wiki_coordination.py --source-stage record`, keeping the same source, folder,
-index, current approval, context selection, repository selections and limits.
-Use `--source-stage inspect` for an authorized readback of explicit chunk
-results or a retained integration proposal. The request, result and event do
-not prove that the agent read or integrated the source. The protected stages
-use their own cache and revalidate the binding; generic shared-cache
-`--check` does not inspect it. See the [bounded ingestion guide](../../../docs/references/guides/bounded-ingestion.md).
-
-For separately authorized working-tree compatibility,
-[wiki_llm_context_pass.py](../../../scripts/wiki_llm_context_pass.py) provides
-its own recording and `--check` selectors; the result is not an approved
-folder-policy result. The former approved-v1 flags are refused for new
-preparation, recording and checks. Existing artifacts are retained and require
-separate qualification for historical access.
+Record each result with [wiki_llm_context_pass.py](../../../scripts/wiki_llm_context_pass.py)
+using the original selectors. Run its `--check` to identify pending chunks.
 
 ## Step 7 - Normalized event (quadrants)
 
@@ -238,10 +215,6 @@ from the shared cache by [wiki_consolidate.py](../../../scripts/wiki_consolidate
 `consolidated_into: []` for the agent to close during integration). The proposal created by
 [wiki_new_ingest.py](../../../scripts/wiki_new_ingest.py) already includes the
 quadrants table to be filled and points to the manifest, the chunks and the expected event.
-The approved folder route instead uses `wiki_coordination.py --source-stage
-consolidate` with its bound request, source page, canonical event target and
-explicit candidates; any Git-derived event also requires its separate host
-publication grant.
 
 ## Step 8 - Consolidation, integration and PR
 
@@ -343,8 +316,6 @@ are the detailing of this flow, useful when running piece by piece:
 [wiki_build_index.py](../../../scripts/wiki_build_index.py) and
 [wiki_llm_context_pass.py](../../../scripts/wiki_llm_context_pass.py). The LLM
 pass is always the step that the orchestrator prepares but does not execute: it belongs to the agent.
-For new approved folder work, use the host-bound `prepare`, `record`, `inspect`
-and `consolidate` stages as described above; the old approved-v1 flags are refused.
 
 ## Cross-references
 

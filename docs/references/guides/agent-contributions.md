@@ -179,9 +179,7 @@ local validation never waives source freshness or independent review.
 ## Documentary freshness
 
 The contribution writes only the action and its existing memory log. No hash
-contract is regenerated. Migrate old support configuration using
-[scoped freshness](../freshness-impact.md#migrating-from-documentary-contracts)
-before preparing new contributions. Approved-parent policy, exact material and
+contract is regenerated. Approved-parent policy, exact material and
 head review, action/log CAS and readback remain required.
 
 ## Recovery and adoption coverage

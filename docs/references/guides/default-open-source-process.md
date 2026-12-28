@@ -216,9 +216,7 @@ configured memory roots fail before page reads; symlink hubs/ancestors are not
 followed. The auditor retains its missing-primary-page gate and reports discovery
 errors.
 
-These labels and target paths are editorial navigation, not canonical protected
-context IDs or access grants. Context-policy ownership and imports/exports remain
-the independent authority for protected packets. Hubs carry the domain synthesis
+These paths guide navigation. Hubs carry the domain synthesis
 to review when a source changes its meaning.
 
 ### Root MOC and hubs
@@ -483,9 +481,7 @@ After the two output paths, `--write` prints a JSON status line with
 `md_changed`, `catalog_changed`, `md_publication_date`,
 `catalog_generation_date` and `executed_at`. Execution/check time is separate
 from either artifact's generation date. A retained artifact keeps its existing
-freshness age. Source/config changes remain ordinary Git impact seeds even
-when the Markdown row does not change; this option does not refresh providers,
-grant access or remove dependency propagation.
+freshness age. The command does not refresh providers or grant access.
 
 ### 2. Register or identify the source
 

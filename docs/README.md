@@ -10,15 +10,11 @@ retired release-certification machinery.
 - [Today](references/guides/today.md): what waits for the owner, from actions and one-line requests.
 - [Refresh](references/guides/refresh.md): reading the sources again in one round, and when each one was last read.
 - [Work](references/guides/work.md): what is happening, from the wiki, the proposals and the conversations of the agents.
-- [Context operation](references/guides/context-operation.md): selection, packet, result and independent integration.
 - [Desk](references/guides/desk.md): the list of the day as a local page, read-only by default.
-- [Protected coordination](references/guides/context-coordination-protected.md): explicit host binding, current approved policy and local operator API.
 - [Check of the whole wiki](references/guides/wiki-check.md): one command, what it covers and what it leaves out.
 - [From a copy of the kit to the installed one](references/guides/drop-the-copy.md): two changes, what is left to write by hand and the way back.
 - [The four generated pages](references/guides/generated-pages.md): kept in Git, or a short text with the command that shows them.
-- [Bounded ingestion](references/guides/bounded-ingestion.md): approved source admission, local folder entry, independent Git selections and byte budgets.
-- [Authorized dynamic collections](references/guides/context-dynamic-selection.md): bounded owner queries, canonical predicates and set invalidation.
-- [Context impact and integration](references/guides/context-impact-integration.md): canonical requirements, selective review and read-only preflight.
+- [Bounded ingestion](references/guides/bounded-ingestion.md) covers local folder entry, independent Git selections and byte budgets.
 - [Optional modular sections](references/guides/modular-template-sections.md).
 
 - [Wiki Viva v8 downstream upgrade](references/guides/wiki-viva-v8-downstream-upgrade.md):
