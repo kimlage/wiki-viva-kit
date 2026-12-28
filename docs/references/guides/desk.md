@@ -32,9 +32,15 @@ language of the wiki. Use ⌘H to hide the app and ⌘M to minimize its window. 
 shows the kit version installed with the app.
 
 The command compiles Swift locally and signs the app ad hoc. It prints the location, normally
-`/Applications/Wiki Viva.app`, or `~/Applications/Wiki Viva.app` without write access. Omit
-`--shortcut` to leave the desktop alone. If the compiler is missing, run `xcode-select --install`.
+`/Applications/Wiki Viva.app`, or `~/Applications/Wiki Viva.app` without write access.
+If the compiler is missing, run `xcode-select --install`.
 On Linux, or without the compiler, use the service and `wiki desk --open` below.
+
+For unattended updates, run `wiki desk --install` without `--shortcut` and keep the same
+app name and location. The existing shortcut still works without reading the Desktop folder.
+Adding a shortcut, renaming or moving the app, and uninstalling it can require Desktop access.
+Run these commands interactively. macOS may wait for your response to a permission dialog.
+If you deny the read, the installer stops before replacing or removing the app.
 
 The command installs only the app and optional shortcut. Use `--port` to choose another port.
 On opening, the window reuses a desk for this wiki. If that desk stops, the window allows

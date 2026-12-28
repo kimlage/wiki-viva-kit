@@ -11,8 +11,8 @@ For the current context workflow, start with the
 [local Git reads](guides/context-reader.md),
 [bounded ingestion](guides/bounded-ingestion.md),
 [modular sections](guides/modular-template-sections.md), and the release and upgrade
-notes of [v9.6.0](releases/wiki-viva-v9.6.0.md) and of the major version,
-[v9.0.0](releases/wiki-viva-v9.0.0.md).
+notes for [v10.0.0](releases/wiki-viva-v10.0.0.md). See also
+[v9.6.0](releases/wiki-viva-v9.6.0.md) and [v9.0.0](releases/wiki-viva-v9.0.0.md).
 
 For v8 history, see the
 [runtime architecture](guides/wiki-viva-v8-runtime-architecture.md),

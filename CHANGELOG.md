@@ -1,12 +1,24 @@
 # Changelog
 
-## Unreleased
+## 10.0.0
 
-### Upgrading
+The kit is smaller. Before switching, check who can read the entire wiki and which
+commands your scripts use. Follow the [upgrade steps](docs/references/releases/wiki-viva-v10.0.0.md#upgrading).
 
-The next major version records action state changes and terminal evidence.
-It includes an optional cleanup for old edit receipts and removes unused
-commands. See the [upgrade steps and removed commands](docs/references/guides/lean-core-upgrade.md).
+### Changes
+
+- Editing the next step of an action no longer adds a receipt. The CLI records changes
+  of state and terminal evidence. Older receipts still work. Removing old edit receipts
+  with `wiki action compact-receipts` is optional and can change receipt IDs.
+- Use local source ingestion in a checkout the reader may read in full. Retire protected
+  packets and restricted jobs. Isolate restricted data outside the wiki before removing
+  any old denial. A denial stops `wiki check` and ingestion.
+- Keep the configured reading prompt to reuse ordinary folder requests. The default is
+  still v4. Choose v7 explicitly after finishing any pending readings.
+- Review dependencies directly. The impact ledger and its audit are retired, along with
+  the [other removed commands](docs/references/guides/lean-core-upgrade.md#commands-to-retire).
+- On a Mac, install the app again in the same place without reading the Desktop folder, and
+  repeat an installation that stopped halfway ([#597](https://github.com/kimlage/wiki-viva-kit/issues/597)).
 
 ## 9.6.0
 

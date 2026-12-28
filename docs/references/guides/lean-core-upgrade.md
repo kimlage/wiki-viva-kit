@@ -1,4 +1,4 @@
-# Upgrading to the next major version
+# Upgrading to Wiki Viva v10.0.0
 
 ## Action receipts
 
@@ -48,12 +48,16 @@ state transition stay on the page. Relinking the
 remaining entries changes their IDs. Older IDs and edit reasons remain in
 Git. Skip cleanup if another system still depends on those IDs.
 
+On Windows, `--dry-run` works, but applying the cleanup stops with
+`action_writes_unsupported_on_windows`. Skip cleanup or apply it on macOS or Linux.
+
 ```sh
 wiki action compact-receipts --dry-run
 wiki action compact-receipts
 git diff
-wiki check
 ```
+
+If the wiki requires a log entry, record the cleanup in its log. Run `wiki check`.
 
 Review this as a separate change. The audit accepts only the exact compacted
 history against the approved base. Preview and apply both refuse the entire
@@ -133,9 +137,12 @@ does not protect the checkout from other tools or enforce per-path permissions.
 Without an explicit `llm.prompt_versions.context_deep_read` the default stays
 at v4. Upgrading with the same version keeps the identity of ordinary folder
 requests from v1 through v6. Record pending results with their original
-source, context, folder, index and limits. Use the exact retained request
-with `--request`. Follow the [local commands](bounded-ingestion.md) even if an
-older prompt also describes a retired route.
+source, context, folder, index and limits. Repeat the original `--profile`
+and each `--repo` selection when recording and checking the reading.
+For `wiki llm-context-pass`, give the exact saved path with `--request`
+when recording. Omit `--request` with `--check`. Follow the
+[local commands](bounded-ingestion.md) even if an older prompt describes
+a retired route.
 
 Before selecting a different prompt, finish each pending reading and close
 its event. Check the selected source with `wiki llm-context-pass --check`
@@ -148,8 +155,9 @@ and can require a fresh reading of unchanged material. Keep old receipts.
 
 Remove `impact` from `check.run` when convenient. An old entry is ignored.
 The audit no longer accepts `--only impact`, `--only impact_closure`,
-`--query-*`, `--freshness-*` or `--documentary-only`. Replace
-`wiki page-graph --check --impact --base REF` with `wiki page-graph --check`.
+`--query-*`, `--freshness-*` or `--documentary-only`. Drop
+`wiki page-graph --check --impact --base REF`. `wiki check` finds broken links
+and pages that nothing links to.
 Remove `freshness_reviews` from new proposal reviews. Check dependencies
 during review and keep existing dates. The cockpit retains its source queue.
 
