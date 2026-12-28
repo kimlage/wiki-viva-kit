@@ -207,6 +207,8 @@ REASONS: tuple[tuple[str, str, str], ...] = (
     (r"use-scoped information impact requires an explicit impact review base",
      "falta decir con qué punto de la historia se compara el uso de la información",
      "falta dizer com que ponto da história o uso da informação é comparado"),
+    (r"this copy is behind `(?P<value>[^`]+)`", "esta copia está atrasada respecto a `{value}`",
+     "esta cópia está atrás de `{value}`"),
     (r"freshness impact evidence unavailable", "no se pudo saber quién usa lo que cambió",
      "não deu para saber quem usa o que mudou"),
     (r"unknown check `(?P<value>.*)` in check\.run", "`check.run` tiene un nombre que no existe: `{value}`",

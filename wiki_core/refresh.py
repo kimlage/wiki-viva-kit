@@ -547,7 +547,7 @@ class Round:
             raise Refused("the note looks like it has a password, a code or a key, and nothing was kept: write it in another way")
         if state in ("partial", "written") and not note:
             raise Refused(f"`{state}` needs `--note`, with {'what is missing' if state == 'partial' else 'what was written'}")
-        if (state == "failed") != bool(reason):
+        if (state == "failed") != bool(reason) or (reason and reason not in REASONS):
             raise Refused(f"`failed` needs `--reason`, and no other state has one: {', '.join(REASONS)}")
         with self.store.change() as kept:
             round_ = _own(kept, key)

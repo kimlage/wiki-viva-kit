@@ -128,6 +128,22 @@ test("a round that answers at once is not hidden by what to do with the request"
   await expect(strip(page).locator("p[role=status]")).toHaveText(told);
 });
 
+test("a slow clipboard cannot cover the result of a faster round", async ({ service }) => {
+  const page = await service.open(quiet);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise<void>((resolve) => Object.assign(window, { finishCopy: resolve }));
+  });
+  await button(page).click();
+  await page.clock.runFor(2_000);
+  await expect.poll(() => page.evaluate(() => "finishCopy" in window)).toBe(true);
+  const told = "Checked 6 of 6 at 07:21. Nothing changed in your list.";
+  service.now(finished(told, false));
+  await page.clock.runFor(10_000);
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+  await page.evaluate("window.finishCopy()");
+  await expect(strip(page).locator("p[role=status]")).toHaveText(told);
+});
+
 test("where the link does not open, the request is copied and the page says so", async ({ service }) => {
   const page = await service.open(quiet);
   await button(page).click();
@@ -263,14 +279,18 @@ test("a proposal that waits after its round ended has the list read again, also 
   const day = structuredClone(DAY), item = day.items.find((each: { code: string }) => each.code === "glaze-delivery");
   await page.route("**/today.json", async (route) => {
     const list = JSON.stringify(day);
-    if (++reads === 2) await new Promise<void>((done) => { free = done; });
+    if (++reads === 1) return route.fulfill({ status: 503 });
+    if (reads === 2) await new Promise<void>((done) => { free = done; });
     await route.fulfill({ body: list, contentType: "application/json" });
   });
   // To read the list is what asks the service for the download
   await page.clock.runFor(121_000);
-  await expect.poll(() => reads).toBe(1);
+  // The retry appears only after the failed reading has finished.
+  const retry = page.locator('[data-do="refresh"]');
+  await expect(retry).toBeVisible();
+  expect(reads).toBe(1);
   // It comes in while a reading of before is on its way: that one brings the old list, and another one the new
-  await page.evaluate("void DO.refresh()"); // the button to try again
+  await retry.click();
   await expect.poll(() => reads).toBe(2);
   item.question = "Did the glaze arrive on Friday?";
   const before = service.reads();
@@ -283,6 +303,54 @@ test("a proposal that waits after its round ended has the list read again, also 
   await expect(page.locator("#card")).toContainText("Did the glaze arrive on Friday?");
   await expect(page.locator("#card .rf-later")).toHaveCount(0);
 });
+
+test("a retry during a plain list reading runs once after it", async ({ page }) => {
+  await page.clock.install({ time: new Date(NOW) });
+  await page.goto("/");
+  await expect(page.locator("#card-title")).toBeVisible();
+  await retryDuringRead(page, false);
+});
+
+test("a retry during a stalled list reading runs once after timeout", async ({ service }) => {
+  const page = await service.open(quiet);
+  await expect(button(page)).toBeVisible();
+  // Native AbortSignal timers do not follow the page's fake clock.
+  await page.evaluate(() => {
+    AbortSignal.timeout = ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    };
+  });
+  await retryDuringRead(page, true);
+});
+
+async function retryDuringRead(page: Page, stalled: boolean) {
+  let reads = 0, release = () => {};
+  await page.route("**/today.json", async (route) => {
+    const n = ++reads;
+    if (n === 2 && stalled) return; // never replied to
+    if (n === 2) await new Promise<void>((done) => { release = done; });
+    return n <= 2 ? route.fulfill({ status: 503 }) : route.fulfill({ json: DAY });
+  });
+  const retry = page.locator('[data-do="refresh"]');
+  const comeBack = async () => { await hide(page, true); await page.clock.runFor(61_000); await hide(page, false); };
+  await comeBack();
+  await expect(retry).toBeVisible();
+  await comeBack();
+  await expect.poll(() => reads).toBe(2);
+  for (let n = 0; n < 4; n++) await retry.click();
+  expect(reads).toBe(2);
+  if (!stalled) release();
+  else {
+    const failed: string[] = [];
+    page.on("requestfailed", request => failed.push(new URL(request.url()).pathname));
+    await page.clock.runFor(30_000);
+    await expect.poll(() => failed).toContain("/today.json");
+  }
+  await expect(retry).toHaveCount(0);
+  expect(reads).toBe(3);
+}
 
 test("a source that was read today counts as read, also when it has nothing new", async ({ service }) => {
   const old = (day: typeof DAY) => day.sources.forEach((source: { last_read: string }) => { source.last_read = "2026-03-10"; });
@@ -448,6 +516,51 @@ test("each source says its last reading and has its own button; the others come 
   if (!isPhone(page)) expect(await opened(page)).toEqual([ROUND.request.one.link.replaceAll("{source}", "source-email")]);
   await page.locator("#sq").fill("clinic");
   await expect(page.locator(".rf-line")).toHaveCount(1);
+});
+
+test("a phone puts each source action or date below its text", async ({ service, page: tab }) => {
+  test.skip(!isPhone(tab), "phone layout");
+  const page = await service.open((round) => {
+    finished("Checked 5 of 6 at 07:40.", false)(round);
+    round.outside[0].label = "Last successful reading on Thursday, February 5 at 18:20.";
+  }, "#/sources");
+  const rows = page.locator(".rf-line");
+  await expect(rows).toHaveCount(9);
+  for (const row of await rows.all()) {
+    // Both are measured at once: the page still settles between two questions to the browser
+    const [text, below] = await row.evaluate((el) => [".grow", ".aside, .mini"].map((name) => {
+      const { top, right, bottom, width } = el.querySelector(name)!.getBoundingClientRect();
+      return { top, right, bottom, width };
+    }));
+    expect(text.width).toBeGreaterThan(240);
+    expect(below.top).toBeGreaterThanOrEqual(text.bottom);
+    expect(below.right).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+});
+
+test("a long group of sources opens on demand and its names remain searchable", async ({ service }) => {
+  const page = await service.open((round) => {
+    round.lines[0].with = Array.from({ length: 13 }, (_, i) => ({ title: "Mailbox " + (i + 1), id: "mail-" + i }));
+  }, "#/sources");
+  const group = page.locator(".rf-line details");
+  await expect(group.locator("summary")).toHaveText("With 13 more");
+  await expect(group).not.toHaveAttribute("open");
+  await group.locator("summary").press("Enter");
+  await expect(group).toHaveAttribute("open");
+  await expect(group.locator("summary")).toBeFocused();
+  expect(await group.evaluate(el => {
+    const summary = el.querySelector("summary")!, style = getComputedStyle(summary), names = document.createRange();
+    names.selectNodeContents(summary.nextSibling!);
+    return names.getBoundingClientRect().top - summary.getBoundingClientRect().bottom
+      - parseFloat(style.outlineWidth) - parseFloat(style.outlineOffset);
+  })).toBeGreaterThan(0);
+  await expect(group).toContainText("Mailbox 1, Mailbox 2");
+  await expect(group).toContainText("Mailbox 13");
+  await group.locator("summary").click();
+  await expect(group).not.toHaveAttribute("open");
+  await page.locator("#sq").fill("mailbox 13");
+  await expect(page.locator(".rf-line")).toHaveCount(1);
+  await expect(group).toBeVisible();
 });
 
 test("one reason that many sources failed for is one line at the top", async ({ service }) => {
