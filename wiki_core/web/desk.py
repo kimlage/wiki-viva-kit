@@ -44,6 +44,7 @@ from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refuse
 from wiki_core.web.desk_clone import GitProblem
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
 from wiki_core.work import WORK_SCHEMA_VERSION, wiki_work
+from wiki_core.source_lifecycle import valid_source_id
 from wiki_core.work_service import WorkService
 
 APP = Path(__file__).resolve().parents[2] / "apps" / "wiki-desk"
@@ -99,9 +100,19 @@ def file_reader(path: Path, schema: str = "wiki_today.v1") -> Reader:
         name = str(payload.get("schema_version", payload.get("schema"))) if isinstance(payload, dict) else ""
         if not re.match(rf"{re.escape(schema)}\b", name):
             raise DeskError(f"{path.name} is not a {schema} file")
+        if schema == REFRESH_SCHEMA:
+            for group in ("lines", "outside"):
+                rows = payload.get(group, [])
+                if not isinstance(rows, list) or not all(_safe_source(row) for row in rows):
+                    raise DeskError(f"{path.name}: invalid refresh source id in {group}")
         return payload
 
     return read
+
+
+def _safe_source(row: Any) -> bool:
+    return (isinstance(row, dict) and valid_source_id(row.get("id")) and isinstance(row.get("with", []), list)
+            and all(isinstance(child, dict) and valid_source_id(child.get("id")) for child in row.get("with", [])))
 
 
 def wiki_reader(root: Path, revision: RevisionFolder | None = None, lock: threading.Lock | None = None) -> Reader:

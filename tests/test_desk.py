@@ -670,3 +670,29 @@ def test_the_desk_and_the_command_show_the_same_list(repository: Path, tmp_path:
     shown = _parts(target.read_text(encoding="utf-8"))[0]
     assert wiki_today.main(["--root", str(repository), "--ref", "main", "--now", shown["now"], "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == shown
+
+
+@pytest.mark.parametrize("field", ["lines", "outside", "with"])
+def test_review_saved_refresh_rejects_bad_ids(tmp_path, field):
+    path = tmp_path / "refresh.json"
+    bad = [{"id": "Mail Folder"}]
+    path.write_text(json.dumps({"schema_version": desk.REFRESH_SCHEMA,
+                                **({"lines": [{"id": "ok", "with": bad}]} if field == "with" else {field: bad})}))
+    with pytest.raises(desk.DeskError):
+        desk.file_reader(path, desk.REFRESH_SCHEMA)()
+
+
+def test_review_button_rejects_invalid_source_ids():
+    import shutil
+
+    if not shutil.which("node"):
+        pytest.skip("requires Node")
+    source = (desk.APP / "refresh.js").read_text()
+    one = next(line for line in source.splitlines() if "const one = id =>" in line)
+    code = 'const R = {data:{request:{one:{text:"--only {source}",link:"{source}"}}}};' + one
+    script = r"""
+    for (const bad of ['Mail Folder', 'mail\n', '-arg', 'a&b', 'a'.repeat(122), null])
+      if (one(bad)) throw Error('accepted invalid id');
+    if (one('source-mail').text !== '--only source-mail') throw Error('rejected a valid id');
+    """
+    subprocess.run(["node", "-e", code + script], check=True)
