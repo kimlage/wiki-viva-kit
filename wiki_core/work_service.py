@@ -62,15 +62,16 @@ class _Part:
             finally:
                 with self._change:
                     self._busy = False
+                    self._change.notify_all()
 
         try:
             threading.Thread(target=run, daemon=True).start()
         except RuntimeError:  # the computer has no room for one more: whoever asks next tries again
             self._busy = False
 
-    def get(self, patience: float) -> _Reading | None:
+    def get(self, patience: float, *, fresh: bool = False) -> _Reading | None:
         with self._change:
-            self._change.wait_for(lambda: self._last, timeout=max(0.0, patience))
+            self._change.wait_for(lambda: self._last and (not fresh or not self._busy), timeout=max(0.0, patience))
             return self._last
 
 
@@ -82,6 +83,7 @@ class WorkService(WorkReader):
         self._one = threading.Lock()
         self._shown: tuple[float, dict[str, Any]] | None = None
         self._pages, self._pulls = _Part(KEEP_PAGES), _Part(KEEP_PROPOSALS)
+        self._agents = _Part(SHARED)
         self._shared: tuple[float, _Reading, _Reading] | None = None
         self._known: dict[str, Thread] = {}
 
@@ -89,10 +91,11 @@ class WorkService(WorkReader):
         with self._one:
             if self._shown and time.monotonic() - self._shown[0] < SHARED:
                 return self._shown[1]
+            shared = self._shared
             payload = super().read(now)
-            # What could not be read is tried again for whoever asks next.
+            # Today may have supplied a newer list while Work waited for proposals.
             whole = all(row["state"] != "unread" for row in payload["readers"])
-            self._shown = (time.monotonic(), payload) if whole else None
+            self._shown = (time.monotonic(), payload) if whole and self._shared is shared else None
             return payload
 
     def readings(self, now: dt.datetime, day: dt.datetime) -> dict[str, _Reading]:
@@ -104,15 +107,19 @@ class WorkService(WorkReader):
             _, pages, agents = shared
             late = _Reading("unread", self.strings["reasons"]["on_its_way"], now)
             return {"wiki": pages, "proposals": self._pulls.get(until - time.monotonic()) or late, "agents": agents}
-        agents = self._read_agents(now, day)
-        # After the agents, and not beside them: both need the processor, and the agents have a deadline.
+        agents = self._agent_snapshot(now, until - time.monotonic())
         self._pages.begin(lambda: self._wiki(self.strings, now, self.today), day.date())
         late = _Reading("unread", self.strings["reasons"]["on_its_way"], now)
         pages, pulls = (part.get(until - time.monotonic()) or late for part in (self._pages, self._pulls))
         return {"wiki": pages, "proposals": pulls, "agents": agents}
 
+    def _agent_snapshot(self, now: dt.datetime, patience: float = 0) -> _Reading:
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        self._agents.begin(lambda: self._read_agents(now, day), day.date())
+        return self._agents.get(patience, fresh=patience > 0) or _Reading("unread", self.strings["reasons"]["on_its_way"], now)
+
     def _read_agents(self, now: dt.datetime, day: dt.datetime) -> _Reading:
-        agents = _agents(self.config, self.strings, now, day, self._known)
+        agents = _agents(self.config, self.strings, now, day, known=self._known, seconds=5.0)
         if agents.value:
             self._complete(agents.value)
         return agents
@@ -142,15 +149,15 @@ class WorkService(WorkReader):
         self._pages.put(pages)
         if "project_catalog" not in payload or self.config.work["agents"] == "off":
             return payload
-        # Share the local reading with Work. Opening Today never starts a GitHub request.
-        with self._one:
-            agents = self._read_agents(now, now.replace(hour=0, minute=0, second=0, microsecond=0))
-            readings = {"agents": agents, "wiki": pages, "proposals": _Reading("off", "", now)}
-            rows, counts = _Work(self.config, self.strings, now, readings).requests()
-            hints = {row["code"]: row["maybe_answered"] for row in rows if row["code"]}
-            merged = {**payload, "counts": counts, "needs_you": rows,
-                      "agents": {"state": agents.state, "reason": agents.reason, "read_at": agents.at.isoformat()},
-                      "items": [{**item, "maybe_answered": hints.get(item["code"])} for item in payload["items"]]}
-            self._shown = None
-            self._shared = (time.monotonic(), replace(pages, value=merged), agents) if agents.value else None
-            return merged
+        # Do not take the Work lock here. Work may be waiting for GitHub or a first agent read.
+        agents = self._agent_snapshot(now)
+        readings = {"agents": agents, "wiki": pages, "proposals": _Reading("off", "", now)}
+        view = _Work(self.config, self.strings, now, readings)
+        rows, counts = view.requests()
+        hints = {row["code"]: row["maybe_answered"] for row in rows if row["code"]}
+        merged = {**payload, "counts": counts, "needs_you": rows, "set_aside": view.set_aside,
+                  "agents": {"state": agents.state, "reason": agents.reason, "read_at": agents.at.isoformat()},
+                  "items": [{**item, "maybe_answered": hints.get(item["code"])} for item in payload["items"]]}
+        self._shared = time.monotonic(), replace(pages, value=merged), agents
+        self._shown = None
+        return merged

@@ -279,7 +279,9 @@ A link such as `t3code://threads/…` opens the conversation in T3 Code, from an
 T3 Code has no public way to ask for this from outside, so the reader opens the file where it
 keeps the conversations, `~/.t3/userdata/statev2.sqlite`, or the same in the folder of
 `T3CODE_HOME`. It opens it for reading only, uses the indexes that are there and stops after
-1.8 seconds. What waits for the person is read before the other messages. On a busy computer, or
+1.8 seconds in the command or five seconds in the background on the desk.
+Today never waits for this read. Work waits up to 1.5 seconds for a first result.
+What waits for the person is read before the other messages. On a busy computer, or
 after a long time without use, some messages may be left out: the reader is then `partial`, and
 the next reading is faster.
 
