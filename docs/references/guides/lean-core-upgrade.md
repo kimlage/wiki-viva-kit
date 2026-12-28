@@ -26,14 +26,17 @@ Before switching to version 10, merge the action changes in open proposals.
 If one stayed open, the command refuses to edit that action and leaves the page as it was.
 Merge the change, or finish it with the previous version.
 
-The command compares the action with the main branch. In a copy without that branch or
-its history, it also refuses to edit an action with older receipts. Bring the branch first:
+The command compares the action with the approved branch: the one in `approval.default_branch`
+of `wiki.config.yaml`, or else `main` or `master`. In a copy without that branch or its history,
+it also refuses to edit an action with older receipts. Bring the branch first:
 
 ```sh
 git fetch origin main:refs/remotes/origin/main
 ```
 
-Add `--unshallow` in a shallow copy. A folder without Git needs nothing.
+Add `--unshallow` in a shallow copy. If the approved branch has another name, write that name in
+`approval.default_branch` and use it in the command. A folder without Git needs nothing, nor does
+a wiki with a single local branch.
 
 ## Optional one-time cleanup
 

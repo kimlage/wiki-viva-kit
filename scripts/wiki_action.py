@@ -21,6 +21,7 @@ from wiki_core.action_state import CANONICAL_ACTION_STATES  # noqa: E402
 from wiki_core.action_transition import (  # noqa: E402
     UncommittedActionPages, compact_action_receipts, transition_action_page,
 )
+from wiki_core.config import load_config  # noqa: E402
 
 
 def _list(args: argparse.Namespace) -> int:
@@ -83,9 +84,11 @@ def _transition(args: argparse.Namespace) -> int:
                   file=sys.stderr)
             return 1
         if getattr(exc, "code", "") == "action_base_unavailable":
-            print("ERROR: this copy lacks the main branch or its history, so an earlier action change may be pending. "
-                  "Run git fetch origin main:refs/remotes/origin/main, with --unshallow in a shallow copy, "
-                  "or finish the change with the previous version", file=sys.stderr)
+            name = load_config(ROOT).approval.get("default_branch") or "main"
+            print(f"ERROR: this copy lacks {name}, the approved branch, or its history, so an earlier action change "
+                  f"may be pending. Run git fetch origin {name}:refs/remotes/origin/{name}, with --unshallow in a "
+                  "shallow copy. If that branch has another name, write it in approval.default_branch, in "
+                  "wiki.config.yaml", file=sys.stderr)
             return 1
         allowed = getattr(exc, "allowed_next_states", ())
         print(f"ERROR: {exc}" + (f". It can go to: {', '.join(allowed)}" if allowed else ""), file=sys.stderr)

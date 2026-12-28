@@ -406,6 +406,46 @@ def test_a_copy_without_the_main_branch_refuses_until_it_arrives(wiki, tmp_path,
     assert not read_queue(copy, base="origin/main")[1]
 
 
+@pytest.mark.parametrize("branch", ["master", "trunk"])
+def test_an_approved_branch_of_another_name_keeps_the_merged_actions_editable(wiki, tmp_path, capsys, monkeypatch, branch):
+    _git(wiki, "init", "-q", "-b", branch)
+    transition_action_page(wiki, PRUNE, "open", board_proof=True, next_action="Inspect again")
+    _git(wiki, "add", "-A")
+    _git(wiki, "commit", "-qm", "An older receipt")
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--reason", "Started"]) == 0
+    _git(wiki, "commit", "-qam", "A newer receipt after it")
+    copy = tmp_path / "copy"
+    _git(wiki, "clone", "-q", wiki.as_uri(), str(copy))
+    _git(copy, "switch", "-qc", "proposal")
+    monkeypatch.setattr(wiki_action, "ROOT", copy)
+    edit = ["transition", "action-prune", "in_progress", "--next-action", "Review"]
+    capsys.readouterr()
+    if branch == "trunk":
+        before = (copy / PRUNE).read_bytes()
+        assert wiki_action.main(edit) == 1
+        assert "approval.default_branch" in capsys.readouterr().err
+        assert (copy / PRUNE).read_bytes() == before
+        with (copy / "wiki.config.yaml").open("a") as config:
+            config.write("approval:\n  default_branch: trunk\n")
+    assert wiki_action.main(edit) == 0
+    assert not read_queue(copy, base=f"origin/{branch}")[1]
+    _git(copy, "restore", PRUNE)
+    transition_action_page(copy, PRUNE, "in_progress", board_proof=True, next_action="Pending")
+    assert wiki_action.main(edit) == 1
+    assert "previous version" in capsys.readouterr().err
+
+
+def test_a_stale_branch_does_not_stand_in_for_the_configured_one(wiki, capsys):
+    (wiki / "wiki.config.yaml").write_text("repo_id: synthetic-garden\napproval:\n  default_branch: trunk\n")
+    transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
+    _commit(wiki)
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 0
+    _git(wiki, "restore", PRUNE)
+    _git(wiki, "switch", "-qc", "proposal")
+    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 1
+    assert "git fetch origin trunk:refs/remotes/origin/trunk" in capsys.readouterr().err
+
+
 def test_an_unreadable_base_inventory_refuses_the_edit(wiki, capsys, monkeypatch):
     transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
     _commit(wiki)
