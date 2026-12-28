@@ -6,6 +6,7 @@ import os
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -92,7 +93,7 @@ def find(folder: Path, label: str, repo: str) -> Path | None:
     return found
 
 
-def validate_stage(stage: Path, label: str) -> None:
+def validate_stage(stage: Path, label: str) -> tuple[str, str]:
     """Refuse the whole operation before moving or deleting any unrecognized content."""
     marker = stage / ".owner"
     receipt = marker.read_bytes().splitlines() if not marker.is_symlink() and marker.is_file() else []
@@ -115,6 +116,7 @@ def validate_stage(stage: Path, label: str) -> None:
     for path in stage.rglob("*"):
         if path.is_symlink() or not (path in folders and path.is_dir() or path in files and path.is_file()):
             raise ValueError(f"unrecognized installation file: {path}")
+    return old, new
 
 
 def discard_unused(stage: Path) -> bool:
@@ -146,21 +148,64 @@ def cleanup(stage: Path, label: str) -> None:
         raise ValueError(f"could not finish cleanup; files remain in {stage}") from error
 
 
+def check_link_target(desktop: Path, app: Path) -> None:
+    """Only a shortcut to this exact path can already be there, also one that an interruption left."""
+    try:
+        link = checked(desktop) / app.name
+        mode = link.lstat().st_mode
+        if stat.S_ISLNK(mode) and desktop / link.readlink() == app:
+            return
+    except FileNotFoundError:
+        return
+    except PermissionError:
+        raise ValueError("macOS denied access to the Desktop folder.") from None
+    raise ValueError(f"the shortcut would replace {link}")
+
+
+def check_shortcuts(desktop: Path, previous: Path | None, app: Path | None, shortcut: bool) -> bool:
+    """Check access and collisions before staging anything. glob() hides permission errors."""
+    linked = False
+    try:
+        try:
+            entries = list(checked(desktop).iterdir())
+        except FileNotFoundError:
+            return False
+        if previous:
+            for link in entries:
+                try:
+                    points_here = stat.S_ISLNK(link.lstat().st_mode) and desktop / link.readlink() == previous
+                except FileNotFoundError:
+                    continue
+                if points_here:
+                    if link.name == previous.name:
+                        linked = True
+                    elif previous != app:
+                        print(f"Another shortcut points to {previous}: {link}", file=sys.stderr)
+    except PermissionError:
+        raise ValueError("macOS denied access to the Desktop folder.") from None
+    if app and (linked or shortcut):
+        check_link_target(desktop, app)
+    return linked
+
+
 def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
     """Only a whole bundle in the top of the staging directory is restorable."""
     app = find(folder, label, repo)
     stage = checked(folder / f".{label}.install")
     if stage.exists() and not discard_unused(stage):
-        validate_stage(stage, label)
+        old_name, new_name = validate_stage(stage, label)
         old = find(stage, label, repo)
         if old:
             previous = folder / old.name
+            linked = old_name != new_name and (stage / "linked").exists()
+            if linked:
+                check_link_target(desktop, app or previous)
             if not app:
                 if checked(previous).exists():
                     raise ValueError(f"cannot restore {old}; {previous} is occupied")
                 app = old.rename(previous)
             run(REGISTER, "-f", app)
-            if (stage / "linked").exists():
+            if linked:
                 move_link(desktop, previous, app)
         cleanup(stage, label)
     return app
@@ -192,7 +237,7 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
         raise ValueError("invalid repo_id or port for the Mac app")
     home = checked(Path.home())
     label = "org.wikiviva.desk." + repo.replace("_", "-5f-")
-    desktop = checked(home / "Desktop")
+    desktop = home / "Desktop"
     folders = application_folders(home)
     existing = [app for folder in folders if (app := recover(folder, label, repo, desktop))]
     if len(existing) > 1:
@@ -206,17 +251,9 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     if app and app.exists() and app != previous:
         raise ValueError(f"another app already uses {app}")
     linked = False
-    if previous:
-        for link in desktop.glob("*"):
-            if link.is_symlink() and (desktop / link.readlink()) == previous:
-                if link.name == previous.name:
-                    linked = True
-                elif previous != app:
-                    print(f"Another shortcut points to {previous}: {link}", file=sys.stderr)
-    if app and (linked or shortcut):
-        link = desktop / app.name
-        if not (linked and previous == app) and (link.is_symlink() or link.exists()):
-            raise ValueError(f"the shortcut would replace {link}")
+    if shortcut or (previous and previous != app):
+        linked = check_shortcuts(desktop, previous, app, shortcut)
+    move_shortcut = linked and previous != app
     stage = folder / f".{label}.install"
     stage.mkdir(mode=0o700, parents=True)
     (stage / ".owner").write_text(f"{label}\n{previous.name if previous else ''}\n{app.name if app else ''}\n", encoding="utf-8")
@@ -225,7 +262,7 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
             new = stage / "build" / app.name
             prepare(new, config, root, port, label)
         if previous:
-            if linked:
+            if move_shortcut:
                 (stage / "linked").touch()
             previous.rename(stage / previous.name)
             run(REGISTER, "-u", previous, optional=True)
@@ -233,14 +270,15 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
             new.rename(app)
             try:
                 run(REGISTER, "-f", app)
-                if linked or shortcut:
-                    move_link(desktop, previous, app)
+                if shortcut and not linked:
+                    move_link(desktop, None, app)
             except BaseException:
                 run(REGISTER, "-u", app, optional=True)
                 app.rename(new)
                 raise
-        elif linked:
-            move_link(desktop, previous, None)
+        # Once registered, recover a partially moved shortcut with the new bundle in place.
+        if move_shortcut:
+            move_link(desktop, previous, app)
         if previous:
             (stage / previous.name).rename(stage / "discard")
     except BaseException:

@@ -311,6 +311,158 @@ def packages(sandbox, monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_reinstall_in_place_never_accesses_desktop(sandbox, packages, monkeypatch, interrupted):
+    setup_app(sandbox)
+    desktop = sandbox / "Desktop"
+    shortcut = desktop / packages.name
+    old_link = shortcut.lstat()
+    if interrupted:
+        stage = stage_linked_app(packages, packages)
+        assert not packages.exists()
+
+    def guard(method):
+        def checked(path, *args, **kwargs):
+            if path == desktop or desktop in path.parents:
+                pytest.fail(f"unexpected Desktop access via {method.__name__}")
+            return method(path, *args, **kwargs)
+        return checked
+
+    with monkeypatch.context() as patch:
+        for name in ("stat", "lstat", "glob", "iterdir", "open", "readlink"):
+            patch.setattr(Path, name, guard(getattr(Path, name)))
+        desk_mac.install(sandbox.parent, 41231, shortcut=False, remove=False)
+
+    assert plistlib.loads((packages / "Contents/Info.plist").read_bytes())["DeskPort"] == 41231
+    assert shortcut.readlink() == packages and shortcut.lstat().st_ino == old_link.st_ino
+    if interrupted:
+        assert not stage.exists()
+
+
+def stage_linked_app(previous, new):
+    """Reproduce an interrupted install using the marker written by 9.6.0."""
+    label = "org.wikiviva.desk.sample"
+    stage = previous.parent / f".{label}.install"
+    stage.mkdir()
+    (stage / ".owner").write_text(f"{label}\n{previous.name}\n{new.name}\n")
+    (stage / "linked").touch()
+    previous.rename(stage / previous.name)
+    return stage
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("target", ["expected", "other", "file"])
+def test_resume_rename_after_creating_new_shortcut(sandbox, packages, target):
+    setup_app(sandbox)
+    new = packages.with_name("New Desk.app")
+    stage = stage_linked_app(packages, new)
+    shutil.copytree(stage / packages.name, new)
+    (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+    old_link = sandbox / "Desktop" / packages.name
+    link = old_link.with_name(new.name)
+    if target == "file":
+        link.write_text("keep")
+    else:
+        link.symlink_to(new if target == "expected" else sandbox)
+    inode = link.lstat().st_ino
+
+    if target == "expected":
+        desk_mac.install(sandbox.parent, 41231, shortcut=False, remove=False)
+        assert not stage.exists() and not old_link.is_symlink()
+        assert link.readlink() == new and new.is_dir()
+    else:
+        with pytest.raises(ValueError, match="would replace"):
+            desk_mac.install(sandbox.parent, 41231, shortcut=False, remove=False)
+        assert old_link.readlink() == packages and (stage / packages.name).is_dir()
+        assert link.read_text() == "keep" if target == "file" else link.readlink() == sandbox
+    assert link.lstat().st_ino == inode
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+def test_rename_recovers_inside_install_when_old_link_removal_is_interrupted(sandbox, packages, monkeypatch):
+    setup_app(sandbox)
+    (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+    new = packages.with_name("New Desk.app")
+    old_link = sandbox / "Desktop" / packages.name
+    link = old_link.with_name(new.name)
+    unlink = Path.unlink
+
+    def interrupt(path, *args, **kwargs):
+        if path == old_link:
+            monkeypatch.setattr(Path, "unlink", unlink)
+            assert link.readlink() == new
+            raise KeyboardInterrupt
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        setup_app(sandbox)
+    assert not (packages.parent / ".org.wikiviva.desk.sample.install").exists()
+    assert not old_link.is_symlink() and not packages.exists()
+    assert link.readlink() == new and new.is_dir()
+    setup_app(sandbox)
+    assert link.readlink() == new and not old_link.is_symlink()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("renamed", [False, True])
+def test_first_shortcut_can_be_repeated_after_an_interruption(sandbox, packages, monkeypatch, renamed):
+    app = packages
+    if renamed:
+        desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+        (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+        app = packages.with_name("New Desk.app")
+    symlink_to = Path.symlink_to
+
+    def interrupt(path, *args, **kwargs):
+        monkeypatch.setattr(Path, "symlink_to", symlink_to)
+        symlink_to(path, *args, **kwargs)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "symlink_to", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        setup_app(sandbox)
+    link = sandbox / "Desktop" / app.name
+    assert link.readlink() == app and packages.is_dir() is renamed
+    setup_app(sandbox)
+    assert link.readlink() == app and app.is_dir()
+    assert [path.name for path in app.parent.iterdir()] == [app.name]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("operation", ["first shortcut", "shortcut", "rename", "uninstall"])
+def test_denied_desktop_read_leaves_app_and_shortcut_alone(sandbox, packages, monkeypatch, capsys, operation):
+    desktop = sandbox / "Desktop"
+    desktop.mkdir()
+    link = desktop / packages.name
+    if operation != "first shortcut":
+        setup_app(sandbox)
+        original = packages.stat()
+    if operation == "rename":
+        (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: New Desk}\n")
+
+    def denied(path):
+        if path == desktop:
+            raise PermissionError("synthetic private detail")
+        return iterdir(path)
+
+    iterdir = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", denied)
+    args = ["--uninstall"] if operation == "uninstall" else ["--install"]
+    if "shortcut" in operation:
+        args.append("--shortcut")
+    assert desk.main(args, root=sandbox.parent) == 2
+    message = capsys.readouterr().err
+    assert "macOS denied access to the Desktop folder" in message and "private detail" not in message
+    if operation == "first shortcut":
+        assert not packages.exists() and not link.is_symlink()
+    else:
+        assert packages.stat().st_ino == original.st_ino and link.readlink() == packages
+    assert not packages.with_name("New Desk.app").exists()
+    assert not (packages.parent / ".org.wikiviva.desk.sample.install").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
 def test_broken_unrelated_app_and_custom_link(sandbox, packages, capsys):
     bad = packages.parent / "Other.app/Contents/Info.plist"
     bad.parent.mkdir(parents=True)
