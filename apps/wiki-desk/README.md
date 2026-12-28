@@ -41,7 +41,10 @@ Contract 1 exposes `window.wikiVivaDesk.version`, `.kit` and `.wake()`. Messages
 `desk` WebKit handler carry the version, kit, title, `canAnswer`, `badge` and a short
 `error` code or null. Link requests carry only the version, kit and address. Keep errors
 free of page content. A missing or unknown contract leaves the loaded page in place
-without a badge. The service and window tests are in `tests/test_desk.py` and
+without a badge. When the window provides the optional `deskSignIn` reply handler, a page
+that needs a new session can call `.signIn()`. The adapter exchanges the one-use code
+through the answers module without navigating or submitting an answer. Keep forced read-only
+mode distinct from a missing session. The service and window tests are in `tests/test_desk.py` and
 `tests/test_desk_mac.py`.
 
 ## Rules of the page

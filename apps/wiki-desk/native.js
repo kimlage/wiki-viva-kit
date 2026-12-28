@@ -5,18 +5,48 @@
   if (!channel) return;
   const version = 1, kit = document.currentScript.dataset.kit;
   const send = body => channel.postMessage({ version, kit, ...body });
-  let previous;
+  const login = window.webkit.messageHandlers.deskSignIn;
+  const label = ["Sign in to answer", "Entrar para responder", "Entrar para responder"];
+  Object.assign(DESK_STRINGS, {login: label, login_hint: label, login_here: label});
+  LINES.login = LINES.lock;
+  let previous, pending = false, attempted = false;
+
+  // One automatic attempt for each lapse. A manual retry only signs in, never submits.
+  async function signIn() {
+    if (pending || !S.login) return;
+    pending = attempted = true;
+    try {
+      const code = await login.postMessage(version);
+      if (!await S.enter(code)) throw Error();
+    } catch {
+      send({error: "session"});
+    } finally { pending = false; }
+  }
+
+  addEventListener("submit", e => {
+    if (!S.login || !e.target.closest("#card")) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    signIn();
+  }, true);
 
   window.wikiVivaDesk = Object.freeze({
     version, kit,
-    wake() { due(60000); },
+    signIn: login && signIn,
+    wake() { if (S.data) refresh(); },
     update(error = null) {
       // Only this adapter knows how the current page counts and enables answers.
       // A broken adapter must never break a render or replace the page's own explanation.
       try {
+        if (!error && S.login) {
+          previous = null;
+          if (!attempted) signIn();
+          return;
+        }
+        if (!S.login) attempted = false;
         const state = {
           title: document.title, error: error || (S.offline ? "offline" : null),
           canAnswer: !error && verb({kind: "question"}) === "record",
+          readOnly: !S.login && verb({kind: "question"}) === "copy",
           badge: error ? null : S.mine.filter(urgent).length
         };
         const key = JSON.stringify(state);

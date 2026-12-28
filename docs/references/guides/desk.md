@@ -43,8 +43,11 @@ An unknown listener stops installation. If the desk goes away, the app retries a
 its own service. For a separately managed service, restart that service yourself.
 
 With [answers enabled](#recording-answers), the app checks its session first. Only when needed,
-a local helper passes a one-use code through a pipe to the window. The code goes in a local URL
-fragment, never in a command argument or an external browser. The same single-user trust boundary
+a local helper passes a one-use code through a pipe to the window. WebKit returns the code only
+to the requesting local page. When a session expires, the app signs in again without reloading,
+leaving the question and draft open. If that fails, use **Sign in to answer**. Signing in never
+submits an answer. A wiki with answers turned off stays read-only. Older pages can still use a
+local URL fragment for initial sign-in. The same single-user trust boundary
 as for the browser applies. The app stays on the local desk. Links to HTTPS, T3, mail and phone
 open outside. The app opens ordinary PDFs, images, audio, video, plain text and Markdown with
 system viewers. Other local files are shown in Finder. Unsupported addresses get a warning.
@@ -59,8 +62,11 @@ desk_app:
   icon: assets/desk.png
 ```
 
-Quit and rerun the install command after a kit upgrade. The session stays in WebKit. Uninstall
-before changing the app name. To remove the app, its desktop link and only the service it created,
+Quit and rerun the install command after a kit upgrade or name change. The installer finds this
+wiki by its identifier and moves its existing desktop link along with the app. The session stays
+in WebKit. A failed upgrade restores the preceding installation. A service file that does not
+match the previous app's receipt is left alone, and the command names its path.
+To remove the app, its desktop link and only the service it created,
 quit and run `wiki desk --uninstall`. This keeps the wiki, pending answers and sessions. Use
 `wiki desk --forget` to revoke sessions too.
 

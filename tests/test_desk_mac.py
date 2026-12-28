@@ -379,3 +379,101 @@ def test_job_failure_after_registration(machine, installed, monkeypatch):
     assert m.registered == ({m.app} if installed else set())
     assert not (m.home / "Desktop/Nueva Mesa.app").is_symlink()
     assert (m.home / "Desktop/Wiki Viva.app").is_symlink() == m.app.exists() == installed
+
+
+@swift
+@pytest.mark.parametrize("manual", [False, True])
+def test_expire_wake_and_answer_in_one_window(tmp_path, monkeypatch, manual):
+    """Keep --check alive across a simulated wake, only in this synthetic test build."""
+    import shutil
+
+    from test_desk_answers import Place
+    from test_desk_service import free_port, running, send
+
+    folder = tmp_path.resolve()
+    home = folder / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CFFIXED_USER_HOME", str(home))
+    for key in list(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    place = Place(folder)
+    place.make()
+    port = free_port()
+    source = folder / "source"
+    shutil.copytree(desk_mac.SOURCE, source)
+    monkeypatch.setattr(desk_mac, "SOURCE", source)
+    main = source / "main.swift"
+    hook = r'''
+        if errors.last == "session" { return }
+        guard canAnswer == true else { exit(10) }
+        let start = """
+          copy = () => { throw Error("unexpected copy") };
+          Object.defineProperty(document, "hidden", {value:false});
+          DO.open("paid-plan");
+          window.beforeWake = location.href;
+          const request = window.fetch;
+          window.fetch = async (path, options) => {
+            if (MANUAL && path === "session" && !window.refused) {
+              window.refused = true;
+              throw Error("one failed exchange");
+            }
+            const reply = await request(path, options);
+            if (path === "answers" && reply.ok) window.received = true;
+            return reply;
+          };
+          const field = document.querySelector("#free");
+          field.value = "keep these words";
+          field.dispatchEvent(new Event("input", {bubbles:true}));
+          S.readAt = 0;
+          """
+        web.evaluateJavaScript(start) { _, error in
+            if error != nil { exit(11) }
+            let sessions = ProcessInfo.processInfo.environment["HOME"]! + "/.local/state/wiki-desk/example/sessions"
+            for file in try! FileManager.default.contentsOfDirectory(atPath: sessions) {
+                try! "0".write(toFile: sessions + "/" + file, atomically: true, encoding: .utf8)
+            }
+            self.wake()
+            let test = """
+              const wait = () => new Promise(r => setTimeout(r, 80));
+              for (let n = 0; n < 100; n++) {
+                await wait();
+                if (S.busy || !S.readAt) continue;
+                if (window.beforeWake !== location.href || S.key !== "paid-plan" ||
+                    document.querySelector("#free").value !== "keep these words") return "draft lost";
+                const button = document.querySelector(".free button");
+                if (button.textContent.trim() === "Copy") return "copy instead of answer";
+                if (MANUAL && window.refused && !window.retried) {
+                  if (button.textContent.trim() !== "Sign in to answer") return "missing retry";
+                  window.retried = true;
+                  button.click();
+                  continue;
+                }
+                if (button.textContent.trim() !== "Answer") continue;
+                if (MANUAL && !window.retried || window.received) return "unexpected submission";
+                button.click();
+                while (!window.received && n++ < 120) await wait();
+                return "submitted";
+              }
+              return "no renewal";
+              """
+            self.web.callAsyncJavaScript(test, arguments: [:], in: nil, in: .page) { result in
+                guard case .success(let outcome) = result else { exit(12) }
+                print(outcome)
+                exit(0)
+            }
+        }
+        return
+    '''
+    anchor = "    func report(_ canAnswer: Bool?, title: String? = nil) {"
+    main.write_text(main.read_text().replace(anchor, anchor + hook.replace("MANUAL", json.dumps(manual))))
+    real = desk_mac.run
+    monkeypatch.setattr(desk_mac, "run", lambda *a, **kw: a[0] == desk_mac.REGISTER or real(*a, **kw))
+    with running(place, port):
+        desk_mac.install(place.root, port, shortcut=False, remove=False)
+        binary = home / "Applications/Wiki Viva.app/Contents/MacOS/Desk"
+        result = subprocess.run([binary, "--check"], capture_output=True, text=True, timeout=65)
+        assert result.returncode == 0 and result.stdout.strip() == "submitted", (result.returncode, result.stdout)
+        answers = send(port, "/answers.json").body["answers"]
+        assert [(a["code"], a["text"]) for a in answers] == [("paid-plan", "keep these words")]

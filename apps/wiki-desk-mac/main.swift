@@ -60,6 +60,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         let config = WKWebViewConfiguration()
         config.applicationNameForUserAgent = "WikiVivaDesk/" + appVersion
         config.userContentController.add(self, name: "desk")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "deskSignIn")
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800), configuration: config)
         web.underPageBackgroundColor = dark
         web.navigationDelegate = self
@@ -157,24 +158,28 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         exit(errors.isEmpty ? 0 : 1)
     }
 
+    func trusted(_ message: WKScriptMessage) -> Bool {
+        message.frameInfo.isMainFrame && own(message.frameInfo.securityOrigin)
+            && message.frameInfo.request.url.map(local) == true
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, own(message.frameInfo.securityOrigin),
-              let url = message.frameInfo.request.url, local(url),
-              let body = message.body as? [String: Any], body["version"] as? Int == 1 else { return }
+        guard trusted(message), let body = message.body as? [String: Any], body["version"] as? Int == 1 else { return }
         contract = 1
         pageVersion = body["kit"] as? String
         if let link = body["link"] as? String, let address = URL(string: link) { return external(address) }
         if let error = body["error"] as? String {
-            if checking { errors.append(["reading", "offline", "adapter"].contains(error) ? error : "page") }
+            if checking { errors.append(["reading", "offline", "adapter", "session"].contains(error) ? error : "page") }
             if error == "page" { return }
             busy = false
-            if checking { report(nil) }
+            if checking { report(error == "session" ? false : nil) }
             if error == "offline" { helper("probe") { _ in } }
             return
         }
         updateBadge(body["badge"] as? Int)
         guard let valid = body["canAnswer"] as? Bool, busy else { return }
-        if writable && !valid && !renewed {
+        // Older v1 pages only accept the initial session through a fragment.
+        if writable && !valid && !renewed && body["readOnly"] == nil {
             renewed = true
             helper("code") { code in
                 guard code.range(of: "^[a-zA-Z0-9_-]{43}$", options: .regularExpression) != nil else {
@@ -187,7 +192,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         } else {
             busy = false
             if checking {
-                if writable && !valid { errors.append("session") }
+                if writable && !valid && body["readOnly"] as? Bool != true { errors.append("session") }
                 report(valid, title: body["title"] as? String)
             }
         }
@@ -202,6 +207,23 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     }
 
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) { failed("webview") }
+}
+
+// Reply to the requesting page only. No navigation, script interpolation or saved code.
+extension Desk: WKScriptMessageHandlerWithReply {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard trusted(message), message.name == "deskSignIn", message.body as? Int == 1 else {
+            return replyHandler(nil, "refused")
+        }
+        renewed = true
+        helper("code") { code in
+            guard code.range(of: "^[a-zA-Z0-9_-]{43}$", options: .regularExpression) != nil else {
+                return replyHandler(nil, "session")
+            }
+            replyHandler(code, nil)
+        }
+    }
 }
 
 let app = NSApplication.shared
