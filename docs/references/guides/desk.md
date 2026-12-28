@@ -16,6 +16,64 @@ Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
 and `--data FILE` shows a saved `wiki today --json`. The page is in the
 `language` of the wiki.
 
+## The Mac app
+
+From the wiki, with Xcode Command Line Tools installed, run:
+
+```bash
+wiki desk --install --shortcut
+```
+
+Double-click **Wiki Viva** on the desktop. The app has its own dark window and its own WebKit
+session. Closing the window keeps the app running. Click the Dock icon to bring it back. The
+number on that icon counts the items in the overdue and today groups of the queue. Use ⌘R to
+reload, ⌘[ to go back, ⌘+ and ⌘− to zoom, ⌘0 to reset and ⌘Q to quit. The menus follow the
+language of the wiki.
+
+The command compiles Swift locally and signs the app ad hoc. It prints the location, normally
+`/Applications/Wiki Viva.app`, or `~/Applications/Wiki Viva.app` without write access. Omit
+`--shortcut` to leave the desktop alone. If the compiler is missing, run `xcode-select --install`.
+On Linux, or without the compiler, use the service and `wiki desk --open` below.
+
+The installer checks the wiki identifier of the service at the chosen port. Use `--port` for a
+different one. It leaves an existing desk in place. With a free port it installs a login service
+for this user, reading `origin/main` with the installed kit. Keep that kit and its Python available.
+An unknown listener stops installation. If the desk goes away, the app retries and can restart
+its own service. For a separately managed service, restart that service yourself.
+
+With [answers enabled](#recording-answers), the app checks its session first. Only when needed,
+a local helper passes a one-use code through a pipe to the window. The code goes in a local URL
+fragment, never in a command argument or an external browser. The same single-user trust boundary
+as for the browser applies. The app stays on the local desk. Links to HTTPS, T3, mail and phone
+open outside. The app opens ordinary PDFs, images, audio, video, plain text and Markdown with
+system viewers. Other local files are shown in Finder. Unsupported addresses get a warning.
+
+To change the name and icon before installation, set these optional fields in `wiki.config.yaml`.
+Use a square PNG, ideally 1024 by 1024, inside the wiki.
+
+```yaml
+desk_app:
+  name: My Desk
+  icon: assets/desk.png
+```
+
+Quit and rerun the install command after a kit upgrade. The session stays in WebKit. Uninstall
+before changing the app name. To remove the app, its desktop link and only the service it created,
+quit and run `wiki desk --uninstall`. This keeps the wiki, pending answers and sessions. Use
+`wiki desk --forget` to revoke sessions too.
+
+For a windowless check as the owner, use the installed path printed by the command:
+
+```bash
+"/Applications/Wiki Viva.app/Contents/MacOS/Desk" --check
+```
+
+The JSON reports `title`, `can_answer`, `badge`, `renewed`, `errors` and `elapsed_ms`. The check
+loads the actual page and may renew the session. It submits no answer. A read-only desk can
+load successfully with `can_answer: false`. A connection or page failure exits nonzero.
+For tests use a synthetic wiki, a separate home and port, and set `CFFIXED_USER_HOME` to that
+home too so macOS keeps WebKit data separate.
+
 ## It only reads, unless answers are on
 
 Tapping an answer copies `code: answer`, to paste in the conversation with the
@@ -134,7 +192,7 @@ paying, sending, deleting or publishing.** It is off by default.
 ```bash
 wiki desk --ref origin/main    # the service
 wiki desk --open               # opens the page, able to answer
-wiki desk --forget             # no browser can answer until the next --open
+wiki desk --forget             # revoke every app and browser session
 ```
 
 An answer is first kept in `~/.local/state/wiki-desk/<repo_id>/`, which only this
@@ -186,14 +244,11 @@ says how many wait for an agent, and **Copy request** copies them to paste in a
 conversation. «Do it for me» and an item that is only the page of an action are
 copied too, because an agent takes them from the conversation.
 
-Only a browser opened with `--open` can answer, for 90 days. Any other window says
-that it only reads, and copies. Keep a shortcut for it. On macOS, this makes one that
-opens with two clicks:
-
-```bash
-printf '#!/bin/sh\nexec /path/to/python3 /path/to/wiki/scripts/wiki_desk.py --open\n' > ~/Desktop/Desk.command
-chmod +x ~/Desktop/Desk.command
-```
+An app or browser session lasts 90 days. A plain browser visit without a session only
+reads and copies. On macOS, `--open` respects `BROWSER` first. Otherwise it targets the oldest
+regular process of the default browser without a test profile, automation, remote debugging
+or headless flags. If the browser is closed it starts a new instance. If it cannot identify
+the right process, it gives the plain address for reading and withholds the sign-in page.
 
 ### What it needs
 
@@ -210,7 +265,7 @@ a `Handled` line in a proposal.
 the port of the desk. When the service is stopped, a program of another user of the same
 computer could be there, take the code of `--open` and show a page of its own.
 
-To have the service at every login on macOS, save this as
+For a manually managed service on macOS without the app installer, save this as
 `~/Library/LaunchAgents/org.example.wiki-desk.plist`, with your paths, and run
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.example.wiki-desk.plist`.
 On Linux, use a systemd user service with the same command. Start it again after a

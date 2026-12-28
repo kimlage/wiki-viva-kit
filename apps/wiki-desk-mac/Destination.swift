@@ -15,7 +15,7 @@ enum Destination: String {
             let file = URL(fileURLWithPath: url.path)
             guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isAliasFileKey, .isExecutableKey, .isSymbolicLinkKey]),
                   values.isRegularFile == true, values.isAliasFile != true, values.isSymbolicLink != true,
-                  values.isExecutable != true, file.resolvingSymlinksInPath().path == file.path else { return .reveal }
+                  values.isExecutable != true else { return .reveal }
             switch file.pathExtension.lowercased() {
             case "pdf", "jpg", "jpeg", "heic", "png", "gif", "webp", "tif", "tiff": return .preview
             case "mov", "mp4", "m4v", "mp3", "wav", "m4a", "aac", "aiff": return .player

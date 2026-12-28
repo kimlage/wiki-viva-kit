@@ -54,7 +54,7 @@ LEFT = {
     GUIDE.format("source-registry-consumer-policy"): 1,
     GUIDE.format("drop-the-copy"): 4,  # What it changes in the pages, and what the copy runs in between and on the way back.
     # What starts by itself: a service, an icon and a container. The page of the desk may have an old service.
-    GUIDE.format("local-operator"): 1, GUIDE.format("desk"): 1,
+    GUIDE.format("local-operator"): 1,
     "docs/references/templates/deploy/web-cockpit/cloud-run.operator.Dockerfile": 1,
     "scripts/wiki_pre_push.py": 1,  # The hook that it wrote before, to know it when it is there.
     "apps/wiki-desk/answers.js": 1,
