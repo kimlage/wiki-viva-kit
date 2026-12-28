@@ -17,6 +17,8 @@ commands your scripts use. Follow the [upgrade steps](docs/references/releases/w
   still v4. Choose v7 explicitly after finishing any pending readings.
 - Review dependencies directly. The impact ledger and its audit are retired, along with
   the [other removed commands](docs/references/guides/lean-core-upgrade.md#commands-to-retire).
+- On a Mac, install the app again in the same place without reading the Desktop folder, and
+  repeat an installation that stopped halfway ([#597](https://github.com/kimlage/wiki-viva-kit/issues/597)).
 
 ## 9.6.0
 
