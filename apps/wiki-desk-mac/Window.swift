@@ -48,8 +48,9 @@ extension Desk {
         NSApp.mainMenu = main
     }
 
-    func outage() {
-        let text = NSTextField(wrappingLabelWithString: words(
+    func outage(occupied: Bool) {
+        let text = NSTextField(wrappingLabelWithString: occupied ? words(
+            "Port \(port) is in use by another service.", "Otro servicio usa el puerto \(port).", "Outro serviço usa a porta \(port).") : words(
             "The desk is unavailable. Trying again…", "La Mesa no responde. Reconectando…", "A Mesa não responde. Tentando de novo…"))
         text.font = .systemFont(ofSize: 18, weight: .medium)
         text.alignment = .center

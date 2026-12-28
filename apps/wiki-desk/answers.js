@@ -212,8 +212,9 @@ function withAnswers() {
 
   /* Answering and undoing */
   answer = (label, kind, value) => {
-    if (S.login) return app.signIn();
-    if (verb(S.by.get(S.key)) === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
+    const mode = verb(S.by.get(S.key));
+    if (mode === "login") return app.signIn();
+    if (mode === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
     give({ label, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read
@@ -235,6 +236,7 @@ function withAnswers() {
       A.why = { at: sent.code, text }; render(); say(text);
       return $("#why")?.scrollIntoView({ block: "nearest" });
     }
+    // The service may say it already
     keepStuck(a => a.code !== sent.code);
     if (!rows().some(a => a.code === sent.code && a.problem === code && words(a) === words(sent))) A.stuck.push({ ...sent, problem: code || "other" });
     S.panel = null; render(); say(texts("#news b").at(-1));

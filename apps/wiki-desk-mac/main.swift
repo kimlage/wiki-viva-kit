@@ -20,14 +20,21 @@ func local(_ url: URL) -> Bool {
         url.user == nil && url.password == nil && ["/", "/index.html"].contains(url.path)
 }
 
+func command(_ action: String) -> Process {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: info["DeskPython"] as! String)
+    process.currentDirectoryURL = URL(fileURLWithPath: "/")
+    process.arguments = ["-IB", resources.appendingPathComponent("connect.py").path, action]
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    return process
+}
+
 // The code travels only from the helper's stdout to the local WebView.
 func helper(_ action: String, then: @escaping (String) -> Void) {
-    let process = Process(), output = Pipe()
-    process.executableURL = URL(fileURLWithPath: info["DeskPython"] as! String)
-    process.currentDirectoryURL = resources
-    process.arguments = ["-IB", resources.appendingPathComponent("connect.py").path, action]
+    let process = command(action), output = Pipe()
     process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
     DispatchQueue.global().async {
         var result = ""
         do {
@@ -55,6 +62,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     var errors = [String]()
     var badge: Int?
     var retry: Timer?
+    var service: Process?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
@@ -94,12 +102,33 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         return true
     }
 
+    func ensureDesk(_ ready: @escaping (String) -> Void) {
+        helper("probe") { status in
+            guard status == "down" else { return ready(status) }
+            if self.service?.isRunning != true {
+                let child = command("serve")
+                do { try child.run() } catch { return ready("down") }
+                self.service = child
+            }
+            helper("wait", then: ready)
+        }
+    }
+
+    func stopDesk() {
+        guard let child = service, child.isRunning else { return }
+        child.terminate()
+        child.waitUntilExit()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { stopDesk() }
+
     @objc func connect() {
         guard !busy else { return }
         retry?.invalidate()
         busy = true
         renewed = false
-        helper("probe") { status in
+        ensureDesk { status in
+            if status == "unknown" { return self.failed("port_in_use") }
             guard ["ready", "readonly"].contains(status) else { return self.failed("service") }
             self.writable = status == "ready"
             self.web.load(URLRequest(url: URL(string: origin + "/index.html?load=" + UUID().uuidString)!))
@@ -137,7 +166,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     // Only connection and navigation failures have a native retry panel.
     func failed(_ message: String) {
         busy = false
-        outage()
+        outage(occupied: message == "port_in_use")
         if checking {
             errors.append(message)
             report(nil)
@@ -154,6 +183,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
             "badge": badge as Any, "renewed": renewed, "page_shown": window.contentView === web,
             "app_version": appVersion, "page_version": pageVersion as Any, "contract_version": contract as Any
         ]
+        stopDesk()
         print(String(data: try! JSONSerialization.data(withJSONObject: result), encoding: .utf8)!)
         exit(errors.isEmpty ? 0 : 1)
     }
@@ -173,7 +203,9 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
             if error == "page" { return }
             busy = false
             if checking { report(error == "session" ? false : nil) }
-            if error == "offline" { helper("probe") { _ in } }
+            if error == "offline" { ensureDesk { status in
+                if ["ready", "readonly"].contains(status) { self.wake() }
+            } }
             return
         }
         updateBadge(body["badge"] as? Int)

@@ -24,7 +24,7 @@
   }
 
   addEventListener("submit", e => {
-    if (!S.login || !e.target.closest("#card")) return;
+    if (!e.target.closest("#card") || verb(S.by.get(S.key)) !== "login") return;
     e.preventDefault(); e.stopImmediatePropagation();
     signIn();
   }, true);

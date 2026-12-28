@@ -464,8 +464,8 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     does = parser.add_mutually_exclusive_group()
     does.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
     does.add_argument("--open", action="store_true", help="open the running desk in the browser, able to answer")
-    does.add_argument("--install", action="store_true", help="install the Mac app and ensure the local service")
-    does.add_argument("--uninstall", action="store_true", help="remove the Mac app and its managed service")
+    does.add_argument("--install", action="store_true", help="install the Mac app")
+    does.add_argument("--uninstall", action="store_true", help="remove the Mac app and its shortcut")
     parser.add_argument("--shortcut", action="store_true", help="with --install, add a desktop shortcut")
     does.add_argument("--forget", action="store_true", help="end every session: no browser can answer until the next --open")
     args = parser.parse_args(argv)
@@ -530,7 +530,8 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                         print(f"Desk, read only: {address}" + (f" No answers here: {answers}." if answers else ""), flush=True)
                     server.serve_forever()
     except KeyboardInterrupt:
-        print()
+        print("Interrupted. Run the command again to finish.", file=sys.stderr)
+        return 130
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2

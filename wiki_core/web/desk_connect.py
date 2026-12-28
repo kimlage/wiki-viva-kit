@@ -1,12 +1,9 @@
 """Private command of the signed app. Never print an address, key or exception."""
 
-import hashlib
 import http.client
 import json
-import os
 from pathlib import Path
 import plistlib
-import subprocess
 import sys
 import time
 
@@ -37,39 +34,26 @@ def probe(port: int, repo: str) -> str:
     return "unknown"
 
 
-def restart(info: dict) -> None:
-    """Only bootstrap the exact job installed alongside this signed bundle."""
-    label = info["DeskAgent"]
-    domain = f"gui/{os.getuid()}"
-    agent = Path.home() / "Library/LaunchAgents" / f"{label}.plist"
-    if any(part.is_symlink() for part in (agent, *agent.parents)) or not agent.is_file():
-        return
-    if hashlib.sha256(agent.read_bytes()).hexdigest() != info["DeskJobDigest"]:
-        return
-
-    def launch(*args: str) -> int:
-        return subprocess.run(["/bin/launchctl", *args], stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=5).returncode
-
-    if launch("kickstart", f"{domain}/{label}"):
-        launch("bootstrap", domain, str(agent))
-
-
 if __name__ == "__main__":
     resources = Path(__file__).resolve().parent
     info = plistlib.loads((resources.parent / "Info.plist").read_bytes())
     repo, port = info["DeskRepo"], info["DeskPort"]
+    action = sys.argv[1]
+    if action == "serve":
+        sys.path.insert(0, info["DeskKit"])
+        from wiki_core.web.desk import main
+
+        raise SystemExit(main(["--root", info["DeskRoot"], "--ref", "origin/main", "--port", str(port)]))
     status = probe(port, repo)
-    if sys.argv[1] == "probe":
-        if status == "down" and info.get("DeskAgent"):
-            restart(info)
-            for _ in range(20):
-                time.sleep(.25)
-                status = probe(port, repo)
-                if status != "down":
-                    break
+    if action == "wait":
+        for _ in range(80):
+            if status != "down":
+                break
+            time.sleep(.25)
+            status = probe(port, repo)
+    if action in ("probe", "wait"):
         print(status)
-    elif sys.argv[1] == "code" and status == "ready" and not sys.stdout.isatty():
+    elif action == "code" and status == "ready" and not sys.stdout.isatty():
         sys.path.insert(0, str(resources))
         from state import Sessions, private_folder, state_folder
 
