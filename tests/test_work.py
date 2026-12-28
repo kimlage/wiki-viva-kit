@@ -730,3 +730,23 @@ def test_review_put_aside_keeps_both_origins_out_of_open_count(desk: Desk):
     assert data["counts"]["total"] == 0 and not data["needs_you"]
     [row] = data["set_aside"]
     assert (row["code"], row["link"], row["list_link"]) == ("later", "agents://garden", "https://wiki.example/later")
+
+
+@pytest.mark.parametrize("section, key", [("areas", "id"), ("projects", "id"), ("projects", "conversation")])
+def test_round_two_secret_ids_are_refused_without_echo(tmp_path, section, key):
+    value = SECRET.lower()
+    row = {key: "t3code://threads/env/" + value if key == "conversation" else value, "name": "Plants"}
+    with pytest.raises(ValueError) as error:
+        configured(tmp_path, "work: " + json.dumps({section: [row]}))
+    assert value not in str(error.value)
+
+
+@pytest.mark.parametrize("opened", [0, 1])
+def test_round_two_one_code_keeps_all_conversations(desk, opened):
+    desk.wiki = today(item("pot"), counts={"open": opened})
+    desk.threads = [task(name, "", questions=[Question("Approve?", "", NOW, codes=("pot",))]) for name in ("garden", "house")]
+    data = desk.read()
+    assert len(data["needs_you"]) == data["counts"]["total"] == opened
+    [row] = data["needs_you"] + data["set_aside"]
+    assert row["code"] == "pot" and row["list_link"] == "https://wiki.example/pot"
+    assert {source["link"] for source in row["origins"]} == {"agents://garden", "agents://house"}

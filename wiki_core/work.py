@@ -11,6 +11,7 @@ no model is called. See docs/references/guides/work.md.
 from __future__ import annotations
 
 import datetime as dt
+from copy import deepcopy
 import re
 import time
 from collections import Counter
@@ -143,7 +144,7 @@ class _Work:
     def __init__(self, config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, readings: Mapping[str, _Reading]) -> None:
         self.config, self.now, self.readings = config, now, readings
         found = readings["agents"].value
-        self.tree = Tree(found.threads if found else [], now, strings)
+        self.tree = Tree(deepcopy(found.threads) if found else [], now, strings)
         self.today = readings["wiki"].value
         self.rules = config.work["projects"]
         self.fields = ({name: self.today[name] for name in ("project_catalog", "areas")}
@@ -286,9 +287,6 @@ class _Work:
     # -- what waits for the person --------------------------------------------------
 
     def requests(self) -> tuple[list[dict[str, Any]], dict[str, int]]:
-        if self.today and "needs_you" in self.today:
-            self.set_aside = self.today["set_aside"]
-            return self.today["needs_you"], self.today["counts"]
         rows = self.needs_you()
         return rows, request_counts(self.today, len(rows) - len(self.waiting))
 
@@ -310,11 +308,22 @@ class _Work:
             for question, thread, project in asked
         ]
         by_code, by_text = {}, {}
+        grouped = []
         for row, (question, _, _) in zip(rows, asked):
-            for code in question.codes:
-                by_code.setdefault(code, row)
-            if not question.codes:
+            codes = set(question.codes)
+            if len(codes) == 1:
+                code = question.codes[0]
+                first = by_code.setdefault(code, row)
+                first.setdefault("origins", []).append({k: row[k] for k in ("link", "project", "since", "question", "earlier")})
+                if first is not row:
+                    continue
+            elif not codes:
                 by_text.setdefault(normalized(question.text).rstrip(" ."), row)
+            else:
+                for code in codes:
+                    by_code.setdefault(code, row)
+            grouped.append(row)
+        rows = grouped
         for index, item in enumerate(self.today["items"] if self.today else ()):
             aside = index >= self.today["counts"]["open"]
             due = {"code": item["code"], "due": item["due"]["label"] or None, "due_date": item["due"]["date"],
@@ -353,9 +362,18 @@ class _Work:
         if not items:
             return hints
         by_code = {item["code"]: item for item in items}
+        by_text = {}
+        for item in self.today["items"]:
+            by_text.setdefault(item["question"].casefold(), []).append(item["code"])
         for thread in self.tree.threads.values():
             if not thread.link:
                 continue
+            for text, at in thread.text_replies.items():
+                matches = by_text.get(text.casefold(), ())
+                if len(matches) == 1 and matches[0] in by_code:
+                    reply = {"at": self.iso(at), "link": thread.link}
+                    if _later(reply, by_code[matches[0]]):
+                        hints.setdefault(matches[0], reply)
             for code, at in thread.replies.items():
                 reply = {"at": self.iso(at), "link": thread.link}
                 if code in by_code and _later(reply, by_code[code]):

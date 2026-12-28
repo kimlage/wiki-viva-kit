@@ -696,3 +696,20 @@ def test_review_first_replies_survive_followups(t3: T3):
     t3.message("garden", "No", 20, role="user")
     t3.message("garden", "Please continue", 10, role="user")
     assert t3.read()["garden"].replies == {"pot": t3_code.moment(at(30)), "gate": t3_code.moment(at(20))}
+
+
+@pytest.mark.parametrize("coded", [False, True])
+def test_round_two_first_reply_matches_decoded_request(t3, coded, tmp_path, monkeypatch):
+    from test_work import Desk, item, today
+
+    desk = Desk(monkeypatch, tmp_path)
+    text = "Choose `pot`" if coded else "Pay the pot?"
+    t3.message("garden", "I need you to: " + text, 40)
+    t3.run_sql(f"UPDATE {P}messages SET payload_json=replace(payload_json,'`','\\u0060')")
+    t3.message("garden", "Yes", 30, role="user")
+    t3.message("garden", "Next", 20, role="user")
+    desk.threads = [t3.read()["garden"]]
+    desk.wiki = today(item("pot"))
+    assert desk.read()["needs_you"][0]["maybe_answered"]["at"] == "2026-03-18T14:30:00+00:00"
+    desk.wiki = today(item("pot"), item("other", question="Pay the pot?"))
+    assert sum(bool(r["maybe_answered"]) for r in desk.read()["needs_you"]) == int(coded)

@@ -314,13 +314,13 @@ class _Reader:
         people = [row["created_at"] for row in reversed(requests)]
         since = people[-1] if people else ""
         thread.last_person = moment(since)
-        # Before the latest human message only coded requests can still explain a list item.
+        # Search the decoded text within the same window as the human messages.
         start_at = people[0] if len(people) == (ASKED if thread.parent else COMMENT_ROWS) else ""
         needs = []
         for row in self.connection.execute(
                 f"SELECT created_at, json_extract(payload_json, '$.text') AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ?"
-                " AND role = 'assistant' AND streaming = 0 AND (created_at > ? OR instr(payload_json, '`'))"
-                " ORDER BY created_at, message_id", (thread.id, start_at, since)):
+                " AND role = 'assistant' AND streaming = 0"
+                " ORDER BY created_at, message_id", (thread.id, start_at)):
             at = row["created_at"]
             for line in (row["text"] or "").rstrip().splitlines()[-LAST_LINES:]:
                 folded = line.casefold()
@@ -332,8 +332,11 @@ class _Reader:
                         continue
                     if at > since:
                         needs.append(need)
-                    elif len(set(need.codes)) == 1 and (reply := next((t for t in people if t > at), None)):
-                        thread.replies[need.codes[0]] = moment(reply)
+                    elif reply := next((t for t in people if t > at), None):
+                        if len(set(need.codes)) == 1:
+                            thread.replies[need.codes[0]] = moment(reply)
+                        elif not need.codes and not need.text.endswith("…") and need.text != self.strings["hidden"]:
+                            thread.text_replies[need.text] = moment(reply)
                     break
         if needs:
             latest = needs.pop()
@@ -520,7 +523,7 @@ def _read_words(reader: _Reader, known: Mapping[str, Thread]) -> None:
         key = reader.words_key(thread)
         before = known.get(thread.id)
         if before and before.words_key == key:
-            for field in ("asked", "line", "said", "said_at", "last_person", "replies", "comments", "closing"):
+            for field in ("asked", "line", "said", "said_at", "last_person", "replies", "text_replies", "comments", "closing"):
                 setattr(thread, field, getattr(before, field))
             if thread.closing:
                 thread.questions.append(thread.closing)

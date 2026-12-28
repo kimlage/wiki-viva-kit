@@ -11,6 +11,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.today_dates import normalized
 
 SELECTORS = ("contexts", "paths", "conversations", "repositories", "items", "sources")
@@ -90,6 +91,11 @@ class ProjectError(ValueError):
         super().__init__(f"config: invalid work.{section}{where}: {problem}")
 
 
+def _check_id(section: str, index: int, value: str) -> None:
+    if scan_secrets(value):
+        raise ProjectError(section, index, "replace the sensitive id with a public label")
+
+
 def validated_areas(raw: Any) -> tuple[dict[str, str], ...]:
     if raw is not None and not isinstance(raw, list):
         raise ProjectError("areas", None, "use a YAML list of id and name pairs")
@@ -99,6 +105,7 @@ def validated_areas(raw: Any) -> tuple[dict[str, str], ...]:
                 or not _ID.fullmatch(row["id"]) or not isinstance(row["name"], str) or not row["name"].strip()
                 or any(area["id"] == row["id"] for area in areas)):
             raise ProjectError("areas", i, "give each area a unique lowercase id and a name")
+        _check_id("areas", i, row["id"])
         areas.append(row)
     return tuple(areas)
 
@@ -112,6 +119,7 @@ def validated_projects(raw: Any, areas=()) -> tuple[dict[str, Any], ...]:
             raise ProjectError("projects", i, problem)
         project = {key: tuple(v.strip() for v in value) if key in SELECTORS else " ".join(str(value).split())
                    for key, value in row.items()}
+        _check_id("projects", i, project_id(project))
         if "area" in project and project["area"] not in {area["id"] for area in areas}:
             raise ProjectError("projects", i, "declare this area in work.areas")
         for key in ("id", "items", "sources", "repositories", "paths"):
