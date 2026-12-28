@@ -124,6 +124,7 @@ const DESK_STRINGS = {
 "more":["{n} more","{n} más","Mais {n}"],
 "less":["Show fewer","Mostrar menos","Mostrar menos"],
 "errorTitle":["The list did not arrive","La lista no llegó","A lista não chegou"],
+"otherWiki":["Another wiki is responding. Answers paused.","Responde otra wiki. Respuestas en pausa.","Outra wiki está respondendo. Respostas pausadas."],
 "errorService":["The local service is not answering. Start it and try again.","El servicio local no responde. Inícialo y vuelve a intentarlo.","O serviço local não responde. Ligue e tente de novo."],
 "errorFormat":["This page does not know the format {version}.","Esta pantalla no conoce el formato {version}.","Esta tela não conhece o formato {version}."],
 "tryAgain":["Try again","Intentar otra vez","Tentar de novo"]

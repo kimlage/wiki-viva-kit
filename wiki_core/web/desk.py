@@ -195,6 +195,8 @@ class Handler(BaseHTTPRequestHandler):
             self.payload(self.server.refresh)
         elif address == WORK and self.server.work is not None:
             self.payload(self.server.work)
+        elif self.path == "/answers.json?identity" and self.server.repo_id:
+            self.payload(lambda: {"repo_id": self.server.repo_id})
         elif address == ANSWERS and self.server.answers is not None:
             self.payload(self.answers)
         elif address == ANSWERS and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", self.server.repo_id):

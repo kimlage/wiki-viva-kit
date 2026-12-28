@@ -139,6 +139,8 @@ class Clone:
         self.url, self.branch = remote_of(root)
         if (root / self.url).exists():  # a path is about the folder of the wiki
             self.url = str((root / self.url).resolve())
+        if shown is None and not ask("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{self.branch}^{{commit}}"):
+            raise GitProblem("not_fetched", "fetch the default branch from origin and reopen the desk")
         if shown is None or shown.removeprefix("refs/remotes/") != f"origin/{self.branch}":
             raise GitProblem("not_approved", f"the page does not show the approved branch: use --ref origin/{self.branch}")
         self.person = ask("config", "user.name"), ask("config", "user.email")

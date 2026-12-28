@@ -1135,3 +1135,34 @@ for (const colorScheme of ["light", "dark"] as const) {
     await look("answered item");
   });
 }
+
+test("a different wiki on this port cannot take the draft or an answer", async ({ page, wiki }) => {
+  await wiki.open();
+  const field = page.locator("#free");
+  await field.fill("half written");
+  const address = page.url(), posts: string[] = [];
+  let sessions = 0;
+  page.on("request", r => {
+    if (r.method() === "POST") posts.push(r.method());
+    if (r.headers()["x-desk-session"]) sessions++;
+  });
+  for (const path of ["today.json", "answers.json"]) {
+    await page.route("**/" + path, async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), repo_id: "another" } });
+    });
+    await page.evaluate("refresh.again()");
+    await expect(page.locator("#top")).toContainText("Another wiki is responding.");
+    if (path === "today.json") expect(sessions).toBe(0);
+    await field.press("Enter");
+    await expect(field).toHaveValue("half written");
+    expect(page.url()).toBe(address);
+    await page.unroute("**/" + path);
+  }
+  await tryAgain(page);
+  expect(posts).toEqual([]);
+  await expect(field).toHaveValue("half written");
+  await field.press("Enter");
+  await expect(notice(page)).toContainText("half written");
+  expect(posts).toEqual(["POST"]);
+});

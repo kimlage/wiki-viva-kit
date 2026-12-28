@@ -40,18 +40,20 @@ The command installs only the app and optional shortcut. Use `--port` to choose 
 On opening, the window reuses a desk for this wiki. If that desk stops, the window allows
 about 20 seconds for a restart before taking over. A free port on first open needs no wait.
 The app starts its own desk with the wiki, Python and kit recorded at installation. Keep them
-available. It reads the local copy of the default branch of `origin` when available. Without
-that branch or remote it reads the files in the folder, with recording disabled.
-If another service occupies the port, the window says so and retries.
-Quitting stops only a desk started by that instance. If a crash leaves the desk running,
-the next window reuses it. Closing the window keeps the app and its desk running.
+available. If Python or the recorded kit is missing, run `wiki desk --install` again.
+The app reads the local copy of the default branch of `origin` when available. Without
+that branch or remote it reads the folder with recording disabled. If the remote has just
+been added, fetch its default branch and reopen the desk.
+If another service occupies the port, the window says so and retries. An open page rejects
+a different wiki on that port and keeps drafts until the right wiki returns.
+Closing the window keeps the app and its desk running. Quitting or losing the app ends
+only the desk it started. A separately started desk keeps running.
 
 With [answers enabled](#recording-answers), the app checks its session first. Only when needed,
 a local helper passes a one-use code through a pipe to the window. WebKit returns the code only
 to the requesting local page. When a session expires, the app signs in again without reloading,
 leaving the question and draft open. If that fails, use **Sign in to answer**. Signing in never
-submits an answer. A wiki with answers turned off stays read-only. Older pages can still use a
-local URL fragment for initial sign-in. The same single-user trust boundary
+submits an answer. A wiki with answers turned off stays read-only. The same single-user trust boundary
 as for the browser applies. The app stays on the local desk. Links to HTTPS, T3, mail and phone
 open outside. The app opens ordinary PDFs, images, audio, video, plain text and Markdown with
 system viewers. Other local files are shown in Finder. Unsupported addresses get a warning.
@@ -70,7 +72,8 @@ Quit and reinstall after changing the kit, wiki location or app name. The instal
 previous app by wiki identifier and moves its standard desktop shortcut. Other links stay where
 they are. If the command names a custom shortcut, update its destination after a rename.
 After an interruption, rerun the command. It restores a displaced bundle when there is no
-installed app and cleans its own staging folder. If cleanup fails, it prints the remaining path.
+installed app and cleans its own marked staging folder. If the marker or contents are
+unrecognized, it stops and names the path for inspection.
 
 Quit and run `wiki desk --uninstall` to remove the app and its standard shortcut. This keeps
 the wiki, pending answers, sessions and independently started services. Use `wiki desk --forget`
@@ -299,6 +302,7 @@ page itself.
 | Request | What it does |
 |---|---|
 | `POST /session` `{"code": "…"}` | Returns `{"session": "…"}` |
+| `GET /answers.json?identity` | Only the wiki identifier, before sending the session or an answer |
 | `GET /answers.json` | What is on its way, and whether this browser may answer |
 | `POST /answers` | Keeps one answer |
 | `POST /answers/undo` `{"key": "…"}` | Takes one back |
@@ -346,7 +350,7 @@ The other three return what `GET /answers.json` does:
   `credential`, `protected` or `off`, with a `message` in English. `late` is an answer that
   was undone and may still arrive. `stopped` says that it waits for the person to try
   again. It is `null` again when another try begins.
-- `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`,
+- `read_only` is why nobody can answer here, as `{"code", "message"}`: `not_approved`, `not_fetched`,
   `no_git`, `no_remote`, `no_identity`, `other_desk`, `state` or `system`.
 
 `/today.json` already has the answers that are on their way, so an answered item

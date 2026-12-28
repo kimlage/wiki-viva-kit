@@ -205,6 +205,12 @@ def test_when_nothing_can_be_recorded_the_reason_is_told(place: Place, change: t
             assert Clone(place.root, place.base / "x", "refs/remotes/origin/main").branch == "main"
 
 
+def test_origin_without_a_fetch_explains_what_is_missing(place: Place) -> None:
+    git(place.root, "branch", "-dr", "origin/main")
+    reason = desk.answers_of(place.root, None)
+    assert isinstance(reason, GitProblem) and reason.code == "not_fetched"
+
+
 def test_without_git_and_with_answers_off(place: Place) -> None:
     (place.root / ".git").rename(place.base / "git-away")
     reason = desk.answers_of(place.root, None)

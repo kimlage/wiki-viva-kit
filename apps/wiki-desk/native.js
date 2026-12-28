@@ -13,7 +13,7 @@
 
   // One automatic attempt for each lapse. A manual retry only signs in, never submits.
   async function signIn() {
-    if (pending || !S.login) return;
+    if (pending || S.wrong || !S.login) return;
     pending = attempted = true;
     try {
       const code = await login.postMessage(version);
@@ -37,7 +37,7 @@
       // Only this adapter knows how the current page counts and enables answers.
       // A broken adapter must never break a render or replace the page's own explanation.
       try {
-        if (!error && S.login) {
+        if (!error && !S.offline && S.login) {
           previous = null;
           if (!attempted) signIn();
           return;
