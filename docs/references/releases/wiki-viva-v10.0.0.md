@@ -28,9 +28,10 @@ comments and blank lines and excludes tests, apps, tools and the launcher.
 
 ## Upgrading
 
-**1. Prepare on the old version.** Work in an authorized checkout with the approved branch
-and its history available. Finish pending action changes, board answers, contributions and
-protected readings first. Check local jobs against the removal list above. Keep the old kit
+**1. Prepare on the old version.** Only an operator allowed to read the entire checkout
+should run the following checks. Have the approved branch and its history available.
+Finish pending action changes, board answers, contributions and protected readings first.
+Check local jobs against the removal list above. Keep the old kit
 available for unfinished migrations. Run these commands from the wiki:
 
 ```sh

@@ -1,4 +1,4 @@
-# Upgrading to the next major version
+# Upgrading to Wiki Viva v10.0.0
 
 ## Action receipts
 
@@ -52,8 +52,9 @@ Git. Skip cleanup if another system still depends on those IDs.
 wiki action compact-receipts --dry-run
 wiki action compact-receipts
 git diff
-wiki check
 ```
+
+If the wiki requires a log entry, record the cleanup in its log. Run `wiki check`.
 
 Review this as a separate change. The audit accepts only the exact compacted
 history against the approved base. Preview and apply both refuse the entire
