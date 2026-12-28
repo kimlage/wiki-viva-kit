@@ -29,7 +29,7 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr(os, "getuid", lambda: 501, raising=False)
-    monkeypatch.setattr(desk_mac, "applications", lambda home: home / "Applications")
+    monkeypatch.setattr(desk_mac, "application_folders", lambda home: [home / "Applications"])
     monkeypatch.setattr(sys, "platform", "darwin")
     (tmp_path / "wiki.config.yaml").write_text("repo_id: sample\n", encoding="utf-8")
     return home
@@ -203,6 +203,7 @@ def test_mac_app_with_an_existing_service(tmp_path, monkeypatch):
             info = plistlib.loads((contents / "Info.plist").read_bytes())
             assert info["CFBundleVersion"] == info["CFBundleShortVersionString"] == __version__
             assert info["CFBundleLocalizations"] == ["en"]
+            assert "DeskJobDigest" not in info
             icon = (contents / "Resources/Desk.icns").read_bytes()
             if new:
                 (place.root / "custom.icns").write_bytes(icon)
@@ -266,3 +267,115 @@ def check_other_pages(folder, port, binary):
         finally:
             server.shutdown()
             thread.join()
+
+
+@pytest.fixture
+def machine(sandbox, monkeypatch):
+    """Real files with a simulated registration database and launchd."""
+    from types import SimpleNamespace
+    app = sandbox / "Applications/Wiki Viva.app"
+    job = sandbox / "Library/LaunchAgents/org.wikiviva.desk.sample.plist"
+    mac = SimpleNamespace(home=sandbox, app=app, job=job, registered=set(), loaded=None, fail=False)
+    monkeypatch.setattr(os, "getuid", lambda: sandbox.stat().st_uid)
+
+    def build(path, settings, icon):
+        (path / "Contents").mkdir(parents=True)
+        (path / "Contents/Info.plist").write_bytes(plistlib.dumps(settings))
+
+    def run(cmd, action, *args, optional=False):
+        if cmd == desk_mac.REGISTER:
+            if action == "-u":
+                mac.registered.discard(args[0])
+            else:
+                mac.registered.add(args[0])
+                if mac.fail:
+                    mac.fail = False
+                    raise ValueError("registration failed")
+        elif cmd == "/bin/launchctl":
+            if action in ("print", "kickstart"):
+                return mac.loaded is not None
+            if action == "bootstrap":
+                mac.loaded = job.read_bytes()
+            elif action == "bootout":
+                mac.loaded = None
+        return True
+
+    def probe(port, repo):
+        return "ready" if mac.loaded and plistlib.loads(mac.loaded)["ProgramArguments"][-1] == str(port) else "down"
+
+    monkeypatch.setattr(desk_mac, "build", build)
+    monkeypatch.setattr(desk_mac, "run", run)
+    monkeypatch.setattr(desk_mac, "probe", probe)
+    return mac
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("installed", [False, True])
+def test_preserve_unproven_job(machine, installed):
+    m = machine
+    if installed:
+        setup_app(m.home)
+    m.job.parent.mkdir(parents=True, exist_ok=True)
+    other = plistlib.dumps(dict(Label=m.job.stem, WorkingDirectory="/", ProgramArguments=["/bin/echo", str(m.home.parent)]))
+    m.job.write_bytes(other)
+    for remove in (True, False):
+        with pytest.raises(ValueError, match=str(m.job)):
+            setup_app(m.home, remove=remove)
+        assert m.job.read_bytes() == other and m.app.exists() == installed
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("installed", [False, True])
+def test_registration_failure_rolls_back_everything(machine, installed):
+    m = machine
+    if installed:
+        setup_app(m.home)
+    old = m.loaded
+    m.fail = True
+    with pytest.raises(ValueError, match="registration failed"):
+        setup_app(m.home, 41231)
+    assert m.loaded == old and (m.job.read_bytes() if m.job.exists() else None) == old
+    assert m.registered == ({m.app} if installed else set())
+    assert (m.home / "Desktop/Wiki Viva.app").is_symlink() == m.app.exists() == installed
+    if installed:
+        assert plistlib.loads((m.app / "Contents/Info.plist").read_bytes())["DeskPort"] == 41230
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("migrate", [True, False])
+def test_rename_or_uninstall_by_identity(machine, migrate):
+    m = machine
+    setup_app(m.home)
+    (m.home.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: Nueva Mesa}\n")
+    if migrate:
+        desk_mac.install(m.home.parent, 41230, shortcut=False, remove=False)
+        new = m.app.with_name("Nueva Mesa.app")
+        assert m.registered == {new} and new.exists()
+        assert (m.home / "Desktop/Nueva Mesa.app").readlink() == new
+    setup_app(m.home, remove=True)
+    assert not m.job.exists() and not m.registered and not m.loaded
+    assert not any(m.app.parent.iterdir()) and not any((m.home / "Desktop").iterdir())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("installed", [False, True])
+def test_job_failure_after_registration(machine, installed, monkeypatch):
+    m = machine
+    if installed:
+        setup_app(m.home)
+    old = m.loaded
+    (m.home.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: Nueva Mesa}\n")
+    run = desk_mac.run
+
+    def fail_once(cmd, action, *args, **kwargs):
+        if action == "bootstrap" and m.job.read_bytes() != old:
+            raise ValueError("bootstrap failed")
+        return run(cmd, action, *args, **kwargs)
+
+    monkeypatch.setattr(desk_mac, "run", fail_once)
+    with pytest.raises(ValueError, match="bootstrap failed"):
+        setup_app(m.home, 41231)
+    assert m.loaded == old and (m.job.read_bytes() if m.job.exists() else None) == old
+    assert m.registered == ({m.app} if installed else set())
+    assert not (m.home / "Desktop/Nueva Mesa.app").is_symlink()
+    assert (m.home / "Desktop/Wiki Viva.app").is_symlink() == m.app.exists() == installed

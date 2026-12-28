@@ -11,11 +11,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from wiki_core import __version__
 from wiki_core.config import _load_yaml_mapping, config_from_mapping
 from wiki_core.web.desk_connect import probe
+from wiki_core.web.desk_state import write_private
 
 KIT = Path(__file__).resolve().parents[2]
 SOURCE = KIT / "apps/wiki-desk-mac"
@@ -36,13 +38,14 @@ def run(*args: str | Path, optional: bool = False) -> bool:
     return result.returncode == 0
 
 
-def applications(home: Path) -> Path:
+def application_folders(home: Path) -> list[Path]:
     import pwd
 
     system = Path("/Applications")
-    if home == Path(pwd.getpwuid(os.getuid()).pw_dir) and os.access(system, os.W_OK):
-        return system
-    return home / "Applications"
+    personal = home / "Applications"
+    if home != Path(pwd.getpwuid(os.getuid()).pw_dir):
+        return [personal]
+    return [system, personal] if os.access(system, os.W_OK) else [personal, system]
 
 
 def make_icon(icon: Path, output: Path, icons: Path) -> None:
@@ -79,6 +82,60 @@ def build(app: Path, settings: dict, icon: Path) -> None:
     run("/usr/bin/codesign", "--verify", "--strict", app)
 
 
+def installed(home: Path, repo: str, label: str, agent: Path) -> tuple[Path | None, bytes | None]:
+    """Find the previous app by identity, and require its receipt for an existing job."""
+    previous = None
+    digest = None
+    for folder in application_folders(home):
+        for app in checked(folder).glob("*.app"):
+            path = app / "Contents/Info.plist"
+            if app.is_symlink() or path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+                continue
+            try:
+                info = plistlib.loads(path.read_bytes())
+            except (OSError, plistlib.InvalidFileException):
+                continue
+            if not isinstance(info, dict) or info.get("CFBundleIdentifier") != label:
+                continue
+            if previous or info.get("DeskRepo") != repo or app.stat().st_uid != os.getuid():
+                raise ValueError(f"conflicting installation at {app}; check {previous or folder}")
+            previous = app
+            if info.get("DeskAgent") == label:
+                digest = info.get("DeskJobDigest")
+    job = agent.read_bytes() if agent.exists() else None
+    if job is not None and hashlib.sha256(job).hexdigest() != digest:
+        raise ValueError(f"cannot verify ownership; left this service unchanged: {agent}")
+    return previous, job
+
+
+def replace_job(domain: str, label: str, agent: Path, previous: bytes | None, job: bytes | None, undo: ExitStack) -> None:
+    """Restore both the file and its previous loaded state if a later step fails."""
+    if previous is None and job is None:
+        return
+    loaded = run("/bin/launchctl", "print", f"{domain}/{label}", optional=True)
+    if loaded and previous is None:
+        raise ValueError(f"another job uses {label}; check {agent}")
+    if (checked(agent).read_bytes() if agent.exists() else None) != previous:
+        raise ValueError(f"service changed during installation: {agent}")
+    if loaded and previous == job:
+        run("/bin/launchctl", "kickstart", f"{domain}/{label}")
+        return
+    if loaded:
+        run("/bin/launchctl", "bootout", domain, agent)
+        undo.callback(run, "/bin/launchctl", "bootstrap", domain, agent)
+    if previous is not None:
+        undo.callback(write_private, agent, previous.decode())
+    if job is None:
+        agent.unlink()
+        return
+    agent.parent.mkdir(parents=True, exist_ok=True)
+    write_private(agent, job.decode())
+    if previous is None:
+        undo.callback(agent.unlink, missing_ok=True)
+    run("/bin/launchctl", "bootstrap", domain, agent)
+    undo.callback(run, "/bin/launchctl", "bootout", domain, agent, optional=True)
+
+
 def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     if sys.platform != "darwin":
         raise ValueError("the app requires macOS; use wiki desk --open with a running desk")
@@ -95,32 +152,31 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     label = "org.wikiviva.desk." + repo.replace("_", "-5f-")
     domain = f"gui/{os.getuid()}"
     agent = checked(home / "Library/LaunchAgents" / f"{label}.plist")
-    app = checked(applications(home) / f"{name}.app")
-    personal = checked(home / "Applications" / app.name)
-    if not app.exists() and personal.exists():
-        app = personal
-    link = checked(home / "Desktop") / app.name
-    if app.exists():
-        info = plistlib.loads(checked(app / "Contents/Info.plist").read_bytes())
-        if info.get("DeskRepo") != repo or info.get("CFBundleIdentifier") != label or app.stat().st_uid != os.getuid():
-            raise ValueError(f"another app already uses {app}")
-    if agent.exists():
-        saved = plistlib.loads(agent.read_bytes())
-        if saved.get("Label") != label or saved.get("WorkingDirectory") != "/" or str(root) not in saved.get("ProgramArguments", []):
-            raise ValueError(f"another service already uses {agent}")
-    linked = link.is_symlink() and link.readlink() == app
+    previous, old_job = installed(home, repo, label, agent)
+    desktop = checked(home / "Desktop")
+    old_link = desktop / previous.name if previous else None
+    if old_link and not (old_link.is_symlink() and old_link.readlink() == previous):
+        old_link = None
     if remove:
-        if agent.exists():
-            unload(domain, label, agent)
-            agent.unlink()
-        if linked:
-            link.unlink()
-        if app.exists():
-            run(REGISTER, "-u", app, optional=True)
-            shutil.rmtree(app)
-        print(f"Removed {app} and its managed service if present. Answers, sessions and other services were kept.")
+        if not previous:
+            print("No installed app for this wiki.")
+            return
+        with ExitStack() as undo:
+            replace_job(domain, label, agent, old_job, None, undo)
+            run(REGISTER, "-u", previous)
+            undo.callback(run, REGISTER, "-f", previous)
+            if old_link:
+                old_link.unlink()
+                undo.callback(old_link.symlink_to, previous)
+            shutil.rmtree(previous)
+            undo.pop_all()
+        print(f"Removed {previous} and its managed service if present. Answers and sessions were kept.")
         return
-    if shortcut and not linked and (link.is_symlink() or link.exists()):
+    app = checked((previous.parent if previous else application_folders(home)[0]) / f"{name}.app")
+    link = desktop / app.name
+    if app.exists() and app != previous:
+        raise ValueError(f"another app already uses {app}")
+    if (shortcut or old_link) and link != old_link and (link.is_symlink() or link.exists()):
         raise ValueError(f"the shortcut would replace {link}")
     if not run("/usr/bin/xcrun", "--find", "swiftc", optional=True):
         raise ValueError("install Xcode Command Line Tools (xcode-select --install); wiki desk --open still works")
@@ -135,57 +191,58 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     status = probe(port, repo)
     if status == "unknown":
         raise ValueError(f"cannot verify this wiki on port {port}; check the service or choose --port")
-    managed = agent.exists() or status == "down"
+    managed = status == "down" or (old_job is not None and str(port) == plistlib.loads(old_job)["ProgramArguments"][-1])
     if managed:
         checked(home / ".local/state/wiki-desk" / repo)
-    job = service(label, root, port, home) if managed else b""
-    settings = dict(DeskJobDigest=hashlib.sha256(job).hexdigest(), CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable="Desk", CFBundlePackageType="APPL",
+    job = service(label, root, port, home) if managed else None
+    settings = dict(CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable="Desk", CFBundlePackageType="APPL",
                     CFBundleIdentifier=label, CFBundleVersion=__version__, CFBundleShortVersionString=__version__,
                     CFBundleLocalizations=[config.language], CFBundleDevelopmentRegion=config.language,
                     LSMultipleInstancesProhibited=True,
                     NSAppleEventsUsageDescription="Open links in your browser.", CFBundleIconFile="Desk", NSHighResolutionCapable=True,
                     NSAppTransportSecurity={"NSAllowsLocalNetworking": True}, DeskPort=port, DeskRepo=repo,
                     DeskPython=sys.executable, DeskLanguage=config.language, DeskAgent=label if managed else "")
+    if job:
+        settings["DeskJobDigest"] = hashlib.sha256(job).hexdigest()
     app.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=app.parent) as staging:
         new = Path(staging) / app.name
         build(new, settings, icon)
-        if managed:
-            start(domain, label, agent, job)
-        old = Path(staging) / "previous"
-        if app.exists():
-            app.rename(old)
-        try:
+        with ExitStack() as undo:
+            if previous:
+                old = Path(staging) / "previous"
+                run(REGISTER, "-u", previous)
+                undo.callback(run, REGISTER, "-f", previous)
+                previous.rename(old)
+                undo.callback(old.rename, previous)
             new.rename(app)
+            undo.callback(app.rename, new)
+            undo.callback(run, REGISTER, "-u", app, optional=True)
             run(REGISTER, "-f", app)
-        except BaseException:
-            if app.exists():
-                app.rename(new)
-            if old.exists():
-                old.rename(app)
-            raise
-    if shortcut and not linked:
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(app)
-    print(f"Installed {app}" + (f" with {link}" if shortcut else "") + ". Quit and reopen it to use this version.")
+            if (shortcut or old_link) and old_link != link:
+                desktop.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(app)
+                undo.callback(link.unlink)
+                if old_link:
+                    old_link.unlink()
+                    undo.callback(old_link.symlink_to, previous)
+            replace_job(domain, label, agent, old_job, job, undo)
+            if managed:
+                deadline = time.monotonic() + 40
+                while time.monotonic() < deadline:
+                    status = probe(port, repo)
+                    if status in ("ready", "readonly"):
+                        break
+                    time.sleep(.5)
+                else:
+                    raise ValueError(f"desk did not start on port {port}; installation rolled back")
+            undo.pop_all()
+    print(f"Installed {app}" + (f" with {link}" if shortcut or old_link else "") + ". Quit and reopen it to use this version.")
     print("Managed login service." if managed else "Kept the running service.")
-    deadline = time.monotonic() + 40
-    while managed and time.monotonic() < deadline:
-        status = probe(port, repo)
-        if status in ("ready", "readonly"):
-            break
-        time.sleep(.5)
     if status == "ready":
         print("Ready for answers.")
-    elif status == "readonly":
-        print("Read only. Check today.answers, Git and the approved branch.")
     else:
-        raise ValueError(f"installed, but the desk is not ready on port {port}; check the service")
-
-
-def unload(domain: str, label: str, agent: Path) -> None:
-    if run("/bin/launchctl", "print", f"{domain}/{label}", optional=True):
-        run("/bin/launchctl", "bootout", domain, agent)
+        print("Read only. Check today.answers, Git and the approved branch.")
 
 
 def service(label: str, root: Path, port: int, home: Path) -> bytes:
@@ -194,24 +251,3 @@ def service(label: str, root: Path, port: int, home: Path) -> bytes:
     args = [sys.executable, "-IB", "-c", code, str(KIT), "--root", str(root), "--ref", "origin/main", "--port", str(port)]
     return plistlib.dumps(dict(Label=label, ProgramArguments=args, WorkingDirectory="/", RunAtLoad=True, KeepAlive=True,
                                EnvironmentVariables={"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"}))
-
-
-def start(domain: str, label: str, agent: Path, data: bytes) -> None:
-    agent.parent.mkdir(parents=True, exist_ok=True)
-    if agent.exists() and agent.read_bytes() == data and run("/bin/launchctl", "kickstart", f"{domain}/{label}", optional=True):
-        return
-    previous = agent.read_bytes() if agent.exists() else None
-    if previous:
-        unload(domain, label, agent)
-    with tempfile.NamedTemporaryFile(dir=agent.parent, delete=False) as file:
-        file.write(data)
-    os.replace(file.name, agent)
-    try:
-        run("/bin/launchctl", "bootstrap", domain, agent)
-    except BaseException:
-        agent.unlink()
-        if previous:
-            with agent.open("xb") as file:
-                file.write(previous)
-            run("/bin/launchctl", "bootstrap", domain, agent, optional=True)
-        raise
