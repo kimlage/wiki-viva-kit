@@ -29,6 +29,7 @@ from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.freshness import parse_updated_date
 from wiki_core.frontmatter import FRONTMATTER_RE, parse_frontmatter, parse_frontmatter_flat, unquote
 from wiki_core.paths import WikiPaths
+from wiki_core.project_looks import catalog, project_for
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today_answers import Answered, back_on, item_mark
 from wiki_core.today_dates import Moment, UnreadableDate, in_zone, long_day_label, moment_label, normalized, read_field
@@ -48,7 +49,7 @@ HANDLE_WITHIN_DAYS = 2
 ERROR_CODES = frozenset({
     "unparsed_item", "unparsed_date", "unparsed_closed", "unparsed_card", "unparsed_answer", "unclosed_code",
     "doubtful_year", "missing_code", "duplicate_code", "missing_list", "unreadable_list", "unreadable_page",
-    "unreadable_action", "secret_hidden",
+    "unreadable_action", "secret_hidden", "invalid_source_id",
 })
 _BAND = {"overdue": 0, "today": 0, "tomorrow": 1, "week": 2, "later": 3, "undated": 4}
 _PRIORITY = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
@@ -362,6 +363,14 @@ class _Entry:
         return [record for record in self.history[since:] if record.answered and not record.answered.leaves_until]
 
 
+class TodayPayload(dict):
+    """Keep the configuration with its pages in memory, outside the JSON fields."""
+
+    def __init__(self, payload, config: WikiConfig):
+        super().__init__(payload)
+        self.config = config
+
+
 class _Today:
     def __init__(self, root: Path, config: WikiConfig, *, now: dt.datetime | None, max_items: int | None,
                  links: str, facts: Future[RepositoryFacts], texts: Mapping[str, str], own_answers: Collection[str]) -> None:
@@ -512,6 +521,7 @@ class _Today:
                 {
                     "code": row.code, "title": row.title, "closed_at": row.closed_at.isoformat(),
                     "evidence": self._markdown(row.evidence, rel),
+                    **self.assignment((row.code,), rel, _links_in(row.evidence)),
                 }
                 for row in found.closed if 0 <= (self.today - row.closed_at).days <= RESOLVED_DAYS
             )
@@ -693,6 +703,14 @@ class _Today:
             self._labels[key] = _short_name(self.pages.title(hub), slug)
         return {"context": slug, "context_label": self._labels[key]}
 
+    def assignment(self, items=(), page="", links=(), *, path="", source="") -> dict[str, Any]:
+        # The folder of the daily list says where it is kept, not what its questions are about.
+        paths = [path] if path else [target for link in links if link and
+                                     (target := self.addresses.target(link.href, page)) and target != page]
+        contexts = {value for target in paths if (value := self.pages.value(target, "context"))}
+        key = project_for(self.config.work["projects"], items=items, source=source, paths=paths, contexts=contexts)
+        return {"project": key, "project_id": key}
+
     def _card(self, entry: _Entry) -> Card:
         card = entry.item.card if entry.item else Card()
         action = entry.action
@@ -762,6 +780,8 @@ class _Today:
         chosen = entry.answer.day if entry.answer else None
         return {
             "code": entry.code,
+            **self.assignment((entry.code, action.page_id) if action else (entry.code,), page,
+                              (item.verify, item.resolve, *links) if item else (), path=action.path if action else ""),
             "title": entry.title,
             "question": card.question or entry.title,
             "why": card.why or first_sentences(plain),
@@ -830,6 +850,7 @@ class _Today:
             "depends_on": self._depends_on(action),
             "url": self.addresses.page(action.path),
             **self.context(action.path),
+            **self.assignment((action.page_id,), path=action.path),
         } for action in rows]
 
     def _depends_on(self, action: _Action) -> str | None:
@@ -845,6 +866,7 @@ class _Today:
     # -- sources ---------------------------------------------------------------
 
     def sources(self) -> list[dict[str, Any]]:
+        from wiki_core.source_lifecycle import valid_source_id
         from wiki_core.source_schedule import infer_source_kind
         from wiki_core.web.source_groups import build_source_groups_payload
 
@@ -854,7 +876,10 @@ class _Today:
             values, _body = self.pages.parsed(rel)
             if rel in self.pages.broken or not values:
                 self.warn("unreadable_page", rel)
-            page_id = str(values.get("page_id") or Path(rel).stem)
+            page_id = values.get("page_id")
+            if not valid_source_id(page_id):
+                self.warn("invalid_source_id", rel, self.pages.line_of(rel, "page_id"))
+                continue
             platform = str(values.get("platform") or "")
             known.append({
                 "source_id": page_id, "platform": platform,
@@ -864,6 +889,7 @@ class _Today:
             self.source_headers[page_id] = {**values, "path": rel}
             rows[page_id] = {
                 "page_id": page_id,
+                **self.assignment(path=rel, source=page_id),
                 "title": self.pages.title(rel) or page_id,
                 "group": "",
                 "last_read": last_read.isoformat() if last_read else None,
@@ -982,9 +1008,17 @@ class _Today:
             "sources": self.sources() if with_sources else [],
             "resolved": resolved,
         }
+        labels = {slug: self._labels.get(f"context:{slug}", _short_name("", slug)) for slug in self.config.contexts}
+        for group in ("items", "work", "sources", "resolved"):
+            for row in payload[group]:
+                if row["project"] and not self.config.work["projects"]:
+                    key = row["project"]
+                    labels.setdefault(key, self._labels.get(f"context:{key}", _short_name("", key)))
+        payload.update(project_fields(self.config, labels))
+        payload["counts"] = request_counts(payload, 0)
         self._hide_secrets(payload)
         payload["warnings"] = sorted(self.warnings, key=lambda row: (row["severity"], row["path"], row["line"], row["code"]))
-        return payload
+        return TodayPayload(payload, self.config)
 
     def _hide_secrets(self, payload: dict[str, Any]) -> None:
         """The list is pasted into conversations, so an access secret stays in its page."""
@@ -998,6 +1032,20 @@ class _Today:
 
 
 # --- small helpers ------------------------------------------------------------
+
+
+def project_fields(config: WikiConfig, labels: Mapping[str, str]) -> dict[str, Any]:
+    return without_secrets({"project_catalog": catalog(config.work["projects"], labels),
+                            "areas": list(config.work["areas"])}, config.language)
+
+
+def request_counts(today: dict[str, Any] | None, extra: int) -> dict[str, int]:
+    """Include each open window once, and add only agent requests without a list item."""
+    counts = today["counts"] if today else {}
+    rows = today["items"][:counts["open"]] if today else ()
+    buckets = [row["due"]["bucket"] for row in rows]
+    return {**counts, **{key: buckets.count(key) for key in ("overdue", "today", "tomorrow", "week", "later")},
+            "no_date": buckets.count("undated") + extra, "total": len(rows) + extra}
 
 
 def owner_zone(name: str) -> dt.tzinfo | None:
@@ -1101,9 +1149,15 @@ def build_today(root: Path, *, with_sources: bool = True, **options: Any) -> dic
     return _read(lambda today: today.build(with_sources=with_sources), root, **options)
 
 
-def build_sources(root: Path, **options: Any) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+def build_sources(root: Path, *, warnings: list[dict[str, Any]] | None = None, **options: Any) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Each one of the ``sources`` of the same payload, with the header of its page, which also has its ``path``."""
-    return _read(lambda today: [(row, today.source_headers[row["page_id"]]) for row in today.sources()], root, **options)
+    def read(today):
+        sources = [(row, today.source_headers[row["page_id"]]) for row in today.sources()]
+        if warnings is not None:
+            warnings.extend(today.warnings)
+        return sources
+
+    return _read(read, root, **options)
 
 
 def build_revision_today(revision: RevisionFolder, **options: Any) -> dict[str, Any]:

@@ -67,18 +67,21 @@ class Pages:
     facts: RepositoryFacts
     lines: dict[str, dict[str, Any]]
     outside: list[dict[str, Any]]
+    warnings: list[dict[str, Any]]
 
 
 def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
     """Read the pages of the sources. Each line is one of them, with the ones that are read together with it."""
     config = load_config(folder)
     words, rows = strings(config.language), {}
-    for found, header in build_sources(folder, config=config, repository=facts, **options):
+    warnings = []
+    for found, header in build_sources(folder, config=config, repository=facts, warnings=warnings, **options):
         row = without_secrets(found, config.language)
         by, together = (str(header.get(name) or "").strip() for name in ("refresh_by", "refresh_with"))
         sync = header.get("sync") if isinstance(header.get("sync"), dict) else {}
         partial = "partial" in (sync.get("last_status"), header.get("ingestion_state"))
         rows[row["page_id"]] = without_secrets({
+            "project": row["project"], "project_id": row["project_id"],
             "id": row["page_id"], "title": row["title"], "url": row["url"], "path": header["path"],
             "rules": str(header.get("config_ref") or "") or header["path"], "last_read": row["last_read"],
             "page_state": "partial" if partial and row["state"] in ("read", "due") else row["state"], "in_part": partial, "needs": row["needs"],
@@ -92,7 +95,7 @@ def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
         if name in lines:
             continue
         if row["together"] in lines:
-            lines[row["together"]]["with"].append({"id": name, "title": row["title"], "url": row["url"]})
+            lines[row["together"]]["with"].append({key: row[key] for key in ("id", "title", "url", "project", "project_id")})
         elif row["together"]:
             outside.append({**row, "reason_code": "declaration", "reason": words["bad_with"].format(value=row["together"])})
         elif row["by"]:
@@ -100,7 +103,7 @@ def read_pages(folder: Path, facts: RepositoryFacts, **options: Any) -> Pages:
         else:
             outside.append({**row, **_why_outside(row)})
     order = lambda row: (_PRIORITY.get(row["priority"], 2), row["last_read"] or "", row["title"].casefold())  # noqa: E731
-    return Pages(config, facts, {row["id"]: row for row in sorted(lines.values(), key=order)}, outside)
+    return Pages(config, facts, {row["id"]: row for row in sorted(lines.values(), key=order)}, outside, warnings)
 
 
 def _why_outside(row: dict[str, Any]) -> dict[str, str]:
@@ -315,7 +318,7 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
         return in_zone(dt.datetime.fromisoformat(moment), zone)
 
     lines = [_line(row, state, words, local) for row in pages.lines.values()]
-    outside = [{**{name: row[name] for name in ("id", "title", "url", "last_read", "reason_code", "reason")},
+    outside = [{**{name: row[name] for name in ("id", "title", "url", "project", "project_id", "last_read", "reason_code", "reason")},
                 "why": words.text["outside"][row["reason_code"]], "label": _by_page(row, words)} for row in pages.outside]
     proposal, out = state["proposal"], {}
     if proposal:
@@ -330,7 +333,7 @@ def build_status(pages: Pages, state: dict[str, Any], now: dt.datetime, zone: dt
         "schema_version": SCHEMA, "repo_id": pages.config.repo_id, "language": language,
         "now": now.isoformat(), "commit": pages.facts.commit or None,
         "round": _round(state, {row["id"]: row for row in lines}, words, local, out),
-        "proposal": proposal, "lines": lines, "outside": outside, "failures": _failures(lines, words.text),
+        "warnings": pages.warnings, "proposal": proposal, "lines": lines, "outside": outside, "failures": _failures(lines, words.text),
         "counts": {
             "sources": sum(1 + len(row["with"]) for row in lines) + len(outside),
             "agent": sum(row["by"] == "agent" for row in lines), "login": sum(row["by"] == "login" for row in lines),
@@ -379,7 +382,7 @@ def _line(row: dict[str, Any], state: dict[str, Any], words: Words, local: Calla
     if asks:
         label += f" {text['login']}"
     return {
-        **{name: row[name] for name in ("id", "title", "url", "by", "with", "last_read")},
+        **{name: row[name] for name in ("id", "title", "url", "project", "project_id", "by", "with", "last_read")},
         "state": mark["state"] if mark else row["page_state"],
         "at": local(mark["at"]).isoformat() if mark else None,
         "reason": mark["reason"] if mark else None,
@@ -547,7 +550,7 @@ class Round:
             raise Refused("the note looks like it has a password, a code or a key, and nothing was kept: write it in another way")
         if state in ("partial", "written") and not note:
             raise Refused(f"`{state}` needs `--note`, with {'what is missing' if state == 'partial' else 'what was written'}")
-        if (state == "failed") != bool(reason):
+        if (state == "failed") != bool(reason) or (reason and reason not in REASONS):
             raise Refused(f"`failed` needs `--reason`, and no other state has one: {', '.join(REASONS)}")
         with self.store.change() as kept:
             round_ = _own(kept, key)

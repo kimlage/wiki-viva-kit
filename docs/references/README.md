@@ -13,7 +13,7 @@ For the current context workflow, start with the
 [bounded ingestion](guides/bounded-ingestion.md),
 [selective impact and integration](guides/context-impact-integration.md),
 [modular sections](guides/modular-template-sections.md), and the release and upgrade
-notes of [v9.5.0](releases/wiki-viva-v9.5.0.md) and of the major version,
+notes of [v9.6.0](releases/wiki-viva-v9.6.0.md) and of the major version,
 [v9.0.0](releases/wiki-viva-v9.0.0.md).
 
 For v8 history, see the

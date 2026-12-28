@@ -1,5 +1,3 @@
-/* Answers that go to the wiki. Loaded before desk.js when they are on, to replace some of its functions.
-   See docs/references/guides/desk.md. */
 "use strict";
 Object.assign(DESK_STRINGS, {
 "record":["Answer","Responder","Responder"],
@@ -31,6 +29,7 @@ Object.assign(DESK_STRINGS, {
 "is_gone":["The item left the list.","El asunto salió de la lista.","O item saiu da lista."],
 "is_unplaced":["The page of the item did not take it.","La página del asunto no lo aceptó.","A página do item não aceitou."],
 "is_no_session":["Read only. Open it with the shortcut of the Desk.","Solo lectura. Ábrela con el atajo de la Mesa.","Só leitura. Abra pelo atalho da Mesa."],
+"off_not_fetched":["Fetch the default branch from origin and reopen.","Trae la rama principal de origin y vuelve a abrir.","Busque a branch principal de origin e reabra."],
 "off_not_approved":["The page does not show the approved branch.","La pantalla no muestra la rama aprobada.","A tela não mostra a branch aprovada."],
 "off_no_git":["This folder has no Git.","Esta carpeta no tiene Git.","Esta pasta não tem Git."],
 "off_no_remote":["Git has no remote called origin.","Git no tiene un remoto llamado origin.","O Git não tem um remoto chamado origin."],
@@ -58,13 +57,11 @@ Object.assign(DESK_STRINGS, {
 });
 LINES.record = "M5 13.5V18a1 1 0 001 1h12a1 1 0 001-1v-4.5M12 4v10.5M8 10.5l4 4 4-4";
 
-// The code of --open works once, and leaves the address
 const CODE = /^#([\w-]{20,})$/.exec(location.hash)?.[1];
 if (CODE) history.replaceState(null, "", location.pathname);
 
 function withAnswers() {
   const was = { header, center, side, answers, record, notice, read, answer, unmark: DO.unmark }, KEY = "wiki-desk:session";
-  // Also status, what the service said last, and why, for the words left in the field. Stuck: did not go in
   const A = { turn: 0, stuck: [], size: 0, told: [], how: "python3 scripts/wiki_today.py --answers --ref origin/main" };
   let session = "", timer;
   const stored = () => { try { session = localStorage.getItem(KEY) || ""; } catch { /* a private window */ } };
@@ -75,41 +72,54 @@ function withAnswers() {
   const waits = a => /saved|undoing/.test(a.state), line = a => `${a.title}: ${words(a)}`;
   // "Leave until" asks nothing of an agent
   const asks = a => a.label !== t("a_later");
-  // As the page copies it: "Leave until Friday", "Another day, Friday"
   const words = a => a.day || a.time ? said(a).replace(`${a.label}. `, `${a.label}${asks(a) ? ", " : " "}`) : said(a);
   const here = () => t(/Mac/.test(navigator.userAgent) ? "thisMac" : "thisComputer");
 
-  /* The service */
+  async function identify() {
+    const reply = await fetch("answers.json?identity", { cache: "no-store", signal: AbortSignal.timeout(1e4) });
+    if (!reply.ok) throw Error();
+    sameWiki(await reply.json());
+  }
   async function ask(path, body) {
+    if (body && S.wrong) throw Error();
+    if (S.repo) await identify();
     const headers = { "X-Desk-Session": session, "Content-Type": "application/json" };
     const reply = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), cache: "no-store" });
     const told = await reply.json();
     if (!reply.ok) throw Object.assign(new Error(), told.error, { status: reply.status });
-    return told;
+    return path === "session" ? told : sameWiki(told);
   }
-  async function enter() {
-    stored();
-    try { if (CODE) localStorage.setItem(KEY, session = (await ask("session", { code: CODE })).session); } catch { /* the page only reads */ }
+  async function enter(code) {
+    session = (await ask("session", { code })).session;
+    localStorage.setItem(KEY, session);
   }
-  const entered = enter();
+  stored();
+  let entered;
+  const app = globalThis.wikiVivaDesk;
+  S.enter = async code => {
+    await enter(code);
+    const status = await ask("answers.json");
+    A.turn++; take(status); render();
+    return status.session;
+  };
   function take(status) {
+    S.login = app?.signIn && status && !status.read_only && !status.session;
     A.status = status; A.how = status?.how_to_read || A.how; clearTimeout(timer);
-    // The service may have what seemed lost
     keepStuck(a => find(a.key) === a);
-    // On its way, or the wiki is ahead of the list
     if (rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
   }
   read = async () => {
-    await entered;
     for (;;) {
-      const { turn } = A, day = await was.read(), status = await ask("answers.json").catch(e => { if (e.status === 404) return null; throw e; });
-      // Answered meanwhile
+      const { turn } = A, day = await was.read();
+      if (CODE) await (entered ??= enter(CODE).catch(() => {}));
+      const status = await ask("answers.json").catch(e => { if (e.status === 404) return null; throw e; });
       if (turn === A.turn) { take(status); return day; }
     }
   };
   async function poll() {
     const { turn } = A;
     if (document.hidden || S.busy) return take(A.status);
+    if (S.wrong) return refresh();
     try {
       const status = await ask("answers.json");
       if (turn !== A.turn || S.busy) return;
@@ -119,17 +129,14 @@ function withAnswers() {
   }
   const post = async (path, body) => { const status = await ask(path, body); A.turn++; S.offline = false; take(status); };
 
-  /* Who may answer, and what */
   function closed() {
     const why = A.status?.read_only;
-    return !A.status ? t("readOnly") : why ? `${t("readOnly")}. ${reason("off", why)}` : A.status.session ? "" : is("no_session");
+    return !A.status ? t("readOnly") : why ? `${t("readOnly")}. ${reason("off", why)}` : A.status.session ? "" : S.login ? t("login") : is("no_session");
   }
-  // Without words here, the ones of the service
   const reason = (kind, { code, message }) => DESK_STRINGS[`${kind}_${code}`] ? t(`${kind}_${code}`, { why: message }) : message;
   const is = code => reason("is", { code });
-  verb = i => closed() || i.kind === "action" ? "copy" : "record";
+  verb = i => i.kind === "action" ? "copy" : S.login ? "login" : closed() ? "copy" : "record";
 
-  /* What the page says of an answer */
   document.styleSheets[0].insertRule("@media all{.facts .lock{white-space:normal}#why .notice{flex:1}#news .notice>div{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}@media(641px<=width<1100px){button.left-out{width:calc(100% + 14px);margin-inline:-7px}}}");
   function where(a, pending = asks(a)) {
     if (a.state === "refused") return "";
@@ -161,14 +168,12 @@ function withAnswers() {
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
-    // The answer just given is in the notice
     const others = waiting.filter(a => a.key !== S.notice?.answer), lines = others.filter(a => a.state === "saved").map(line);
     if (lines.length > 3) lines.splice(3, 999, low(t("more", { n: lines.length - 3 })));
     const note = others.length && [t(lines.length ? "savedHeld" : "undoingHeld", { here: here() }), ...lines].join("\n");
     return box({ bad: true, title: reason("problem", problem), note },
       `<div>${closed() ? "" : way("retry", "tryAgain")}${kept().length ? way("copyKept", "copy", "copy") : ""}</div>`);
   }
-  // It did not go in, or was not undone. Without a state it is only here
   function refusal(a) {
     const why = is(a.problem), ended = a.problem === "no_session", failed = a.state === "in_wiki", open = !closed(), changed = open && a.problem === "changed" && S.by.has(a.code);
     const title = failed ? `${t("notUndone")} ${why}` : ended ? why : why ? `${why} ${t("notIn")}` : t("notSaved");
@@ -181,13 +186,10 @@ function withAnswers() {
   }
   const texts = q => $$(q).map(el => el.textContent);
   center = () => {
-    // A problem has its own place. An answer that the service no longer has was undone here, or changed elsewhere
     const n = S.notice, a = find(n?.answer);
     if (n?.answer && (a ? a.problem : !n.undone)) S.notice = null;
-    // Another notice is all new
     if (A.note !== (A.note = S.notice)) A.told = texts("#news b");
     was.center();
-    // These change while the person writes
     if (!$("#news")) $("#top").insertAdjacentHTML("beforebegin", '<div id="news" tabindex="-1"></div>');
     paint("#news", trouble() + all().filter(a => a.problem).map(refusal).join(""));
     paint("#why", A.why?.at === S.key ? `<div class="foot">${box({ bad: true, title: A.why.text })}</div>` : "");
@@ -196,7 +198,7 @@ function withAnswers() {
     const told = texts(S.notice?.answer ? "#news b,#notice p>*" : "#news b"), fresh = told.filter(s => !A.told.includes(s)).join(" ");
     A.told = told; if (fresh) say(fresh);
   };
-  answers = i => `${was.answers(i)}${S.panel && verb(i) !== "copy" ? `<p class="muted">${h("record_hint")}</p>` : ""}<div id="why"></div>`;
+  answers = i => `${was.answers(i)}${S.panel && verb(i) === "record" ? `<p class="muted">${h("record_hint")}</p>` : ""}<div id="why"></div>`;
   side = () => {
     was.side();
     const text = request(), done = text === A.asked;
@@ -208,13 +210,16 @@ function withAnswers() {
     return lines.length ? [t("request", { how: `git fetch && ${A.how}` }), ...lines].join("\n") : "";
   }
 
-  /* Answering and undoing */
   answer = (label, kind, value) => {
-    if (verb(S.by.get(S.key)) === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
+    if (S.wrong) return;
+    const mode = verb(S.by.get(S.key));
+    if (mode === "login") return app.signIn();
+    if (mode === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
     give({ label, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read
   async function give({ label, day, time, text }, key = crypto.randomUUID(), i = S.by.get(S.key)) {
+    if (S.wrong) return;
     const sent = { key, code: i.code, mark: i.mark, label, day, time, text }, card = $("#card");
     await leave(async () => {
       const slow = setTimeout(() => { card.style.opacity = .6; }, 250);
@@ -226,18 +231,18 @@ function withAnswers() {
     if (!A.why) refresh();
   }
   function refuse(code, sent) {
+    if (S.wrong) return render();
+    if (code === "no_session" && app?.signIn) { take({ ...A.status, session: false }); return render(); }
     const text = reason("why", { code });
     if (text) {
       A.why = { at: sent.code, text }; render(); say(text);
       return $("#why")?.scrollIntoView({ block: "nearest" });
     }
     keepStuck(a => a.code !== sent.code);
-    // The service may say it already
     if (!rows().some(a => a.code === sent.code && a.problem === code && words(a) === words(sent))) A.stuck.push({ ...sent, problem: code || "other" });
     S.panel = null; render(); say(texts("#news b").at(-1));
     if (held()) focusOn($("#news")); $("#news").scrollIntoView({ block: "center" });
   }
-  // What was done shows at once
   function sooner(a, given) {
     A.size = Math.max(A.size, S.batch);
     const d = S.data, i = d.items.find(x => x.code === a.code), open = S.mine.map(x => x.code).filter(c => c !== a.code);
@@ -251,7 +256,6 @@ function withAnswers() {
     i.comes_back = away && last.day > today && last.day;
     d.front = (away ? open : [a.code, ...open]).slice(0, A.size); apply(d);
   }
-  // The next reading says if it is silent
   function fail({ code }, other) {
     const title = is(code) || other;
     if (title) { set("notice", { bad: true, title }); say(title); }
@@ -283,7 +287,6 @@ function withAnswers() {
     if (await copy(title)) { set("notice", { title, note }); say(note); }
   }
   on("input", () => { if ($("#why .notice")) { A.why = null; paint("#why", ""); } });
-  // These texts are only here
   on("beforeunload", e => { if (A.stuck.length) e.preventDefault(); });
   on("storage", e => { if (e.key === KEY) { stored(); A.turn++; refresh(); } });
   document.addEventListener("visibilitychange", () => S.data && poll());

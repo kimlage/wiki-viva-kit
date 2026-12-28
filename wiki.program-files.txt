@@ -3,6 +3,7 @@ scripts
 packs
 .skills
 apps/wiki-desk
+apps/wiki-desk-mac
 docs/references/guides
 docs/references/schemas
 docs/references/templates

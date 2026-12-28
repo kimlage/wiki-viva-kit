@@ -394,8 +394,47 @@ def test_a_command_that_runs_without_an_agent_is_work(t3: T3) -> None:
     found = t3.read()
     machines = [thread for thread in found.values() if thread.kind == "machine"]
     assert [(one.title, one.parent, one.since) for one in machines] == [
-        ("Tune the four pumps", "garden", t3_code.moment(at(45))), ("a command", "garden", None)]
+        ("Tune the four pumps", "garden", t3_code.moment(at(45))), ("A command on this computer", "garden", None)]
     assert Tree(found.values(), NOW, STRINGS).project_state(found["garden"]) == "working"
+
+
+@pytest.mark.parametrize("language", ["en", "es", "pt"])
+def test_a_machine_task_never_uses_its_command_as_a_title(t3: T3, language: str) -> None:
+    strings = WORK_STRINGS[language]
+    script = "R=~/some/folder/file.txt\ncat $R"
+    item = t3.item("garden", "command_execution", command="water flowers")
+    t3.background("garden", {"description": script, "itemId": "a", "awaited": True},
+                  {"description": "water plants", "command": "water plants", "itemId": "b"},
+                  {"description": "Check the soil", "command": "water plants", "itemId": "c"},
+                  {"description": "water flowers", "itemId": item})
+    found = t3_code.read_agents(strings, DAY, file=t3.file, seconds=30).threads
+    assert [task.title for task in found if task.kind == "machine"] == [
+        strings["machine"], strings["machine"], "Check the soil", strings["machine"]]
+    assert all("file.txt" not in task.waits_for for task in found)
+
+
+@pytest.mark.parametrize(("description", "command", "show"), [
+    ("git mostra as mudanças da semana", "git log --since=1.week", True),
+    ("python confere os dados da planilha", "python validar.py", True),
+    ("git mostra as mudanças da semana", None, True),
+    ("python confere os dados da planilha", None, True),
+    ("Check the --help text", "tool --help", True),
+    ("water plants", "water plants", False),
+    ("R=~/some/folder/file.txt", 'R=~/some/folder/file.txt\ncat "$R"', False),
+    ("cat ~/some/folder/file.txt", None, False),
+    ("cat /tmp/garden", None, False),
+    ("cat ./notes", None, False),
+    ("git log --since=1.week", None, False),
+    ("R=~/some/folder/file.txt", None, False),
+    ("ls | sort", None, False),
+    ("build && test", None, False),
+])
+def test_a_command_and_its_description_in_the_title_and_wait(t3: T3, description, command, show):
+    t3.background("garden", {"description": description, "command": command, "itemId": "a", "awaited": True})
+    found = t3.read()
+    machine = next(task for task in found.values() if task.kind == "machine")
+    assert machine.title == (description if show else STRINGS["machine"])
+    assert found["garden"].waits_for == (STRINGS["command_named"].format(title=description) if show else STRINGS["command"])
 
 
 def test_a_command_of_a_helper_is_not_one_more_task_and_the_helper_may_be_waiting_for_it(t3: T3) -> None:
@@ -463,13 +502,13 @@ def test_what_an_agent_needs_waits_until_the_person_says_something_there(t3: T3)
     t3.message("garden", "The task ended", 45, role="user", by="agent")
     t3.message("garden", "The pump is new", 44, role="user", notification={"source": {"kind": "monitor"}})
     t3.message("garden", "Six pots are ready.\nFor you: Six blue pots", 40)
-    assert needs(t3) == [("Open the gate", t3_code.moment(at(70)))]
+    assert needs(t3) == [("Open the gate", t3_code.moment(at(60)))]
     assert Tree(t3.read().values(), NOW, STRINGS).project_state(t3.read()["garden"]) == "needs_you"
     t3.message("garden", "It is open", 30, role="user")
     assert needs(t3) == []
 
 
-def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
+def test_only_the_person_answers_even_in_a_child(t3: T3) -> None:
     t3.thread("kiln", parent="garden")
     t3.task("garden", "kiln", ago=60)
     t3.message("kiln", "Fire the plates", 60, role="user", by="agent")
@@ -477,6 +516,8 @@ def test_what_a_task_needs_waits_for_whoever_opened_it_too(t3: T3) -> None:
     assert needs(t3, "kiln") == [("Buy gas", t3_code.moment(at(50)))]
     assert t3.states() == {"kiln": ("waiting", "your answer")}
     t3.message("kiln", "Use wood", 40, role="user", by="agent")
+    assert needs(t3, "kiln") == [("Buy gas", t3_code.moment(at(50)))]
+    t3.message("kiln", "Use wood", 30, role="user")
     assert needs(t3, "kiln") == [] and t3.states() == {"kiln": ("delivered", "")}
 
 
@@ -511,7 +552,8 @@ def test_no_need_is_left_out_for_coming_after_many(t3: T3) -> None:
     wanted = ["Open the gate", "Buy gas", "Choose the plants", "Call the shop", "Sign the paper", "Pay the water", "Read the map"]
     for index, text in enumerate(wanted):
         t3.message("garden", f"{'I NEED YOU TO' if index % 2 else 'I need you to'}: {text}.", 100 - index)
-    assert [text for text, _since in needs(t3)] == wanted
+    [latest] = t3.read()["garden"].questions
+    assert [q.text for q in latest.earlier] + [latest.text] == wanted
 
 
 def test_a_conversation_beside_that_rests_is_a_task_only_when_it_waits_for_the_person(t3: T3) -> None:
@@ -566,7 +608,7 @@ def test_the_requests_of_the_person_and_what_came_back(t3: T3) -> None:
     t3.message("garden", "Now the lilies.", 45, run=third)
     t3.message("garden", "/compact", 44, role="user", run=third)
     t3.message("garden", "A notice", 43, role="user", run=third, notification={"source": {"kind": "system"}})
-    t3.message("garden", "", 1, role="user", run=third)
+    t3.message("garden", "", 1, role="user", run=third, attachments=[{"name": "garden"}])
     asked = t3.read()["garden"].asked
     assert [(one.text, one.seen, one.answer, one.answered_at) for one in asked] == [
         ("(an attachment)", False, "", None),
@@ -626,3 +668,87 @@ def test_what_each_project_spent_today(t3: T3) -> None:
     t3.turn("shed", model="model-c", inputTokens=5)
     found = t3.read()
     assert found["garden"].spent == (30 * 10 + 60 + 200 + 200, True) and found["shed"].spent == (50, False)
+
+
+def test_comments_keep_their_own_passage_beyond_the_five_visible_messages(t3: T3) -> None:
+    from urllib.parse import urlencode
+
+    def citation(number):
+        query = urlencode({"text": f"Agent {number}?", "comment": f"My answer {number}."})
+        return f"[Quote](t3-citation://v1/env-1/garden/msg?{query})"
+
+    text = " ".join(citation(n) for n in range(4))
+    t3.message("garden", text, 30, role="user")
+    for minute in range(10, 20):
+        t3.message("garden", "Continue", minute, role="user")
+    t3.message("garden", text, 8, role="user", by="agent")
+    t3.message("garden", text, 7, role="user", notification={"source": "system"})
+    t3.message("garden", "Necesito de ti: agua", 5)
+    t3.message("garden", "Preciso de você: luz", 3)
+    t3.message("garden", "[T3 Code: sent by another agent] Keep going", 2, role="user")
+    thread = t3.read()["garden"]
+    assert [(row.quote, row.text) for row in thread.comments] == [(f"Agent {n}?", f"My answer {n}.") for n in range(4)]
+    assert len(thread.asked) == 5
+    [question] = thread.questions
+    assert question.text == "Luz" and [row.text for row in question.earlier] == ["Agua"]
+
+
+def test_a_missing_link_and_a_timeout_after_tasks_are_partial(t3: T3, monkeypatch: pytest.MonkeyPatch) -> None:
+    (t3.file.parent / "environment-id").unlink()
+    assert t3.read()["garden"].link is None and t3.missing == "agents_links"
+
+    def timeout(*_):
+        error = sqlite3.OperationalError(SECRET)
+        error.sqlite_errorcode = 9
+        raise error
+
+    monkeypatch.setattr(t3_code._Reader, "read_words", timeout)
+    assert t3.read()["garden"].title == "The garden" and t3.missing == "agents_partial_timeout"
+
+
+def test_only_unchanged_words_are_reused_and_cards_stay_live(t3: T3, monkeypatch: pytest.MonkeyPatch) -> None:
+    t3.message("garden", "I need you to: open the gate", 30)
+    before = t3.read()
+    t3.item("garden", "user_input_request", "waiting", 25, questions=[{"question": "Blue?"}])
+    with monkeypatch.context() as patch:
+        patch.setattr(t3_code._Reader, "requests", lambda *_: pytest.fail("unchanged messages"))
+        same = t3_code.read_agents(STRINGS, DAY, file=t3.file, known=before)
+        assert [row.text for row in same.threads[0].questions] == ["Blue?", "Open the gate"]
+    t3.message("garden", "Done", 15, role="user")
+    changed = t3_code.read_agents(STRINGS, DAY, file=t3.file, known=before)
+    assert [row.text for row in changed.threads[0].questions] == ["Blue?"]
+    assert changed.threads[0].asked[0].text == "Done"
+
+
+def test_review_all_lines_in_one_message_and_empty_user(t3: T3):
+    t3.message("garden", "I need you to: pay\nPreciso de você: escolher\nI need you to: plant", 20)
+    t3.message("garden", "  ", 10, role="user")
+    [current] = t3.read()["garden"].questions
+    assert current.text == "Plant"
+    assert [r.text for r in current.earlier] == ["Pay", "Escolher"]
+
+
+def test_review_first_replies_survive_followups(t3: T3):
+    t3.message("garden", "I need you to: pay `pot`", 40)
+    t3.message("garden", "Yes", 30, role="user")
+    t3.message("garden", "I need you to: choose `gate`", 25)
+    t3.message("garden", "No", 20, role="user")
+    t3.message("garden", "Please continue", 10, role="user")
+    assert t3.read()["garden"].replies == {"pot": t3_code.moment(at(30)), "gate": t3_code.moment(at(20))}
+
+
+@pytest.mark.parametrize("coded", [False, True])
+def test_round_two_first_reply_matches_decoded_request(t3, coded, tmp_path, monkeypatch):
+    from test_work import Desk, item, today
+
+    desk = Desk(monkeypatch, tmp_path)
+    text = "Choose `pot`" if coded else "Pay the pot?"
+    t3.message("garden", "I need you to: " + text, 40)
+    t3.run_sql(f"UPDATE {P}messages SET payload_json=replace(payload_json,'`','\\u0060')")
+    t3.message("garden", "Yes", 30, role="user")
+    t3.message("garden", "Next", 20, role="user")
+    desk.threads = [t3.read()["garden"]]
+    desk.wiki = today(item("pot"))
+    assert desk.read()["needs_you"][0]["maybe_answered"]["at"] == "2026-03-18T14:30:00+00:00"
+    desk.wiki = today(item("pot"), item("other", question="Pay the pot?"))
+    assert sum(bool(r["maybe_answered"]) for r in desk.read()["needs_you"]) == int(coded)

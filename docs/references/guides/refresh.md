@@ -19,6 +19,10 @@ wiki refresh start --only source-mail   # with a single source
 
 ## What each source declares
 
+The page needs a `page_id` matching `^[a-z0-9][a-z0-9._-]{0,120}$`. This id becomes
+one argument of the refresh command and part of a link. Both Today and Refresh omit
+invalid sources and include a warning with the page and line. `wiki check` rejects them.
+
 Two optional fields in the header of a page of `page_type: source`:
 
 ```yaml

@@ -113,6 +113,9 @@ python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
 A kit release is a tag, release notes and an **Upgrading** section describing
 consumer migrations. No capsule or certification ceremony is required.
 
+Use the [release command](README.md#release-policy) for tags and releases.
+It requires a successful main push check for the exact commit.
+
 ## Privacy
 
 - Personal data is valid in private consumer pages. It is blocked only at a

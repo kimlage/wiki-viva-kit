@@ -666,8 +666,8 @@ def test_the_reasons_are_in_the_language_of_the_wiki(wiki):
 
 def test_every_rule_has_its_words_and_every_word_a_rule():
     said = {rule.code for rule in RULES} | {"other", "stopped"}
-    advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "history", "main_branch",
-                                              "main_branch_name"}
+    advised = {rule.how for rule in RULES} | {"other", "stopped", "stopped_detail", "update_copy", "history",
+                                              "main_branch", "main_branch_name"}
     assert (said, advised) == (WHAT["en"].keys(), HOW["en"].keys())
 
 
@@ -1037,6 +1037,27 @@ def test_a_key_that_leaves_something_off_is_named(wiki, key):
     report = wiki.check()
     assert not {problem["check"] for problem in report["errors"]} & set(names), wiki.text
     assert any(f"`{key}` ({', '.join(names)})" in note for note in report["not_checked"]), wiki.text
+
+
+@pytest.mark.parametrize(("language", "reason", "how"), [
+    ("en", "this copy is behind", "update the copy and run the check again"),
+    ("es", "esta copia está atrasada", "actualice la copia y repita la verificación"),
+    ("pt", "esta cópia está atrás", "atualize a cópia e rode a verificação de novo"),
+])
+def test_a_copy_behind_main_stops_impact_without_a_configuration_error(wiki, language, reason, how, capsys):
+    wiki.swap("wiki.config.yaml", "check:\n  run: [wiki, kit]", f"language: {language}\ncheck:\n  run: [impact]")
+    wiki.commit()
+    git(wiki.path, "switch", "-q", "main")
+    wiki.commit("Main moved on")
+    git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(wiki.path, "switch", "-q", "wiki/change")
+    report = wiki.check()
+    assert not report["ok"] and not report["complete"] and not report["errors"], wiki.text
+    assert _stopped(report).keys() == {"impact"}
+    assert reason in _stopped(report)["impact"] and "origin/main" in wiki.text and how in wiki.text
+    assert not capsys.readouterr().err
+    git(wiki.path, "rebase", "-q", "origin/main")
+    assert wiki.check()["ok"], wiki.text
 
 
 def test_the_uses_of_what_changed_can_be_asked_for(wiki):
@@ -1840,3 +1861,10 @@ def test_the_groups_that_run_beside_the_others_have_known_checks():
     assert len(names) == len(set(names)) and set(names) < CHECKS.keys()
     guide = (ROOT / "docs/references/guides/wiki-check.md").read_text(encoding="utf-8")
     assert f"In a wiki with {check.LARGE_WIKI} pages or more" in guide
+
+
+def test_check_rejects_a_source_id_that_could_change_the_refresh_command(wiki):
+    path = "memories/sources/almanac.md"
+    wiki.swap(path, "page_id: source-almanac", "page_id: 'source-almanac;exit'")
+    wiki.commit()
+    assert any(row["path"] == path and row["code"] == "page_id_invalid" for row in wiki.check()["errors"])

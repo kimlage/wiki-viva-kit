@@ -1,8 +1,7 @@
 """Serve the desk: a local page with what waits for the owner.
 
 The page is in ``apps/wiki-desk`` and shows one ``wiki_today.v1`` payload. The
-service reads the wiki again for every request, from a folder or from a Git
-revision. It listens on this computer only and answers GET for a fixed list of
+service rechecks the folder or Git revision on every request. It listens on this computer only and answers GET for a fixed list of
 addresses. ``/work.json`` has the ``work.v1`` payload of :mod:`wiki_core.work`, with
 what the agents of this computer are doing, and the Work page shows it when the wiki
 has ``work.agents`` on. ``--export`` puts the page and the payload in one file that opens
@@ -15,13 +14,16 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime as dt
 import errno
 import hashlib
 import http.client
 import json
+import os
 import re
 import signal
 import socketserver
+import subprocess
 import sys
 import tempfile
 import threading
@@ -35,11 +37,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from wiki_core import __version__
 from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.refresh import SCHEMA as REFRESH_SCHEMA, Status
 from wiki_core.revision_folder import RevisionFolder
-from wiki_core.today import build_revision_today, build_today
+from wiki_core.source_lifecycle import valid_source_id
+from wiki_core.today import TodayPayload, build_today, owner_zone, repository_facts
+from wiki_core.today_dates import in_zone
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
 from wiki_core.web.desk_clone import GitProblem
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
@@ -53,7 +58,7 @@ PAGES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
     "/desk.css": ("desk.css", "text/css"),
-    **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "desk.js")},
+    **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "desk.js", "native.js")},
 }
 PAYLOAD = "/today.json"
 REFRESH = "/refresh.json"  # what is known of each source, and of the round that reads them
@@ -99,9 +104,19 @@ def file_reader(path: Path, schema: str = "wiki_today.v1") -> Reader:
         name = str(payload.get("schema_version", payload.get("schema"))) if isinstance(payload, dict) else ""
         if not re.match(rf"{re.escape(schema)}\b", name):
             raise DeskError(f"{path.name} is not a {schema} file")
+        if schema == REFRESH_SCHEMA:
+            for group in ("lines", "outside"):
+                rows = payload.get(group, [])
+                if not isinstance(rows, list) or not all(_safe_source(row) for row in rows):
+                    raise DeskError(f"{path.name}: invalid refresh source id in {group}")
         return payload
 
     return read
+
+
+def _safe_source(row: Any) -> bool:
+    return (isinstance(row, dict) and valid_source_id(row.get("id")) and isinstance(row.get("with", []), list)
+            and all(isinstance(child, dict) and valid_source_id(child.get("id")) for child in row.get("with", [])))
 
 
 def wiki_reader(root: Path, revision: RevisionFolder | None = None, lock: threading.Lock | None = None) -> Reader:
@@ -111,9 +126,22 @@ def wiki_reader(root: Path, revision: RevisionFolder | None = None, lock: thread
     revision.refresh()  # a wrong name stops here, and the first request does not wait for the pages
     lock = lock or threading.Lock()
 
+    # A read-only revision has no pending local answers. Recheck Git on every
+    # request, and rebuild when the pages, addresses or deadline minute change.
+    last = payload = None
+
     def read() -> dict[str, Any]:
+        nonlocal last, payload
         with lock:
-            return build_revision_today(revision)
+            folder = revision.refresh()
+            facts = repository_facts(revision.root, revision.commit)
+            config = load_config(folder)
+            now = in_zone(dt.datetime.now(dt.timezone.utc), owner_zone(config.today["timezone"]))
+            version = revision.commit, facts, now.replace(second=0, microsecond=0)
+            if last != version:
+                payload = build_today(folder, config=config, repository=facts, now=now)
+                last = version
+            return TodayPayload({**payload, "now": now.isoformat(timespec="seconds")}, config)
 
     return read
 
@@ -192,11 +220,18 @@ class Handler(BaseHTTPRequestHandler):
             self.payload(self.server.refresh)
         elif address == WORK and self.server.work is not None:
             self.payload(self.server.work)
+        elif self.path == "/answers.json?identity" and self.server.repo_id:
+            self.payload(lambda: {"repo_id": self.server.repo_id})
         elif address == ANSWERS and self.server.answers is not None:
             self.payload(self.answers)
+        elif address == ANSWERS and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", self.server.repo_id):
+            # Answers are off. A broken list must not prevent the window from recognizing
+            # its service and showing the page's explanation. Only a safe ID goes in a header.
+            self.refuse(HTTPStatus.NOT_FOUND, "there is nothing at this address", **{"X-Desk-Repo": self.server.repo_id})
         elif address in self.server.pages or address in REFRESH_PAGES and self.server.refreshes():
             name, kind = self.server.pages.get(address) or REFRESH_PAGES[address]
-            self.reply(HTTPStatus.OK, self.server.page(name), kind)
+            native = "WikiVivaDesk/" in self.headers.get("User-Agent", "")
+            self.reply(HTTPStatus.OK, self.server.page(name, native=native), kind)
         else:
             self.refuse(HTTPStatus.NOT_FOUND, "there is nothing at this address")
 
@@ -303,6 +338,7 @@ class DeskServer(ThreadingHTTPServer):
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
         self._refreshes: tuple[bool, float] | None = None
+        self._closed = False
         self._looking, self._look_again = threading.Lock(), threading.Thread()
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
@@ -325,6 +361,8 @@ class DeskServer(ThreadingHTTPServer):
         if self.refresh is None or not (self.app / "refresh.js").is_file():
             return False
         with self._looking:  # two pages that open together have one reading
+            if self._closed:
+                return False
             known = self._refreshes
             if (known is None or time.monotonic() - known[1] > REFRESH_CHECK_SECONDS) and not self._look_again.is_alive():
                 # Whoever opens the page does not wait for every source: it has what was known, and the next one what is found now
@@ -333,12 +371,15 @@ class DeskServer(ThreadingHTTPServer):
             look = self._look_again
         if known is None:
             look.join(FIRST_LOOK_SECONDS)
+            alive = look.is_alive()  # A finished thread has already published its result.
             known = self._refreshes
             if known is None:  # nobody knows yet: the button loads, and shows nothing when no source says who reads it
-                return look.is_alive()
+                return alive
         return known[0]
 
     def server_close(self) -> None:
+        with self._looking:
+            self._closed = True
         super().server_close()
         if self._look_again.is_alive():  # it reads the private folder of --ref, which is erased next
             self._look_again.join(LAST_LOOK_SECONDS)
@@ -347,11 +388,14 @@ class DeskServer(ThreadingHTTPServer):
         with suppress(Exception):  # without the state of the sources, the page stays as it is, and asks again next time
             self._refreshes = bool(self.refresh().get("lines")), time.monotonic()
 
-    def page(self, name: str) -> bytes:
+    def page(self, name: str, *, native: bool = False) -> bytes:
         """A file of the page. The index asks for the answers, the Work page and the button only when they have something to do."""
         text = (self.app / name).read_bytes()
         if name == "index.html":
             last, style = b'<script src="desk.js" defer></script>', b'<link rel="stylesheet" href="desk.css">\n'
+            if native and (self.app / "native.js").is_file():
+                adapter = f'<script src="native.js" data-kit="{__version__}" defer></script>\n'
+                text = text.replace(last, adapter.encode() + last)
             for script in (ANSWERS_SCRIPT, "work.js"):
                 if f"/{script}" in self.pages:
                     text = text.replace(last, last.replace(b"desk.js", script.encode()) + b"\n" + last)
@@ -376,6 +420,29 @@ def answers_of(root: Path, revision: RevisionFolder | None) -> Answers | GitProb
         return why
 
 
+def _browser(url: str, address: str) -> None:
+    if sys.platform != "darwin":
+        webbrowser.open(url)
+        return
+    if browser := os.environ.get("BROWSER"):
+        for choice in browser.split(os.pathsep):
+            with suppress(webbrowser.Error, OSError):
+                if choice and webbrowser.get(choice).open(url):
+                    return
+    else:
+        try:
+            subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", APP.parent / "wiki-desk-mac/browser.js"],
+                           input=url, text=True, capture_output=True, check=True, timeout=30)
+            return
+        except subprocess.CalledProcessError as error:
+            if error.returncode == 77:
+                raise DeskError(f"allow browser control in System Settings > Privacy & Security > Automation; "
+                                f"open {address} to read") from None
+        except (OSError, subprocess.SubprocessError):
+            pass
+    raise DeskError(f"could not identify or open your browser; open {address} to read, or set BROWSER and try again")
+
+
 def open_desk(repo_id: str, port: int) -> str:
     """Open the running desk in the browser, with a code that lets it answer. Returns what to tell the person.
 
@@ -395,14 +462,14 @@ def open_desk(repo_id: str, port: int) -> str:
     if found.get("repo_id", repo_id) != repo_id:
         raise DeskError(f"port {port} has the desk of another wiki, {found['repo_id']}: choose another one with --port")
     if found.get("read_only"):
-        webbrowser.open(address)
+        _browser(address, address)
         return f"Opened {address}, read only: {found['read_only']['message']}."
     sessions = Sessions(private_folder(state_folder(repo_id)))
     with tempfile.TemporaryDirectory(prefix="wiki-desk-") as folder:
         page = Path(folder) / "desk.html"
         write_private(page, '<!doctype html><meta charset="utf-8"><title>Desk</title>\n'
                             f'<meta http-equiv="refresh" content="0;url={address}#{sessions.new_code()}">\n')
-        webbrowser.open(page.as_uri())
+        _browser(page.as_uri(), address)
         last = time.monotonic() + OPEN_SECONDS
         while sessions.waits() and time.monotonic() < last:
             time.sleep(0.2)
@@ -430,8 +497,15 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     does = parser.add_mutually_exclusive_group()
     does.add_argument("--export", type=Path, metavar="FILE", help="write one HTML file with the data inside, and stop")
     does.add_argument("--open", action="store_true", help="open the running desk in the browser, able to answer")
+    does.add_argument("--install", action="store_true", help="install the Mac app")
+    does.add_argument("--uninstall", action="store_true", help="remove the Mac app and its shortcut")
+    parser.add_argument("--shortcut", action="store_true", help="with --install, add a desktop shortcut")
     does.add_argument("--forget", action="store_true", help="end every session: no browser can answer until the next --open")
     args = parser.parse_args(argv)
+    if args.shortcut and not args.install:
+        parser.error("--shortcut goes with --install")
+    if (args.install or args.uninstall) and (args.data or args.ref):
+        parser.error("the Mac app uses the wiki and its approved branch")
     if args.data and args.ref is not None:
         parser.error("--data is a ready file, and --ref reads a wiki: use one of them")
     if args.work and not args.data:
@@ -449,6 +523,11 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     answers = None
     try:
+        if args.install or args.uninstall:
+            from wiki_core.web.desk_mac import install
+
+            install(args.root.absolute(), args.port, shortcut=args.shortcut, remove=args.uninstall)
+            return 0
         if args.open or args.forget:
             repo_id = load_config(root).repo_id
             if args.open:
@@ -468,7 +547,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 read = answers.read if isinstance(answers, Answers) else read
                 refresh = file_reader(args.refresh, REFRESH_SCHEMA) if args.refresh else None if args.data else \
                     refresh_reader(root, revision, lock, answers)
-                repo_id = load_config(root).repo_id if answers else ""
+                repo_id = "" if args.data else load_config(root).repo_id
                 work, work_page = file_reader(args.work, WORK_SCHEMA_VERSION) if args.work else None, bool(args.work)
                 if not args.data:
                     service = wiki_work(root, revision, read, WorkService)
@@ -484,6 +563,9 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                         print(f"Desk, read only: {address}" + (f" No answers here: {answers}." if answers else ""), flush=True)
                     server.serve_forever()
     except KeyboardInterrupt:
+        if args.install or args.uninstall:
+            print("Interrupted. Run the command again to finish.", file=sys.stderr)
+            return 130
         print()
     except (OSError, ValueError) as error:
         print(f"ERROR: {error}", file=sys.stderr)

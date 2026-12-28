@@ -1,4 +1,3 @@
-/* An answer is copied, and its mark stays in this browser. answers.js and work.js may replace some functions. */
 "use strict";
 const rect = el => el?.getBoundingClientRect(), focusOn = el => el?.focus?.({ preventScroll: true });
 const root = document.documentElement, $ = (q, from = document) => from.querySelector(q), $$ = (q, from = document) => [...from.querySelectorAll(q)];
@@ -7,7 +6,6 @@ const phone = () => innerWidth <= 640, wide = () => innerWidth >= 1100, arr = v 
 const BANDS = ["overdue", "today", "tomorrow", "week", "later", "undated"], PLACES = [...BANDS, "withOthers", "snoozed", "answered"];
 const S = { view: "today", key: null, band: "all", area: "", q: "", sq: "", behind: true, drafts: {}, open: {} };
 
-/* The reading */
 function apply(data) {
   const version = data?.schema_version;
   if (!/^wiki_today\.v1\b/.test(version || "")) throw Object.assign(new Error("format"), { version });
@@ -26,12 +24,12 @@ function apply(data) {
     broken: arr(data.warnings).filter(w => w.severity === "error").length
   });
   S.mine = S.items.filter(i => i.mine);
-  // The color comes from the name of the area, so it is the same tomorrow
+  // Stable area colors.
   for (const id of [...new Set([...S.items, ...arr(data.work)].map(i => i.context).filter(Boolean))].sort()) {
     const from = hash(id) % 7, n = [..."0123456"].map(k => (from + +k) % 7).concat(7, 8).find(k => !used.has(k)) ?? from;
     used.add(n); S.tones.set(id, n);
   }
-  // A mark is for one deadline and history: with another, the item is open again
+  // A new deadline or history reopens the item.
   S.marks = Object.fromEntries(Object.entries(remember()).filter(([k, m]) => by.has(k) && m.due === deadline(by.get(k))));
   if (!by.has(S.key)) S.key = null;
 }
@@ -48,7 +46,6 @@ function band(i) {
 }
 const place = i => i.mine ? band(i) : i.aside, urgent = i => i.late || ["overdue", "today"].includes(band(i));
 const ahead = k => S.front.includes(k), nextOpen = () => S.front.find(k => !S.marks[k]) || null;
-// The label of the reading serves only its own day
 function when(i, short) {
   const d = i.due, start = starts(i), date = start && (short ? brief : near)(start);
   if (!start) return short ? t("undated") : cap(plain(d.label) || t("undated"));
@@ -56,27 +53,24 @@ function when(i, short) {
   if (start === d.opens) return t("opens", { date });
   return gap(start) < 0 ? t("wasDue", { date }) : cap(gap(start) < 2 ? near(start) : date) + (d.time ? `, ${hour(d.time)}` : "");
 }
-// Until its hour an item is led by its title: the question is often about what comes after
+// Until its hour, lead with the title.
 const lead = i => i.due.time && `${i.due.date}T${i.due.time}` > now() ? i.name : i.ask;
 function copiedAt(m) {
   const at = wall(m.at), time = hour(at);
   return t("copiedAt", { when: at.startsWith(today) ? time : `${brief(at)}, ${time}` });
 }
 const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: near(at), time: hour(at) }); };
-// How far the content can be trusted: the day of its oldest list
 const contentDay = () => { const c = S.data.content || {}; return c.oldest_list || c.newest || wall(c.commit_at).slice(0, 10); };
 const dots = (...parts) => parts.filter(Boolean).join(" · ");
 function contentLine() {
   const from = contentDay(), at = wall(S.data.content?.commit_at), time = S.fresh && from === today && at.startsWith(today) ? `, ${hour(at)}` : "";
   return cap(dots(from && t("contentFrom", { date: near(from) }) + time, (!from || !S.fresh) && low(readAt())));
 }
-// What was put aside says when it comes back, and also when it is due
 const term = i => cap(dots(
   i.pending && t("pending"), i.back && low(t("comesBack", { date: near(i.back) })), (starts(i) ? starts(i) !== i.back : !i.back && !i.pending) && low(when(i))
 ));
 const hot = i => urgent(i) && place(i) !== "withOthers" ? "hot" : "";
 
-/* Pieces. A part is painted again only when its own text changes */
 const paint = (q, html) => {
   const el = $(q); if (!el || el.shown === html) return;
   el.innerHTML = el.shown = html; $$("[data-tone]", el).forEach(e => e.style.setProperty("--a", `var(--tone${e.dataset.tone})`));
@@ -142,9 +136,7 @@ function bar() {
     + (at >= 0 && S.front.length > 1 ? `${step(-1, "previous", "left", "←")}<span class="muted">${h("of", { n: at + 1, total: S.front.length })}</span>${step(1, "next", "right", "→")}` : "") + "</div>";
 }
 
-/* Answers: of the item, then four for any item, then free words */
 const GENERAL = { did: "check", forMe: "people", later: "calendar", drop: "cross" }, ASKS = { date: "calendar", time: "clock", text: "pen" };
-// What an answer does: its icon, and the start of the names of its words
 function verb() { return "copy"; }
 const sender = (i, cls = "") => `<button class="${cls}">${icon(verb(i))}${h(verb(i))}</button>`;
 const tile = (n, what, name, note, ic, on, cls) => act(what, two(name, note, cls) + icon(on ? "check" : ic), `answer ${on ? "marked" : ""}`, n < 10 ? `data-n="${n}"` : "");
@@ -160,7 +152,6 @@ function answers(i) {
     + `<div class="answers ${n ? "" : "quick"} ${n === 3 || n > 4 ? "" : "two"}" role="group" aria-labelledby="asks">${own || any}</div>${n ? `<div class="general">${any}</div>` : ""}`
     + `<form class="free" data-form="free"><input id="free" aria-label="${h("free")}" placeholder="${h("free")}" autocomplete="off">${sender(i)}</form>`;
 }
-// What an answer asks before it is copied: a day, a time or a text
 function question(i) {
   const { name, asks, general } = S.panel, head = h({ date: "whichDay", time: "whichTime", text: general ? "whyDrop" : "whichText" }[asks]);
   const send = sender(i, "cta"), monday = 3 + (12 - day(today).getUTCDay()) % 7;
@@ -190,7 +181,6 @@ function checks(list) {
   return phone() ? `<details class="checked"><summary>${h("checked")}: ${list.length}${last ? `, ${hour(last)}` : ""}</summary><ul>${rows}</ul></details>`
     : `<div class="checked">${label("checked")}<ul>${rows}</ul></div>`;
 }
-// An answer of the owner that the wiki has, or what an agent did with it
 function record(r) {
   const at = wall(r.at), own = r.kind === "answered", when = dots(at && near(at) + (at[15] ? `, ${hour(at)}` : ""), r.pending && low(t("pending")));
   return banner(own ? "pen" : "check", `<b>${h(`record_${r.kind}`)}:</b> ${own ? esc(said(r)) : `${inline(r.text)} ${linkList(r.links)}`} <span class="muted">${esc(when)}</span>`);
@@ -252,7 +242,7 @@ const chips = (k, l) => `<div class="chips" role="group" aria-label="${h(k)}">${
 const view = (name, tail = "") => `<div class="view" id="view"><div class="view-head"><h1 tabindex="-1">${h(name)}</h1><span class="muted" id="count"></span>${act("view:today", icon("back") + h("back"), "back")}</div>${tail}<div id="part"></div></div>`;
 const STATE = { blocked: ["alert", "amber"], waiting_human: ["people", ""], in_progress: ["turn", ""] };
 function fresh(s) { return s.last_read === today; }
-// A shell, and the part that follows the search: a typed letter never repaints the field
+// Search keeps its field while results change.
 const VIEWS = {
   all: () => [view("allTitle"), () => {
     const l = pick(S.band, S.area).sort((a, b) => PLACES.indexOf(place(a)) - PLACES.indexOf(place(b))), bad = arr(S.data.warnings);
@@ -319,19 +309,20 @@ function side() {
   paint("#side", trays.join("")); $("#side").hidden = !trays.length; $("#desk").classList.toggle("alone", !trays.length);
 }
 
-/* Painting from the state; the keyboard focus stays on the same control */
+/* Keep keyboard focus when repainting. */
 function center() {
   const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? card(i) : receipt()]))();
-  const offline = S.offline ? box({ bad: true, title: t("errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
+  const offline = S.offline ? box({ bad: true, title: t(S.wrong ? "otherWiki" : "errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
   const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
   paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
-  // What is written in a question goes on in the same field, with its cursor, even half a date
+  // Keep the field, cursor and partial dates.
   if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
 function render() {
   const el = document.activeElement; header(); queue(); center(); side(); layGround();
+  globalThis.wikiVivaDesk?.update();
   if (!el || el === document.activeElement) return;
   const again = el.id ? $(`#${el.id}`) : el.dataset.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`).find(x => x.offsetParent);
   focusOn(again || $("#center h1"));
@@ -443,38 +434,51 @@ function choose(name, asks, general) {
   $(".panel").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
 }
 
-/* Reading again */
+function sameWiki(data) {
+  S.repo ??= data.repo_id;
+  if (data.repo_id !== S.repo) {
+    S.wrong = S.offline = true;
+    throw Object.assign(Error(), {note: t("otherWiki")});
+  }
+  return data;
+}
 async function read() {
   const inside = $("#today-data");
   if (inside) { S.embedded = true; return JSON.parse(inside.textContent); }
-  const reply = await fetch("today.json", { cache: "no-store" }), body = await reply.json().catch(() => null);
+  const reply = await fetch("today.json", { cache: "no-store", signal: AbortSignal.timeout(3e4) }), body = await reply.json().catch(() => null);
   if (!reply.ok || !body) throw Object.assign(new Error("service"), { note: body?.error?.message });
-  return body;
+  return sameWiki(body);
 }
-async function refresh() {
-  if (S.busy) return;
-  S.busy = true; S.readAt = Date.now();
+// Polls share a read. Retries share the next one.
+function readings(state, load) {
+  const start = () => state.busy ||= load().finally(() => { state.busy = null; });
+  start.again = async () => { await state.busy; return start(); };
+  return start;
+}
+const refresh = readings(S, async () => {
+  S.readAt = Date.now();
   try {
-    const next = await read(), was = S.key; S.offline = false;
-    // What somebody writes about may have left the list: the reading waits
+    const next = await read(), was = S.key; S.wrong = S.offline = false;
+    // Keep an item while the person writes.
     if ((S.panel || S.drafts[was] && document.activeElement?.id === "free") && !arr(next.items).some(i => i?.code === was)) {
       S.readAt = 0; if (S.data.content) S.data.content.commit = next.content?.commit;
     } else { apply(next); if (!S.key && (was || !byTime()[0])) S.key = nextOpen(); }
   } catch { S.offline = true; }
-  S.busy = false; render();
-}
+  render();
+});
 async function boot() {
   speak(navigator.language); paint("#center", none("loading"));
-  try { apply(await read()); S.readAt = Date.now(); route(); render(); enter(); } catch (e) {
+  try { apply(await read()); S.wrong = S.offline = false; S.readAt = Date.now(); route(); render(); enter(); } catch (e) {
     const why = e.message === "format" ? t("errorFormat", { version: e.version || "?" }) : e.note || t("errorService");
     paint("#center", `<div class="view" id="view" role="alert"><h1>${h("errorTitle")}</h1><p class="none">${esc(why)}${act("boot", h("tryAgain"), "cta")}</p></div>`);
+    globalThis.wikiVivaDesk?.update("reading");
   }
 }
 
 const on = addEventListener;
 const set = (k, v) => { S[k] = v; render(); };
 const DO = {
-  boot, refresh, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !ahead(k)),
+  boot, refresh: refresh.again, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !ahead(k)),
   view: v => go(v, v === "today" && (S.marks[S.key] || !ahead(S.key)) ? nextOpen() : S.key),
   all: b => { if (b !== "keep") Object.assign(S, { band: b, area: "", q: "" }); go("all"); },
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },

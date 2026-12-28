@@ -617,7 +617,7 @@ def test_a_wiki_goes_to_the_installed_kit_changes_version_comes_back_and_goes_ag
     own["wiki.config.yaml"] = example.SETTINGS.replace("[wiki, kit]", "[wiki]").replace("on_changed: error", "on_changed: warn")
     own[".gitignore"] = "__pycache__/\n"  # Python leaves it beside the copy.
     own[BEDS] += "\nSee [the guide](../../docs/references/guides/today.md) and run `python3 scripts/wiki_check.py`.\n"
-    copied = sorted({*git(published, "ls-files").splitlines()} - own.keys() - {"tools/drop_copy.py"})
+    copied = sorted({*git(published, "ls-files").splitlines()} - own.keys() - {*git(published, "ls-files", "tools").splitlines()})
     shutil.copytree(published, wiki, ignore=shutil.ignore_patterns(".git", "tools"))
     write(wiki, {**own, "kit.lock": lock_of(wiki, copied, source)})
     git(wiki, "init", "-q", "-b", "main")

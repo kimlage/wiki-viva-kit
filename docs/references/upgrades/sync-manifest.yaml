@@ -23,6 +23,7 @@ portable:
     - apps/wiki-cockpit/README.md
     - apps/wiki-cockpit/SOURCE_BRAND_NOTICES.md
     - apps/wiki-desk/**
+    - apps/wiki-desk-mac/**
     - .skills/wiki-*/**
     - packs/**
     - docs/references/guides/**
