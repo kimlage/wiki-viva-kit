@@ -348,8 +348,7 @@ def missing_reference_messages(root: Path, config: WikiConfig,
                                judged: Container[tuple[str, str, str]] = frozenset()) -> list[str]:
     """References of the current pages that lead nowhere.
 
-    ``authored_graph`` accepts only pages as targets, and only a wiki with impact
-    freshness builds it. This answers for every wiki, so here a file or folder of
+    ``authored_graph`` accepts only pages as targets. Here a file or folder of
     the repository, an address and a path outside it also count as found, and so
     does a local cache, which Git does not carry.
 
@@ -390,12 +389,25 @@ def authored_relation_errors(root: Path, config: WikiConfig) -> list[str]:
     A link in the body of a page is never one of them, and reading the links is
     most of the work, so a check that only judges the declarations leaves them out.
     """
-    return authored_graph(root, config, body_links=False)["errors"]
+    return authored_graph(root, config, body_links=False, check_declarations=True)["errors"]
+
+
+def _current_declarations(values: dict) -> dict:
+    """Keep ordinary dependency checks without revalidating old task receipts."""
+    rows = values.get("information_requirements")
+    if not isinstance(rows, list):
+        return values
+    receipt_fields = {"consumed_revision", "authority_format", "query", "query_policy_revision",
+                      "members_digest", "selected_digest", "authority_digest", "entry_folder", "entry_index"}
+    return {**values, "information_requirements": [
+        row for row in rows
+        if not isinstance(row, dict) or not (receipt_fields.intersection(row) or row.get("source_kind") == "mandatory")
+    ]}
 
 
 @body_link_cache()
 def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, normative_revision=None,
-                   body_links: bool = True) -> dict[str, Any]:
+                   body_links: bool = True, check_declarations: bool = False) -> dict[str, Any]:
     """Project the existing semantic-inventory model plus real Markdown body links."""
     pages = _authored_pages(root, config)
     _unique_by_id, by_path, duplicates = _page_indexes(pages)
@@ -476,7 +488,8 @@ def authored_graph(root: Path, config: WikiConfig, *, normative_root=None, norma
                                   direction="directed", basis="frontmatter", path=page.path,
                                   field=field))
         try:
-            edges.extend(operational_consumption_edges(root, page.path, page.values, body,
+            values = _current_declarations(page.values) if check_declarations else page.values
+            edges.extend(operational_consumption_edges(root, page.path, values, body,
                 lambda ref: [ref] if ref in by_path else paths_by_id.get(ref, []),
                 resolve_normative=normative_ref))
             edges.extend(projection_input_edges(page.path,page.values,node_values,default_context=config.default_context))

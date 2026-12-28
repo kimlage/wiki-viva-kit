@@ -5,6 +5,8 @@ import sys
 
 import pytest
 
+from tests.test_wiki_check import TOLD, clean, wiki  # noqa: F401
+
 from wiki_core.validation import safe_path, strict_json_loads, strict_metadata
 
 
@@ -44,3 +46,20 @@ def test_untrusted_metadata_is_rejected_without_echo(fields):
     with pytest.raises(ValueError) as exc:
         strict_metadata({"text": f"---\n{fields}\n---\n"})
     assert fields.split()[-1] not in str(exc.value).split()
+
+def test_historical_fields_do_not_require_a_policy_or_a_ledger(wiki):
+    page = "memories/garden/beds.md"
+    wiki.swap(page, "title: Beds", """title: Beds
+information_requirements:
+  - target: memories/old.md
+    query: {scope: retired}
+    authority_digest: historical
+affected_pages:
+  must_update: [memories/old.md]
+impact_closure: {}""")
+    wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [wiki, kit, impact]")
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.commit()
+    report = wiki.check()
+    assert report["ok"], wiki.text
+    assert "impact" not in {row["name"] for row in report["checks"]}

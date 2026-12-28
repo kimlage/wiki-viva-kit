@@ -288,7 +288,8 @@ def _input_stage_problem(run: Run, _date: str) -> object:
 
 
 def _freshness_budget(run: Run) -> None:
-    run.audit.audit_freshness_budget(run.context.errors, run.age_warnings, run.config)  # A budget counts every page.
+    if run.config.audit.get("freshness_scope") != "impact":
+        run.audit.audit_freshness_budget(run.context.errors, run.age_warnings, run.config)
 
 
 def _left_from_a_copy(run: Run) -> None:

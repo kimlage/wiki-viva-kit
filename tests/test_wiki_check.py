@@ -45,7 +45,6 @@ from wiki_core import __version__, check, check_apart
 from wiki_core.action_queue import DERIVED_POINTER
 from wiki_core.check_messages import CONFIG_FILE, HOW, NOTES, RULES, WHAT, explain
 from wiki_core.check_reasons import reason_in
-from wiki_core.command_names import runs_here
 from wiki_core.config import WikiConfig, config_from_mapping
 from wiki_core.today_answers import ANSWER_WORDS, Answered, write_answer
 
@@ -549,7 +548,7 @@ SOURCES = ("scripts/wiki_audit.py", "wiki_core/page_types.py", "wiki_core/action
 ANSWERS = {"field_type_error": "", "template_coverage_error": "", "_lifecycle_contract_error": "", "short_text_problem": "",
            "_missing_target": "claims references ", "_receipt_entry_error": "action_state_history[0]: "}
 # Functions whose errors are said of the page that has what they refuse.
-REFUSALS = {"projection_input_edges", "information_requirements", "normalize_query", "reject_secrets", "safe_path"}
+REFUSALS = {"projection_input_edges", "information_requirements", "reject_secrets", "safe_path"}
 
 
 def _messages(name: str) -> dict[str, int]:
@@ -568,7 +567,7 @@ def _messages(name: str) -> dict[str, int]:
                     keep(answer.value, "memories/a.md: " + ANSWERS[node.name])
         if isinstance(node, ast.FunctionDef) and node.name in REFUSALS:
             for refusal in ast.walk(node):
-                if isinstance(refusal, ast.Raise) and ast.unparse(refusal.exc.func) in {"ValueError", "PolicyError"}:
+                if isinstance(refusal, ast.Raise) and ast.unparse(refusal.exc.func) in {"ValueError", "ValidationError"}:
                     keep(refusal.exc.args[0], "memories/a.md: ")
         if isinstance(node, ast.Dict):
             said = {ast.unparse(key): value for key, value in zip(node.keys, node.values) if key}
