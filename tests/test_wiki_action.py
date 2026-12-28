@@ -185,3 +185,17 @@ def test_compaction_keeps_dialogue_and_refuses_a_concurrent_edit(wiki, monkeypat
     assert wiki_action.main(["compact-receipts"]) == 0
     assert parse_frontmatter(path)[0]["action_dialogue"] == parse_frontmatter(before)[0]["action_dialogue"]
     assert parse_frontmatter(path)[0]["action_state_history"] == []
+
+
+def test_compaction_preserves_surrounding_yaml_and_exact_body(wiki):
+    from wiki_core.action_transition import transition_action_page
+
+    path = wiki / PRUNE
+    transition_action_page(wiki, PRUNE, "open", next_action="Read", board_proof=True)
+    text = path.read_text().replace("title: Prune", "title: 'Prune'  # local note")
+    suffix = "\n# Notes for the next field\nlocal:  42\n---\n\n# Prune\n\nThe text.\n"
+    before = text.split("\n---\n")[0] + suffix
+    path.write_bytes(before.replace("\n", "\r\n").encode())
+    assert wiki_action.main(["compact-receipts"]) == 0
+    expected = before.split("action_state_history:")[0] + "action_state_history: []" + suffix
+    assert path.read_bytes() == expected.replace("\n", "\r\n").encode()

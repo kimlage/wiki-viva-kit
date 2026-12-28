@@ -45,27 +45,6 @@ _PACK_RESERVED_FIELDS = {
     "template_ref",
     "template_overlay",
 }
-_ACTION_RECEIPT_SCHEMAS = {
-    "wiki_action_transition_receipt.v1",
-    "wiki_action_transition_receipt.v2",
-    "wiki_action_transition_receipt.v3",
-    "wiki_action_transition_receipt.v4",
-    "wiki_action_transition_receipt.v5",
-    "wiki_action_transition_receipt.v6",
-    "wiki_action_transition_receipt.v7",
-    "wiki_action_transition_receipt.v8",
-}
-_ACTION_SUPPORT_FIELDS_V1 = {
-    "next_action",
-    "blocker_reason",
-    "completion_receipt",
-    "cancellation_receipt",
-}
-_ACTION_SUPPORT_FIELDS_V2 = {
-    *_ACTION_SUPPORT_FIELDS_V1,
-    "blocked_by",
-    "completed_at",
-}
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _RECEIPT_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _ACTION_INSTANT_RE = re.compile(
@@ -502,6 +481,11 @@ def _action_history_shape_errors(
     if not isinstance(raw_history, list):
         return [f"{rel}: `action_state_history` must be a list"]
 
+    from wiki_core.action_transition import (
+        _CONTENT_RECEIPT_SCHEMAS, _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION, _RECEIPT_SCHEMAS,
+        _receipt_entry_error, _support_fields_for_version,
+    )
+
     errors: list[str] = []
     page_id = str(values.get("page_id") or "").strip()
     prior_receipt_id = ""
@@ -515,7 +499,7 @@ def _action_history_shape_errors(
             continue
         entry = dict(raw_entry)
         schema_version = str(entry.get("schema_version") or "")
-        if schema_version not in _ACTION_RECEIPT_SCHEMAS:
+        if schema_version not in _RECEIPT_SCHEMAS:
             errors.append(f"{label} has unsupported schema_version")
         if str(entry.get("page_id") or "") != page_id:
             errors.append(f"{label} page_id does not match the action")
@@ -563,12 +547,7 @@ def _action_history_shape_errors(
                 errors.append(f"{label} is missing `{field}`")
 
         support_fields = entry.get("support_fields")
-        allowed_support = (
-            _ACTION_SUPPORT_FIELDS_V1
-            if schema_version == "wiki_action_transition_receipt.v1"
-            else (_ACTION_SUPPORT_FIELDS_V2 | {"priority", "action_dialogue"} if schema_version in {"wiki_action_transition_receipt.v4", "wiki_action_transition_receipt.v5", "wiki_action_transition_receipt.v6", "wiki_action_transition_receipt.v7", "wiki_action_transition_receipt.v8"}
-                  else _ACTION_SUPPORT_FIELDS_V2 | {"priority"} if schema_version == "wiki_action_transition_receipt.v3" else _ACTION_SUPPORT_FIELDS_V2)
-        )
+        allowed_support = _support_fields_for_version(schema_version)
         if (
             not isinstance(support_fields, list)
             or support_fields != sorted(set(support_fields))
@@ -576,8 +555,10 @@ def _action_history_shape_errors(
         ):
             errors.append(f"{label} has invalid governed support fields")
 
-        if kind in {"body_integration", "body_consolidation", "comment"} or schema_version in {"wiki_action_transition_receipt.v5", "wiki_action_transition_receipt.v6", "wiki_action_transition_receipt.v7", "wiki_action_transition_receipt.v8"} or "page_edit" in entry or "calendar_utc_offset_minutes" in entry:
-            from wiki_core.action_transition import _receipt_entry_error
+        # Earlier versions have a looser shape for historical entries.
+        if (kind in {"body_integration", "body_consolidation", "comment"}
+                or schema_version in _CONTENT_RECEIPT_SCHEMAS
+                or "page_edit" in entry or "calendar_utc_offset_minutes" in entry):
             error = _receipt_entry_error(entry, expected_from=previous,
                 expected_page_id=page_id, expected_prior_receipt_id=prior_receipt_id,
                 expected_first_revision=None, expected_prior_at=prior_at)
@@ -596,7 +577,7 @@ def _action_history_shape_errors(
         elif prior_at is not None and (
             parsed_at < prior_at
             or (
-                schema_version in {"wiki_action_transition_receipt.v2", "wiki_action_transition_receipt.v3", "wiki_action_transition_receipt.v4", "wiki_action_transition_receipt.v5", "wiki_action_transition_receipt.v6", "wiki_action_transition_receipt.v7", "wiki_action_transition_receipt.v8"}
+                schema_version != _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION
                 and parsed_at == prior_at
             )
         ):

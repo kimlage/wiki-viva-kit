@@ -67,6 +67,14 @@ _PAGE_EDIT_HASH_FIELDS = ("title_sha256", "owner_kind_sha256", "owner_ref_sha256
 _V3_ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v3"
 _V2_ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v2"
 _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION = "wiki_action_transition_receipt.v1"
+_CONTENT_RECEIPT_SCHEMAS = frozenset({
+    _PAGE_EDIT_RECEIPT_VERSION, _CALENDAR_RECEIPT_VERSION, _EOL_RECEIPT_VERSION,
+    _STATE_RECEIPT_VERSION,
+})
+_RECEIPT_SCHEMAS = _CONTENT_RECEIPT_SCHEMAS | {
+    _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION, _V2_ACTION_TRANSITION_RECEIPT_VERSION,
+    _V3_ACTION_TRANSITION_RECEIPT_VERSION, ACTION_TRANSITION_RECEIPT_VERSION,
+}
 _RECEIPT_ID_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _INSTANT_RE = re.compile(
@@ -246,8 +254,8 @@ class _AuditCompatibleSafeDumper(yaml.SafeDumper):
         return super().increase_indent(flow, indentless=False)
 
 
-def _render_document(frontmatter: Mapping[str, Any], body: str) -> str:
-    dumped = yaml.dump(
+def _dump_header(frontmatter: Mapping[str, Any]) -> str:
+    return yaml.dump(
         dict(frontmatter),
         Dumper=_AuditCompatibleSafeDumper,
         sort_keys=False,
@@ -256,7 +264,10 @@ def _render_document(frontmatter: Mapping[str, Any], body: str) -> str:
         indent=2,
         width=1_000_000,
     )
-    return f"---\n{dumped}---\n{body}"
+
+
+def _render_document(frontmatter: Mapping[str, Any], body: str) -> str:
+    return f"---\n{_dump_header(frontmatter)}---\n{body}"
 
 
 def _contained_action_path(root: Path, page: Path | str) -> tuple[Path, str]:
@@ -468,7 +479,7 @@ def _governed_support(
     return {
         field: _governed_support_value(frontmatter, field)
         for field in _support_fields_for_version(schema_version)
-        if schema_version != _STATE_RECEIPT_VERSION or field in _IMMUTABLE_TERMINAL_FIELDS
+        if schema_version != _STATE_RECEIPT_VERSION or field in _IMMUTABLE_TERMINAL_FIELDS or field == "action_dialogue"
     }
 
 
@@ -634,16 +645,7 @@ def _history_last_instant(history: list[dict[str, Any]]) -> datetime | None:
     previous: datetime | None = None
     for entry in history:
         schema_version = str(entry.get("schema_version") or "")
-        if schema_version not in {
-            _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION,
-            _V2_ACTION_TRANSITION_RECEIPT_VERSION,
-            _V3_ACTION_TRANSITION_RECEIPT_VERSION,
-            _PAGE_EDIT_RECEIPT_VERSION,
-            _CALENDAR_RECEIPT_VERSION,
-            _EOL_RECEIPT_VERSION,
-            _STATE_RECEIPT_VERSION,
-            ACTION_TRANSITION_RECEIPT_VERSION,
-        }:
+        if schema_version not in _RECEIPT_SCHEMAS:
             raise ActionTransitionError("invalid_action_state_history")
         current = _parsed_transition_instant(entry.get("at"))
         if current is None:
@@ -1018,7 +1020,7 @@ def _transition_action_page_locked(
     board_proof = board_proof or dialogue_event is not None
     state_receipt = current != target and not board_proof
     terminal_fact = bool(_IMMUTABLE_TERMINAL_FIELDS.intersection(support_fields))
-    entry = {}
+    entry: dict[str, Any] = {}
     if state_receipt or board_proof or terminal_fact:
         if comment_only:
             kind = "comment"
@@ -1039,7 +1041,7 @@ def _transition_action_page_locked(
                 sort_keys=True,
             )
         )
-        entry: dict[str, Any] = {
+        entry = {
             "schema_version": (_STATE_RECEIPT_VERSION if state_receipt else
                                _EOL_RECEIPT_VERSION if logical_eol else
                                ACTION_TRANSITION_RECEIPT_VERSION if comment_only else _CALENDAR_RECEIPT_VERSION),
@@ -1510,16 +1512,7 @@ def _receipt_entry_error(
     expected_prior_at: datetime | None,
 ) -> str:
     schema_version = str(entry.get("schema_version") or "")
-    if schema_version not in {
-        _LEGACY_ACTION_TRANSITION_RECEIPT_VERSION,
-        _V2_ACTION_TRANSITION_RECEIPT_VERSION,
-        _V3_ACTION_TRANSITION_RECEIPT_VERSION,
-        _PAGE_EDIT_RECEIPT_VERSION,
-        _CALENDAR_RECEIPT_VERSION,
-        _EOL_RECEIPT_VERSION,
-        _STATE_RECEIPT_VERSION,
-        ACTION_TRANSITION_RECEIPT_VERSION,
-    }:
+    if schema_version not in _RECEIPT_SCHEMAS:
         return "receipt schema is missing or unsupported"
     if str(entry.get("page_id") or "") != expected_page_id:
         return "receipt page_id does not match the audited action"
@@ -1674,6 +1667,30 @@ def _compact_history(fm: dict[str, Any]) -> list[dict[str, Any]]:
     return kept
 
 
+def _replace_history(text: str, kept: list[dict[str, Any]]) -> str:
+    """Preserve unrelated YAML comments, formatting, line endings and the exact body."""
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        raise ActionTransitionError("missing_frontmatter")
+    header = match[1]
+    document = yaml.compose(header, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    fields = [(key, value) for key, value in document.value if key.value == _HISTORY_FIELD]
+    if len(fields) != 1 or document.flow_style:
+        raise ActionTransitionError("ambiguous_action_history")
+    key, value = fields[0]
+    start = match.start(1) + key.start_mark.index
+    # A block sequence's end mark can include the comments before the
+    # following key. Stop at the last scalar or flow collection instead.
+    last = value
+    while isinstance(last, yaml.CollectionNode) and not last.flow_style and last.value:
+        last = last.value[-1][1] if isinstance(last, yaml.MappingNode) else last.value[-1]
+    end = match.start(1) + last.end_mark.index
+    end = len(text[:end].rstrip(" \t\r\n"))
+    newline = text[3:match.start(1)]
+    block = _dump_header({_HISTORY_FIELD: kept}).rstrip("\n").replace("\n", newline)
+    return text[:start] + block + text[end:]
+
+
 def compact_action_receipts(root: Path, pages: list[str], *, dry_run: bool) -> tuple[int, int]:
     """Preflight the entire inventory, then compare and replace under each writer lock."""
     if os.name == "nt" and not dry_run:
@@ -1684,14 +1701,16 @@ def compact_action_receipts(root: Path, pages: list[str], *, dry_run: bool) -> t
         path, ref = _contained_action_path(root, page)
         before = path.read_bytes()
         text = before.decode("utf-8")
-        fm, body = _parse_document(text)
+        fm, _ = _parse_document(text)
         if not _history(fm):
             continue
         kept = _compact_history(fm)
         count = len(fm[_HISTORY_FIELD]) - len(kept)
         if not count:
             continue
-        after = _render_document({**fm, _HISTORY_FIELD: kept}, body)
+        after = _replace_history(text, kept)
+        if _history(_parse_document(after)[0]) != kept:
+            raise ActionTransitionError("invalid_receipt_compaction")
         _assert_no_secrets(after)
         if action_transition_diagnostics(text, after):
             raise ActionTransitionError("invalid_receipt_compaction")

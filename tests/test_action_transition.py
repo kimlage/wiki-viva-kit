@@ -1038,7 +1038,6 @@ def test_tampered_receipt_and_rewritten_history_are_rejected(tmp_path: Path) -> 
         tmp_path,
         path,
         "in_progress",
-        board_proof=True,
         recorded_at=FIXED_AT,
     )
     values, body = parse_frontmatter(path)
@@ -1491,3 +1490,24 @@ def test_state_receipt_survives_edits_on_both_sides_of_transition(tmp_path):
     assert action_transition_diagnostics(original, path.read_text()) == ()
     forged = path.read_text().replace("completion_receipt: Reviewed", "completion_receipt: Forged")
     assert action_transition_diagnostics(original, forged)[0].code == "action_transition_receipt_support_mismatch"
+
+
+def test_v8_extends_legacy_history_without_rebinding_editable_fields(tmp_path):
+    path = _write_action(tmp_path)
+    transition_action_page(tmp_path, path, "open", next_action="Legacy step",
+                           board_proof=True, recorded_at=FIXED_AT)
+    baseline = path.read_text()
+    legacy = _values(path)["action_state_history"][0]
+    transition_action_page(tmp_path, path, "open", next_action="Changed step",
+                           recorded_at="2026-07-11T15:00:00Z")
+    assert _values(path)["action_state_history"] == [legacy]
+    assert action_transition_diagnostics(baseline, path.read_text()) == ()
+    transition_action_page(tmp_path, path, "cancelled", cancellation_receipt="Duplicate",
+                           recorded_at="2026-07-11T16:00:00Z")
+    history = _values(path)["action_state_history"]
+    assert len(history) == 2 and history[0] == legacy
+    assert history[1]["schema_version"] == "wiki_action_transition_receipt.v8"
+    assert history[1]["prior_receipt_id"] == legacy["receipt_id"]
+    assert action_transition_diagnostics(baseline, path.read_text()) == ()
+    forged = path.read_text().replace("cancellation_receipt: Duplicate", "cancellation_receipt: Forged")
+    assert action_transition_diagnostics(baseline, forged)[0].code == "action_transition_receipt_support_mismatch"
