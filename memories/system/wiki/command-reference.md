@@ -40,8 +40,6 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_check.py](../../../scripts/wiki_check.py) | Check the whole wiki in one run and name the page, the line, the reason and the way out. See the [guide](../../../docs/references/guides/wiki-check.md) |
 | [wiki_check_methodology_coverage.py](../../../scripts/wiki_check_methodology_coverage.py) | Check methodology coverage |
 | [wiki_consolidate.py](../../../scripts/wiki_consolidate.py) | Compile a deep read into an integration packet |
-| [wiki_context.py](../../../scripts/wiki_context.py) | Resolve the approved folder context or build an explicit or anchored-query task packet |
-| [wiki_context_flow.py](../../../scripts/wiki_context_flow.py) | Assess selective context impact, revalidate dynamic sets, derive canonical requirements and preflight proposals without approving or merging |
 | [wiki_desk.py](../../../scripts/wiki_desk.py) | Open the list of the day as a local page, with what the agents are doing when the wiki says which program has them and a button that asks for a reading of the sources when one says who reads it, or export it to one HTML file; it writes only the answers of the owner, when the wiki has them on |
 | [wiki_drive_publish.py](../../../scripts/wiki_drive_publish.py) | Publish authorized artifacts to the authorized Drive destination with privacy and secret safeguards; dry-run stays local. See [publisher limits](../../../scripts/README.md#task-entry-points). |
 | [wiki_export_batch.py](../../../scripts/wiki_export_batch.py) | Export context requests in batch format |
@@ -61,7 +59,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_operational_pass.py](../../../scripts/wiki_operational_pass.py) | Compile sources/actions/contexts |
 | [wiki_pack.py](../../../scripts/wiki_pack.py) | Validate/operate experience packs |
 | [wiki_pack_adopt.py](../../../scripts/wiki_pack_adopt.py) | Explicit repeat-safe C3 adoption of an installed pack version |
-| [wiki_page_graph.py](../../../scripts/wiki_page_graph.py) | Check graph reachability and impact |
+| [wiki_page_graph.py](../../../scripts/wiki_page_graph.py) | Check graph reachability and orphan pages |
 | [wiki_pr_summary.py](../../../scripts/wiki_pr_summary.py) | Summarize a PR |
 | [wiki_integral_map.py](../../../scripts/wiki_integral_map.py) | Generate or check one anchor integral map |
 | [wiki_quadrant_projection_report.py](../../../scripts/wiki_quadrant_projection_report.py) | Review quadrant projections |
@@ -81,7 +79,7 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_session_hook.py](../../../scripts/wiki_session_hook.py) | Adapt optional session hooks to integration observations |
 | [wiki_pre_push.py](../../../scripts/wiki_pre_push.py) | Install and run optional local pre-push checks |
 | [wiki_contribution.py](../../../scripts/wiki_contribution.py) | Prepare, review and reconcile provider-neutral action-body contributions under consumer Git policy |
-| [wiki_coordination.py](../../../scripts/wiki_coordination.py) | Prepare an approved folder task packet or protected source stage, read the caller-trust index or record exact-path dialogue; profile reads return migration; no model call |
+| [wiki_coordination.py](../../../scripts/wiki_coordination.py) | Read the operator index or record dialogue on an exact action path |
 | [wiki_web_server.py](../../../scripts/wiki_web_server.py) | Run the localhost operator API |
 | [wiki_web_snapshot.py](../../../scripts/wiki_web_snapshot.py) | Generate/check atomic cockpit snapshot |
 | [wiki_work.py](../../../scripts/wiki_work.py) | Say what is happening now, from the list of the day, the proposals on GitHub and the conversations of the agents, without writes |
@@ -93,12 +91,6 @@ The cancelled host integration is retained in the [withdrawal record](../../../d
 Use the portable [task entry points](../../../scripts/README.md#task-entry-points)
 for find, context, source and action. They describe existing methods, effect
 scopes, coverage and the distinction between a receipt and integration.
-
-The [phase 1 context guide](../../../docs/references/guides/context-reader.md)
-separates the raw reader, approved-manifest packets and legacy caller-trust
-coordinator context. The [finite operation runbook](../../../docs/references/guides/context-operation.md)
-connects explicit protected coordination to independent preflight, review and readback. Content revision and current policy authority are separate; a digest
-does not prove factual freshness or service access.
 
 Use [wiki_find.py](../../../scripts/wiki_find.py) for direct lookup before
 preparing a reading request. `--context` filters observed local metadata before
@@ -112,15 +104,9 @@ delegated request and does not filter its retrieved hits.
 
 ```sh
 python3 scripts/wiki_find.py "pending decisions" --context system
-# Approved source stage payloads and limits: see bounded ingestion guide.
-python3 scripts/wiki_coordination.py --root REPO --context-id CONTEXT --approved-revision APPROVED_SHA --source-stage prepare < STAGE.json
 python3 scripts/wiki_sync_from_kit.py --kit . --consumer /path/to/consumer --dry-run
 python3 scripts/wiki_check.py
 ```
-
-For protected source stages, the [bounded ingestion guide](../../../docs/references/guides/bounded-ingestion.md)
-defines the payload, host binding, supported formats and coverage limits. A
-stage result is not independent review or incorporation.
 
 `wiki_sync_from_kit.py` apply performs byte/mode-equal C1, deterministic C2,
 explicit C3 and writes portable `kit.lock`. The consumer PR is the review and
