@@ -22,9 +22,8 @@ preserved v9.0.0 tag predates the reader/catalog secret-output correction.
 
 ```mermaid
 flowchart LR
-    Content["Markdown + approved contexts"] --> Reader["Revision-bound reader"]
-    Reader --> Packet["Bounded task packet"]
-    Packet --> Agent["External context thread"]
+    Content["Markdown + authorized sources"] --> Reader["Local folder and source selection"]
+    Reader --> Agent["Agent reads the request and records results"]
     Agent --> Proposal["Proposal + independent review"]
     Content --> Snapshot["Optional snapshot + cockpit"]
 ```

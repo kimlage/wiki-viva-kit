@@ -19,7 +19,7 @@ export async function loadContextPacketCapability(options?: { signal?: AbortSign
   if (!response.ok) throw new Error("context_capability_unknown");
   const value: unknown = await response.json();
   if (!row(value) || value.ok !== true || value.schema_version !== "wiki.coordination-capability/v1") throw new Error("context_capability_unknown");
-  if (value.available === false && value.reason === "not_available_or_not_authorized") return value as ContextPacketCapability;
+  if (value.available === false && (value.reason === "not_available_or_not_authorized" || value.reason === "retired")) return value as ContextPacketCapability;
   if (value.available === true && strings(value.contexts) && value.contexts.length > 0 && revision(value.policy_revision)) return value as ContextPacketCapability;
   throw new Error("context_capability_unknown");
 }
@@ -52,6 +52,7 @@ function packet(value: unknown, request: ContextPacketRequest): value is Context
 export async function prepareContextPacket(request: ContextPacketRequest, options?: { signal?: AbortSignal }): Promise<ContextPacketResult> {
   try {
     const response = await operatorPost("/coordination/protected/packet", request, { signal: options?.signal });
+    if (response.status === 410) return { ok: false, error_code: "context_packet_retired", blocker: null };
     const value: unknown = await response.json();
     if (response.ok && row(value) && value.ok === true && value.mode === "approved" && packet(value.packet, request)) return value as ContextPacketResult;
     if (!response.ok && row(value) && value.ok === false && blocker(value.blocker)) return { ok: false, error_code: "context_packet_blocked", blocker: value.blocker };

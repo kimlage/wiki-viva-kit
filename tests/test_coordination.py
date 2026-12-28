@@ -117,6 +117,8 @@ def test_retired_profile_packet_is_constant_without_reads(tmp_path, monkeypatch,
                             authorize_ref=lambda *a: pytest.fail('authorization callback'))
     assert result == context_packet(tmp_path, None, None, 'unknown')
     assert result['error_code'] == 'coordination_context_required'
+    assert "migration" not in result and "packet" not in result
+    assert result["runtime_connected"] is result["execution_ready"] is False
     assert 'private' not in str(result) and 'pages' not in result
 
 

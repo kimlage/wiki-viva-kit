@@ -1137,7 +1137,7 @@ class CockpitRequestHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/coordination/protected-capability":
             self._send_json({"ok": True, "schema_version": "wiki.coordination-capability/v1",
-                             "available": False, "reason": "not_available_or_not_authorized"})
+                             "available": False, "reason": "retired"})
             return
         if path == "/api/runtime/observations":
             self._send_json(self.server.runtime_observations())
@@ -1489,7 +1489,7 @@ class CockpitRequestHandler(BaseHTTPRequestHandler):
             return
         # Never replay a past response from the receipt store.
         if parsed.path in {"/api/coordination/protected/packet", "/api/coordination/protected/preflight"}:
-            self._send_error("protected coordination retired", status=HTTPStatus.GONE)
+            self._send_json({"ok": False, "error_code": "context_packet_retired"}, status=HTTPStatus.GONE)
             return
         payload_sha256 = hashlib.sha256(
             json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
