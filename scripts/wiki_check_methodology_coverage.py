@@ -20,15 +20,12 @@ cfg.paths), so localized repos pin their own layout without code changes.
 from __future__ import annotations
 
 import argparse
-import fnmatch
-import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-import yaml
 
 CODE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE_ROOT))
@@ -36,7 +33,7 @@ from scripts._common import ROOT
 
 from wiki_core.traversal import wiki_markdown_files
 from wiki_core.llm.context_pass import read_matching_result
-from wiki_core.config import WikiConfig, config_from_mapping, load_config
+from wiki_core.config import WikiConfig, load_config
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.kit_files import TEMPLATES, home_of
 from wiki_core.page_reads import read_page_text
@@ -44,7 +41,7 @@ from wiki_core.paths import WikiPaths
 
 
 class _LocalReads:
-    """Legacy reader; the guarded path supplies an admitted reader instead."""
+    """Read local pages with the shared traversal and text caches."""
 
     def exists(self, path): return path.exists()
     def read_text(self, path, *, errors='strict'): return read_page_text(path, errors=errors)
@@ -491,179 +488,10 @@ def run_checks(root: Path | None = None, *, reads=None, config=None) -> dict[str
     return {"checks": checks, "errors": errors, "complete": not errors}
 
 
-from wiki_core.audit_r1_inventory import SelectedReads as _SelectedReads
-
-
-def methodology_selection(root, binding, *, context_id, approved_revision, base, head,
-                          branch, normative_paths):
-    """The host must admit bootstrap before calling; other bodies stay unopened."""
-    from wiki_core.audit_r1_inventory import inventory, select, _worktree_bytes
-    from wiki_core.context_policy import PolicyError, git_file, safe_path, within
-    from wiki_core.traversal import is_protected_artifact
-    root = Path(root).resolve(strict=True)
-    snapshot = inventory(root, binding, context_id=context_id, approved_revision=approved_revision,
-                         base=base, head=head, branch=branch, normative_paths=normative_paths)
-    # Config is an explicitly host-admitted bootstrap read, never candidate authority.
-    approved_config = git_file(root, approved_revision, 'wiki.config.yaml')
-    config_meta = snapshot['physical']['files'].get('wiki.config.yaml')
-    if config_meta is None or config_meta['size'] > 2_000_000:
-        raise PolicyError('methodology working configuration unavailable')
-    if _worktree_bytes(root, {'path': 'wiki.config.yaml', **config_meta}) != approved_config:
-        raise PolicyError('methodology working configuration differs from approved')
-    try:
-        config = config_from_mapping(yaml.safe_load(approved_config.decode('utf-8')))
-    except (UnicodeError, yaml.YAMLError, ValueError, TypeError, KeyError):
-        raise PolicyError('methodology approved configuration unavailable') from None
-    paths = WikiPaths(root, config)
-    def rel(path):
-        try: return safe_path(path.relative_to(root).as_posix(), allow_root=True)
-        except (TypeError, ValueError) as exc: raise PolicyError('methodology path unavailable') from exc
-    files, directories = snapshot['physical']['files'], snapshot['physical']['directories']
-    # Check both the index and HEAD: a staged deletion is absent from the index
-    # as well as the worktree, but may still be a required input of the check.
-    absent = set(snapshot['missing_tracked']) | (set(snapshot['trees'][head]) - files.keys())
-    required = {safe_path(item) for item in required_page_files(config).values()}
-    for name, item in required_template_files(config, paths).items():
-        # A template that this wiki does not keep comes from the kit, so it is no input of the wiki.
-        item = safe_path(item)
-        if item in files or item in absent or not shipped_template(name, item, root):
-            required.add(item)
-    if not required <= files.keys():
-        raise PolicyError('methodology required input unavailable')
-    memory, events = rel(paths.memory_root), rel(paths.ingest_events_dir)
-    manifests, requests, caches = rel(paths.source_manifests), rel(paths.extraction_events), rel(paths.llm_cache)
-    request_names = {name for name in files if str(Path(name).parent) == requests
-                     and fnmatch.fnmatchcase(Path(name).name, '*-llm-context-request.json')}
-    def candidate(name):
-        parent = str(Path(name).parent)
-        if within(name, memory) and name.endswith('.md') and not is_protected_artifact(Path(name)):
-            return True
-        if parent == events and name.endswith('.md') and Path(name).name != 'README.md': return True
-        if parent == manifests and name.endswith('.json'): return True
-        if (config.llm.get('required_context_pass', True) and parent == requests
-                and fnmatch.fnmatchcase(Path(name).name, '*-llm-context-request.json')): return True
-        return bool(config.llm.get('required_context_pass', True) and request_names
-                and parent in (caches, caches + '/local-folder')
-                and re.fullmatch(r'[0-9a-f]{64}\.json', Path(name).name))
-    if any(candidate(name) for name in absent):
-        raise PolicyError('methodology tracked input unavailable')
-    selected = set(required) | {name for name in files if candidate(name)}
-    for name in directories:
-        parent, leaf = str(Path(name).parent), Path(name).name
-        if ((parent == events and leaf.endswith('.md') and leaf != 'README.md')
-                or (parent == manifests and leaf.endswith('.json'))
-                or (config.llm.get('required_context_pass', True) and parent == requests
-                    and fnmatch.fnmatchcase(leaf, '*-llm-context-request.json'))
-                or (config.llm.get('required_context_pass', True) and request_names
-                    and parent in (caches, caches + '/local-folder')
-                    and re.fullmatch(r'[0-9a-f]{64}\.json', leaf))):
-            raise PolicyError('methodology input type unavailable')
-    request = [{'kind': 'worktree', 'path': name} for name in sorted(selected)]
-    selection = select(snapshot, request)
-    return snapshot, selection, config, approved_config
-
-
-def guarded_methodology(root, binding, *, context_id, approved_revision, base, head, branch,
-                        normative_paths, inventory_sha256, selection_sha256, admit):
-    """Run only after external bootstrap/whole-selection admission and isolation."""
-    import copy
-    from wiki_core.audit_r1_inventory import _worktree_bytes
-    from wiki_core.context_policy import PolicyError
-    if not callable(admit): raise PolicyError('methodology admission unavailable')
-    args = dict(context_id=context_id, approved_revision=approved_revision, base=base,
-                head=head, branch=branch, normative_paths=normative_paths)
-    snapshot, selection, config, approved_config = methodology_selection(root, binding, **args)
-    if (snapshot['inventory_sha256'] != inventory_sha256 or
-            selection['selection_sha256'] != selection_sha256):
-        raise PolicyError('methodology selection changed')
-    if admit(copy.deepcopy(selection)) is not True: raise PolicyError('methodology admission unavailable')
-    root = Path(root).resolve(strict=True)
-    if sum(item['size'] for item in selection['inputs']) > 8_000_000 or any(item['size'] > 2_000_000 for item in selection['inputs']):
-        raise PolicyError('methodology selection budget exceeded')
-    contents = {}
-    attempted = 0
-    try:
-        current, selected, _, current_config = methodology_selection(root, binding, **args)
-        if (current['inventory_sha256'] != inventory_sha256 or
-                selected['selection_sha256'] != selection_sha256 or current_config != approved_config):
-            raise PolicyError('methodology selection changed')
-        for item in selection['inputs']:
-            if admit(copy.deepcopy(selection)) is not True: raise PolicyError('methodology admission changed')
-            attempted += 1
-            contents[item['path']] = _worktree_bytes(root, item)
-        if admit(copy.deepcopy(selection)) is not True: raise PolicyError('methodology admission changed')
-        current, selected, _, current_config = methodology_selection(root, binding, **args)
-        if (current['inventory_sha256'] != inventory_sha256 or
-                selected['selection_sha256'] != selection_sha256 or current_config != approved_config):
-            raise PolicyError('methodology selection changed')
-        result = run_checks(root, reads=_SelectedReads(root, snapshot['physical'], contents), config=config)
-    except Exception:
-        return {'state': 'partial', 'scope': 'methodology_only', 'selection_sha256': selection_sha256,
-                'source_bodies_validated': len(contents),
-                'source_body_attempts_may_have_read_bytes': attempted,
-                'bootstrap_may_overlap_selection': True,
-                'global_audit': 'not_performed', 'host_admission': 'external_not_verified',
-                'live_observation': 'not_verified', 'bootstrap': 'external_not_verified'}
-    return {'state': 'failed' if result['errors'] else 'completed', 'scope': 'methodology_only',
-            'selection_sha256': selection_sha256, 'result': result, 'source_bodies_validated': len(contents),
-            'source_body_attempts_may_have_read_bytes': attempted,
-            'ignored_selected': len(set(contents) & set(snapshot['ignored'])),
-            'readset': [{'path': path, 'size': len(contents[path]),
-                         'sha256': hashlib.sha256(contents[path]).hexdigest()} for path in sorted(contents)],
-            'bootstrap_may_overlap_selection': True, 'global_audit': 'not_performed',
-            'host_admission': 'external_not_verified', 'live_observation': 'not_verified',
-            'bootstrap': 'external_not_verified'}
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="returns code != 0 if any check has ok=false")
-    parser.add_argument('--context-guard', help='explicit owner context; host admission remains external')
-    parser.add_argument('--context-policy-revision', help='approved full Git revision')
-    parser.add_argument('--context-base', help='approved base full Git revision')
-    parser.add_argument('--context-head', help='candidate head full Git revision')
-    parser.add_argument('--context-branch', help='candidate wiki branch')
-    parser.add_argument('--context-normative', action='append', default=[], help='host-declared normative path; include wiki.config.yaml')
-    parser.add_argument('--context-inventory-sha256', help='externally admitted inventory digest')
-    parser.add_argument('--context-selection-sha256', help='externally admitted selection digest')
-    parser.add_argument('--context-plan', action='store_true', help='prepare a metadata selection, not a check')
     args = parser.parse_args()
-    options = (args.context_guard, args.context_policy_revision, args.context_base, args.context_head,
-               args.context_branch, args.context_normative, args.context_inventory_sha256,
-               args.context_selection_sha256, args.context_plan)
-    if any(options):
-        if (not args.check or not all((args.context_guard, args.context_policy_revision, args.context_base,
-                                      args.context_head, args.context_branch, args.context_normative))):
-            parser.error('context guard requires --check, revisions, branch and normative paths')
-        if args.context_plan and (args.context_inventory_sha256 or args.context_selection_sha256):
-            parser.error('context plan does not accept admitted digests')
-        if not args.context_plan and not all((args.context_inventory_sha256, args.context_selection_sha256)):
-            parser.error('context execution requires externally admitted inventory and selection digests')
-        from wiki_core.coordination_context import CoordinationBinding
-        try:
-            binding = CoordinationBinding.from_environment()
-            params = dict(context_id=args.context_guard, approved_revision=args.context_policy_revision,
-                          base=args.context_base, head=args.context_head, branch=args.context_branch,
-                          normative_paths=args.context_normative)
-            if args.context_plan:
-                snapshot, selection, _, _ = methodology_selection(ROOT, binding, **params)
-                output = {'state': 'selection_only', 'scope': 'methodology_only',
-                          'inventory_sha256': snapshot['inventory_sha256'], 'selection': selection,
-                          'bootstrap': 'external_not_verified', 'global_audit': 'not_performed'}
-                print(json.dumps(output, ensure_ascii=False, indent=2))
-                return 0
-            # As in the existing context-bound secrets CLI, the host must
-            # independently admit this exact selection. A matching digest binds
-            # those bytes but does not authenticate that admission or actor.
-            output = guarded_methodology(ROOT, binding, **params,
-                inventory_sha256=args.context_inventory_sha256, selection_sha256=args.context_selection_sha256,
-                admit=lambda selection: selection['selection_sha256'] == args.context_selection_sha256)
-        except (ValueError, OSError, RuntimeError, TypeError, KeyError):
-            print(json.dumps({'state': 'refused', 'scope': 'methodology_only',
-                              'global_audit': 'not_performed', 'bootstrap': 'external_not_verified'}))
-            return 1
-        print(json.dumps(output, ensure_ascii=False, indent=2))
-        return 0 if output['state'] == 'completed' else 1
     result = run_checks()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 1 if args.check and result["errors"] else 0
