@@ -1846,4 +1846,4 @@ def test_check_rejects_a_source_id_that_could_change_the_refresh_command(wiki):
     path = "memories/sources/almanac.md"
     wiki.swap(path, "page_id: source-almanac", "page_id: 'source-almanac;exit'")
     wiki.commit()
-    assert any(row["path"] == path and "invalid source page_id" in row["detail"] for row in wiki.check()["errors"])
+    assert any(row["path"] == path and row["code"] == "page_id_invalid" for row in wiki.check()["errors"])

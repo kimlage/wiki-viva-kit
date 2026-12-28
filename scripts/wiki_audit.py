@@ -1592,7 +1592,7 @@ def audit_frontmatter(errors: list[str], warnings: list[str], config: WikiConfig
         if str(values.get("page_type") or "") == "source":
             structured_values = parse_yaml_frontmatter(path)
             if not valid_source_id(structured_values.get("page_id")):
-                errors.append(f"{rel}: invalid source page_id (use 1-121 lowercase letters, digits, dots, underscores or hyphens, starting with a letter or digit)")
+                errors.append(f"{rel}: invalid page_id")
             for diagnostic in source_lifecycle_diagnostics(structured_values):
                 target = errors if diagnostic.severity == "error" else warnings
                 target.append(f"{rel}: {diagnostic.message}")
