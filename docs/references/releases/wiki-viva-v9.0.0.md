@@ -117,10 +117,10 @@ that the version checked out there is the version currently served.
    verify scheduler installation separately. Keep previously paused schedules
    paused until their own authorized, observed adoption.
 
-For a local protected operator, see the [host binding and API guide](../guides/context-coordination-protected.md).
-The [finite context operation runbook](../guides/context-operation.md) describes
+For a local protected operator, see the [host binding and API guide](https://github.com/kimlage/wiki-viva-kit/blob/v9.0.0/docs/references/guides/context-coordination-protected.md).
+The [finite context operation runbook](https://github.com/kimlage/wiki-viva-kit/blob/v9.0.0/docs/references/guides/context-operation.md) describes
 selection, packet, worktree, result, preflight, independent review, integration,
-readback and optional wake. The [bounded ingestion guide](../guides/bounded-ingestion.md)
+readback and optional wake. The [bounded ingestion guide](https://github.com/kimlage/wiki-viva-kit/blob/v9.0.0/docs/references/guides/bounded-ingestion.md)
 explains source admission, separate context/request byte limits and recording. The `schedule advice contract`
 does not install or start an automation.
 

@@ -62,7 +62,7 @@ def test_a_record_does_not_have_to_say_when_it_gets_old(wiki):  # noqa: F811
     assert said.startswith(f"WARN: {len(asked)} memory page(s)")
 
 
-def test_with_the_scope_of_the_change_a_record_is_no_debt_and_still_blocks_who_uses_it(wiki):  # noqa: F811
+def test_retired_scope_keeps_age_warnings_without_charging_for_past_records(wiki):  # noqa: F811
     today = {"updated_at": "2026-12-01", "window": "stale_after_days: 99999"}
     pages = {f"{EVENTS}/sowing.md": RECORDS[f"{EVENTS}/sowing.md"], "memories/garden/beds.md": REVIEWED["memories/garden/beds.md"],
              "memories/garden/water.md": page("concept", "page_id: water", **today),
@@ -71,11 +71,10 @@ def test_with_the_scope_of_the_change_a_record_is_no_debt_and_still_blocks_who_u
     git(wiki.path, "switch", "-qc", "wiki/change")
     (wiki.path / "memories/garden/water.md").write_text(pages["memories/garden/water.md"] + "\nMore water.\n")
     code, lines = wiki.audit("frontmatter,stale_coverage,freshness_budget")
-    assert [line for line in lines if "outside freshness impact" in line or line.endswith(OLD)] == [
-        "WARN: memories/garden/beds.md: stale outside freshness impact (reported, nonblocking)"]
+    assert code == 0
+    assert _old(lines) == {"memories/garden/beds.md"}
     (wiki.path / "memories/garden/paths.md").write_text(pages["memories/garden/paths.md"] + "\nA new path.\n")
-    [blocked] = [error for error in wiki.errors("freshness_budget") if "in freshness impact" in error]
-    assert blocked.startswith(f"{EVENTS}/sowing.md: stale in freshness impact (required_dependency")
+    assert not wiki.errors("freshness_budget")
 
 
 @pytest.mark.parametrize(("field", "value"), [("updated_at", "some day"), ("stale_after_days", "a while")])

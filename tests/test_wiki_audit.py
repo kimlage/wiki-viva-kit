@@ -2900,7 +2900,6 @@ def test_crlf_action_comment_uses_exact_git_preimage_for_audit(tmp_path, monkeyp
     rel = path.relative_to(tmp_path).as_posix()
     assert audit._text_at_audit_base(rel).encode('utf-8') == original
     assert operational_comment_receipt(original.decode('utf-8'), path.read_bytes().decode('utf-8'))
-    assert audit._link_or_metadata_only_change(rel)
     errors = []
     audit.audit_action_state_transitions(errors)
     assert errors == []
@@ -2993,8 +2992,6 @@ def test_invalid_utf8_action_cannot_be_qualified_as_exact_comment(tmp_path, monk
                         'coordinator': 'research', 'text': 'Synthetic comment received.'})
     path.write_bytes(path.read_bytes().replace('\ufffd'.encode(), b'\xff'))
     monkeypatch.setattr(audit, 'ROOT', tmp_path)
-    rel = path.relative_to(tmp_path).as_posix()
-    assert not audit._link_or_metadata_only_change(rel)
     errors = []
     audit.audit_action_state_transitions(errors)
     assert any('[invalid_action_utf8]' in error for error in errors)
@@ -3041,7 +3038,6 @@ def test_logical_comment_rejects_typed_fact_and_payload_tampering(tmp_path, rece
     from wiki_core.action_transition import (_parse_document, _receipt_id, _render_document,
         operational_comment_receipt, transition_action_page)
 
-    audit = _load_wiki_audit()
     path = _write_action(tmp_path, extra={'approved': True, 'count': 1, 'nested': {'flag': True},
         'expected_at': datetime(2026, 11, 14, 0, 30, tzinfo=timezone.utc), 'signed_zero': -0.0})
     logical_before = path.read_text()
@@ -3053,7 +3049,7 @@ def test_logical_comment_rejects_typed_fact_and_payload_tampering(tmp_path, rece
         dialogue_event={'event_id': 'synthetic-tamper', 'kind': 'comment',
                         'coordinator': 'research', 'text': 'Synthetic comment.'})
     physical_after = path.read_bytes().decode('utf-8')
-    assert audit._logical_comment_only(logical_before, physical_after)
+    assert operational_comment_receipt(physical_before, physical_after) is not None
     fm, body = _parse_document(physical_after)
     if mutation == 'bool_to_int':
         fm['approved'] = 1
@@ -3070,19 +3066,18 @@ def test_logical_comment_rejects_typed_fact_and_payload_tampering(tmp_path, rece
         entry['payload_sha256'] = '0' * 64
         entry['receipt_id'] = _receipt_id(entry)
     tampered = _render_document(fm, body)
-    assert not audit._logical_comment_only(logical_before, tampered)
     assert operational_comment_receipt(logical_before, tampered) is None
     assert operational_comment_receipt(physical_before, tampered) is None
 
 
 def test_logical_comment_rejects_deep_yaml_without_recursing_out():
-    audit = _load_wiki_audit()
+    from wiki_core.action_transition import operational_comment_receipt
     text = '---\npage_type: action\nitems: ' + '[' * 600 + '0' + ']' * 600 + '\n---\nSynthetic body\n'
-    assert not audit._logical_comment_only(text, text)
+    assert operational_comment_receipt(text, text) is None
 
 
 @pytest.mark.parametrize('invalid_date', ['2026-02-30', '2026-11-14T00:30:00+99:99'])
 def test_logical_comment_rejects_invalid_yaml_dates_without_raising(invalid_date):
-    audit = _load_wiki_audit()
+    from wiki_core.action_transition import operational_comment_receipt
     text = f'---\npage_type: action\nobserved_at: {invalid_date}\n---\nSynthetic body\n'
-    assert not audit._logical_comment_only(text, text)
+    assert operational_comment_receipt(text, text) is None
