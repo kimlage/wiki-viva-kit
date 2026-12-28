@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts._common import ROOT  # noqa: E402
 from wiki_core.action_queue import read_actions  # noqa: E402
 from wiki_core.action_state import CANONICAL_ACTION_STATES  # noqa: E402
-from wiki_core.action_transition import transition_action_page  # noqa: E402
+from wiki_core.action_transition import compact_action_receipts, transition_action_page  # noqa: E402
 
 
 def _list(args: argparse.Namespace) -> int:
@@ -84,6 +84,21 @@ def _transition(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compact(args: argparse.Namespace) -> int:
+    try:
+        rows, errors = read_actions(ROOT)
+        if errors:
+            for error in errors:
+                print(f"ERROR: {error}", file=sys.stderr)
+            return 1
+        pages, removed = compact_action_receipts(ROOT, [row["path"] for row in rows], dry_run=args.dry_run)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"ERROR: {getattr(exc, 'code', type(exc).__name__)}", file=sys.stderr)
+        return 1
+    print(f"{'Would remove' if args.dry_run else 'Removed'} {removed} receipt(s) from {pages} action(s)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -93,6 +108,10 @@ def main(argv: list[str] | None = None) -> int:
     listing.add_argument("--state", action="append", choices=states, help="only this state; may be repeated")
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=_list)
+
+    compact = commands.add_parser("compact-receipts", help="remove historical receipts for ordinary edits")
+    compact.add_argument("--dry-run", action="store_true", help="count the changes without writing")
+    compact.set_defaults(run=_compact)
 
     change = commands.add_parser("transition", help="change the state of one action, its next step or its text")
     change.add_argument("page", help="path from the root of the wiki, or page_id")

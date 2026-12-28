@@ -129,3 +129,59 @@ def test_a_page_id_of_two_actions_asks_for_the_path(wiki, capsys):
     assert wiki_action.main(["transition", "action-prune", "in_progress", "--reason", "Synthetic"]) == 1
     assert "duplicate page_id. Say the path of the action" in capsys.readouterr().err
     assert wiki_action.main(["transition", PRUNE, "in_progress", "--reason", "Synthetic"]) == 0
+
+
+def test_compact_receipts_only_accepts_the_exact_state_history(wiki, capsys):
+    from wiki_core.action_transition import transition_action_page, _render_document
+
+    path = wiki / PRUNE
+    for i, (state, fields) in enumerate([
+        ("open", {"next_action": "Read"}), ("in_progress", {"reason": "Started"}),
+        ("in_progress", {"next_action": "Review"}), ("done", {"completion_receipt": "Evidence"}),
+    ]):
+        transition_action_page(wiki, PRUNE, state, board_proof=True,
+                               recorded_at=f"2026-01-03T12:00:0{i}Z", **fields)
+    before = path.read_text()
+    assert wiki_action.main(["compact-receipts", "--dry-run"]) == 0
+    assert "Would remove 2 receipt(s) from 1 action(s)" in capsys.readouterr().out
+    assert path.read_text() == before
+    assert wiki_action.main(["compact-receipts"]) == 0
+    after = path.read_text()
+    fm, body = parse_frontmatter(after)
+    assert [e["to"] for e in fm["action_state_history"]] == ["in_progress", "done"]
+    assert fm["action_state_history"][0]["reason"] == "Started"
+    assert fm["completion_receipt"] == "Evidence"
+    assert action_transition_diagnostics(before, after) == ()
+    assert action_transition_diagnostics(before, after.replace("Evidence", "Fake"))
+    assert action_transition_diagnostics(before, after + "Changed")
+    assert action_transition_diagnostics(before, _render_document({**fm, "action_state_history": []}, body))
+    assert wiki_action.main(["compact-receipts"]) == 0
+    assert path.read_text() == after
+    path.write_text(before.replace("reason: Started", "reason: Forged"))
+    assert wiki_action.main(["compact-receipts"]) == 1
+    assert path.read_text() == before.replace("reason: Started", "reason: Forged")
+
+
+def test_compaction_keeps_dialogue_and_refuses_a_concurrent_edit(wiki, monkeypatch):
+    from contextlib import contextmanager
+    import wiki_core.action_transition as writer
+
+    path = wiki / PRUNE
+    writer.transition_action_page(wiki, PRUNE, "open", dialogue_actor="coordinator:example",
+        dialogue_event={"event_id": "garden-note", "kind": "comment", "coordinator": "example", "text": "Ready"})
+    before = path.read_text()
+    lock = writer._action_file_lock
+
+    @contextmanager
+    def concurrent(root, ref):
+        with lock(root, ref):
+            path.write_text(before + "Concurrent change\n")
+            yield
+
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "_action_file_lock", concurrent)
+        assert wiki_action.main(["compact-receipts"]) == 1
+    assert path.read_text() == before + "Concurrent change\n"
+    assert wiki_action.main(["compact-receipts"]) == 0
+    assert parse_frontmatter(path)[0]["action_dialogue"] == parse_frontmatter(before)[0]["action_dialogue"]
+    assert parse_frontmatter(path)[0]["action_state_history"] == []

@@ -1650,6 +1650,63 @@ def _receipt_entry_error(
     return ""
 
 
+def _compact_history(fm: dict[str, Any]) -> list[dict[str, Any]]:
+    """Drop ordinary edits and rebuild only the two chain links of retained entries."""
+    from wiki_core.page_types import _action_history_shape_errors
+
+    history = _history(fm)
+    state = fm.get("action_state")
+    if (fm.get("page_type") != "action" or state not in CANONICAL_ACTION_STATES
+            or _lifecycle_contract_error(fm, state)
+            or _action_history_shape_errors("action", fm, state)):
+        raise ActionTransitionError("invalid_action_state_history")
+    kept = []
+    for row in history:
+        if (row["from"] == row["to"]
+                and not _IMMUTABLE_TERMINAL_FIELDS.intersection(row["support_fields"])):
+            continue
+        entry = dict(row)
+        prior = _last_receipt_id(kept)
+        if entry.get("prior_receipt_id", "") != prior:
+            entry["prior_receipt_id"] = prior
+            entry["receipt_id"] = _receipt_id(entry)
+        kept.append(entry)
+    return kept
+
+
+def compact_action_receipts(root: Path, pages: list[str], *, dry_run: bool) -> tuple[int, int]:
+    """Preflight the entire inventory, then compare and replace under each writer lock."""
+    if os.name == "nt" and not dry_run:
+        raise ActionTransitionError("action_writes_unsupported_on_windows")
+    changes = []
+    removed = 0
+    for page in pages:
+        path, ref = _contained_action_path(root, page)
+        before = path.read_bytes()
+        text = before.decode("utf-8")
+        fm, body = _parse_document(text)
+        if not _history(fm):
+            continue
+        kept = _compact_history(fm)
+        count = len(fm[_HISTORY_FIELD]) - len(kept)
+        if not count:
+            continue
+        after = _render_document({**fm, _HISTORY_FIELD: kept}, body)
+        _assert_no_secrets(after)
+        if action_transition_diagnostics(text, after):
+            raise ActionTransitionError("invalid_receipt_compaction")
+        changes.append((ref, before, after))
+        removed += count
+    if not dry_run:
+        for ref, before, after in changes:
+            with _TRANSITION_LOCK, _action_file_lock(root, ref):
+                path, _ = _contained_action_path(root, ref)
+                if path.read_bytes() != before:
+                    raise ActionTransitionError("stale_action_revision")
+                _atomic_write(path, after)
+    return len(changes), removed
+
+
 def action_transition_diagnostics(
     previous_text: str,
     current_text: str,
@@ -1745,6 +1802,15 @@ def action_transition_diagnostics(
             ),
         )
     if current_history[: len(previous_history)] != previous_history:
+        # A migration is the exact deterministic projection of the base.
+        # No combined content, metadata, state or evidence change is allowed.
+        try:
+            if (len(current_history) < len(previous_history)
+                    and _logical_eol(previous_body).rstrip("\n") == _logical_eol(current_body).rstrip("\n")
+                    and _comment_typed_equal({**previous, _HISTORY_FIELD: _compact_history(previous)}, current)):
+                return ()
+        except (ActionTransitionError, KeyError, TypeError, ValueError):
+            pass
         return (
             ActionTransitionDiagnostic(
                 "action_history_rewritten",
