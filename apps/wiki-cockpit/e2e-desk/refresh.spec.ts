@@ -543,6 +543,13 @@ test("a long group of sources opens on demand and its names remain searchable", 
   await expect(group).not.toHaveAttribute("open");
   await group.locator("summary").press("Enter");
   await expect(group).toHaveAttribute("open");
+  await expect(group.locator("summary")).toBeFocused();
+  expect(await group.evaluate(el => {
+    const summary = el.querySelector("summary")!, style = getComputedStyle(summary), names = document.createRange();
+    names.selectNodeContents(summary.nextSibling!);
+    return names.getBoundingClientRect().top - summary.getBoundingClientRect().bottom
+      - parseFloat(style.outlineWidth) - parseFloat(style.outlineOffset);
+  })).toBeGreaterThan(0);
   await expect(group).toContainText("Mailbox 1, Mailbox 2");
   await expect(group).toContainText("Mailbox 13");
   await group.locator("summary").click();

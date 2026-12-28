@@ -17,6 +17,7 @@
 .rf-line .grow b a{text-decoration-color:var(--line2)}.rf-line .mini{flex:none;min-height:40px;white-space:nowrap}
 .rf-line .aside{flex:none}
 .rf-line details{color:var(--t2);font-size:13px}
+.rf-line summary{display:flex;width:fit-content;padding:0 6px;margin:0 0 3px -6px;outline-offset:-2px}
 @media(max-width:640px){
   .rf{padding:10px 12px;border-radius:14px}.rf-head .cta{width:100%}
   .rf-line{display:grid;grid-template-columns:34px minmax(0,1fr);gap:2px 12px;align-items:start;overflow-wrap:anywhere}
