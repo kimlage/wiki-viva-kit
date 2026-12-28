@@ -746,9 +746,9 @@ def _check_pending_legacy_edit(root: Path, page_id: str, history: list[dict]) ->
             current = local_git_tree(root, "symbolic-ref", "--quiet", "HEAD").decode().strip()
             if not refs:  # Nothing was committed yet.
                 return
-            if refs != {current}:
+            if named or refs != {current}:
                 raise ActionTransitionError("action_base_unavailable")
-            approved = "HEAD"  # A wiki made here, with one branch of another name.
+            approved = "HEAD"  # A wiki made here, with one branch and no other name declared.
         base = local_git_tree(root, "merge-base", "HEAD", approved).decode().strip()
     except (OSError, GitSafetyError) as exc:
         raise ActionTransitionError("action_base_unavailable") from exc

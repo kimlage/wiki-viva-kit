@@ -439,11 +439,15 @@ def test_a_stale_branch_does_not_stand_in_for_the_configured_one(wiki, capsys):
     (wiki / "wiki.config.yaml").write_text("repo_id: synthetic-garden\napproval:\n  default_branch: trunk\n")
     transition_action_page(wiki, PRUNE, "in_progress", board_proof=True)
     _commit(wiki)
-    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 0
-    _git(wiki, "restore", PRUNE)
-    _git(wiki, "switch", "-qc", "proposal")
-    assert wiki_action.main(["transition", PRUNE, "in_progress", "--next-action", "Review"]) == 1
-    assert "git fetch origin trunk:refs/remotes/origin/trunk" in capsys.readouterr().err
+    before = (wiki / PRUNE).read_bytes()
+    edit = ["transition", PRUNE, "in_progress", "--next-action", "Review"]
+    for step in (["branch", "-m", "proposal"], ["branch", "main"]):  # Alone, and then beside a stale branch.
+        _git(wiki, *step)
+        assert wiki_action.main(edit) == 1
+        assert "git fetch origin trunk:refs/remotes/origin/trunk" in capsys.readouterr().err
+        assert (wiki / PRUNE).read_bytes() == before
+    _git(wiki, "branch", "trunk")
+    assert wiki_action.main(edit) == 0
 
 
 def test_an_unreadable_base_inventory_refuses_the_edit(wiki, capsys, monkeypatch):

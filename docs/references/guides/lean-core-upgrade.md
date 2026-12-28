@@ -36,7 +36,7 @@ git fetch origin main:refs/remotes/origin/main
 
 Add `--unshallow` in a shallow copy. If the approved branch has another name, write that name in
 `approval.default_branch` and use it in the command. A folder without Git needs nothing, nor does
-a wiki with a single local branch.
+a wiki that declares no name and has a single local branch.
 
 ## Optional one-time cleanup
 
