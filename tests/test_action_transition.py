@@ -164,7 +164,7 @@ def test_valid_transition_is_atomic_receipted_and_auditable(tmp_path: Path) -> N
     assert values["updated_at"] == "2026-07-11"
     assert values["action_state_history"] == [
         {
-            "schema_version": "wiki_action_transition_receipt.v6",
+            "schema_version": "wiki_action_transition_receipt.v8",
             "calendar_utc_offset_minutes": transition_module._local_calendar_offset_minutes(transition_module._parsed_transition_instant(FIXED_AT)),
             "kind": "transition",
             "page_id": "action-synthetic-review",
@@ -173,9 +173,7 @@ def test_valid_transition_is_atomic_receipted_and_auditable(tmp_path: Path) -> N
             "at": FIXED_AT,
             "state_source": "action_state",
             "before_sha256": receipt.before_sha256,
-            "before_revision": hashlib.sha256(
-                before.rstrip("\r\n").encode("utf-8")
-            ).hexdigest(),
+            "before_revision": transition_module._state_revision(parse_frontmatter(before)[0], "open"),
             "payload_sha256": values["action_state_history"][0]["payload_sha256"],
             "support_fields": [],
             "governed_support_sha256": values["action_state_history"][0][
@@ -517,7 +515,7 @@ def test_terminal_receipts_are_write_once(tmp_path: Path) -> None:
     assert path.read_bytes() == before
 
 
-def test_same_state_governed_support_update_is_receipted_and_auditable(
+def test_same_state_update_needs_no_receipt(
     tmp_path: Path,
 ) -> None:
     path = _write_action(tmp_path)
@@ -532,12 +530,9 @@ def test_same_state_governed_support_update_is_receipted_and_auditable(
     )
 
     values = _values(path)
-    entry = values["action_state_history"][-1]
-    assert receipt.changed is True
+    assert receipt.changed and not receipt.receipt_id and not receipt.reason_recorded
     assert receipt.previous_state == receipt.next_state == "open"
-    assert entry["kind"] == "contract_update"
-    assert entry["support_fields"] == ["next_action"]
-    assert len(entry["governed_support_sha256"]) == 64
+    assert "action_state_history" not in values
     assert action_transition_diagnostics(before, path.read_text(encoding="utf-8")) == ()
 
 
@@ -902,7 +897,7 @@ def test_action_writes_fail_closed_on_windows_boundary(
     assert path.read_bytes() == before
 
 
-def test_audit_rejects_manual_support_edit_and_terminal_receipt_rewrite(
+def test_audit_accepts_next_step_but_rejects_terminal_receipt_rewrite(
     tmp_path: Path,
 ) -> None:
     path = _write_action(tmp_path)
@@ -912,7 +907,7 @@ def test_audit_rejects_manual_support_edit_and_terminal_receipt_rewrite(
         "next_action: Bypass the governed writer.",
     )
     diagnostics = action_transition_diagnostics(previous, support_edit)
-    assert [item.code for item in diagnostics] == ["missing_action_transition_receipt"]
+    assert diagnostics == ()
 
     terminal = _write_action(
         tmp_path,
@@ -945,7 +940,7 @@ def test_audit_allows_semantically_equal_legacy_schema_migration(
     assert action_transition_diagnostics(previous, migrated) == ()
 
 
-def test_writer_receipts_legacy_canonicalization_with_governed_support_migration(
+def test_canonicalization_without_a_state_change_needs_no_receipt(
     tmp_path: Path,
 ) -> None:
     path = _write_action(tmp_path, action_state=None, status="pending")
@@ -960,15 +955,8 @@ def test_writer_receipts_legacy_canonicalization_with_governed_support_migration
     )
 
     values = _values(path)
-    entry = values["action_state_history"][-1]
     assert values["action_state"] == "open"
-    assert entry["kind"] == "legacy_canonicalization"
-    assert entry["state_source"] == "status"
-    assert entry["support_fields"] == ["next_action"]
-    assert (
-        entry["before_revision"]
-        == hashlib.sha256(previous.rstrip("\r\n").encode("utf-8")).hexdigest()
-    )
+    assert not values.get("action_state_history")
     assert (
         action_transition_diagnostics(previous, path.read_text(encoding="utf-8")) == ()
     )
@@ -983,6 +971,7 @@ def test_legacy_v1_receipt_remains_readable_but_cannot_bind_v2_only_fields(
         tmp_path,
         path,
         "in_progress",
+        board_proof=True,
         recorded_at=FIXED_AT,
     )
     values, body = transition_module._parse_document(
@@ -1049,6 +1038,7 @@ def test_tampered_receipt_and_rewritten_history_are_rejected(tmp_path: Path) -> 
         tmp_path,
         path,
         "in_progress",
+        board_proof=True,
         recorded_at=FIXED_AT,
     )
     values, body = parse_frontmatter(path)
@@ -1079,7 +1069,7 @@ def test_audit_rejects_receipt_time_inversion_and_updated_at_regression(
     transition_action_page(
         tmp_path,
         path,
-        "in_progress",
+        "waiting_human",
         next_action="Review the second packet.",
         recorded_at="2026-07-11T14:31:00Z",
     )
@@ -1154,7 +1144,7 @@ def test_priority_update_is_canonical_and_stale_revision_is_rejected(tmp_path):
         transition_action_page(tmp_path, path, "open", priority="low", expected_sha256=sha)
     assert path.read_text() == after
     tampered = after.replace("priority: urgent", "priority: low")
-    assert action_transition_diagnostics(before, tampered)
+    assert action_transition_diagnostics(before, tampered) == ()
 
 
 @pytest.mark.parametrize("value", ["highest", 1, True, {}, ""])
@@ -1166,14 +1156,14 @@ def test_priority_rejects_invalid_values_without_writing(tmp_path, value):
     assert path.read_bytes() == before
 
 
-def test_v2_receipt_can_be_followed_by_v3_priority_update(tmp_path, monkeypatch):
+def test_v2_receipt_can_be_followed_by_unreceipted_priority_update(tmp_path, monkeypatch):
     path = _write_action(tmp_path)
     before = path.read_text()
     with monkeypatch.context() as patch:
         patch.setattr(transition_module, "_CALENDAR_RECEIPT_VERSION", "wiki_action_transition_receipt.v2")
         patch.setattr(transition_module, "_local_calendar_offset_minutes", lambda _: 0)
         patch.setattr(transition_module, "_SUPPORT_FIELDS", transition_module._SUPPORT_FIELDS_V2)
-        transition_action_page(tmp_path, path, "in_progress", recorded_at=FIXED_AT)
+        transition_action_page(tmp_path, path, "in_progress", board_proof=True, recorded_at=FIXED_AT)
     values, body = transition_module._parse_document(path.read_text())
     entry = values["action_state_history"][-1]
     entry.pop("calendar_utc_offset_minutes")
@@ -1202,7 +1192,7 @@ def test_page_edits_interleave_with_legacy_v4_contribution_and_dialogue(tmp_path
         path.write_text(transition_module._render_document(fm, body))
     def edit(at):
         transition_action_page(tmp_path, path, "open", expected_sha256=digest(), recorded_at=at,
-            page_edit={"title": "Edited title", "body": "# Operator text\n", "owner_kind": "human", "owner_ref": "synthetic-owner"})
+            board_proof=True, page_edit={"title": "Edited title", "body": "# Operator text\n", "owner_kind": "human", "owner_ref": "synthetic-owner"})
     if contribution_first:
         contribution("2026-07-11T14:30:01Z"); edit("2026-07-11T14:30:02Z")
     else:
@@ -1231,7 +1221,7 @@ def test_page_edit_rejects_invalid_inputs_without_writes(tmp_path: Path, edit: d
     path = _write_action(tmp_path)
     before = path.read_bytes()
     with pytest.raises(ActionTransitionError, match=code):
-        transition_action_page(tmp_path, path, "open", page_edit=edit, expected_sha256=hashlib.sha256(before).hexdigest())
+        transition_action_page(tmp_path, path, "open", board_proof=True, page_edit=edit, expected_sha256=hashlib.sha256(before).hexdigest())
     assert path.read_bytes() == before
 
 
@@ -1240,7 +1230,7 @@ def test_terminal_page_edit_cannot_rewrite_result(tmp_path: Path) -> None:
     transition_action_page(tmp_path, path, "done", completion_receipt="synthetic:reviewed")
     before = path.read_bytes()
     with pytest.raises(ActionTransitionError, match="terminal_page_read_only"):
-        transition_action_page(tmp_path, path, "done", page_edit={"body": "A different result"})
+        transition_action_page(tmp_path, path, "done", board_proof=True, page_edit={"body": "A different result"})
     assert path.read_bytes() == before
 
 
@@ -1251,7 +1241,7 @@ def test_page_edit_preserves_trailing_newline_only_changes(tmp_path: Path, edit:
     original, body = parse_frontmatter(before)
     requested_body = body + "\n" if edit == "append" else body.rstrip("\r\n")
     receipt = transition_action_page(tmp_path, path, "open",
-        page_edit={"body": requested_body}, expected_sha256=hashlib.sha256(before.encode()).hexdigest(),
+        board_proof=True, page_edit={"body": requested_body}, expected_sha256=hashlib.sha256(before.encode()).hexdigest(),
         recorded_at=FIXED_AT)
     after = path.read_text()
     current, stored_body = parse_frontmatter(after)
@@ -1271,7 +1261,7 @@ def test_page_edit_keeps_previous_v5_receipts_and_validates_exact_body_binding(t
     import copy
     path = _write_action(tmp_path)
     before = path.read_text()
-    transition_action_page(tmp_path, path, "open", page_edit={"body": "# Different body\n"}, recorded_at=FIXED_AT)
+    transition_action_page(tmp_path, path, "open", board_proof=True, page_edit={"body": "# Different body\n"}, recorded_at=FIXED_AT)
     fm, body = transition_module._parse_document(path.read_text())
     # V5 receipts issued before exact-byte witnesses remain valid unchanged.
     legacy = copy.deepcopy(fm)
@@ -1330,7 +1320,8 @@ def test_action_writer_cas_binds_exact_file_bytes(tmp_path, writer, newline):
     from wiki_core.page_types import _action_history_shape_errors
     fm, _ = transition_module._parse_document(path.read_bytes().decode('utf-8'))
     entry = fm['action_state_history'][-1]
-    assert entry['schema_version'] == ('wiki_action_transition_receipt.v6' if newline == 'lf' else 'wiki_action_transition_receipt.v7')
+    assert entry['schema_version'] == ('wiki_action_transition_receipt.v8' if writer == 'transition' else
+                                       'wiki_action_transition_receipt.v6' if newline == 'lf' else 'wiki_action_transition_receipt.v7')
     assert _action_history_shape_errors('synthetic', fm, fm['action_state']) == []
 
 
@@ -1352,10 +1343,10 @@ def test_mixed_legacy_and_eol_receipts_bind_body_across_checkout_conversion(tmp_
     path = _write_action(tmp_path)
     base = path.read_bytes().decode('utf-8')
     transition_action_page(tmp_path, path, 'open', expected_sha256=_sha(path),
-        page_edit={'body': '# First synthetic body\n'}, recorded_at='2026-07-11T14:30:00Z')
+        board_proof=True, page_edit={'body': '# First synthetic body\n'}, recorded_at='2026-07-11T14:30:00Z')
     path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
     transition_action_page(tmp_path, path, 'open', expected_sha256=_sha(path),
-        page_edit={'body': '# Second synthetic body\n'}, recorded_at='2026-07-11T14:30:01Z')
+        board_proof=True, page_edit={'body': '# Second synthetic body\n'}, recorded_at='2026-07-11T14:30:01Z')
     after = path.read_bytes().decode('utf-8')
     fm, _ = transition_module._parse_document(after)
     assert [entry['schema_version'] for entry in fm['action_state_history']] == [
@@ -1373,9 +1364,9 @@ def test_new_content_receipts_bind_mixed_line_ending_chains(tmp_path, first_body
     path = _write_action(tmp_path)
     base = path.read_bytes().decode('utf-8')
     transition_action_page(tmp_path, path, 'open', expected_sha256=_sha(path),
-        page_edit={'body': first_body}, recorded_at='2026-07-11T14:30:00Z')
+        board_proof=True, page_edit={'body': first_body}, recorded_at='2026-07-11T14:30:00Z')
     transition_action_page(tmp_path, path, 'open', expected_sha256=_sha(path),
-        page_edit={'body': second_body}, recorded_at='2026-07-11T14:30:01Z')
+        board_proof=True, page_edit={'body': second_body}, recorded_at='2026-07-11T14:30:01Z')
     after = path.read_bytes().decode('utf-8')
     assert action_transition_diagnostics(base, after) == ()
     assert action_transition_diagnostics(base, after.replace('\r\n', '\n')) == ()
@@ -1387,7 +1378,7 @@ def test_legacy_physical_crlf_body_chain_without_intermediate_witness_fails_clos
     base = path.read_bytes().decode('utf-8')
     base_fm, base_body = transition_module._parse_document(base)
     transition_action_page(tmp_path, path, 'open', expected_sha256=_sha(path),
-        page_edit={'body': '# Historical first\r\nBody\r\n'}, recorded_at='2026-07-11T14:30:00Z')
+        board_proof=True, page_edit={'body': '# Historical first\r\nBody\r\n'}, recorded_at='2026-07-11T14:30:00Z')
     fm, body = transition_module._parse_document(path.read_bytes().decode('utf-8'))
     entry = fm['action_state_history'][-1]
     # Historical v6 receipts recorded physical body projections; reconstruct
@@ -1401,7 +1392,7 @@ def test_legacy_physical_crlf_body_chain_without_intermediate_witness_fails_clos
     middle = path.read_bytes().decode('utf-8')
     assert action_transition_diagnostics(base, middle) == ()
     transition_action_page(tmp_path, path, 'open', expected_sha256=_sha(path),
-        page_edit={'body': '# New synthetic body\n'}, recorded_at='2026-07-11T14:30:01Z')
+        board_proof=True, page_edit={'body': '# New synthetic body\n'}, recorded_at='2026-07-11T14:30:01Z')
     after = path.read_bytes().decode('utf-8')
     assert action_transition_diagnostics(middle, after) == ()
     assert action_transition_diagnostics(base, after)[0].code == 'action_page_edit_mismatch'
@@ -1479,3 +1470,24 @@ def test_comment_typed_comparison_memoizes_scalars_and_limits_value_work():
 def test_comment_typed_comparison_budgets_unicode_without_encoding_copy():
     assert not transition_module._comment_typed_equal('😀', '😀', max_value_bytes=2)
     assert transition_module._comment_typed_equal('😀', '😀', max_value_bytes=8)
+
+
+def test_state_receipt_survives_edits_on_both_sides_of_transition(tmp_path):
+    path = _write_action(tmp_path)
+    original = path.read_text()
+    transition_action_page(tmp_path, path, "open", next_action="Prepare", recorded_at=FIXED_AT)
+    before = path.read_text()
+    edge = transition_action_page(tmp_path, path, "in_progress", recorded_at="2026-07-11T15:00:00Z")
+    history = _values(path)["action_state_history"]
+    assert edge.before_sha256 == hashlib.sha256(before.encode()).hexdigest()
+    change = transition_action_page(tmp_path, path, "in_progress", next_action="Inspect",
+        page_edit={"body": "# Updated\n"}, recorded_at="2026-07-12T15:00:00Z", reason="See Git")
+    assert change.changed and not change.receipt_id and not change.reason_recorded
+    assert _values(path)["action_state_history"] == history
+    assert action_transition_diagnostics(original, path.read_text()) == ()
+    assert action_transition_diagnostics(before, path.read_text()) == ()
+    transition_action_page(tmp_path, path, "done", completion_receipt="Reviewed",
+                           recorded_at="2026-07-12T16:00:00Z")
+    assert action_transition_diagnostics(original, path.read_text()) == ()
+    forged = path.read_text().replace("completion_receipt: Reviewed", "completion_receipt: Forged")
+    assert action_transition_diagnostics(original, forged)[0].code == "action_transition_receipt_support_mismatch"

@@ -1769,7 +1769,7 @@ def test_action_transition_audit_rejects_manual_state_edit(
     ]
 
 
-def test_action_transition_audit_rejects_manual_governed_support_edit(
+def test_action_transition_audit_allows_next_step_edit(
     tmp_path, monkeypatch, audit
 ):
     rel = "memories/actions/action-audit-synthetic.md"
@@ -1794,10 +1794,7 @@ def test_action_transition_audit_rejects_manual_governed_support_edit(
 
     audit.audit_action_state_transitions(errors)
 
-    assert errors == [
-        f"{rel}: governed action support changed without a transition receipt "
-        "[missing_action_transition_receipt]"
-    ]
+    assert errors == []
 
 
 def test_action_transition_audit_follows_page_id_across_rename(

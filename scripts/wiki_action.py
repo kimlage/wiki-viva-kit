@@ -3,7 +3,7 @@
 
 `list` shows the actions in any state. `wiki action-queue` has only the active
 ones, and is the one that checks them against a Git base. `transition` writes
-only through the writer of the action board, which records a receipt in the page
+only through the writer of the action board, which records state changes in the page
 and refuses a change that the current state does not allow.
 """
 
@@ -75,7 +75,9 @@ def _transition(args: argparse.Namespace) -> int:
         allowed = getattr(exc, "allowed_next_states", ())
         print(f"ERROR: {exc}" + (f". It can go to: {', '.join(allowed)}" if allowed else ""), file=sys.stderr)
         return 1
-    if receipt.changed:
+    if receipt.changed and not receipt.receipt_id:
+        print(f"{page}: updated ({receipt.next_state})")
+    elif receipt.changed:
         print(f"{page}: {receipt.previous_state} -> {receipt.next_state} ({receipt.receipt_id})")
     else:
         print(f"{page}: nothing to change")

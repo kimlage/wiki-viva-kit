@@ -120,7 +120,7 @@ def test_v3_receipt_then_v4_dialogue_is_writable_and_auditable(tmp_path, monkeyp
         patch.setattr(module, "_CALENDAR_RECEIPT_VERSION", "wiki_action_transition_receipt.v3")
         patch.setattr(module, "_local_calendar_offset_minutes", lambda _: 0)
         patch.setattr(module, "_SUPPORT_FIELDS", module._SUPPORT_FIELDS_V3)
-        transition_action_page(tmp_path, path, "open", priority="high")
+        transition_action_page(tmp_path, path, "open", priority="high", board_proof=True)
     fm, body = module._parse_document(path.read_text())
     entry = fm["action_state_history"][-1]
     entry.pop("calendar_utc_offset_minutes")

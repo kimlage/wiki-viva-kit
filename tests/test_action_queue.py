@@ -87,8 +87,11 @@ def test_check_rejects_lifecycle_edit_without_receipt_and_invalid_state(tmp_path
     action = tmp_path / 'memories/actions/a.md'
     action.write_text(action.read_text().replace('next_action: work', 'next_action: altered'))
     _, errors = read_queue(tmp_path, base=base)
+    assert errors == []
+    action.write_text(action.read_text().replace('action_state: open', 'action_state: in_progress'))
+    _, errors = read_queue(tmp_path, base=base)
     assert any('missing_action_transition_receipt' in error for error in errors)
-    action.write_text(action.read_text().replace('action_state: open', 'action_state: invalid'))
+    action.write_text(action.read_text().replace('action_state: in_progress', 'action_state: invalid'))
     _, errors = read_queue(tmp_path, base=base)
     assert any('invalid action_state' in error for error in errors)
 

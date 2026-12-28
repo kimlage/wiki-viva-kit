@@ -41,7 +41,7 @@ def write(root, path, kind, at=AT):
             recorded_at=at)
     else:
         writer.transition_action_page(root, path, 'in_progress', recorded_at=at,
-            priority='high' if at == LATER else 'normal')
+            board_proof=True, priority='high' if at == LATER else 'normal')
 
 
 def parse(path):

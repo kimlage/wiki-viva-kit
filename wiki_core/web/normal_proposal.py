@@ -181,7 +181,7 @@ def _write_action(root: Path, action: dict, *, expected_policy: bytes | None = N
                                         consolidations=action.get("consolidations"))
         expected_action = written["after_sha256"]
     if "transition" in action:
-        transition_action_page(root, ref, expected_sha256=expected_action,
+        transition_action_page(root, ref, board_proof=True, expected_sha256=expected_action,
                                dialogue_actor="operator", **action["transition"])
 
 
