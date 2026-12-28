@@ -40,6 +40,16 @@ if __name__ == "__main__":
     repo, port = info["DeskRepo"], info["DeskPort"]
     action = sys.argv[1]
     if action == "serve":
+        import os
+        import signal
+        import threading
+
+        # The window is the only writer. EOF also covers an abrupt exit.
+        def watch_window():
+            os.read(0, 1)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        threading.Thread(target=watch_window, daemon=True).start()
         sys.path.insert(0, info["DeskKit"])
         from wiki_core.web.desk import main
         from wiki_core.web.desk_clone import approved_ref

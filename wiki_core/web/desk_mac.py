@@ -92,9 +92,43 @@ def find(folder: Path, label: str, repo: str) -> Path | None:
     return found
 
 
-def cleanup(stage: Path) -> None:
+def validate_stage(stage: Path, label: str) -> None:
+    """Refuse the whole operation before moving or deleting any unrecognized content."""
+    marker = stage / ".owner"
+    receipt = marker.read_bytes().splitlines() if not marker.is_symlink() and marker.is_file() else []
+    if stage.stat().st_uid != os.getuid() or len(receipt) != 3 or receipt[0] != label.encode():
+        raise ValueError(f"unrecognized installation folder: {stage}")
+    bundle = {"Info.plist", "MacOS/Desk", "_CodeSignature/CodeResources",
+              *(f"Resources/{name}" for name in ("browser.js", "connect.py", "state.py", "Desk.icns"))}
+    files = {stage / ".owner", stage / "linked"}
+    old, new = map(os.fsdecode, receipt[1:])
+    for name in (old, new):
+        if name and (Path(name).name != name or not name.endswith(".app")):
+            raise ValueError(f"invalid installation marker: {marker}")
+    if old:
+        files.update(stage / d / "Contents" / f for d in (old, "discard") for f in bundle)
+    if new:
+        files.update(stage / "build" / new / "Contents" / f for f in bundle)
+        files.update(stage / "build/Desk.iconset" / f"icon_{size}x{size}{scale}.png"
+                     for size in (16, 32, 128, 256, 512) for scale in ("", "@2x"))
+    folders = {folder for file in files for folder in file.parents}
+    for path in stage.rglob("*"):
+        if path.is_symlink() or not (path in folders and path.is_dir() or path in files and path.is_file()):
+            raise ValueError(f"unrecognized installation file: {path}")
+
+
+def cleanup(stage: Path, label: str) -> None:
+    validate_stage(stage, label)
     try:
-        shutil.rmtree(stage)
+        # Leave the marker until the last bundle is gone, including on a partial removal.
+        for path in stage.iterdir():
+            if path.name != ".owner":
+                if path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+        (stage / ".owner").unlink()
+        stage.rmdir()
     except OSError as error:
         raise ValueError(f"could not finish cleanup; files remain in {stage}") from error
 
@@ -104,8 +138,7 @@ def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
     app = find(folder, label, repo)
     stage = checked(folder / f".{label}.install")
     if stage.exists():
-        if stage.stat().st_uid != os.getuid():
-            raise ValueError(f"cannot clean another user's folder: {stage}")
+        validate_stage(stage, label)
         old = find(stage, label, repo)
         if old:
             previous = folder / old.name
@@ -116,7 +149,7 @@ def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
             run(REGISTER, "-f", app)
             if (stage / "linked").exists():
                 move_link(desktop, previous, app)
-        cleanup(stage)
+        cleanup(stage, label)
     return app
 
 
@@ -173,6 +206,7 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
             raise ValueError(f"the shortcut would replace {link}")
     stage = folder / f".{label}.install"
     stage.mkdir(mode=0o700, parents=True)
+    (stage / ".owner").write_text(f"{label}\n{previous.name if previous else ''}\n{app.name if app else ''}\n", encoding="utf-8")
     try:
         if app:
             new = stage / "build" / app.name
@@ -199,7 +233,7 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     except BaseException:
         recover(folder, label, repo, desktop)
         raise
-    cleanup(stage)
+    cleanup(stage, label)
     print(f"Installed {app}. Quit and reopen it to use this version." if app else f"Removed {previous}. Answers and sessions were kept.")
 
 

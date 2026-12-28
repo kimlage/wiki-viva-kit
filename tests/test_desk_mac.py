@@ -222,15 +222,24 @@ def test_window_and_service_lifetime(trial):
     assert probe(port, "example") == "down"
     crash = subprocess.run([binary, "--check"], capture_output=True, env={**os.environ, "TEST_CRASH": "1"}, timeout=65)
     assert crash.returncode == -signal.SIGKILL
-    pid = int(crash.stdout)
-    try:
-        check(False)
-        assert probe(port, "example") == "ready"
-    finally:
-        os.kill(pid, signal.SIGTERM)
     from test_desk_answers import until
     until(lambda: probe(port, "example") == "down")
+    def exited():
+        try:
+            os.kill(int(crash.stdout), 0)  # existence check only
+        except ProcessLookupError:
+            return True
+        return False
+    until(exited)
+    check(False)
+    assert probe(port, "example") == "down"
     check_other_pages(place.base, port, binary)
+    for dependency in ("DeskKit", "DeskPython"):
+        path = binary.parents[1] / "Info.plist"
+        path.write_bytes(plistlib.dumps({**info, dependency: str(place.base / "missing")}))
+        result = subprocess.run([binary, "--check"], capture_output=True, timeout=15)
+        assert result.returncode and json.loads(result.stdout)["errors"] == ["reinstall"]
+    path.write_bytes(plistlib.dumps(info))
     desk_mac.install(place.root, port, shortcut=False, remove=True)
     assert not binary.exists() and not link.is_symlink()
 
@@ -454,40 +463,58 @@ def test_external_desk_restart_and_takeover(trial):
             finally:
                 process.kill()
 
-    # Pause the test build after the first page has loaded, then use the production reconnect path.
+    # On the first load simulate wake. Finish only when the page has reported
+    # offline and then reported successful recovery through the normal adapter.
     hook = """
         guard canAnswer == false && errors.isEmpty else { exit(10) }
         print("connected"); fflush(stdout)
         guard readLine() != nil else { exit(11) }
-        let lost = ProcessInfo.processInfo.systemUptime
-        self.ensureDesk { status in
-            let elapsed = ProcessInfo.processInfo.systemUptime - lost
-            print(status, self.service?.isRunning == true ? "child" : "external", elapsed)
-            self.stopDesk()
-            exit(0)
-        }
+        self.wake()
         return
     """
     anchor = "    func report(_ canAnswer: Bool?, title: String? = nil) {"
-    main.write_text(main.read_text().replace(anchor, anchor + hook))
+    finish = """
+        if recovering && body["canAnswer"] != nil {
+            cancelRetry()
+            print(service?.isRunning == true ? "child" : "external")
+            stopDesk()
+            exit(0)
+        }
+    """
+    mark = '        if let error = body["error"]'
+    main.write_text(main.read_text().replace(anchor, anchor + hook).replace(mark, finish + mark))
     desk_mac.install(place.root, port, shortcut=False, remove=False)
     for restart in (True, False):
         with external():
             app = subprocess.Popen([binary, "--check"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             assert app.stdout.readline().strip() == "connected"
         with app:
-            app.stdin.write("reconnect\n")
-            app.stdin.flush()
+            start = time.monotonic()
             if restart:
+                app.stdin.write("wake\n")
+                app.stdin.flush()
                 time.sleep(5)
                 with external() as owner:
                     result, _ = app.communicate(timeout=55)
-                    assert result.split()[:2] == ["readonly", "external"]
+                    assert result.strip() == "external"
                     assert owner.poll() is None and probe(port, "example") == "readonly"
             else:
+                # One wake while another server owns the port. No more signals
+                # after it leaves: the window must schedule its own next try.
+                from http.server import BaseHTTPRequestHandler, HTTPServer
+                class Other(BaseHTTPRequestHandler):
+                    def do_GET(self):
+                        self.send_error(404)
+                    def log_message(self, *args):
+                        pass
+                with HTTPServer(("127.0.0.1", port), Other) as other:
+                    app.stdin.write("wake\n")
+                    app.stdin.flush()
+                    other.timeout = 4
+                    for _ in range(3):  # list, then the helper's two identity checks
+                        other.handle_request()
                 result, _ = app.communicate(timeout=55)
-                assert result.split()[:2] == ["readonly", "child"]
-                assert float(result.split()[2]) >= 20
+                assert result.strip() == "child" and time.monotonic() - start >= 20
                 assert probe(port, "example") == "down"
             assert app.returncode == 0
 
@@ -509,3 +536,19 @@ def test_own_desk_with_another_default_and_without_origin(trial):
         report = json.loads(subprocess.check_output([binary, "--check"], timeout=65))
         assert report["page_shown"] and report["title"] and not report["errors"]
         assert report["can_answer"] is remote
+
+@pytest.mark.skipif(os.name == "nt", reason="Mac installation folders")
+@pytest.mark.parametrize("mark,extra", [(None, "unrelated.txt"), ("other", "linked"),
+                                         ("org.wikiviva.desk.sample", "build/extra.txt"),
+                                         ("org.wikiviva.desk.sample", "discard/Contents/Resources/extra.txt")])
+def test_never_clean_unknown_staging_content(sandbox, packages, mark, extra):
+    stage = packages.parent / ".org.wikiviva.desk.sample.install"
+    target = stage / extra
+    target.parent.mkdir(parents=True)
+    target.write_text("preserve")
+    if mark:
+        (stage / ".owner").write_text(f"{mark}\nWiki Viva.app\nWiki Viva.app\n")
+    for remove in (True, False):
+        with pytest.raises(ValueError, match=str(stage)):
+            setup_app(sandbox, remove=remove)
+        assert target.read_text() == "preserve"

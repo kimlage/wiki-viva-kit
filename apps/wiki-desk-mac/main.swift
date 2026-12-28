@@ -56,12 +56,12 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     var window: NSWindow!
     var renewed = false
     var busy = false
-    var writable = false
     var pageVersion: String?
     var contract: Int?
     var errors = [String]()
     var badge: Int?
     var retry: Timer?
+    var recovering = false
     var service: Process?
     var usingExternalDesk = false
 
@@ -104,6 +104,9 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     }
 
     func ensureDesk(_ ready: @escaping (String) -> Void) {
+        guard FileManager.default.isExecutableFile(atPath: info["DeskPython"] as! String),
+              FileManager.default.fileExists(atPath: (info["DeskKit"] as! String) + "/wiki_core/web/desk.py")
+        else { return ready("reinstall") }
         // A desk already serving this window may briefly release its port during an upgrade.
         helper(usingExternalDesk ? "wait" : "probe") { status in
             if status == "ready" || status == "readonly" {
@@ -113,6 +116,7 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
             self.usingExternalDesk = false
             if self.service?.isRunning != true {
                 let child = command("serve")
+                child.standardInput = Pipe()
                 do { try child.run() } catch { return ready("down") }
                 self.service = child
             }
@@ -121,29 +125,50 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     }
 
     func stopDesk() {
+        cancelRetry()
         guard let child = service, child.isRunning else { return }
-        child.terminate()
+        (child.standardInput as? Pipe)?.fileHandleForWriting.closeFile()
         child.waitUntilExit()
     }
 
     func applicationWillTerminate(_ notification: Notification) { stopDesk() }
 
+    func cancelRetry() {
+        recovering = false
+        retry?.invalidate()
+        retry = nil
+    }
+
+    // Keep the page and its drafts. Only a successful page read ends recovery.
+    func retryPage() {
+        guard !recovering else { return }
+        recovering = true
+        ensureDesk { status in
+            guard self.recovering else { return }
+            self.retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in
+                self.recovering = false
+                self.retryPage()
+            }
+            if ["ready", "readonly"].contains(status) { self.wake() }
+        }
+    }
+
     @objc func connect() {
         guard !busy else { return }
-        retry?.invalidate()
+        cancelRetry()
         busy = true
         renewed = false
         ensureDesk { status in
+            if status == "reinstall" { return self.failed(status) }
             if status == "unknown" { return self.failed("port_in_use") }
             guard ["ready", "readonly"].contains(status) else { return self.failed("service") }
-            self.writable = status == "ready"
             self.web.load(URLRequest(url: URL(string: origin + "/index.html?load=" + UUID().uuidString)!))
         }
     }
 
     // A loaded document always wins, even when an older or newer page has no compatible adapter.
     func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
-        retry?.invalidate()
+        cancelRetry()
         contract = nil
         pageVersion = nil
         updateBadge(nil)
@@ -172,12 +197,12 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
     // Only connection and navigation failures have a native retry panel.
     func failed(_ message: String) {
         busy = false
-        outage(occupied: message == "port_in_use")
+        cancelRetry()
+        outage(message)
         if checking {
             errors.append(message)
             report(nil)
-        } else {
-            retry?.invalidate()
+        } else if message != "reinstall" {
             retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in self.connect() }
         }
     }
@@ -205,33 +230,21 @@ class Desk: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessa
         pageVersion = body["kit"] as? String
         if let link = body["link"] as? String, let address = URL(string: link) { return external(address) }
         if let error = body["error"] as? String {
+            if error == "offline" && !busy { return retryPage() }
             if checking { errors.append(["reading", "offline", "adapter", "session"].contains(error) ? error : "page") }
             if error == "page" { return }
             busy = false
             if checking { report(error == "session" ? false : nil) }
-            if error == "offline" { ensureDesk { status in
-                if ["ready", "readonly"].contains(status) { self.wake() }
-            } }
             return
         }
+        cancelRetry()
         updateBadge(body["badge"] as? Int)
         guard let valid = body["canAnswer"] as? Bool, busy else { return }
-        // Older v1 pages only accept the initial session through a fragment.
-        if writable && !valid && !renewed && body["readOnly"] == nil {
-            renewed = true
-            helper("code") { code in
-                guard code.range(of: "^[a-zA-Z0-9_-]{43}$", options: .regularExpression) != nil else {
-                    self.busy = false
-                    if checking { self.errors.append("session"); self.report(false) }
-                    return
-                }
-                self.web.load(URLRequest(url: URL(string: origin + "/#" + code)!))
-            }
-        } else {
-            busy = false
-            if checking {
-                if writable && !valid && body["readOnly"] as? Bool != true { errors.append("session") }
-                report(valid, title: body["title"] as? String)
+        busy = false
+        if checking {
+            // Let WebKit commit a just-created session before terminating the web process.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (renewed ? 1 : 0)) {
+                self.report(valid, title: body["title"] as? String)
             }
         }
     }
