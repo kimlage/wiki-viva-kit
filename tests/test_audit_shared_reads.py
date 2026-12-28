@@ -192,7 +192,7 @@ def test_one_run_interprets_each_text_once(wiki, capsys, monkeypatch):
     count(audit, "build_page_graph", lambda root, config: root)
     count(frontmatter, "_safe_load", lambda text: text)
     run(capsys)
-    assert {name for name, _key in calls} == {"_scan_text", "parse_role_markdown", "build_page_graph", "_safe_load"}
+    assert {name for name, _key in calls} == {"_scan_text", "build_page_graph", "_safe_load"}
     header = frontmatter.FRONTMATTER_RE.match((wiki / "memories/system/one.md").read_text()).group(1)
     assert calls["_safe_load", header] == 1
     # Values too small to be worth keeping, and a header that does not parse,
