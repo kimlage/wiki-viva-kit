@@ -43,6 +43,7 @@ storage.
 
 ## Release documentation
 
+- [Wiki Viva v9.6.0](references/releases/wiki-viva-v9.6.0.md): the desk as an app on the Mac, and the same projects in the list of the day and in the work.
 - [Wiki Viva v9.5.0](references/releases/wiki-viva-v9.5.0.md): what waits for the person and what the agents are doing, and a button to read the sources again.
 - [Wiki Viva v9.4.0](references/releases/wiki-viva-v9.4.0.md): what still needed the copy of the kit, and a command to list and change the actions.
 - [Wiki Viva v9.3.0](references/releases/wiki-viva-v9.3.0.md): the installed command, one check for the whole wiki, the list of the day, and how to update or take the copy out.
