@@ -162,11 +162,13 @@ def test_one_reading_serves_the_windows_that_ask_together(place: Place, monkeypa
     place.agents.open.set()
     for window in windows:
         window.join(5)
+    place.reader._agents.get(5, fresh=True)
     assert len(given) == 6 and place.agents.asked == 1
     # A failure keeps the last known reading and its time.
     place.reader._agents._at -= 120
     place.agents.value = Unread("agents_slow")
     assert states(place.read())["agents"] == "partial"
+    assert place.reader._agents.get(5, fresh=True).state == "partial"
     assert place.agents.asked == 2
 
 
