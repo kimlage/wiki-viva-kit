@@ -321,7 +321,7 @@ def test_failed_cleanup_never_restores_a_partial_app(sandbox, packages, monkeypa
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
 @pytest.mark.parametrize("remove,step", [(False, 1), (False, 2), (False, 3), (True, 1), (True, 2)])
-def test_resume_at_each_rename(sandbox, packages, monkeypatch, remove, step):
+def test_resume_at_each_rename(sandbox, packages, monkeypatch, remove, step, capsys):
     setup_app(sandbox)
     (sandbox.parent / "wiki.config.yaml").write_text("repo_id: sample\ndesk_app: {name: Nueva Mesa}\n")
     rename = Path.rename
@@ -339,8 +339,9 @@ def test_resume_at_each_rename(sandbox, packages, monkeypatch, remove, step):
     with monkeypatch.context() as patch:
         patch.setattr(Path, "rename", interrupt)
         patch.setattr(desk_mac, "recover", lambda *args: recover(*args) if step else None)
-        with pytest.raises(KeyboardInterrupt):
-            setup_app(sandbox, remove=remove)
+        args = ["--uninstall"] if remove else ["--install", "--shortcut"]
+        assert desk.main([*args, "--port", "41230"], root=sandbox.parent) == 130
+        assert "Interrupted" in capsys.readouterr().err
     setup_app(sandbox, remove=remove)
     new = packages.with_name("Nueva Mesa.app")
     assert list(packages.parent.iterdir()) == ([] if remove else [new])

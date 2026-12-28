@@ -4,7 +4,8 @@
 
 - Install [Wiki Viva for Mac](docs/references/guides/desk.md#the-mac-app) with
   `wiki desk --install --shortcut`. It opens the desk in its own window, remembers
-  the session and can check the page off screen. Remove it with `wiki desk --uninstall`.
+  the session and can check the page off screen. It reuses a running desk or starts
+  one for the life of the app. Remove it with `wiki desk --uninstall`.
 - On macOS, `wiki desk --open` respects `BROWSER` and avoids sending the sign-in
   page to a second, invisible browser process ([#591](https://github.com/kimlage/wiki-viva-kit/issues/591)).
 

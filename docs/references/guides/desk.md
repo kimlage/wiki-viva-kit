@@ -36,11 +36,12 @@ The command compiles Swift locally and signs the app ad hoc. It prints the locat
 `--shortcut` to leave the desktop alone. If the compiler is missing, run `xcode-select --install`.
 On Linux, or without the compiler, use the service and `wiki desk --open` below.
 
-The installer checks the wiki identifier of the service at the chosen port. Use `--port` for a
-different one. It leaves an existing desk in place. With a free port it installs a login service
-for this user, reading `origin/main` with the installed kit. Keep that kit and its Python available.
-An unknown listener stops installation. If the desk goes away, the app retries and can restart
-its own service. For a separately managed service, restart that service yourself.
+The command installs only the app and optional shortcut. Use `--port` to choose another port.
+On opening, the window reuses a desk for this wiki. If the port is free it starts its own
+`wiki desk --ref origin/main` with the wiki, Python and kit recorded at installation.
+Keep them available. If another service occupies the port, the window says so and retries.
+Quitting stops only a desk started by that instance. If a crash leaves the desk running,
+the next window reuses it. Closing the window keeps the app and its desk running.
 
 With [answers enabled](#recording-answers), the app checks its session first. Only when needed,
 a local helper passes a one-use code through a pipe to the window. WebKit returns the code only
@@ -62,13 +63,15 @@ desk_app:
   icon: assets/desk.png
 ```
 
-Quit and rerun the install command after a kit upgrade or name change. The installer finds this
-wiki by its identifier and moves its existing desktop link along with the app. The session stays
-in WebKit. A failed upgrade restores the preceding installation. A service file that does not
-match the previous app's receipt is left alone, and the command names its path.
-To remove the app, its desktop link and only the service it created,
-quit and run `wiki desk --uninstall`. This keeps the wiki, pending answers and sessions. Use
-`wiki desk --forget` to revoke sessions too.
+Quit and reinstall after changing the kit, wiki location or app name. The installer finds the
+previous app by wiki identifier and moves its standard desktop shortcut. Other links stay where
+they are. If the command names a custom shortcut, update its destination after a rename.
+After an interruption, rerun the command. It restores a displaced bundle when there is no
+installed app and cleans its own staging folder. If cleanup fails, it prints the remaining path.
+
+Quit and run `wiki desk --uninstall` to remove the app and its standard shortcut. This keeps
+the wiki, pending answers, sessions and independently started services. Use `wiki desk --forget`
+to revoke sessions too.
 
 For a windowless check as the owner, use the installed path printed by the command:
 
@@ -81,7 +84,7 @@ The check builds the same window and menus without making them visible. Its JSON
 `errors` and `elapsed_ms`. `page_shown` means the window contains the page rather than the
 connection panel. If the service has a different or missing window contract, the loaded page
 stays usable and the badge and answer status are null. Page errors remain on the page.
-The check may renew the session. It submits no answer. A read-only desk can
+The check may start its own desk and renew the session. It submits no answer. A read-only desk can
 load successfully with `can_answer: false`. A connection or page failure exits nonzero.
 For tests use a synthetic wiki, a separate home and port, and set `CFFIXED_USER_HOME` to that
 home too so macOS keeps WebKit data separate.
@@ -279,26 +282,8 @@ a `Handled` line in a proposal.
 the port of the desk. When the service is stopped, a program of another user of the same
 computer could be there, take the code of `--open` and show a page of its own.
 
-For a manually managed service on macOS without the app installer, save this as
-`~/Library/LaunchAgents/org.example.wiki-desk.plist`, with your paths, and run
-`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.example.wiki-desk.plist`.
-On Linux, use a systemd user service with the same command. Start it again after a
-change to `today.answers` or to the kit.
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>org.example.wiki-desk</string>
-  <key>ProgramArguments</key><array>
-    <string>/path/to/python3</string>
-    <string>/path/to/wiki/scripts/wiki_desk.py</string>
-    <string>--ref</string><string>origin/main</string>
-  </array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-</dict></plist>
-```
+An independently started service can run without the window. Restart it after a change
+to `today.answers` or to the kit.
 
 ### What the page asks for
 
