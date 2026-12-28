@@ -232,8 +232,9 @@ No capsule, receipt or exact-matrix rite is required.
 From the approved commit, run `python3 tools/release.py vX.Y.Z`. It checks the
 latest `wiki.yml` push run for that exact commit on `main`. With publication
 authorized, repeat with `--publish` to check again and create the tag and
-GitHub release. Use this command for both steps. If tag creation succeeded
-but release creation failed, inspect the existing tag before recovery.
+GitHub release together. The command refuses an existing tag and checks the
+published tag against the commit. If publication is interrupted, inspect the
+remote tag and release before retrying.
 
 ## Privacy
 
