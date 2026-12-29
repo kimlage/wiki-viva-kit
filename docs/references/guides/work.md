@@ -279,7 +279,8 @@ conversation beside another one is a task while it works or waits for the person
 
 A link such as `t3code://threads/…` opens the conversation in T3 Code, from any program.
 
-T3 Code has no public way to ask for this from outside, so the reader opens the file where it
+The local command can send [confirmed Desk replies](desk.md#reply-to-a-conversation).
+The Work reader stays read-only. To build the full task tree it opens the file where T3 Code
 keeps the conversations, `~/.t3/userdata/statev2.sqlite`, or the same in the folder of
 `T3CODE_HOME`. It opens it for reading only, uses the indexes that are there and stops after
 1.8 seconds in the command or five seconds in the background on the desk.
