@@ -11,7 +11,8 @@ For the current context workflow, start with the
 [local Git reads](guides/context-reader.md),
 [bounded ingestion](guides/bounded-ingestion.md),
 [modular sections](guides/modular-template-sections.md), and the release and upgrade
-notes for [v10.0.0](releases/wiki-viva-v10.0.0.md). See also
+notes for [v11.0.0](releases/wiki-viva-v11.0.0.md). See also
+[v10.0.0](releases/wiki-viva-v10.0.0.md),
 [v9.6.0](releases/wiki-viva-v9.6.0.md) and [v9.0.0](releases/wiki-viva-v9.0.0.md).
 
 For v8 history, see the
@@ -19,7 +20,6 @@ For v8 history, see the
 [registry-first extension guide](guides/extending-the-kit.md),
 [temporal kernel contracts](guides/temporal-kernel.md),
 [experience-pack authoring](guides/experience-pack-authoring.md),
-[pack showcase demos](guides/experience-pack-showcase-demos.md),
 [downstream upgrade runbook](guides/wiki-viva-v8-downstream-upgrade.md),
 [release candidate note](releases/wiki-viva-v8.md) and the
 [machine-readable upgrade package](upgrades/wiki-viva-v8/upgrade-package.yaml).

@@ -6,7 +6,7 @@ tags: [wiki/meta, status/active]
 status: active
 context: system
 visibility: private_self
-updated_at: 2026-10-06
+updated_at: 2026-12-29
 stale_after_days: 90
 sources_policy: documentacao_do_proprio_sistema
 gate: github_pr
@@ -34,7 +34,6 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_action_queue.py](../../../scripts/wiki_action_queue.py) | Read and validate the derived action queue |
 | [wiki_archive.py](../../../scripts/wiki_archive.py) | Archive resolved proposals/events |
 | [wiki_audit.py](../../../scripts/wiki_audit.py) | Audit contracts, links, secrets and public PII |
-| [wiki_build_demo.py](../../../scripts/wiki_build_demo.py) | Regenerate the public synthetic demo |
 | [wiki_build_index.py](../../../scripts/wiki_build_index.py) | Build the local source/chunk index |
 | [wiki_cache_inspect.py](../../../scripts/wiki_cache_inspect.py) | Inspect derived cache |
 | [wiki_check.py](../../../scripts/wiki_check.py) | Check the whole wiki in one run and name the page, the line, the reason and the way out. See the [guide](../../../docs/references/guides/wiki-check.md) |
@@ -73,7 +72,6 @@ that the wiki names: `wiki check` is `wiki_check.py`. See
 | [wiki_sync_from_kit.py](../../../scripts/wiki_sync_from_kit.py) | Dry-run/apply B0/C1/C2/C3 kit adoption |
 | [wiki_template_sections.py](../../../scripts/wiki_template_sections.py) | Preview modular section structure or filling on a trusted working tree |
 | [wiki_today.py](../../../scripts/wiki_today.py) | List what waits for the owner today and which answers wait for an agent, from actions and request lists, without writes |
-| [wiki_vercel_preview.py](../../../scripts/wiki_vercel_preview.py) | Prepare a synthetic-only Vercel function preview without deploying |
 | [wiki_web_deploy_bundle.py](../../../scripts/wiki_web_deploy_bundle.py) | Prepare deployment inputs |
 | [wiki_integration_check.py](../../../scripts/wiki_integration_check.py) | Observe integration readiness and Git lifecycle hygiene without writes |
 | [wiki_session_hook.py](../../../scripts/wiki_session_hook.py) | Adapt optional session hooks to integration observations |

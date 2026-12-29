@@ -47,7 +47,7 @@ def test_sync_installs_no_kit_suite_and_the_contract_template_guards_the_lock(tm
     managed = yaml.safe_load((consumer / "kit.lock").read_text(encoding="utf-8"))["managed_files"]
     assert TEMPLATE in managed
     assert not [p for p in managed if p.startswith(("tests/", ".github/"))], "kit suites and CI are never synced"
-    assert not [p for p in managed if p.startswith("apps/wiki-cockpit/src/") and ".test." in p]
+    assert not [p for p in managed if p.startswith("apps/wiki-cockpit/")]
 
     (consumer / "tests").mkdir()
     shutil.copyfile(consumer / TEMPLATE, consumer / "tests/test_kit_lock.py")

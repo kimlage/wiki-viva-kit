@@ -6,8 +6,8 @@ three things at once (four since v2 — see [§5](#5-the-v2-layer-the-type-as-a-
 1. **Schema** — which frontmatter fields are pinned (required to be filled),
    validated by `wiki.page-types.yaml`.
 2. **Body skeleton** — the Markdown template a new page starts from.
-3. **View + interaction** — how the cockpit renders the page and what controls
-   it offers, declared in `wiki.templates.yaml`.
+3. **View + interaction** — metadata a client can use for the page and its controls,
+   declared in `wiki.templates.yaml`.
 4. **Module contract** (v2) — which blocks, identity, subpages and creation
    rules the type carries. See [modular-blocks.md](modular-blocks.md).
 
@@ -17,9 +17,8 @@ which is merged on top of the kit registry (same override philosophy as the pres
 config). New *primitives* (a panel kind that does not exist yet) need code; new
 *types* do not.
 
-This is the power of the system: a wiki models its own world — `deal`,
-`patient`, `sprint`, `recipe`, `song` — and the 3D cockpit renders and navigates
-it without a rebuild.
+The examples of 3D rendering below refer to the archived city client.
+The template and snapshot contracts remain available independently of it.
 
 ## Where a type and its template are read from
 
@@ -196,9 +195,8 @@ health, per-stream freshness vs cadence, and an "ingest N channels" brief.
   additive-only and never invents data; unknown values become `TODO`
   placeholders you complete before merge. See the
   [command reference of the kit](https://github.com/kimlage/wiki-viva-kit/blob/main/memories/system/wiki/command-reference.md).
-- **Verify** in the cockpit: open a page of the new type, click the type chip to
-  see the template inspector (mold + facet field-map), and press `F` to center it
-  through the four lenses.
+- **Verify** the snapshot with `wiki web-snapshot --check-contract` and inspect
+  the template fields of a synthetic page of the new type.
 
 ---
 

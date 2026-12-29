@@ -1,6 +1,6 @@
 # Agent contributions to canonical actions
 
-An optional local agent can use the [native board](native-action-board.md),
+An optional local agent can use the [action API](native-action-board.md),
 [context packets and dialogue](context-coordinators.md), and the same
 command `wiki contribution`. No Hermes, Dot,
 provider SDK, account, scheduler or second task database is required. The agent

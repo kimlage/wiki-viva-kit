@@ -99,7 +99,7 @@ function withRefresh() {
     const text = told || r?.label || `${reads()}.`, mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|missed/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
     const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(wall(R.off)), at: hour(wall(R.at)) })}</span></p>` : "";
     const head = `<div class="rf-head ${st || ""}">${mark}<p role="status">${esc(text || "")}</p>${go}</div>`;
-    if (!p || R.held || S.view !== "today") return head + stale;
+    if (!p || R.held || !["today", "projects"].includes(S.view)) return head + stale;
     const rows = kinds.flatMap(k => arr(p[k]).map(i => [k, i])), open = S.open.rf, shown = open ? rows : rows.slice(0, SHOWN);
     const items = shown.map(([k, i]) => {
       const title = plain(i.title || i.code), says = plain(news(k, i)); // without a question of its own, an item asks its title
@@ -114,7 +114,7 @@ function withRefresh() {
     // An answer that did not go in waits too, on the page of any item: to send it again is to answer
     $$('#news [data-do^="confirm:"],#news [data-do^="resend:"]').forEach(b => { b.style.display = kind(S.codeOf?.(b.dataset.do.split(":")[1])) === "changed" ? "none" : ""; });
     let el = $("#rf");
-    if (!(has() || R.off && !R.data) || !["today", "sources"].includes(S.view)) return el?.remove();
+    if (!(has() || R.off && !R.data) || !["today", "sources", "projects"].includes(S.view)) return el?.remove();
     if (!el) { el = Object.assign(document.createElement("div"), { id: "rf", className: "rf" }); $("#center").prepend(el); }
     paint("#rf", strip());
   };

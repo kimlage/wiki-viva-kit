@@ -268,27 +268,21 @@ def test_root_named_block_pattern_does_not_block_nested_fixture_contract() -> No
 def test_runtime_only_contract_preserves_consumer_and_second_b0_is_unchanged(tmp_path: Path) -> None:
     consumer = _repo(tmp_path / "downstream")
     (consumer / "README.md").write_text("synthetic downstream\n", encoding="utf-8")
-    _git(consumer, "add", "README.md")
+    (consumer / "wiki.config.yaml").write_text("repo_id: synthetic-downstream\n", encoding="utf-8")
+    _git(consumer, "add", "README.md", "wiki.config.yaml")
     _git(consumer, "commit", "-qm", "synthetic downstream")
     original_tree = _git(consumer, "rev-parse", "HEAD^{tree}")
 
     first = _run_default(ROOT, consumer)
     assert first.returncode == 0, first.stderr
-    for relative in ("wiki_core/config.py", "scripts/wiki_audit.py", "docs/references/guides/lean-core-upgrade.md", "apps/wiki-cockpit/src/App.tsx", "apps/wiki-cockpit/e2e/downstream/operator-origin.spec.ts", "apps/wiki-cockpit/e2e/fixtures.ts", "scripts/wiki_today.py", "wiki_core/today.py", "wiki_core/today_answers.py", "wiki_core/today_history.py", "wiki_core/revision_folder.py", "scripts/wiki_work.py", "wiki_core/work_t3_code.py", "wiki_core/work_service.py", "scripts/wiki_desk.py", "wiki_core/web/desk.py", "apps/wiki-desk/index.html", "apps/wiki-desk/desk.js", "apps/wiki-desk/answers.js", "apps/wiki-desk/work.js", "apps/wiki-desk/work.css"):
+    for relative in ("wiki_core/config.py", "scripts/wiki_audit.py", "docs/references/guides/lean-core-upgrade.md", "scripts/wiki_today.py", "wiki_core/today.py", "wiki_core/today_answers.py", "wiki_core/today_history.py", "wiki_core/revision_folder.py", "scripts/wiki_work.py", "wiki_core/work_t3_code.py", "wiki_core/work_service.py", "scripts/wiki_desk.py", "wiki_core/web/desk.py", "apps/wiki-desk/index.html", "apps/wiki-desk/desk.js", "apps/wiki-desk/answers.js", "apps/wiki-desk/work.js", "apps/wiki-desk/work.css"):
         assert (consumer / relative).is_file(), relative
-    for relative in ("docs/references/fixtures/demo-wiki", "tests", "apps/wiki-cockpit/public/sample-snapshot", "scripts/wiki_build_demo.py", "apps/wiki-desk/example"):
+    for relative in ("docs/references/fixtures/demo-wiki", "tests", "apps/wiki-cockpit", "scripts/wiki_build_demo.py", "scripts/wiki_vercel_preview.py", "apps/wiki-desk/example"):
         assert not (consumer / relative).exists(), relative
     assert (consumer / "README.md").read_text() == "synthetic downstream\n"
-    assert not list((consumer / "apps/wiki-cockpit/src").rglob("*.test.*"))
-    assert not list((consumer / "apps/wiki-cockpit/src").rglob("*.fixture.json"))
-    assert not (consumer / "apps/wiki-cockpit/src/data/fixtures").exists()
-    assert not list((consumer / "apps/wiki-cockpit/scripts").glob("*.test.mjs"))
-    # Exercise the installed contract, not only the manifest's path list.
-    # Generic tests stay upstream; execute the consumer's actual local checks.
-    cockpit = consumer / "apps/wiki-cockpit"
-    for script in ("check-assets.mjs",):
-        gate = subprocess.run(["node", str(cockpit / "scripts" / script)], cwd=cockpit, text=True, capture_output=True)
-        assert gate.returncode == 0, gate.stdout + gate.stderr
+    # Exercise the synced CLI, not just the paths named in the manifest.
+    probe = subprocess.run([sys.executable, "scripts/wiki_desk.py", "--help"], cwd=consumer, text=True, capture_output=True)
+    assert probe.returncode == 0 and "--port" in probe.stdout, probe.stderr
 
     second = _run_default(ROOT, consumer, "--dry-run", "--json")
     assert second.returncode == 0, second.stderr
@@ -303,15 +297,18 @@ def test_runtime_only_contract_preserves_consumer_and_second_b0_is_unchanged(tmp
     assert _git(consumer, "rev-parse", "HEAD^{tree}") == original_tree
 
 
-def test_retired_host_is_pruned_only_when_previously_managed(tmp_path: Path) -> None:
+@pytest.mark.parametrize("retired,old_file,local_file", [
+    ("integrations/hermes/wiki-viva-board/**", "integrations/hermes/wiki-viva-board/plugin.js", "integrations/consumer-owned.txt"),
+    ("apps/wiki-cockpit/**", "apps/wiki-cockpit/src/App.tsx", "apps/wiki-cockpit/public/source-icons/local.svg"),
+])
+def test_retired_host_is_pruned_only_when_previously_managed(tmp_path: Path, retired, old_file, local_file) -> None:
     kit, consumer, manifest = _fixture(tmp_path)
     canonical = yaml.safe_load((ROOT / "docs/references/upgrades/sync-manifest.yaml").read_text())
-    retired = "integrations/hermes/wiki-viva-board/**"
-    assert retired not in canonical["portable"]["allow"]
+    assert not any(pattern.startswith(retired[:-2]) for pattern in canonical["portable"]["allow"])
     body = yaml.safe_load(manifest.read_text())
-    body["portable"]["allow"].extend(["apps/wiki-cockpit/**", retired])
+    body["portable"]["allow"].extend(["apps/wiki-desk/**", retired])
     manifest.write_text(yaml.safe_dump(body, sort_keys=False))
-    paths = ["integrations/hermes/wiki-viva-board/plugin.js", "apps/wiki-cockpit/src/App.tsx"]
+    paths = [old_file, "apps/wiki-desk/desk.js"]
     for relative in paths:
         target = kit / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -319,7 +316,8 @@ def test_retired_host_is_pruned_only_when_previously_managed(tmp_path: Path) -> 
     _git(kit, "add", ".")
     _git(kit, "commit", "-qm", "previous host contract")
     assert _run(kit, consumer, manifest).returncode == 0
-    unmanaged = consumer / "integrations/consumer-owned.txt"
+    unmanaged = consumer / local_file
+    unmanaged.parent.mkdir(parents=True, exist_ok=True)
     unmanaged.write_text("preserve consumer integration\n")
     _git(consumer, "add", ".")
     _git(consumer, "commit", "-qm", "consumer adoption")
@@ -865,13 +863,13 @@ def test_unmanaged_ignored_collision_is_preserved_or_identical_noop(tmp_path: Pa
     assert target.read_text() == 'v1\n' and target.stat().st_ino == before_inode
 
 
-def test_committed_cockpit_config_collision_and_followup_b0(tmp_path: Path) -> None:
+def test_committed_desk_asset_collision_and_followup_b0(tmp_path: Path) -> None:
     consumer = _repo(tmp_path / "consumer")
-    relative = "apps/wiki-cockpit/public/wiki-cockpit.config.json"
+    relative = "apps/wiki-desk/desk.css"
     kit_config = ROOT / relative
     target = consumer / relative
     target.parent.mkdir(parents=True)
-    local_config = '{"mode":"local_operator","api_base":"/api"}\n'
+    local_config = 'body { color: steelblue; }\n'
     target.write_text(local_config)
     _git(consumer, "add", ".")
     _git(consumer, "commit", "-qm", "consumer configuration")

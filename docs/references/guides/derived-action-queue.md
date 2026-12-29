@@ -3,8 +3,8 @@
 The canonical action pages are the queue. `wiki action-queue`
 lists active actions from all configured action collections; `--json` emits the
 same inventory for a reader. `wiki action list` also has the actions that ended. No shared generated queue is written or committed.
-The cockpit action board already reads action pages. A static pending index may
-point to the command and board, so its URL remains stable; it must not display
+A static pending index may
+point to the command, so its URL remains stable; it must not display
 an authored count or claim to contain the live members. The command reads the
 checkout being inspected, so fetch or select the intended revision first.
 
@@ -88,11 +88,10 @@ is traceability evidence, not a substitute for reviewing the historical content.
 
 Make all of these changes in the same adoption PR, also the ones in the instructions, the
 hooks and every gate that called the old writer. Replace whatever read the generated table,
-its counts or its members with the derived inventory of the actions, or with the board of
-the cockpit. Compare the old and the new active IDs before the page is replaced, run the
+its counts or its members with the derived inventory of the actions. Compare the old and the new active IDs before the page is replaced, run the
 gates of the wiki, and review the migration as one change. The sync alone does not make it.
 
 This chooses a derived queue over a custom merge driver (which cannot be
 assumed installed on every host) and fragments (which duplicate action state
 and still need a reliable assembled view). A static page in GitHub is a signpost,
-not a live server-side rendering; use the CLI or cockpit for the live queue.
+not a live server-side rendering; use the CLI for the live queue.

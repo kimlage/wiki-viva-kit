@@ -31,7 +31,7 @@ from wiki_core.web import desk
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = desk.APP / "example" / "today.json"
 EXAMPLE_WORK = desk.APP / "example" / "work.json"
-SCRIPTS = ("strings.js", "text.js", "figures.js", "desk.js")
+SCRIPTS = ("strings.js", "text.js", "figures.js", "projects.js", "desk.js")
 LANGUAGES = ("en", "es", "pt")
 
 
@@ -88,7 +88,7 @@ def test_it_listens_on_this_computer_only(server: desk.DeskServer) -> None:
     assert done.returncode == 2 and "unrecognized arguments: --host" in done.stderr
 
 
-@pytest.mark.parametrize(("path", "kind"), [("/", "text/html"), ("/index.html", "text/html"), ("/desk.css", "text/css"),
+@pytest.mark.parametrize(("path", "kind"), [("/", "text/html"), ("/index.html", "text/html"), ("/desk.css", "text/css"), ("/projects.css", "text/css"),
                                             *((f"/{name}", "text/javascript") for name in SCRIPTS), ("/today.json", "application/json")])
 def test_it_serves_the_page_and_the_list_without_a_copy_in_the_browser(server: desk.DeskServer, path: str, kind: str) -> None:
     reply = _ask(server, path)
@@ -381,12 +381,12 @@ def test_the_exported_file_needs_nothing_else(tmp_path: Path) -> None:
     style = re.findall(r"<style>(.*?)</style>", page, re.DOTALL)
     assert data == payload
     assert scripts == [(desk.APP / name).read_text(encoding="utf-8") for name in SCRIPTS]
-    assert style == [(desk.APP / "desk.css").read_text(encoding="utf-8")]
+    assert style == [(desk.APP / name).read_text(encoding="utf-8") for name in ("desk.css", "projects.css")]
     assert not re.search(r"<(?:script|link|img|iframe)[^>]*(?:src|href)=\"(?!data:,)", page.replace(scripts[-1], "").replace(scripts[1], ""))
     # The policy names each script and the style by its content, so nothing that came with the data can run.
     for part in (*scripts, *style):
         assert "sha256-" + base64.b64encode(hashlib.sha256(part.encode()).digest()).decode() in policy
-    assert policy.count("sha256-") == 5 and "'self'" not in policy and "unsafe" not in policy
+    assert policy.count("sha256-") == len(scripts) + len(style) and "'self'" not in policy and "unsafe" not in policy
     assert page.index("Content-Security-Policy") < page.index("<style>") < page.index("today-data") < page.index("<script>")
 
 
@@ -424,7 +424,9 @@ def _answer_strings(name: str = desk.ANSWERS_SCRIPT) -> dict[str, list[str]]:
 
 
 def test_the_page_is_small_and_loads_only_its_own_files() -> None:
-    names = ("index.html", "desk.css", *SCRIPTS)
+    names = ("index.html", "desk.css", *[name for name in SCRIPTS if name != "projects.js"])
+    projects = ("projects.css", "projects.js")
+    assert sum((desk.APP / name).stat().st_size for name in projects) < 42_000
     assert sum((desk.APP / name).stat().st_size for name in names) < 101_000
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
@@ -435,7 +437,7 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     assert sum((desk.APP / name).stat().st_size for name in work) < 71_000 and "work" not in index
     button = ("refresh.js", "refresh.css")
     assert (desk.APP / "refresh.js").stat().st_size <= 14_000 and "refresh" not in index
-    for name in (*names, desk.ANSWERS_SCRIPT, *work, *button):
+    for name in (*names, *projects, desk.ANSWERS_SCRIPT, *work, *button):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name
         assert not re.search(r"\beval\(|new Function|\.write\(", text), name

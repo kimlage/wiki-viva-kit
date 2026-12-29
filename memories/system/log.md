@@ -14,6 +14,13 @@ sensitive_data_policy: private_sensitive_allowed
 
 Append-only record of changes in the [memories/](../index.md) layer.
 
+## [2026-12-29] The Desk and the retired city
+
+The [command reference](wiki/command-reference.md) no longer lists the synthetic
+city builder or its hosting preview. The [Desk](../../apps/wiki-desk/README.md)
+has its own browser tests. The [local operator](../../docs/references/guides/local-operator.md)
+and snapshot commands still work without a bundled client.
+
 ## [2026-12-28] Local source intake and historical records
 
 The [ingestion flow](wiki/ingestion-flow.md) uses the original source, folder

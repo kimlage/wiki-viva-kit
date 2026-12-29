@@ -116,7 +116,7 @@ does not protect the checkout from other tools or enforce per-path permissions.
 - Remove the `context` and `context-flow` commands from local workflows. Retire the
   `WIKI_COORDINATION_*` settings, packet and source-stage options of
   `wiki coordination`, and protected packet and preflight requests. The
-  operator index and dialogue remain. The cockpit reports the protected
+  operator index and dialogue remain. The operator reports the protected
   capability as retired. The response to `wiki coordination --profile NAME`
   keeps `coordination_context_required` and drops the `migration` object.
   Update clients to check that no task content is returned and that
@@ -159,12 +159,12 @@ The audit no longer accepts `--only impact`, `--only impact_closure`,
 `wiki page-graph --check --impact --base REF`. `wiki check` finds broken links
 and pages that nothing links to.
 Remove `freshness_reviews` from new proposal reviews. Check dependencies
-during review and keep existing dates. The cockpit retains its source queue.
+during review and keep existing dates. The operator retains its source queue.
 
 Old `context_access`, impact switches, exemptions, base and ledger paths
 no longer activate these checks. The old `freshness_scope: impact` never
 turns a scoped budget into a global one. Review the budget before changing
-that scope. Keep `information_impact: use_scoped` if the cockpit still plans
+that scope. Keep `information_impact: use_scoped` if the operator still plans
 source reviews. Historical requirements and acknowledgements can stay on
 disk. The audit no longer demands new entries or closure fields.
 

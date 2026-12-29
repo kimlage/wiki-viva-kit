@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare portable web cockpit deploy inputs for one implementation."""
+"""Prepare portable snapshot deploy inputs for one implementation."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def main() -> int:
     parser.add_argument("--out", default="", help="Output directory for config, snapshot and deployment proof.")
     parser.add_argument("--snapshot-base", default="/snapshot", help="Runtime snapshot base path or URL.")
     parser.add_argument("--api-base", default="", help="Runtime operator API base URL. Leave empty for static/read-only deploys.")
-    parser.add_argument("--repo-label", default="", help="Display label for the deployed cockpit.")
+    parser.add_argument("--repo-label", default="", help="Display label for the deployed client.")
     parser.add_argument("--mode", default="static", choices=["static", "local_operator", "github_connected", "controlled_operator"])
     parser.add_argument("--data-boundary", default="synthetic_or_public", help="Declared data boundary for this deploy proof.")
     parser.add_argument("--target", default="static", help="Deployment target label, such as vercel_static or cloud_run_operator.")

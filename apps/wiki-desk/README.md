@@ -1,7 +1,6 @@
 # Wiki desk
 
-The page of `wiki desk`: the list of the
-day, one item at a time, and what the agents are doing. How to use it is in the
+The page of `wiki desk`: projects, deadlines, the list of the day and what the agents are doing. How to use it is in the
 [Desk guide](../../docs/references/guides/desk.md).
 
 Plain HTML, CSS and JavaScript, without a build step, a package or a request to
@@ -14,6 +13,7 @@ another address. The scripts share one scope and load in this order:
 | `strings.js` | Every text of the interface, in English, Spanish and Portuguese |
 | `text.js` | Escaping, links, Markdown, days and hours |
 | `figures.js` | Icons, block figures and the ground, drawn by code |
+| `projects.js`, `projects.css` | The project catalogue, deadlines, search and answer review |
 | `native.js` | The versioned window adapter, served only to the Mac app |
 | `answers.js` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts |
 | `work.js`, `work.css` | The page of [what the agents are doing](../../docs/references/guides/desk.md#what-the-agents-are-doing), with its texts |
@@ -22,12 +22,27 @@ another address. The scripts share one scope and load in this order:
 
 `index.html` does not name `answers.js`, the two files of the Work page or the two of the button: the
 service adds them, only when `today.answers` or `work.agents` is on, or when a source has `refresh_by`.
-`refresh.js` comes after `desk.js` and changes `center`, `card`, `answer`, `answers`, `fresh` and the Sources view itself. The one function of each script, `withAnswers()` and
-`withWork()`, takes the place of some functions of `desk.js` by their names, right before the page
-starts. Whoever renames one of them changes these files too.
+`refresh.js` comes after `desk.js` and changes `center`, `card`, `answer`, `answers`, `fresh` and the Sources view itself. The startup sequence installs the optional answer handlers, then `withProjects()`,
+then the optional Work handlers. They share the state and controls in `desk.js`. Whoever renames one of them changes these files too.
 
 It shows one `wiki_today.v1` payload, from `/today.json` or from inside the
 exported file. The Work page also shows one `work.v1`, from `/work.json`.
+
+## One request list
+
+Wikis with `work.areas` open on Projects. Without areas a wiki that supplies a
+`project_catalog` can open the same view from the day or at `#/projects`. An old
+export without a catalogue still opens on the first card. The day supplies the
+requests and their links. Work adds conversations, tasks, proposals and changes,
+using `project_id` for ownership and the conversation id to drill down. Missing
+assignments stay visible. A partial reading carries its warning.
+
+Projects and Deadlines use the same requests. A possible reply is evidence to
+check, never a reason for the page to close a request. The person can set it
+aside for review on this page and restore it. Recording a list answer requires
+review and an active session. Action and agent replies stay as local drafts in
+the open page. A link opens an existing conversation without sending the text.
+The person can copy the draft explicitly under More options.
 
 ## Keeping installed Mac windows compatible
 
@@ -49,7 +64,7 @@ mode distinct from a missing session. The service and window tests are in `tests
 
 ## Rules of the page
 
-- It copies, and never says that a tapped answer was recorded or done. An item is
+- The original read-only day copies a choice. It never says that a copy was recorded as an answer. An item is
   answered or handled only when the wiki has that line. With answers on, it says
   what the service said of each one: saved, in the wiki, refused or not undone. What
   the service did not take stays in sight until the person sends it again or drops it.
@@ -61,8 +76,9 @@ mode distinct from a missing session. The service and window tests are in `tests
   scheme that every browser knows, and another address is copied. The policy of
   the page refuses any script it does not know.
 - A figure is chosen by the words of the item. Without a match it is abstract.
-- Together the files stay under 101 KB, with `answers.js` under 21 KB more, the Work page
-  under 70 KB more and `refresh.js` under 14 KB more. A wiki that does not use one of them does not load it.
+- The day stays under 101 KB plus 42 KB for the project catalogue. The optional
+  answer script stays under 21 KB, Work under 71 KB and `refresh.js` under 14 KB.
+  The service only adds the optional features used by this wiki.
   Only `refresh.js` also loads while the service is still reading the sources for the first time, and shows nothing without a line.
 - The Work page paints again only what changed, because it does it every half a minute in front of
   somebody. Its figures are paused animations that the script moves eight times in a second: left to
@@ -80,11 +96,13 @@ wiki desk --data apps/wiki-desk/example/today.json --refresh apps/wiki-desk/exam
 ```
 
 `tests/test_desk.py` covers the service, the exported file and the texts. The
-browser tests use the Playwright of the cockpit and run at 1440, 1024 and 390
+browser tests use the standalone Playwright package and run at 1440, 1024 and 390
 pixels, and the queue also at 1280 and 1100:
 
 ```bash
-cd apps/wiki-cockpit && npx playwright test --config=playwright.desk.config.ts
+npm --prefix tests/browser ci
+(cd tests/browser && npx playwright install chromium firefox webkit)
+npm --prefix tests/browser test
 ```
 
 The tests of the answers start a real service for each one, with an invented wiki and

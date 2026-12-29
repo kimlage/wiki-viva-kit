@@ -38,7 +38,7 @@ labels to avoid weak or misleading terms.
 - The template authoring and modular block guides now describe the four facets
   with this vocabulary.
 - The demo snapshot should be regenerated with
-  [scripts/wiki_build_demo.py](../../../scripts/wiki_build_demo.py) so static
+  [scripts/wiki_build_demo.py](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/scripts/wiki_build_demo.py) so static
   demo data carries the same labels.
 
 ## Migration Boundary

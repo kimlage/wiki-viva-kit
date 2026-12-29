@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from wiki_core.config import WikiConfig, load_config
@@ -64,14 +63,9 @@ def test_resolve_and_instantiate_template_with_overlay(tmp_path: Path) -> None:
     )
 
 
-def test_web_cockpit_deploy_templates_are_static_or_controlled() -> None:
+def test_operator_deployment_templates_are_controlled() -> None:
     root = Path(__file__).resolve().parents[1]
     template_root = root / str(load_config(root).paths["references_root"]) / "templates/deploy/web-cockpit"
-
-    vercel = json.loads((template_root / "vercel.static.json").read_text(encoding="utf-8"))
-    assert vercel["outputDirectory"] == "apps/wiki-cockpit/dist"
-    assert "npm run build" in vercel["buildCommand"]
-    assert not any("api" in rewrite["source"] for rewrite in vercel["rewrites"])
 
     dockerfile = (template_root / "cloud-run.operator.Dockerfile").read_text(encoding="utf-8")
     service = (template_root / "cloud-run-service.template.yaml").read_text(encoding="utf-8")

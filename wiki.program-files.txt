@@ -14,5 +14,4 @@ pyproject.toml
 wiki_launcher.py
 wiki.program-files.txt
 :(exclude).skills/README.md
-:(exclude)scripts/wiki_build_demo.py
 :(exclude)scripts/wiki_sync_from_kit.py

@@ -93,8 +93,8 @@ function header() {
   const facts = `class="${old ? "old" : ""}">${esc(contentLine())}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
     + (behind > 0 ? `<span class="old">${h("behind", { n: behind })}</span>` : "");
   paint("#date", `<b>${esc(date)}</b><p class="facts"><span id="content-date" ${facts}</p>`); paint("#pin", `<span ${facts}`);
-  paint("#nav", ["today", "work", "sources"].map(v => act(`view:${v}`, icon(v) + h(v), "", v === on ? 'aria-current="page"' : "")).join(""));
-  paint("#box", input("find", "search"));
+  if (S.board) projectHeader(); else paint("#nav", ["today", "work", "sources"].map(v => act(`view:${v}`, icon(v) + h(v), "", v === on ? 'aria-current="page"' : "")).join(""));
+  if (!S.board) paint("#box", input("find", "search"));
   $("#nav").setAttribute("aria-label", t("title")); $("#skip").textContent = t("skip");
   document.title = `${t("title")} · ${date}`; document.body.dataset.view = S.view;
 }
@@ -198,7 +198,7 @@ function card(i) {
     + (who ? banner("people", h(i.mine ? "followUp" : "withWho", { who })) : "")
     + (i.back ? banner(i.after_due ? "alert" : "calendar", h("comesBack", { date: near(i.back) }) + (i.after_due ? ` · ${low(h("pastDue"))}` : ""), "", i.after_due ? "amber" : "") : "")
     + (!ready && gone.length ? banner("alert", h("missing", { list: join(gone.map(x => t(`missing_${x}`))) }), "", "amber") : "");
-  // An older card says when it was written: its "tomorrow" is not the reader's
+  // Preserve the date of a relative question.
   const aged = i.written_at && i.written_at !== today ? ` · ${h("writtenOn", { date: near(i.written_at) })}` : "";
   const why = (has("why") ? `${label("whyNow", "h3", aged)}<p>${inline(i.why)}</p>` : "")
     + (ready || !i.text || has("why") && plain(i.text) === plain(i.why) ? "" : `${label("fullText", "h3", has("why") ? "" : aged)}<div class="md">${markdown(i.text)}</div>`)
@@ -299,7 +299,7 @@ function side() {
     ["withOthers", S.items.filter(i => i.others), i => line(i, plain(i.waiting_on) || i.name, `${i.waiting_on ? `${i.name}, ` : ""}${low(when(i))}`)],
     ...["snoozed", "answered"].map(b => [b, S.items.filter(i => inBand(i, b)), i => line(i, i.name, term(i), hot(i))]),
     ["resolved", arr(D.resolved), r => {
-      // A title that is the first sentence of the proof is shown once
+      // Deduplicate the title and proof.
       const proof = String(r.evidence ?? ""), bare = text => plain(text).replace(/\.$/, "");
       const at = [...proof.matchAll(/[.!?](?!\S)|$/g)].map(m => m.index + 1).find(n => bare(proof.slice(0, n)) === bare(r.title)), more = proof.slice(at).trim();
       return `<li>${icon("check")}<div class="grow"><b>${at ? inline(proof.slice(0, at)) : esc(plain(r.title))}</b><span>${r.closed_at ? esc(cap(near(wall(r.closed_at)))) + (more ? ". " : "") : ""}${inline(more)}</span></div></li>`;
@@ -321,7 +321,8 @@ function center() {
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
 function render() {
-  const el = document.activeElement; header(); queue(); center(); side(); layGround();
+  const el = document.activeElement; header();
+  if (S.board) S.board.show(); else { queue(); center(); side(); layGround(); }
   globalThis.wikiVivaDesk?.update();
   if (!el || el === document.activeElement) return;
   const again = el.id ? $(`#${el.id}`) : el.dataset.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`).find(x => x.offsetParent);
@@ -330,6 +331,7 @@ function render() {
 let laid = 0;
 const layGround = () => { laid = laid || requestAnimationFrame(() => { laid = 0; pave(); }); };
 function pave() {
+  if (S.board) return;
   const canvas = $("#ground"), box = rect($("#desk")), r = rect($(".stage"));
   const stops = $$(".stop").map(b => {
     const n = rect($(".node", b));
@@ -404,6 +406,7 @@ async function leave(take) {
   going.add(key); const notice = await take();
   if (!notice) return going.delete(key);
   delete S.drafts[key];
+  if (S.board) { going.delete(key); return S.board.finish(notice); }
   const moved = (el, frames, duration, easing) => el.animate(frames, { duration, easing, fill: "forwards" }).finished.catch(() => {});
   if (!calm.matches && big.isConnected) {
     fly = big.cloneNode(); fly.className = "fly"; document.body.append(fly);
@@ -419,7 +422,7 @@ async function leave(take) {
   const next = !listed && nodeOf(S.key); render(); trace(); settle();
   if (!fly) return;
   enter(); climb(next); $("#notice").classList.add("lands");
-  // The figure goes back to the queue; on the phone, to the notice
+  // Fly back to the queue or notice.
   const stop = !phone() && nodeOf(key), to = stop && stop.top > 0 && stop.bottom < innerHeight ? stop : rect($("#notice .i")), [a, b] = mid(from), [c, d] = mid(to), x = c - a, y = d - b;
   await moved(fly, [
     {}, { transform: `translate(${x * .42}px,${y * .42 - 70}px) scale(.62)`, opacity: 1, offset: .45 }, { transform: `translate(${x}px,${y}px) scale(.18)`, opacity: .9 }
@@ -503,12 +506,12 @@ const DO = {
 on("click", e => {
   const b = e.target.closest("[data-do]"), [, name, arg] = /^(\w+):?(.*)$/s.exec(b?.dataset.do) || [];
   if (b?.href) e.preventDefault();
-  // The second click of a double one would answer the next item
+  // Ignore a double answer.
   if (b && !held() && !(e.detail > 1 && /^(?:answer|general|day)$/.test(name))) DO[name](arg);
 });
 on("submit", e => {
   e.preventDefault(); const kind = e.target.dataset.form, field = $("input,textarea", e.target), value = field.value.trim();
-  if (!kind) return $("#rows .row")?.focus();
+  if (!kind) return $(S.board ? "#map button" : "#rows .row")?.focus();
   if (kind === "free") return value ? answer("", "text", value) : field.focus();
   if (value || S.panel.general) answer(S.panel.name, kind, value);
 });
@@ -548,4 +551,4 @@ function due(ms) {
   render();
   if (!S.embedded && (turned || Date.now() - S.readAt > ms)) refresh();
 }
-document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); globalThis.withAnswers?.(); globalThis.withWork?.(); boot();
+document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); globalThis.withAnswers?.(); withProjects(); globalThis.withWork?.(); boot();

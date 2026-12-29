@@ -17,9 +17,8 @@ Wiki Viva v8 exposes one living world, not a collection of unrelated dashboard
 routes. Real pages remain entities; view, lens, overlay, region and UI surfaces
 are projections or controls around an active real-page center.
 
-This page is the v8 acceptance contract. A registry field, boundary or failure
-behavior described here that is not yet enforced in code/tests remains a release
-blocker; documentation does not make an incomplete implementation compatible.
+This is a historical account of the [v8 client](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/README.md).
+For current commands, use the [Desk](desk.md) and [operator](local-operator.md) guides.
 
 ```mermaid
 flowchart LR
@@ -241,10 +240,6 @@ flowchart TD
 - State/reducers do no I/O and read no DOM/Three.js capabilities.
 - Injected operator/resource ports execute work and return receipts; the
   declarative `effects` registry is not their active dispatcher.
-
-`npm --prefix apps/wiki-cockpit run check:architecture` is the normal public
-boundary gate and runs directly in kit and consumer CI. Existing explicitly
-registered legacy debt is not permission to add new coupling.
 
 ## Effects, security and receipts
 

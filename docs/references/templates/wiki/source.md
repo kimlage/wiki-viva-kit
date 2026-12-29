@@ -19,7 +19,7 @@ sources_policy: metadados_sem_dump
 gate: github_pr
 sensitive_data_policy: private_sensitive_allowed
 owner: {{owner_id}}
-# --- Source identity read by the cockpit's source read model (wiki_core/web/sources.py) ---
+# --- Source identity read by the source read model (wiki_core/web/sources.py) ---
 # slack | gmail | whatsapp | web | repo | manual … (feeds the recipe too)
 platform: ""
 # The stable address on that platform (workspace/channel, label, url, repo).
@@ -35,9 +35,8 @@ quadrants: []
 perspectives_required: []
 perspectives_optional: []
 perspectives_skip_with_reason: []
-# Optional local brand asset. Keep the file below apps/wiki-cockpit/public/source-icons/;
-# remote URLs and traversal paths are rejected. Known platforms such as Google
-# Drive already have a bundled identity, so declare this only for custom brands.
+# Optional brand asset supplied by the client under /source-icons/.
+# Remote URLs and traversal paths are rejected.
 # visual_identity:
 #   key: organization-name
 #   label: "Organization name"
@@ -54,7 +53,7 @@ sync:
   last_status: never
   # Link to the ingestion_event that recorded the last run.
   last_event_ref: ""
-# Canonical v8 projection used by the cockpit. The audit rejects unknown values
+# Canonical v8 projection used by the snapshot. The audit rejects unknown values
 # here before snapshot publication; flattened source_<field> inputs remain
 # readable only for compatibility with early v8 pages.
 source_lifecycle:
@@ -158,7 +157,7 @@ attachment_policy: "Keep the original traceable; attachments and derivatives mus
 
 ## Recipe
 
-The cockpit and the agents execute this block when `config_ref` names this page.
+The operator and the agents execute this block when `config_ref` names this page.
 The [source config template](source-config.md) explains each field and has the
 optional ones.
 
@@ -194,7 +193,7 @@ ingestion becomes a row linking the normalized event. The source registry
 indexes these pages with state and date.
 
 Freshness comes from the **recipe** of the page in `config_ref`: each
-stream declares its own `cadence_days`, and the cockpit compares it to the stream's
+stream declares its own `cadence_days`, and the source read model compares it to the stream's
 cursor. The `sync:` block above only records the last *run* (status + timestamp);
 "Sincronizar com Codex" advances the cursors and writes the receipt it points to.
 (`refresh_policy`/`refresh_cadence_days` remain for the legacy registry only.)

@@ -76,9 +76,9 @@ this route without migrating existing objects or reconciling their manifests.
 | Work | `wiki work` | Say what is happening: what waits for the person, what the agents are doing in each project, what stopped, what is ready today and what comes next. It reads the list of the day, the proposals on GitHub and, when `work.agents` is on, the conversations of the agents on this computer. A part that could not be read is said, with the reason. It writes nothing. See the [Work guide](../docs/references/guides/work.md). |
 | Find | `wiki find` | Search the existing lexical index, or use `--path` for explicit local selections. Read origin and coverage gaps before treating results as evidence. No index or model is started. |
 | Context | Use `wiki read` to inspect an explicit path at a Git revision. | Use authorized paths only. See [local reads](../docs/references/guides/context-reader.md) and [folder ingestion](../docs/references/guides/bounded-ingestion.md). |
-| Source | Use the existing source workspace, `GET /api/sources` for identity/location and `GET /api/sources/{source_id}/operations` for receipts, described in [source access](../docs/references/guides/source-access-and-ingestion.md). | Inspect retained identity, location and receipts first. [Refresh preview/run](../docs/references/guides/source-refresh-cadence.md) may contact external systems and requires the existing account and authorized scope; an unavailable original is an explicit gap. |
-| Action | `wiki action list` shows the actions in any state, and `wiki action transition` changes one. Or open the same [board card](../docs/references/guides/native-action-board.md), and use its existing transition/dialogue writer for allowed local changes; reconcile retained agent results through [contributions](../docs/references/guides/agent-contributions.md). | Keep the same action and origin run/effect references; revalidate its current revision before writing. A received-result comment has its own event identity, does not consume the contribution effect, and does not incorporate its factual proposal. Other documents, rules or required generators use the existing normal multipage proposal with review and gates. |
-| Desk | `wiki desk` | Open the list of the day as a local page on `127.0.0.1`, from the files or from a Git revision, or write it to one HTML file. It writes nothing, and a tapped answer is copied to the clipboard. With `today.answers` on in the approved branch, the service also takes answers of the owner and puts them there: `--open` starts a session in the browser and `--forget` ends them all. An agent never uses it to answer. With `work.agents` on, a second page shows what the agents are doing. See the [Desk guide](../docs/references/guides/desk.md). |
+| Source | Use the operator API, `GET /api/sources` for identity/location and `GET /api/sources/{source_id}/operations` for receipts, described in [source access](../docs/references/guides/source-access-and-ingestion.md). | Inspect retained identity, location and receipts first. [Refresh preview/run](../docs/references/guides/source-refresh-cadence.md) may contact external systems and requires the existing account and authorized scope; an unavailable original is an explicit gap. |
+| Action | `wiki action list` shows the actions in any state, and `wiki action transition` changes one. The [action API](../docs/references/guides/native-action-board.md) uses the same writer for authorized changes. Reconcile retained agent results through [contributions](../docs/references/guides/agent-contributions.md). | Keep the same action and origin run/effect references; revalidate its current revision before writing. A received-result comment has its own event identity, does not consume the contribution effect, and does not incorporate its factual proposal. Other documents, rules or required generators use the existing normal multipage proposal with review and gates. |
+| Desk | `wiki desk` | Open the list of the day as a local page on `127.0.0.1`, from the files or from a Git revision, or write it to one HTML file. The default is read-only. With `today.answers` on in the approved branch, the service takes answers from the owner and puts them there: `--open` starts a session in the browser and `--forget` ends them all. An agent never uses it to answer. With `work.agents` on, the Desk can show what the agents are doing. See the [Desk guide](../docs/references/guides/desk.md). |
 
 A lookup reports candidates, not current truth or absence. Claims about current
 state need relevant source verification; absence and totals need explicit
@@ -162,7 +162,7 @@ wiki its own `repo_id`: without one, a wiki is only the same as itself.
 
 The commands that take a repository in the call, such as `wiki repo-read` and
 `wiki_sync_from_kit.py`, say so in `--help` and do not follow this list. `wiki template-sections` takes the wiki
-that the command `wiki` gave, and the current folder only when they run by their file. The one that builds the demo of the kit always works on the kit.
+that the command `wiki` gave, and the current folder only when run by its file.
 
 ## Exit codes
 
@@ -276,14 +276,12 @@ for preservation and recovery limits.
 The old lane/capsule/attestation runner and migration receipts are retired and
 removed. Frozen `upgrade-package.yaml` is historical documentation only.
 
-## Synthetic hosting preview
+## Hosting a snapshot
 
-`wiki vercel-preview` prepares an opt-in, read-only
-Vercel function bundle from the committed public demo. It accepts no consumer
-memory or private-data override and never deploys or changes authentication.
-Build the cockpit first, then run `--demo --out tmp/vercel-preview` with a new
-directory. See the [deployment template guide](../docs/references/templates/deploy/web-cockpit/README.md)
-for the routing contract and separate provider-protection checks.
+`wiki web-deploy-bundle` prepares snapshot data for a client supplied by the
+consumer. It does not publish anything. Read the
+[deployment guide](../docs/references/guides/web-cockpit-deployment.md)
+before choosing a data boundary.
 
 ## Check the whole wiki
 
@@ -339,9 +337,8 @@ quality_exempt_reason: "Both forms must carry the legal notice in full."
 Private consumer PII is valid. Use `wiki audit --public-export --check` at
 public boundaries. Access secrets are blocked everywhere.
 
-The [standalone action board](../docs/references/guides/native-action-board.md)
-is served by `wiki web-server --frontend`; it does not require a native host.
-The retired Hermes installer is retained in Git history only.
+`wiki web-server` provides the [local operator API](../docs/references/guides/local-operator.md).
+Use `--frontend` only with a separately built client.
 
 `wiki coordination` reads the operator index and records exact-path dialogue. See [context coordinators](../docs/references/guides/context-coordinators.md).
 

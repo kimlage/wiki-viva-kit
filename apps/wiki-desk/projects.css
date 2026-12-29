@@ -1,0 +1,81 @@
+/* Project catalogue. The day, sources and the Work drill-down keep the common controls. */
+.brand>img{width:34px;flex:none}
+.p-desk .top,.p-desk #desk{max-width:1420px;padding-inline:clamp(22px,4vw,62px)}
+.p-desk .top{display:grid;grid-template-columns:auto auto minmax(120px,1fr);gap:24px;min-height:78px;border-bottom:1px solid var(--line2)}
+.p-desk .brand{gap:8px}.p-desk .brand b{font-size:19px;white-space:nowrap}
+.p-desk .nav{grid-column:2;grid-row:1}.p-desk .box{display:flex;grid-column:3;max-width:300px;justify-self:end;min-height:44px;box-shadow:none}
+.p-desk .top .facts:not(#w-read) span:not(.lock):not(.old),.p-desk .lock:empty,.p-desk :is(#queue,#side,#ground),#map[hidden],.p-compact{display:none}
+.p-desk:not([data-view=work]) #desk{display:block;padding-top:18px;min-height:0}
+.p-desk #center>.view{max-width:920px;margin:auto}
+#map,.p-title>div,.p-home>*,.p-cols>*,.p-area>div{min-width:0}
+#map h1{font-size:36px;line-height:1.12;letter-spacing:-.035em}
+#map h2,.p-actions,.p-summary,.p-row,.p-row>span,.p-stats,.p-request,.p-title,.p-count,.p-bar,.p-bar button,.p-expand,#map footer,.p-tile,#map h3{display:flex;align-items:center;gap:10px}
+#map h2{font-size:21px;line-height:1.2;margin:0 0 12px}
+#map h2 strong{font-size:32px}#map h3{font-size:16px;margin:16px 0 4px}
+#map small,.p-title p,#map footer,.p-stats{font-size:14px;color:var(--t2);font-weight:500}
+#map h2 small,#map h2 button,#map footer span,.p-title #p-refresh,.p-count{margin-left:auto}
+.p-title{margin:6px 0 20px;gap:24px}.p-title p{margin-top:6px}.p-title #p-refresh{max-width:50%}
+#p-refresh .rf{margin:0}#p-refresh .rf-head p{flex-basis:145px}
+.p-home,.p-cols,.p-area{display:grid;align-items:start;grid-template-columns:minmax(0,1.56fr) minmax(0,1fr);gap:36px}
+.p-area{grid-template-columns:minmax(140px,28%) minmax(0,1fr);gap:20px;padding:12px 8px 4px 0;border-top:1px solid var(--line2);align-items:center;min-height:156px;background:linear-gradient(105deg,color-mix(in srgb,var(--a) 6%,transparent),transparent 70%)}
+.p-areas{border-bottom:1px solid var(--line2)}.p-art{max-width:100%;height:auto;filter:var(--drop);pointer-events:none}
+#map .p-area h2{margin-bottom:4px}
+.p-row,.p-request{width:100%;min-height:40px;line-height:1.35;padding:6px 4px;border-bottom:1px solid var(--line);text-decoration:none}
+.p-request{padding:9px 2px;min-height:48px}
+.p-row:hover,.p-request:hover,.p-summary:hover,.p-tile:hover,.p-count:hover{background-color:var(--hover)}
+.p-row>span{min-width:0;font-weight:600;color:var(--t2);gap:8px}
+.p-stats,.p-stats span,.p-dot{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.p-row .p-stats{margin-left:auto;font-weight:500;font-size:14px;justify-content:end}
+.p-green{color:var(--ok)}.p-green:before{content:"";height:7px;width:7px;border-radius:50%;background:currentColor}
+.p-row .turn,.p-actions .turn{margin:0}
+.p-expand{min-height:40px;padding:0 4px;color:var(--mark);font-size:14px}
+.p-expand[aria-expanded]::after{content:"";border:solid currentColor;border-width:0 1px 1px 0;width:6px;height:6px;transform:rotate(45deg) translateY(-2px)}
+.p-expand[aria-expanded=true]::after{transform:rotate(225deg)}
+.p-box,.p-count,.p-tile{display:block;min-width:0;background:var(--panel);border:1px solid var(--line);padding:18px 22px;border-radius:20px;margin-bottom:16px}
+.p-now .p-box:first-child,.p-cols>div:first-child>.p-box:first-child{background:linear-gradient(160deg,color-mix(in srgb,var(--panel),var(--tile) 44%),var(--panel));border-color:var(--line2)}
+.p-summary,.p-count,.p-tile{display:flex;width:100%}.p-count{width:auto;border-radius:12px;padding:10px 14px;background:color-mix(in srgb,var(--warn) 10%,var(--panel));color:var(--warn);margin-bottom:0}
+.p-text{min-width:0;flex:1}.p-text b,.p-text small,.p-tile small{display:block}.p-text small{margin-bottom:2px}
+.p-text .dot,.p-bar .dot{display:inline-block;margin-right:6px}.p-count .p-text,.p-summary .p-text{display:flex;flex-direction:column-reverse}
+.p-actions{margin-top:12px}.p-actions button{flex:1}
+#map footer{margin-top:24px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:8px}
+.p-project .p-art{width:220px;height:150px;object-fit:contain}.p-project .back{margin-right:48px}
+.p-cols{grid-template-columns:minmax(0,1.34fr) minmax(0,1fr);gap:24px}
+.p-deadlines{max-width:920px;margin:18px auto}#map .chips{flex-wrap:wrap}
+#map summary,#p-dialog summary{padding:8px 0;min-height:42px;cursor:pointer;color:var(--t2)}
+
+#map .none{min-height:36px;padding:4px 0;font-size:15px}
+body:has(#p-dialog[open]){overflow:hidden}
+#p-dialog{margin:auto;border-radius:22px;border:1px solid var(--line2);background:var(--panel);color:var(--tx);width:min(760px,96vw);max-height:90dvh;overflow-y:auto;padding:0 28px 20px;overscroll-behavior:contain}
+#p-dialog::backdrop{background:#030812aa;backdrop-filter:blur(5px)}
+.p-bar{position:sticky;top:0;z-index:4;padding:10px 0;margin-bottom:18px;border-bottom:1px solid var(--line2);background:var(--panel)}
+.p-bar button:first-child{margin-right:auto;min-width:0;gap:2px;font-size:16px;font-weight:600}
+.p-bar button.ico{justify-content:center}.p-bar .ico{border:1px solid var(--line2);width:42px;height:44px;border-radius:12px}.p-bar :disabled,.p-read :disabled{opacity:.7;cursor:default}
+#p-dialog :is(.stage,.phone-foot,[data-n]::after,[data-do="general:forMe"]){display:none}
+#p-dialog :is(.card,.card-head,.body){display:block;min-height:0;margin:0;border:none;padding:0}
+#p-dialog .card-title{padding:0}#p-dialog h1{font-size:25px;margin:10px 0}
+#p-dialog .answers:not(.days){grid-template-columns:minmax(0,1fr)}
+#p-dialog .answer{width:100%;min-height:56px;padding:12px 38px 12px 14px;border-radius:14px}
+#p-dialog .answer b{font-size:16px}#p-dialog .answer span{font-size:14px}
+.p-review,.p-draft,.p-read{margin:14px 0;padding-top:14px;border-top:1px solid var(--line)}
+.p-review p,.p-draft p,.p-read button{margin:10px 0}.p-review button{display:inline-flex;margin-right:8px}
+.p-draft :is(textarea,select){width:100%;background:var(--sunk);color:var(--tx);font:inherit;border:1px solid var(--line2);border-radius:12px;padding:10px;margin-top:12px}
+@media(max-width:1099px){
+ .p-desk .top{gap:12px}.p-home{gap:22px;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+ .p-area{grid-template-columns:minmax(112px,27%) minmax(0,1fr);gap:10px}.p-row .p-stats{display:block;text-align:right}
+}
+@media(max-width:860px){
+ .p-desk .top,.p-desk #desk{padding-inline:16px}.p-desk .top{grid-template-columns:1fr 1fr;gap:6px;width:100%;padding-block:8px}
+ .p-desk .brand{padding:0}.p-desk .nav{grid-column:1/-1;grid-row:2;position:static;padding:0}
+ .p-desk .nav button{flex:1;justify-content:center;padding:0 4px}.p-desk .box{grid-column:2;grid-row:1;min-width:0;order:0;padding-left:8px}
+ .p-home,.p-cols{display:flex;flex-direction:column;gap:0}.p-home>*,.p-cols>*{width:100%}
+ .p-areas{display:none}.p-compact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
+ .p-tile{padding:6px 3px;gap:6px;margin:0;line-height:1.2;min-height:60px;border-radius:12px;background:color-mix(in srgb,var(--a) 9%,var(--bg));border-color:color-mix(in srgb,var(--a) 24%,var(--bg))}
+ .p-tile[aria-expanded=true]{border-color:var(--a)}.p-tile img{max-width:32%}.p-tile span{font-size:14px}#map .p-tile small{font-size:12px;color:var(--warn);margin-top:3px}
+ .p-compact>.p-row{grid-column:1/-1}.p-compact .p-box{grid-column:1/-1;margin-bottom:0}.p-title{gap:10px;flex-wrap:wrap;margin-top:0}
+ #map h1{font-size:24px}#map h2{font-size:19px}.p-title #p-refresh{max-width:100%;flex:1 1 320px}
+ #p-refresh .rf{padding:6px 10px}#p-refresh .rf-head{gap:8px}#p-refresh .rf-head>.i{display:none}
+ #p-refresh .rf-head p{font-size:13px;flex-basis:125px}#p-refresh .rf-head .cta{width:auto;max-width:100%}
+ .p-box{padding:14px 16px}.p-project .p-art{width:90px;height:80px}.p-project .back{margin-right:auto}
+ .p-project>div{order:4;flex-basis:100%}.p-project .p-count{padding:6px 9px}
+ #p-dialog{margin:auto 0 0;width:100%;max-width:100%;padding:0 16px 14px;border-radius:20px 20px 0 0}
+ #p-dialog h1{font-size:20px}.p-bar{gap:6px;font-size:13px}.p-bar button:first-child{font-size:14px}.p-bar .ico{width:34px}
+}

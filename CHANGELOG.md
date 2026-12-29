@@ -1,5 +1,16 @@
 # Changelog
 
+## 11.0.0
+
+- Open the Desk by project. See current deadlines, requests, activity, changes and
+  connections together. Review a list answer before saving it from a project.
+- Set an optional local PNG as the Desk mark. The installed Mac icon remains separate.
+- The legacy cockpit, its demo builder and Vercel preview are retired. The Desk and
+  operator API remain available. See [Upgrading](docs/references/releases/wiki-viva-v11.0.0.md#upgrading)
+  before replacing a client or syncing a kit copy.
+- The page graph and audit report legacy access settings and inaccessible folders
+  consistently with the full check.
+
 ## 10.0.0
 
 The kit is smaller. Before switching, check who can read the entire wiki and which

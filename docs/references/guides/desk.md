@@ -1,10 +1,28 @@
 # Desk
 
-`wiki desk` opens the [list of the day](today.md) as a local page:
-one item at a time, with its question, why it matters now, what was already
-checked, what the agent would do and the answers. The queue is beside it, by
-date. It answers the owner who asks almost every day what is waiting, and wants
-to decide without reading a report.
+`wiki desk` brings the [list of the day](today.md) and the work behind it together.
+If you have configured [project areas](work.md#projects-across-the-desk), the page
+opens on **Projects**. Otherwise it opens on the day, with one request and the
+queue beside it. A wiki with a project catalogue can also open `#/projects`.
+
+## Projects and deadlines
+
+The home page groups projects by area and shows what is overdue or due today.
+Open an area to see its other projects. Open a project for requests, work in
+progress, changes since your last visit, next steps, connections and sources.
+A task can link two projects when it belongs to one and its conversation to
+another. Requests without a clear owner remain visible under **Unassigned**.
+
+**Deadlines** filters the same requests by date. Search finds projects, requests
+and tasks. An agent's request linked to a list item counts once. A possible
+reply is a reason to check. **I already answered** sets the item aside for
+review on this page, where you can restore it. It does not close a wiki item.
+
+For a list question, review the answer and choose **Save to the wiki**. When
+reading without a session, sign in to answer if the wiki allows it. For a task
+or an agent request, prepare the reply, open its conversation or choose one and
+send it there. The text stays on this page. **More options** lets you copy it
+explicitly. No draft travels in the link.
 
 ```bash
 wiki desk --ref origin/main    # the approved pages
@@ -72,7 +90,16 @@ keeps the individual drawings for each size.
 desk_app:
   name: My Desk
   icon: assets/desk.png
+  mark: assets/small.png
 ```
+
+The optional `mark` is a small square PNG for the page header and browser tab.
+Choose public-facing artwork without private metadata. Use a file up to 32 KiB
+under `assets/`, with letters, numbers, underscores and hyphens in its name.
+Like the local app icon, it comes from the installation folder and its config
+at startup, even with `--ref`. Restart the service to pick up changes. A missing
+or unsupported file leaves the standard symbol in place. An export or a desk
+started with `--data` uses the standard symbol.
 
 Quit and reinstall after changing the kit, wiki location or app name. The installer finds the
 previous app by wiki identifier and moves its standard desktop shortcut. Other links stay where
@@ -103,7 +130,7 @@ home too so macOS keeps WebKit data separate.
 
 ## It only reads, unless answers are on
 
-Tapping an answer copies `code: answer`, to paste in the conversation with the
+On the original day view, tapping an answer copies `code: answer`, to paste in the conversation with the
 agent. That is all it does: nothing is sent, recorded or closed, and the page
 says so. The items you copied stay marked in that browser only, with the time,
 and the mark can be removed. What counts is the next reading of the wiki: the
@@ -173,7 +200,7 @@ meanwhile, the new reading waits until you answer or close the question.
 
 With [`work.agents`](work.md#where-it-looks) in the configuration, the **Work** page shows what is
 happening now, for whoever has many agents at work and wants to know in one look what waits
-for them and what stopped. The desk still opens on the list of the day.
+for them and what stopped. With areas, open the conversation or task from its project. The original day view still has a Work tab.
 
 - **An island for each project**, always in the same place. Its [name, color and
   figure](work.md#how-each-project-looks) are the ones of the configuration, or the page chooses

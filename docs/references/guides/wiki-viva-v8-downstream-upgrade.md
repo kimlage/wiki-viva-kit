@@ -151,10 +151,12 @@ the sync stops with it: the files are already copied, but `kit.lock` is not writ
 
 Review every inferred `source_kind`, lifecycle schedule, stream, locator and
 authorization pointer in the consumer PR. A recipe stores only a pointer to an
-authorized mechanism, never a token. Local organization icons belong under
-`apps/wiki-cockpit/public/source-icons/` with provenance recorded in
-`apps/wiki-cockpit/SOURCE_BRAND_NOTICES.md`; known platforms use the bundled
-portable identities.
+authorized mechanism, never a token.
+
+When moving on from the city, inspect the files marked for removal in B0.
+C1 prunes only unchanged files listed in the previous lock. Preserve custom
+clients, source icons and their license records in consumer-owned paths.
+Remove references to the city build and preview in the consumer's own CI.
 
 From v8.1.5 onward, `--operational-recipes` promotes an earlier TODO recipe only
 when its complete block still exactly matches the framework-generated scaffold,
@@ -181,17 +183,13 @@ own gates, at minimum:
 ```sh
 python3 scripts/wiki_check.py
 python3 -m pytest tests/        # the consumer's own suite, not the kit's
-npm --prefix apps/wiki-cockpit run check:architecture
-npm --prefix apps/wiki-cockpit run check:assets
-npm --prefix apps/wiki-cockpit exec -- tsc -p apps/wiki-cockpit/tsconfig.json --noEmit
-npm --prefix apps/wiki-cockpit run build
 ```
 
-The generic cockpit `test` and `test:gates` suites are not synced; they run in
+The Python and Desk browser suites run in
 the kit CI at the pinned revision. See the
 [minimum consumer-owned tests](../../../.skills/wiki-viva/reference/setup.md#minimum-consumer-owned-tests).
 
-Start the local operator and visually read back the affected flows using real
+Open the affected flows in the Desk or your own client using real
 consumer data. Keep screenshots and console/network evidence private and
 ignored. Privacy and access-secret failures are always fail-closed.
 

@@ -1,4 +1,4 @@
-# Factual use in the cockpit
+# Factual use in the operator
 
 Information relevance, verification age and execution permission answer different
 questions. A dated observation retains its date; editing a queue does not verify
@@ -43,7 +43,7 @@ review obligation.
 
 ## Source reviews
 
-The cockpit uses `information_impact: use_scoped` for its optional source review
+The operator uses `information_impact: use_scoped` for its optional source review
 jobs. The wiki audit does not require these reviews. Historical dynamic
 selections cannot authorize a source job.
 ## Producer input declarations

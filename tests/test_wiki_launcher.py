@@ -478,7 +478,7 @@ def test_a_library_that_is_missing_stops_and_says_what_to_install(kit, computer,
 # The kit as it is ----------------------------------------------------------------
 
 LISTED = wiki_launcher.lines_of((ROOT / wiki_launcher.PROGRAM_FILES).read_text(encoding="utf-8"))
-LEFT_OUT = {"build-demo", "sync-from-kit"}
+LEFT_OUT = {"sync-from-kit"}
 
 
 def tracked(*paths: str) -> set[str]:
@@ -510,7 +510,7 @@ def test_no_command_of_the_kit_has_a_name_that_the_launcher_answers():
 
 
 def test_an_archive_of_the_kit_still_has_every_file():
-    """The preview of the cockpit is made from one. The list of a version is not in .gitattributes, which cuts them all."""
+    """The installed version selects files from a complete Git archive."""
     archive = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", "HEAD"], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(archive)) as opened:
         files = {entry.name for entry in opened if not entry.isdir()}

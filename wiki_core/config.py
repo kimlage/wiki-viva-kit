@@ -329,12 +329,15 @@ def _validated_work(raw_value: Any) -> dict[str, Any]:
 
 
 def _desk_app(raw: Any) -> dict[str, str]:
-    if not isinstance(raw, dict) or set(raw) - {"name", "icon"}:
-        raise ValueError("desk_app accepts name and icon")
+    if not isinstance(raw, dict) or set(raw) - {"name", "icon", "mark"}:
+        raise ValueError("desk_app accepts name, icon and mark")
     name, icon = raw.get("name", "Wiki Viva"), raw.get("icon", "")
     if not isinstance(name, str) or not re.fullmatch(r"[\w][\w .-]{0,63}", name) or not isinstance(icon, str):
         raise ValueError("invalid desk_app name or icon")
-    return {"name": name, "icon": icon}
+    mark = raw.get("mark", "")
+    if not isinstance(mark, str) or (mark and not re.fullmatch(r"assets/(?:[\w-]+/)*[\w-]+\.png", mark)):
+        raise ValueError("desk_app.mark must be a PNG under assets/")
+    return {"name": name, "icon": icon, "mark": mark}
 
 
 def _validated_today(raw_value: Any) -> dict[str, Any]:
@@ -438,7 +441,7 @@ class WikiConfig:
         }
     )
     action_queue: dict[str, str] = field(default_factory=dict)
-    desk_app: dict[str, str] = field(default_factory=lambda: {"name": "Wiki Viva", "icon": ""})
+    desk_app: dict[str, str] = field(default_factory=lambda: {"name": "Wiki Viva", "icon": "", "mark": ""})
     # What the owner has to answer today (wiki_today.py). Parsed STRICTLY.
     today: dict[str, Any] = field(
         default_factory=lambda: {

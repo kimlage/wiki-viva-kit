@@ -67,7 +67,7 @@ invent provenance or store access credentials.
 Regenerate operational, input-stage, semantic and snapshot read models with the
 repo commands, except a page that the wiki keeps as a
 [short text](../../docs/references/guides/generated-pages.md). Review the conceptual
-Markdown and UI diff. A green low-level test does not replace rendered-cockpit readback
+Markdown and UI diff. A green low-level test does not replace a visual check of the Desk
 for visual work.
 
 Review the complete diff and current rules. Preserve source dates, factual support, authority and exclusions.
@@ -142,7 +142,7 @@ In the kit, run all of these. A consumer runs the `wiki_*` gates, without
 `--public-export`, and its own tests. That option is for what is about to be
 published, and it refuses the personal data that a private page may keep. A
 password or an access key is refused with it and without it. The kit suites
-(`pytest tests/` here, cockpit `test` and `test:gates`) are not synced and run in
+(`pytest tests/` and the Desk browser tests) are not synced and run in
 the kit CI at the revision pinned in `kit.lock` or `wiki.lock`. See the
 [minimum consumer-owned tests](reference/setup.md#minimum-consumer-owned-tests).
 The [guide of the check](../../docs/references/guides/wiki-check.md) says what each
@@ -154,9 +154,9 @@ wiki check --public-export  # the same, for what will be published, as the kit a
 wiki web-snapshot --check-contract
 wiki pack validate --all
 python3 -m pytest tests/
-npm --prefix apps/wiki-cockpit test
-npm --prefix apps/wiki-cockpit exec -- tsc -p apps/wiki-cockpit/tsconfig.json --noEmit
-npm --prefix apps/wiki-cockpit run build
+npm --prefix tests/browser ci
+(cd tests/browser && npx playwright install chromium firefox webkit)
+npm --prefix tests/browser test
 ```
 
 Focused playbooks remain in the [index of the skills](https://github.com/kimlage/wiki-viva-kit/blob/main/.skills/README.md); use only the ones required by

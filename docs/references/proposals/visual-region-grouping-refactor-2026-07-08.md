@@ -92,7 +92,7 @@ density, language, and operator ergonomics only.
 ## Problem
 
 The cockpit already emits `WorldGroup` records in
-[apps/wiki-cockpit/src/scene/perspectives.ts](../../../apps/wiki-cockpit/src/scene/perspectives.ts),
+[apps/wiki-cockpit/src/scene/perspectives.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/perspectives.ts),
 and the quadrants view already renders a compass plus rim pills. That is not
 yet enough for a 554-page operational wiki:
 
@@ -742,7 +742,7 @@ Update docs after implementation:
   with the region derived output.
 - [docs/references/guides/extending-the-kit.md](../../../docs/references/guides/extending-the-kit.md)
   with the checklist for adding a region-aware perspective.
-- [apps/wiki-cockpit/README.md](../../../apps/wiki-cockpit/README.md) with the
+- [apps/wiki-cockpit/README.md](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/README.md) with the
   operator-facing behavior.
 
 ## Frontend Changes
@@ -751,9 +751,9 @@ Update docs after implementation:
 
 Files:
 
-- [apps/wiki-cockpit/src/scene/perspectives.ts](../../../apps/wiki-cockpit/src/scene/perspectives.ts)
-- [apps/wiki-cockpit/src/scene/facets.ts](../../../apps/wiki-cockpit/src/scene/facets.ts)
-- [apps/wiki-cockpit/src/scene/layout.worker.ts](../../../apps/wiki-cockpit/src/scene/layout.worker.ts)
+- [apps/wiki-cockpit/src/scene/perspectives.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/perspectives.ts)
+- [apps/wiki-cockpit/src/scene/facets.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/facets.ts)
+- [apps/wiki-cockpit/src/scene/layout.worker.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/layout.worker.ts)
 
 Required changes:
 
@@ -770,9 +770,9 @@ Required changes:
 
 Files:
 
-- [apps/wiki-cockpit/src/components/WorldView.tsx](../../../apps/wiki-cockpit/src/components/WorldView.tsx)
-- [apps/wiki-cockpit/src/components/SystemScene.tsx](../../../apps/wiki-cockpit/src/components/SystemScene.tsx)
-- [apps/wiki-cockpit/src/router.ts](../../../apps/wiki-cockpit/src/router.ts)
+- [apps/wiki-cockpit/src/components/WorldView.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/components/WorldView.tsx)
+- [apps/wiki-cockpit/src/components/SystemScene.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/components/SystemScene.tsx)
+- [apps/wiki-cockpit/src/router.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/router.ts)
 
 Required changes:
 
@@ -812,9 +812,9 @@ Required changes:
 Files:
 
 - `apps/wiki-cockpit/src/data/visualPrimitives.ts` (new planned registry)
-- [apps/wiki-cockpit/src/data/i18n.ts](../../../apps/wiki-cockpit/src/data/i18n.ts)
-- [apps/wiki-cockpit/src/data/presentation.ts](../../../apps/wiki-cockpit/src/data/presentation.ts)
-- [apps/wiki-cockpit/src/data/typeCatalog.tsx](../../../apps/wiki-cockpit/src/data/typeCatalog.tsx)
+- [apps/wiki-cockpit/src/data/i18n.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/data/i18n.ts)
+- [apps/wiki-cockpit/src/data/presentation.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/data/presentation.ts)
+- [apps/wiki-cockpit/src/data/typeCatalog.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/data/typeCatalog.tsx)
 
 Required changes:
 
@@ -830,7 +830,7 @@ Files:
 - `apps/wiki-cockpit/src/data/visualPrimitives.ts` (new planned registry)
 - [apps/wiki-cockpit/src/scene/parts/labels.tsx](../../../apps/wiki-cockpit/src/scene/parts/labels.tsx)
 - [apps/wiki-cockpit/src/scene/parts/fallback.tsx](../../../apps/wiki-cockpit/src/scene/parts/fallback.tsx)
-- [apps/wiki-cockpit/src/components/BlocksDock.tsx](../../../apps/wiki-cockpit/src/components/BlocksDock.tsx)
+- [apps/wiki-cockpit/src/components/BlocksDock.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/components/BlocksDock.tsx)
 
 Required changes:
 
@@ -848,16 +848,16 @@ Required changes:
 
 The public demo must be edited to prove the refactor before downstream use.
 The first synthetic stress set was added on 2026-07-08 in
-[scripts/wiki_build_demo.py](../../../scripts/wiki_build_demo.py): product
+[scripts/wiki_build_demo.py](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/scripts/wiki_build_demo.py): product
 analytics/support sources, ingestion events, region-map artifacts, open region
 actions and unsourced/stale claims under the `clientes` and `Clearpath` nested
 centers. The remaining work is to make the new region UI expose this data.
 
 Files:
 
-- [scripts/wiki_build_demo.py](../../../scripts/wiki_build_demo.py)
-- [docs/references/fixtures/demo-wiki/](../../../docs/references/fixtures/demo-wiki/)
-- [apps/wiki-cockpit/public/sample-snapshot/](../../../apps/wiki-cockpit/public/sample-snapshot/)
+- [scripts/wiki_build_demo.py](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/scripts/wiki_build_demo.py)
+- [docs/references/fixtures/demo-wiki/](https://github.com/kimlage/wiki-viva-kit/tree/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/docs/references/fixtures/demo-wiki)
+- [apps/wiki-cockpit/public/sample-snapshot/](https://github.com/kimlage/wiki-viva-kit/tree/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/public/sample-snapshot)
 
 Required demo scenarios:
 

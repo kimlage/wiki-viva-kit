@@ -43,7 +43,7 @@ for synchronization and declares:
 | `auth` | Pointer to an authorized mechanism; never the credential itself. |
 | `schedule` | `one_shot`, `on_demand`, `recurring` or `event_driven`; defines whether time can make work due. |
 
-The cockpit computes stream freshness from the cursor state written after a
+The source read model computes stream freshness from the cursor state written after a
 successful deterministic source pass. That mutable cursor is a processing
 checkpoint, not canonical integration proof. The closed ingestion event and
 versioned successful `sync:` receipt provide that proof and survive a clean
@@ -77,17 +77,12 @@ factual successful or partial state instead of presenting contradictory
 metadata. The interface uses the same wording so “exists in the catalog” is
 never confused with “content was integrated into the wiki.”
 
-## Operating sources in the cockpit
+## Operating sources
 
-Open a source with `?dock=source&src=<source-id>`. The source workspace has four
-tabs and does not mix source operations with the world's navigation controls:
-
-| Tab | Operational purpose |
-| --- | --- |
-| Records | Select an exact recipe record and inspect its deterministic metadata, processing state, privacy and target pages. |
-| Update | Refresh the whole source scope and distinguish new records, content changes, metadata enrichment and an unchanged collection. |
-| Configure | Edit source type and lifecycle plus governed record fields, review a content-bound preview, then explicitly confirm it. |
-| History | Read immutable source-operation receipts produced by successful interface writes. |
+The [Desk](refresh.md) reports the last read and can request a new round.
+For detailed records and receipts use `GET /api/sources` and
+`GET /api/sources/{source_id}/operations` on the [local operator](local-operator.md).
+Selecting a record for inspection does not narrow the scope of an update.
 
 Source-level configuration accepts only `source_kind`, `schedule_mode` and
 `schedule_cadence_days`. Record-level configuration accepts only `label`,
@@ -97,24 +92,20 @@ accepts credentials, arbitrary YAML, commands or paths. The preview token binds
 the current config hash to the proposed result hash, so a changed recipe makes
 confirmation fail closed.
 
-### Registry categories and sizing
+### Registry categories
 
 Registry categories are an operational view over the sources, not replacements
 for semantic input channels or contexts. When a repository has no saved
 organization, the operator derives portable defaults from `platform` and
 `source_kind`: local folders, remote folders, cloud/accounts, web/feeds and
-repositories. The interface can create and rename categories, reorder them,
-move sources by drag and drop or by an accessible selector, and remove an empty
-category.
+repositories.
 
 Saving writes the complete, ordered assignment to
-`wiki.source-groups.yaml`. As with recipe changes, the browser first requests a
+`wiki.source-groups.yaml`. As with recipe changes, the client first requests a
 content-bound preview and then applies the exact token; the write produces a
 receipt under `data/derived/wiki/source-operations/`. A newly registered source
 is placed deterministically without overwriting custom labels or existing
-assignments. Category collapse and the draggable registry width are personal UI
-preferences kept in the browser, while the categories themselves are
-versioned and portable with the wiki.
+assignments.
 
 The update planner derives the maximum useful deterministic inventory from the
 entire source before contextual work. Selecting a record does not narrow an
@@ -145,15 +136,7 @@ the existing governed job runner and repository PR review policy.
 
 ## Visual identity in the source registry
 
-The registry resolves every source icon in three explicit layers: a
-source-declared local brand, a bundled brand for a known platform, then a
-semantic Lucide icon based on `source_kind`. The first two layers use real
-vendored assets; the final layer keeps unknown sources understandable without
-inventing a logo.
-
-Known platform identities currently cover Google Drive, Google Cloud, Gmail,
-Google Chat, GitHub, WhatsApp, Zoom and Google Calendar. A consumer wiki adds
-an organization-specific identity on its `page_type: source` page:
+A consumer with a custom client can supply a local brand asset for a source:
 
 ```yaml
 visual_identity:
@@ -163,7 +146,7 @@ visual_identity:
   background: light
 ```
 
-The asset lives below `apps/wiki-cockpit/public/source-icons/`. Only local
+The client supplies the asset under `/source-icons/`. Only local
 image paths in that directory are projected; remote URLs, traversal paths and
 unsupported extensions are rejected. The consumer must also record provenance
 and the applicable license or brand-use terms.
