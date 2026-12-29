@@ -3448,8 +3448,6 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
         print('wiki_audit: audit coverage unavailable; checks not completed')
         return 1
     config = load_config(ROOT)
-    if access_blocked(ROOT, config):
-        return 1
     build_local_path_regexes(config)
 
     ctx = AuditContext(config, public_export=args.public_export)
@@ -3462,6 +3460,8 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
         for error in ctx.errors:
             print(f"ERROR: {error}")
         print("wiki_audit: audit coverage unavailable; checks not completed")
+        return 1
+    if access_blocked(ROOT, config):
         return 1
     stopped: list[str] = []
     for position, (name, run) in enumerate(selected):
