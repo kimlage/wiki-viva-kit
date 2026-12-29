@@ -308,6 +308,11 @@ def _validated_work(raw_value: Any) -> dict[str, Any]:
             if value not in known:
                 raise ValueError(f"config: invalid work.{name}: {raw_value[name]!r} (use one of {', '.join(known)})")
             work[name] = value
+    if "agent_replies" in raw_value:
+        enabled = raw_value["agent_replies"]
+        if not isinstance(enabled, bool) or enabled and work["agents"] != "t3-code":
+            raise ValueError("config: work.agent_replies expects true or false and needs work.agents: t3-code when on")
+        work["agent_replies"] = enabled
     repositories = raw_value.get("repositories")
     if repositories is not None and not isinstance(repositories, (list, tuple)):
         raise ValueError(f"config: invalid work.repositories: {repositories!r} (use a YAML list)")
@@ -462,6 +467,7 @@ class WikiConfig:
         default_factory=lambda: {
             # The program that keeps the conversations of the agents on this computer.
             "agents": "off",
+            "agent_replies": False,
             "proposals": "github",
             # ``owner/name`` of the repositories besides the one of the wiki.
             "repositories": (),

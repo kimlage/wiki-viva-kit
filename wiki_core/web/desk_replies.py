@@ -1,0 +1,143 @@
+"""One confirmed message to the conversation that asked, through the local T3 CLI.
+
+The caller authenticates the owner. A reply is neither an approval nor an answer
+in Git. Keep only an opaque receipt per request, even across service restarts.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from wiki_core.web.desk_answers import Refused, looks_secret
+from wiki_core.web.desk_state import private_folder, state_folder, write_private
+from wiki_core.work_agents import Thread
+from wiki_core.work_service import WorkService
+from wiki_core.work_t3_code import data_file
+
+_LINK = re.compile(r"t3code://threads/([\w-]{1,64})/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})")
+_DELIVERIES = ("started", "queued")
+
+
+def _digest(*parts: str) -> str:
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def _unavailable() -> Refused:
+    return Refused(503, "unavailable", "The local conversation could not be checked.")
+
+
+def _changed() -> Refused:
+    return Refused(409, "changed", "Check the request in its conversation.")
+
+
+def _uncertain() -> Refused:
+    return Refused(409, "uncertain", "Check the conversation before sending again.")
+
+
+class Replies:
+    def __init__(self, service: WorkService, repo_id: str) -> None:
+        self.service, self.repo_id = service, repo_id
+        self.folder = private_folder(state_folder(repo_id) / "replies")
+        self.home = data_file().parent.parent.absolute()
+        self.cli = Path.home() / ".t3" / "bin" / "t3"
+
+    def read(self) -> dict[str, Any]:
+        return self._requests(fresh=False)[0]
+
+    def _requests(self, *, fresh: bool) -> tuple[dict[str, Any], dict[str, tuple[Thread, Path]]]:
+        day, threads = self.service.desk_day(fresh=fresh)
+        targets = {}
+        if day.get("repo_id") != self.repo_id or not self.cli.is_file() or not os.access(self.cli, os.X_OK):
+            return day, targets
+        for row in day.get("needs_you", []):
+            thread = threads.get(row["project"])
+            if not thread or thread.parent or row["code"] or row.get("origins") or row.get("maybe_answered"):
+                continue
+            # A single closing line from the main conversation, never an interactive
+            # question, approval, link, credential request or a link from Markdown.
+            question = thread.closing
+            link = _LINK.fullmatch(thread.link or "")
+            if (not link or link[2] != thread.id or row["link"] != thread.link or not question or not question.since
+                    or question.text != row["question"] or not thread.title or not row.get("project_id")
+                    or len(thread.questions) != 1 or thread.questions[0] is not question):
+                continue
+            identity = _digest(thread.link, question.since.isoformat(), question.text)
+            receipt = self.folder / identity
+            row["reply_to"] = thread.title
+            if receipt.exists():
+                try:
+                    state = receipt.read_text(encoding="ascii")
+                except (OSError, UnicodeError):
+                    state = ""
+                row["delivery"] = state if state in _DELIVERIES else "uncertain"
+            elif thread.status == "idle" and question.text != self.service.strings["hidden"]:
+                key = _digest(self.repo_id, identity, thread.title, row["project_id"])
+                row["reply_id"] = key
+                targets[key] = thread, receipt
+        return day, targets
+
+    def _call(self, *args: str, body: bytes = b"") -> dict[str, Any]:
+        # Use the desktop installation. No shell, PATH lookup, untrusted working
+        # directory, text in the argument list or command output in logs.
+        result = subprocess.run([str(self.cli), "thread", *args, "--json", "--base-dir", str(self.home)],
+                                input=body, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                cwd=Path.home(), timeout=12, check=True)
+        document = json.loads(result.stdout)
+        if not isinstance(document, dict):
+            raise ValueError()
+        return document
+
+    def send(self, request: dict[str, Any]) -> str:
+        key, text = request.get("reply_id"), request.get("text")
+        if set(request) != {"reply_id", "text"} or not isinstance(key, str) or not isinstance(text, str) or not text.strip():
+            raise Refused(400, "bad_request", "A request and a reply are required.")
+        try:
+            body = text.encode()
+        except UnicodeError:
+            raise Refused(400, "bad_request", "Invalid text.") from None
+        if len(body) > 4000:
+            raise Refused(413, "too_long", "A reply has up to 4000 bytes.")
+        try:
+            day, targets = self._requests(fresh=True)
+            if day.get("agents", {}).get("state") == "unread":
+                raise _unavailable()
+            if key not in targets:
+                raise _changed()
+            thread, receipt = targets[key]
+            if looks_secret(text, thread.closing.text):
+                raise Refused(400, "secret", "Remove sensitive information.")
+            current = self._call("show", "--messages", "0", thread.id)["thread"]
+            # The CLI would otherwise answer a pending form instead of posting
+            # the message. Leave every live turn and every form in the host.
+            if (current.get("threadId") != thread.id or current.get("link") != thread.link.replace("t3code://", "https://app.t3.codes/")
+                    or current.get("pendingRequestCount") != 0 or current.get("activeRunId") or current.get("readOnly")
+                    or current.get("archived") is not False or current.get("settled") is not False
+                    or current.get("status") not in ("completed", "idle")):
+                raise _changed()
+            # Reserve before the irreversible step. Even a crash or a second
+            # window must leave this request unable to dispatch twice.
+            with receipt.open("x", encoding="ascii") as file:
+                file.write("uncertain")
+                file.flush()
+                os.fsync(file.fileno())
+        except Refused:
+            raise
+        except FileExistsError:
+            raise _uncertain() from None
+        except Exception:
+            raise _unavailable() from None
+        try:
+            result = self._call("send", thread.id, "-", body=body)
+            if (result.get("threadId") == thread.id and result.get("messageId") and result.get("runId")
+                    and result.get("delivery") in _DELIVERIES):
+                write_private(receipt, result["delivery"])
+                return result["delivery"]
+        except Exception:
+            pass
+        raise _uncertain()

@@ -12,6 +12,7 @@ from itertools import count
 from typing import Any
 
 from wiki_core.today import owner_zone
+from wiki_core.work_agents import Thread
 from wiki_core.work import KEEP_PROPOSALS, WorkReader, _agents, _Reading, _strings, _Work
 
 KEEP_PAGES = 120
@@ -104,14 +105,27 @@ class WorkService(WorkReader):
         return self._view(now, until).payload()
 
     def list_of_the_day(self) -> dict[str, Any]:
+        return self.desk_day()[0]
+
+    def desk_day(self, *, fresh: bool = False) -> tuple[dict[str, Any], dict[str, Thread]]:
+        """Pair each request with its source from the same reading. Never send from the display cache."""
         order = next(_order)
         payload = self.today()
         now = dt.datetime.fromisoformat(payload["now"])
         own = self._wiki(self.strings, now, lambda: payload)
         self._pages.put(own, order)
         if "project_catalog" not in payload:
-            return payload
-        return self._view(now, own=own).day_payload()
+            return payload, {}
+        if fresh:
+            config = getattr(payload, "config", self.config)
+            strings = _strings(config)
+            day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            agents = _agents(config, strings, now, day, seconds=5.0)
+            view = _Work(config, strings, now, {"wiki": own, "agents": agents, "proposals": _Reading("off", "", now)})
+        else:
+            view = self._view(now, own=own)
+        sources = view.tree.threads if view.config.work["agent_replies"] and view.config.today["answers"] else {}
+        return view.day_payload(), sources
 
     def _view(self, now: dt.datetime, until: float = 0, own: _Reading | None = None) -> _Work:
         pages, config, strings, agents, pulls = self._parts(own)

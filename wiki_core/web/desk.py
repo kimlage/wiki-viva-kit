@@ -7,7 +7,8 @@ what the agents of this computer are doing, and the Work page shows it when the 
 has ``work.agents`` on. ``--export`` puts the page and the payload in one file that opens
 without the service. It writes nothing, unless ``today.answers`` is on in the
 wiki: then the page may also send answers, which :mod:`wiki_core.web.desk_answers`
-puts in the approved branch. See docs/references/guides/desk.md.
+puts in the approved branch. Opting into work.agent_replies also allows the owner
+to send a message to the local conversation. See docs/references/guides/desk.md.
 """
 
 from __future__ import annotations
@@ -47,6 +48,7 @@ from wiki_core.today import TodayPayload, build_today, owner_zone, repository_fa
 from wiki_core.today_dates import in_zone
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
 from wiki_core.web.desk_clone import GitProblem
+from wiki_core.web.desk_replies import Replies
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
 from wiki_core.work import WORK_SCHEMA_VERSION, wiki_work
 from wiki_core.work_service import WorkService
@@ -74,6 +76,7 @@ REFRESH_CHECK_SECONDS = 300  # how long the page keeps knowing that some source 
 # Only when the wiki has answers on. The key of the session goes in a header, because a cookie is sent to every port.
 ANSWERS = "/answers.json"
 ANSWERS_SCRIPT = "answers.js"
+REPLIES_SCRIPT = "replies.js"
 SESSION_HEADER = "X-Desk-Session"
 OPEN_SECONDS = 20  # how long the page with the code stays on the disk, when no browser takes it
 BODY_LIMIT = 8192
@@ -294,6 +297,9 @@ class Handler(BaseHTTPRequestHandler):
             return {"session": key}
         if not answers.sessions.valid(self.headers.get(SESSION_HEADER, "")):
             raise Refused(401, "no_session", runs_here("open the desk with `wiki desk --open` to answer"))
+        if address == "/reply" and self.server.replies is not None:
+            delivery = self.server.replies.send(request)
+            return {"repo_id": self.server.repo_id, "delivery": delivery}
         if address == "/answers":
             answers.add(request)
         elif address == "/answers/undo":
@@ -348,7 +354,7 @@ class DeskServer(ThreadingHTTPServer):
 
     def __init__(self, read: Reader, port: int = DEFAULT_PORT, app: Path = APP,
                  answers: Answers | GitProblem | None = None, repo_id: str = "", refresh: Reader | None = None,
-                 work: Reader | None = None, work_page: bool = False, mark: bytes = b"") -> None:
+                 work: Reader | None = None, work_page: bool = False, mark: bytes = b"", replies: Replies | None = None) -> None:
         """``answers`` is ``None`` when the wiki has them off, and the reason when they are on and cannot work.
 
         ``refresh`` reads what is known of the sources, ``work`` what is happening, and ``work_page`` shows the latter in
@@ -356,6 +362,7 @@ class DeskServer(ThreadingHTTPServer):
         """
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
+        self.replies = replies if isinstance(answers, Answers) else None
         self._refreshes: tuple[bool, float] | None = None
         self._closed = False
         self._looking, self._look_again = threading.Lock(), threading.Thread()
@@ -363,6 +370,9 @@ class DeskServer(ThreadingHTTPServer):
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
+        if self.replies is not None:
+            self.read = self.replies.read
+            self.pages[f"/{REPLIES_SCRIPT}"] = (REPLIES_SCRIPT, "text/javascript")
         if work is not None and work_page:
             self.pages.update(WORK_PAGES)
         try:
@@ -421,7 +431,7 @@ class DeskServer(ThreadingHTTPServer):
             if native and (self.app / "native.js").is_file():
                 adapter = f'<script src="native.js" data-kit="{__version__}" defer></script>\n'
                 text = text.replace(last, adapter.encode() + last)
-            for script in (ANSWERS_SCRIPT, "work.js"):
+            for script in (ANSWERS_SCRIPT, REPLIES_SCRIPT, "work.js"):
                 if f"/{script}" in self.pages:
                     text = text.replace(last, last.replace(b"desk.js", script.encode()) + b"\n" + last)
             styles = [name for name in ("work", "refresh") if f"/{name}.css" in self.pages or name == "refresh" and self.refreshes()]
@@ -576,10 +586,13 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 repo_id = local.repo_id if local else ""
                 mark = desk_mark(root, local.desk_app["mark"]) if local else b""
                 work, work_page = file_reader(args.work, WORK_SCHEMA_VERSION) if args.work else None, bool(args.work)
+                replies = None
                 if not args.data:
                     service = wiki_work(root, revision, read, WorkService)
                     read, work, work_page = service.list_of_the_day, service.read, service.config.work["agents"] != "off"
-                with DeskServer(read, args.port, answers=answers, repo_id=repo_id, refresh=refresh, work=work,
+                    if isinstance(answers, Answers) and local.work["agent_replies"] and local.today["answers"]:
+                        replies = Replies(service, repo_id)
+                with DeskServer(read, args.port, answers=answers, replies=replies, repo_id=repo_id, refresh=refresh, work=work,
                                 work_page=work_page, mark=mark) as server:
                     address = f"http://127.0.0.1:{server.server_port}/"
                     threading.Thread(target=server.refreshes, daemon=True).start()  # so that the first page does not wait for it

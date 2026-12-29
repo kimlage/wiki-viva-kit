@@ -571,16 +571,18 @@ def configured(folder: Path, body: str) -> WikiConfig:
 
 
 @pytest.mark.parametrize(("body", "expected"), [
+    ("work: {agents: t3-code, agent_replies: true}", {"agents": "t3-code", "agent_replies": True}),
     ("", {}), ("work:\n", {}), ("work:\n  agents: off\n  proposals: off\n", {"proposals": "off"}),
     ("work:\n  agents: t3-code\n  repositories: [o/r, o/r, o/z.x]\n", {"agents": "t3-code", "repositories": ("o/r", "o/z.x")}),
     ("work:\n  ready_line: 'For Dana: '\n  needs_line: Dana has to\n", {"ready_line": "For Dana:", "needs_line": "Dana has to"}),
 ])
 def test_the_configuration(tmp_path: Path, body: str, expected: dict[str, Any]) -> None:
     assert configured(tmp_path, body).work == {
-        "agents": "off", "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", "projects": (), "areas": (), **expected}
+        "agents": "off", "agent_replies": False, "proposals": "github", "repositories": (), "ready_line": "", "needs_line": "", "projects": (), "areas": (), **expected}
 
 
 @pytest.mark.parametrize(("value", "message"), [
+    ("{agent_replies: true}", "work.agent_replies"), ("{agents: t3-code, agent_replies: yesplease}", "work.agent_replies"),
     ("[t3-code]", "invalid 'work' section"), ("{agent: t3-code}", "unknown work key"), ("{agents: other}", "work.agents"), ("{proposals: true}", "work.proposals"),
     ("{repositories: o/r}", "work.repositories"), ("{repositories: ['o/r\") { id }']}", "work.repositories"), ("{repositories: [r]}", "work.repositories"),
     ("{ready_line: ':'}", "work.ready_line"), ("{needs_line: [Dana]}", "work.needs_line"), ("{ready_line: 'Dana:', needs_line: 'Dana:'}", "different"),
