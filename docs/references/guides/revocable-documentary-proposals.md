@@ -48,7 +48,8 @@ blocks further writes in that session; readback is required before retry.
 A process restart revokes tokens, but is not evidence that an uncertain remote
 operation did not happen. Preserve its receipt and reconcile the same PR/effect.
 
-The cockpit removes ordinary command access immediately on lock or local expiry.
+The archived client removed ordinary command access on lock or local expiry.
+Any replacement client must honor the same boundary.
 It keeps a separate private RAM-only credential for confirmation on the same lock
 endpoint. Pending, uncertain and failed responses cannot announce completion or
 discard that credential. Strip, reopened Dock and the off command use the same

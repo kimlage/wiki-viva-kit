@@ -22,9 +22,9 @@ from scripts._common import CONFIG_FILE, ROOT as COMMON_ROOT  # noqa: E402
 TODAY = ROOT / "scripts/wiki_today.py"
 SAID = "WIKI_INSTALLED_CONTENT_ROOT"
 # These read the current folder, or only what is written in the call, and wiki_check.py takes the wiki of
-# wiki_audit.py. The subject of wiki_build_demo.py is always the kit. Any other command follows the rule.
+# wiki_audit.py. Any other command follows the rule.
 WITHOUT_A_ROOT_OF_ITS_OWN = {
-    "wiki_build_demo", "wiki_check", "wiki_repo_read",
+    "wiki_check", "wiki_repo_read",
     "wiki_session_hook", "wiki_sync_from_kit", "wiki_template_sections",
 }
 # Each command is opened as Python opens a file by its path, with nothing left from the one before.
@@ -235,7 +235,7 @@ def test_the_folder_written_in_the_call_is_more_than_the_said_one_in_a_command_t
         assert json.loads(done.stdout)["repo_id"] == answer
 
 
-@pytest.mark.parametrize("name", ["pack", "vercel_preview", "web_deploy_bundle", "web_server", "web_snapshot"])
+@pytest.mark.parametrize("name", ["pack", "web_deploy_bundle", "web_server", "web_snapshot"])
 def test_a_command_opens_when_python_does_not_look_in_its_folder(tmp_path, name):
     env = {key: value for key, value in os.environ.items() if key != SAID}
     done = subprocess.run([sys.executable, "-I", str(ROOT / f"scripts/wiki_{name}.py"), "--help"], cwd=tmp_path,

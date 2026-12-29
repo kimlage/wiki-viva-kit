@@ -129,7 +129,7 @@ It requires a successful main push check for the exact commit.
 - [scripts/](scripts/README.md): `wiki_*` command-line tools.
 - [wiki_launcher.py](wiki_launcher.py): the [installed command](scripts/README.md#the-installed-command)
   `wiki`, which runs them in the version that each wiki names.
-- [apps/wiki-cockpit/](apps/wiki-cockpit/README.md): web cockpit.
+- [tests/browser/](tests/browser/package.json): Desk tests in Chromium, WebKit and Firefox.
 - [apps/wiki-desk/](apps/wiki-desk/README.md): local page for the list of the day.
 - [tools/drop_copy.py](tools/drop_copy.py): takes the copy of the kit
   [out of a wiki](docs/references/guides/drop-the-copy.md). It runs from a clone of the kit.
@@ -152,13 +152,14 @@ git diff --check origin/main
 Select additional local checks for the actual change and record their scope in
 the PR: focused Python tests for affected behavior and security boundaries;
 the relevant deterministic compiler, snapshot or pack checks for generated
-contracts; and frontend tests, typecheck and build when UI code or a consumed
-interface changes. When impact is uncertain or cross-cutting, widen the local
+contracts; and browser tests when UI code or a consumed interface changes. The Desk
+runs directly from its files without a build. Typecheck and build any client that
+requires those steps. When impact is uncertain or cross-cutting, widen the local
 selection. A documentation-only change does not require an unrelated local
 unit or browser suite.
 
-The normal public CI runs the full Python and frontend suites, configured
-browser journeys and Windows checks on the PR merge result associated with the
+The normal public CI runs the full Python suite, Desk browser journeys, local
+operator readback and Windows checks on the PR merge result associated with the
 reviewed head and current base. Do not duplicate those entire suites locally for
 every PR; a failed or missing CI check is not replaced by a local result. Run
 additional tests when a change, failure or unresolved risk warrants them.

@@ -44,7 +44,7 @@ def _deployment_proof(
 ) -> str:
     return "\n".join(
         [
-            "# Web Cockpit Deployment Proof",
+            "# Web Snapshot Deployment Proof",
             "",
             f"- Repo: `{repo_id}`",
             f"- Target: `{target}`",
@@ -61,13 +61,7 @@ def _deployment_proof(
             "- [ ] Confirm hosted deployments do not receive broad repository tokens by default.",
             "- [ ] Confirm writes, if any, still go through proposal branches and Pull Requests.",
             "",
-            "## Suggested Build",
-            "",
-            "```sh",
-            "cd apps/wiki-cockpit",
-            "npm ci",
-            "npm run build",
-            "```",
+            "Supply your own static client if the host needs one.",
             "",
         ]
     )
@@ -88,7 +82,7 @@ def write_deploy_bundle(
     content_sidecars: bool = True,
     force_unowned_output: bool = False,
 ) -> dict[str, Path]:
-    """Write portable web-cockpit deploy inputs without choosing a host.
+    """Write portable snapshot deploy inputs without choosing a host.
 
     The ``data_boundary`` is ENFORCED, not just declared: with the default
     ``synthetic_or_public`` boundary the bundle REFUSES to publish a snapshot

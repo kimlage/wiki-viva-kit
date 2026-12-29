@@ -13,6 +13,8 @@ sensitive_data_policy: no_personal_data
 
 # Extending Wiki Viva Kit
 
+The visual examples below describe the archived v8 city client. For the current interface, see the [Desk](desk.md).
+
 Start from the semantic capability you need, not from a component or button.
 Most extensions are declarations in the template/block vocabulary. Runtime code
 is necessary only when the extension introduces new behavior that no registered
@@ -54,7 +56,7 @@ flowchart TD
   they do not own route state, transport or browser history.
 - Visual behavior is derived from snapshot/block/runtime data. Decorative
   motion cannot invent semantic status.
-- Static demo mode cannot execute writes. Operator writes are capability-
+- Static snapshots cannot execute writes. Operator writes are capability-
   guarded, localhost-first, idempotent, redacted and human-gated.
 - Local/private adapters may extend public contracts but cannot weaken route,
   secret, privacy, operator or sample-fallback boundaries.
@@ -111,7 +113,7 @@ Authoring sequence:
 2. declare scope and required snapshot inputs;
 3. attach to a synthetic anchor and verify resolved origin/stack;
 4. verify the selected surface/primitive/fallback exists in all input modes;
-5. run audit, template tests, demo drift and visual QA.
+5. run the audit, template tests, snapshot checks and visual QA.
 
 YAML may compose registered behavior; it cannot introduce arbitrary code, CSS,
 commands, data fields or semantic IDs. See
@@ -240,7 +242,7 @@ coupling as an extension API. Do not advertise downstream installation until
 - Contract/version, owner, dependencies, capability and fallback are explicit.
 - Synthetic fixture covers success, absence, failure and compatibility paths.
 - State/effect tests prove semantic invariants and stale/duplicate work safety.
-- Architecture, snapshot, bundle and demo-drift gates pass.
+- Snapshot and browser checks pass.
 - Desktop, mobile and forced-fallback browser evidence is clean and reproducible.
 - EN/ES/PT labels and accessibility/reduced-motion behavior are covered.
 - Public/private boundary and downstream rollback are documented.

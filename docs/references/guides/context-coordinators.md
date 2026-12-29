@@ -4,7 +4,7 @@ See [source access and ingestion previews](source-access-and-ingestion.md) for
 declared accounts/scopes, bounded adapter evidence and read-only composition
 of explicitly linked events and actions. These projections grant no execution.
 
-The [native board](native-action-board.md) can show an explicitly assigned coordinator for each canonical action. The domain owner and executor remain unchanged. A consumer-owned `wiki.coordination.yaml` defines the routes; the kit supplies a receipted conversation on the action itself. It does not create another task queue or scheduler.
+The [action API](native-action-board.md) can represent an explicitly assigned coordinator for each canonical action. The domain owner and executor remain unchanged. A consumer-owned `wiki.coordination.yaml` defines the routes; the kit supplies a receipted conversation on the action itself. It does not create another task queue or scheduler.
 
 ## Consumer configuration
 
@@ -71,7 +71,7 @@ the host must identify existing coordinators independently and refuse stale
 dispatches when their current pause or role cannot be established. An external
 T3 launcher is not implemented or controlled by this kit.
 
-Runtime results must retain provenance and use the existing guarded action-transition contract, with revision checks and evidence for completion. A queued, claimed or settled runtime job is not a completed wiki action. The [standalone board](native-action-board.md) remains usable while execution is unavailable.
+Runtime results must retain provenance and use the existing guarded action-transition contract, with revision checks and evidence for completion. A queued, claimed or settled runtime job is not a completed wiki action. The [action CLI](native-action-board.md#from-the-command-line) remains usable while execution is unavailable.
 
 ## Delegation contract
 

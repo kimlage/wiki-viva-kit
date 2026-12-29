@@ -33,12 +33,12 @@ python3 /path/to/wiki-viva-kit/scripts/wiki_sync_from_kit.py \
 
 The sync copies only the kit-owned paths listed in the
 [sync manifest](https://github.com/kimlage/wiki-viva-kit/blob/main/docs/references/upgrades/sync-manifest.yaml)
-(the deterministic core, the `wiki_*` CLIs, the cockpit runtime, the skills,
+(the deterministic core, the `wiki_*` CLIs, the Desk, the skills,
 packs and shared guides, schemas and templates) and records them in `kit.lock`.
 Those paths change only through a later sync; a defect in them is a kit issue.
 
-The sync does **not** copy the kit's test suites, demo fixtures or CI workflow.
-The generic Python and cockpit suites run once in the kit CI at the revision
+The sync does **not** copy the kit's test suites, Desk examples or CI workflow.
+The generic Python and Desk suites run once in the kit CI at the revision
 recorded in `kit.lock`; a second copy in the consumer would drift from that pin.
 Enabling CI in the consumer is the consumer's own decision.
 

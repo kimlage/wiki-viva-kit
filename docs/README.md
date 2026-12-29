@@ -21,7 +21,7 @@ retired release-certification machinery.
   B0 dry-run, C1 sync, C2 regeneration, explicit C3 and `kit.lock`.
 - [Wiki templates](references/templates/wiki/README.md): canonical page types.
 - [Source registry consumer policy](references/guides/source-registry-consumer-policy.md):
-  exact source collections, nested selection and shared demo fixture ownership.
+  exact source collections and nested selection.
 - [Experience packs](references/guides/experience-pack-authoring.md): complete visual and operational
   packages for use cases such as study, finance and team work.
 - [Command reference](../memories/system/wiki/command-reference.md): deterministic

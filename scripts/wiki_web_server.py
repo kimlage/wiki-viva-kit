@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the local Wiki Viva web cockpit operator server."""
+"""Serve the local Wiki Viva operator API and an optional client."""
 
 from __future__ import annotations
 

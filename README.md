@@ -4,13 +4,11 @@ Existing Personal Finance EN/PT-BR installations can explicitly adopt
 [version 0.1.1](docs/references/guides/personal-finance-locale-upgrade.md)
 through a content-preserving C3 upgrade to the current EN/ES/PT-BR contract.
 
-A Markdown/Git-first living operational wiki with a deterministic core,
-privacy-aware honesty gates, optional visual cockpit and deep reading delegated
-to the AI agent operating the repository. No LLM client is embedded.
-
-The wiki is one navigable world rather than a set of dashboard islands. Pages
-remain canonical Markdown; registered views project the same world as spatial
-quadrants, timelines, graph relations, source provenance and operational work.
+Wiki Viva keeps a wiki in Markdown and Git. The [Desk](docs/references/guides/desk.md)
+shows what needs a decision and what the agents are working on. Pages keep
+the sources, changes and reasons behind each decision. The tools check structure,
+links and privacy. An agent can read the sources and prepare a proposal without
+an embedded model client.
 
 Release and migration notes: [Wiki Viva v10.0.0](docs/references/releases/wiki-viva-v10.0.0.md);
 previous releases: [v9.6.0](docs/references/releases/wiki-viva-v9.6.0.md),
@@ -26,18 +24,21 @@ flowchart LR
     Content["Markdown + authorized sources"] --> Reader["Local folder and source selection"]
     Reader --> Agent["Agent reads the request and records results"]
     Agent --> Proposal["Proposal + independent review"]
-    Content --> Snapshot["Optional snapshot + cockpit"]
+    Content --> Desk["Decisions and work by project"]
 ```
 
-## Try the public synthetic demo
+## Try the Desk
+
+From a clone with the [Python dependencies](#quickstart) installed:
 
 ```sh
-npm --prefix apps/wiki-cockpit ci
-npm --prefix apps/wiki-cockpit run dev
+python3 scripts/wiki_desk.py --data apps/wiki-desk/example/today.json \
+  --work apps/wiki-desk/example/work.json --refresh apps/wiki-desk/example/refresh.json
 ```
 
-Open `http://localhost:5173/demo`. The demo contains synthetic Study/Research
-and Personal Finance scenarios and requires no account, token or private data.
+Open `http://127.0.0.1:8766/`. This example uses invented data and needs no account.
+The former [city and demo](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/README.md)
+remain in the project history.
 
 ## What the kit provides
 
@@ -45,16 +46,11 @@ and Personal Finance scenarios and requires no account, token or private data.
 - secret detection everywhere and PII checks at public boundaries;
 - delegated LLM context packages with auditable consolidation;
 - local Git reads with explicit paths and independent review of proposals;
-- a self-contained source operations workspace for grouping, authorizing,
-  inventorying, refreshing and monitoring real sources;
+- source recipes, inventory, refresh status and evidence of each read;
 - typed relations, temporal events and multiple timeline projections;
-- a responsive React/Three.js cockpit with equivalent information surfaces;
+- a local Desk and an optional operator API for other clients;
 - declarative experience packs with synthetic conformance fixtures;
 - per-PR gates, operational compilation and Git-native review history.
-
-The [sealed demo admin journeys](docs/references/guides/sealed-demo-admin-journeys.md)
-cover the ritual, honest unavailable admin surface and equivalent 2D paths.
-They also describe adoption and preservation of consumer-owned source icons.
 
 ## Install
 
@@ -127,30 +123,16 @@ memory root, contexts and privacy boundary. See [docs/README.md](docs/README.md)
 and the [Wiki Viva skill](.skills/wiki-viva/SKILL.md).
 
 Code, comments and official documentation stay in English. Generated pages,
-experience-pack presentation and the cockpit are selectable with
+experience-pack presentation and the Desk are selectable with
 `language: en`, `language: es` or `language: pt`, so downstream projects can
 localize output without forking the core.
 
 ## Operating data sources
 
-Open `/w?view=sources&dock=source` in an operator-backed consumer wiki, or
-`/demo/w?view=sources&dock=source` in the public synthetic demo. Sources have a dedicated 2D
-workspace; it is not a modal over the 3D world and does not mix source work with
-the wiki's other perspectives.
-
-The workspace provides:
-
-- a collapsible, draggable-width registry with editable categories, source
-  movement and representative platform or consumer-owned brand icons;
-- an initial overview of every source pending attention and one governed
-  **Update all pending** action;
-- record selection for inspection while updates continue to inventory the
-  entire declared folder, account, endpoint or repository;
-- separate **Records**, **Update**, **Configure** and **History** surfaces;
-- source and lifecycle configuration through content-bound previews, explicit
-  confirmation and immutable operation receipts;
-- authorization diagnostics, deterministic scripts and inventories, plus
-  monitored Codex and Claude delegation when the required connector is usable.
+Use `wiki refresh status` to see when each source was last read, or open
+the Sources view in the [Desk](docs/references/guides/refresh.md). To inspect
+or configure a source with your own client, see the
+[local operator](docs/references/guides/local-operator.md).
 
 Every source declares both its update scope (`item`, `collection`, `account`,
 `endpoint` or `repository`) and lifecycle (`one_shot`, `on_demand`,
@@ -167,7 +149,7 @@ sync receipts remain distinct, so an existing ingested source is not falsely
 shown as “never synchronized”.
 
 Detailed operating and configuration contract:
-[source refresh and source workspace guide](docs/references/guides/source-refresh-cadence.md).
+[source refresh and recipe guide](docs/references/guides/source-refresh-cadence.md).
 
 ## Downstream upgrading
 
@@ -202,7 +184,7 @@ Full instructions: [downstream upgrade runbook](docs/references/guides/wiki-viva
 
 The Hermes plugin and connection-control project has been withdrawn. The wiki
 continues to provide its source catalogue, configuration, ingestion, canonical
-action board and standalone browser routes. No native account, executor or
+actions and local operator API. No native account, executor or
 conversation binding is required by these wiki features.
 
 See the [withdrawal and upgrade note](docs/references/releases/hermes-integration-withdrawal-2026-10-22.md)
@@ -215,7 +197,7 @@ A kit release consists of:
 1. a Git tag;
 2. release notes describing product and contract changes;
 3. an **Upgrading** section with required consumer migrations;
-4. green normal CI: audit, pytest, Vitest, TypeScript and production build;
+4. green normal CI covering the audits, Python suite, Desk browser tests, local operator, installed command and Windows checks;
 5. a PR independently reviewed under [AGENTS.md](AGENTS.md).
 
 During release preparation, set `wiki_core.__version__` to the release version
@@ -250,7 +232,7 @@ private keys, cookies and equivalent credentials—are blocked everywhere.
 | `scripts/` | `wiki_*` command-line operations |
 | `wiki_launcher.py` | The installed command `wiki`; `wiki.program-files.txt` lists what it takes of a version |
 | `tools/drop_copy.py` | Takes the copy of the kit out of a wiki; it is not a part of the version that a wiki runs |
-| `apps/wiki-cockpit/` | Visual cockpit and local operator |
+| `tests/browser/` | Desk browser tests with synthetic examples |
 | `apps/wiki-desk/` | Local page for the list of the day, read-only by default |
 | `memories/` | Public synthetic canonical wiki |
 | `docs/` | Guides, templates and references |
@@ -262,9 +244,9 @@ private keys, cookies and equivalent credentials—are blocked everywhere.
 ```sh
 python3 scripts/wiki_check.py --public-export
 python3 -m pytest tests/
-npm --prefix apps/wiki-cockpit test
-npm --prefix apps/wiki-cockpit exec -- tsc -p apps/wiki-cockpit/tsconfig.json --noEmit
-npm --prefix apps/wiki-cockpit run build
+npm --prefix tests/browser ci
+(cd tests/browser && npx playwright install chromium firefox webkit)
+npm --prefix tests/browser test
 ```
 
 Core changes should use public synthetic fixtures first. Private repositories

@@ -113,8 +113,10 @@ omitted validation afterwards. This does not bypass server-side policy.
 ## Kit main protection
 
 The kit's `main` protection requires a PR and current base (`strict`), applies
-to administrators, and does not require a GitHub approval. The required status
-contexts are `audit-and-test`, `cockpit-v8`, `browser-journeys (desktop-1)`,
+to administrators, and does not require a GitHub approval. The required status names date from the city frontend. The Desk now runs in
+Chromium at three widths, and WebKit and Firefox check direct links. The
+`cockpit-v8` job checks Desk scripts, test collection and the local operator.
+The required contexts are `audit-and-test`, `cockpit-v8`, `browser-journeys (desktop-1)`,
 `browser-journeys (desktop-2)`, `browser-journeys (visual-mobile)`,
 `browser-journeys (cross-browser)`, `snapshot-flat-windows`, and
 `cockpit-browser`. Independently reviewed exact-head evidence remains required

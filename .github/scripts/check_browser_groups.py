@@ -7,11 +7,9 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "apps/wiki-cockpit"
+APP = ROOT / "tests/browser"
 GROUPS = ("desktop-1", "desktop-2", "visual-mobile", "cross-browser")
-# Hardware frame-time evidence is a separate local GPU run, as before.
-PROJECTS = ("chromium-desktop", "webkit-keyboard", "webkit-mobile",
-            "chromium-fallback", "firefox-smoke")
+PROJECTS = {"desk-1440", "desk-1024", "desk-390", "webkit", "firefox"}
 
 
 def test_keys(report):
@@ -41,12 +39,10 @@ def check_partition(expected, groups):
 
 
 def collect(group=None):
-    config = "playwright.ci.config.ts" if group else "playwright.config.ts"
     command = ["node", "node_modules/@playwright/test/cli.js", "test",
-               f"--config={config}", "--list", "--reporter=json"]
-    if group is None:
-        command.extend(f"--project={project}" for project in PROJECTS)
+               "--config=playwright.desk.config.ts", "--list", "--reporter=json"]
     env = {**os.environ, "CI": "1"}
+    env.pop("WIKI_CI_BROWSER_GROUP", None)
     if group:
         env["WIKI_CI_BROWSER_GROUP"] = group
     result = subprocess.run(command, cwd=APP, env=env, check=True,
@@ -56,6 +52,8 @@ def collect(group=None):
 
 def main():
     expected = collect()
+    if {key[0] for key in expected} != PROJECTS:
+        raise ValueError("Incomplete set of Desk browsers or viewport sizes")
     groups = {group: collect(group) for group in GROUPS}
     check_partition(expected, list(groups.values()))
     print(json.dumps({"total": len(expected),

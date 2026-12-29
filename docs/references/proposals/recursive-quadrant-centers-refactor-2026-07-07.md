@@ -234,9 +234,9 @@ Likely code areas:
 - [wiki_core/facets.py](../../../wiki_core/facets.py)
 - [wiki_core/templates_registry.py](../../../wiki_core/templates_registry.py)
 - [wiki_core/graph/page_graph.py](../../../wiki_core/graph/page_graph.py)
-- [apps/wiki-cockpit/src/scene/facets.ts](../../../apps/wiki-cockpit/src/scene/facets.ts)
-- [apps/wiki-cockpit/src/scene/perspectives.ts](../../../apps/wiki-cockpit/src/scene/perspectives.ts)
-- [apps/wiki-cockpit/src/components/WorldView.tsx](../../../apps/wiki-cockpit/src/components/WorldView.tsx)
+- [apps/wiki-cockpit/src/scene/facets.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/facets.ts)
+- [apps/wiki-cockpit/src/scene/perspectives.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/perspectives.ts)
+- [apps/wiki-cockpit/src/components/WorldView.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/components/WorldView.tsx)
 
 ### 2. Add Explicit Parent Projection Metadata
 
@@ -802,22 +802,22 @@ Placement inside Nova Labs: Q1 - Identity and intent.
 
 ### Frontend
 
-- [apps/wiki-cockpit/src/components/WorldView.tsx](../../../apps/wiki-cockpit/src/components/WorldView.tsx)
+- [apps/wiki-cockpit/src/components/WorldView.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/components/WorldView.tsx)
   - Track active center separately from selected reader page.
   - Use active center's projections for quadrant homes.
   - Add center switching controls.
-- [apps/wiki-cockpit/src/scene/perspectives.ts](../../../apps/wiki-cockpit/src/scene/perspectives.ts)
+- [apps/wiki-cockpit/src/scene/perspectives.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/perspectives.ts)
   - Layout nodes from selected center projections.
   - Support summarize/project_all/hide_nested.
-- [apps/wiki-cockpit/src/scene/facets.ts](../../../apps/wiki-cockpit/src/scene/facets.ts)
+- [apps/wiki-cockpit/src/scene/facets.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/facets.ts)
   - Restrict fallback logic to self-role defaults only.
-- [apps/wiki-cockpit/src/components/BlocksDock.tsx](../../../apps/wiki-cockpit/src/components/BlocksDock.tsx)
+- [apps/wiki-cockpit/src/components/BlocksDock.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/components/BlocksDock.tsx)
   - Add projection inspection UI.
-- [apps/wiki-cockpit/src/components/PageReader.tsx](../../../apps/wiki-cockpit/src/components/PageReader.tsx)
+- [apps/wiki-cockpit/src/components/PageReader.tsx](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/components/PageReader.tsx)
   - Add projection explanation panel.
-- [apps/wiki-cockpit/src/router.ts](../../../apps/wiki-cockpit/src/router.ts)
+- [apps/wiki-cockpit/src/router.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/router.ts)
   - Preserve center state in URL.
-- [apps/wiki-cockpit/src/types.ts](../../../apps/wiki-cockpit/src/types.ts)
+- [apps/wiki-cockpit/src/types.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/types.ts)
   - Add `QuadrantProjection`, `AnchorTree`, `NestedMode`.
 
 ### Templates And Fixtures
@@ -832,9 +832,9 @@ Placement inside Nova Labs: Q1 - Identity and intent.
   - Document recursive center behavior.
 - [docs/references/templates/wiki/template-block.md](../../../docs/references/templates/wiki/template-block.md)
   - Document template pages as possible centers.
-- [docs/references/fixtures/demo-wiki/](../../../docs/references/fixtures/demo-wiki)
+- [docs/references/fixtures/demo-wiki/](https://github.com/kimlage/wiki-viva-kit/tree/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/docs/references/fixtures/demo-wiki)
   - Add nested company, nested project/product and template-center examples.
-- [scripts/wiki_build_demo.py](../../../scripts/wiki_build_demo.py)
+- [scripts/wiki_build_demo.py](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/scripts/wiki_build_demo.py)
   - Generate the recursive demo fixtures and staged tutorial.
 
 ## Tests And Validation
@@ -880,7 +880,7 @@ Extend [tests/test_build_demo.py](../../../tests/test_build_demo.py):
 
 ### Visual Tests
 
-Extend [apps/wiki-cockpit/e2e/visual-regression.spec.ts](../../../apps/wiki-cockpit/e2e/visual-regression.spec.ts):
+Extend [apps/wiki-cockpit/e2e/visual-regression.spec.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/e2e/visual-regression.spec.ts):
 
 - Add recursive company-center route screenshot.
 - Add projection explanation screenshot.

@@ -77,7 +77,7 @@ the semantic lifecycle state without that receipt is rejected by
 a permitted migration no-op. `/api/actions/run` is intentionally different: it
 runs an allowlisted operator command card and does not change a domain action.
 
-The [native action board](../../guides/native-action-board.md) exposes creation,
+The [action API](../../guides/native-action-board.md) exposes creation,
 title/body/responsible edits and this same transition control. The page remains
 the task: changing its title preserves its path and `page_id`. Legacy `state`,
 `status`, `State:` and `Estado:` values remain readable and can be canonicalized

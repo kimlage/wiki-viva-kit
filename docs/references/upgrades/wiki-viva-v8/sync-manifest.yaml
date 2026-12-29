@@ -11,11 +11,11 @@ portable:
     - tests/test_action_contribution.py
     - tests/test_action_contribution_recovery.py
     - tests/test_action_contribution_validation.py
-    - tests/test_build_demo.py
     - tests/test_coordination.py
     - tests/test_source_registry_policy.py
     - tests/test_web_snapshot.py
-    - apps/wiki-cockpit/**
+    - apps/wiki-desk/**
+    - apps/wiki-desk-mac/**
     - .skills/wiki-*/**
     - packs/**
     - docs/references/guides/**
@@ -23,9 +23,8 @@ portable:
     - docs/references/templates/deploy/**
     - docs/references/templates/wiki/subagent-brief.md
     - docs/references/schemas/**
-    - docs/references/fixtures/demo-wiki/**
   block:
-    - apps/wiki-cockpit/node_modules/**
+    - apps/wiki-desk/example/**
     - data/**
     - memories/**
     - memorias/**
@@ -38,5 +37,4 @@ portable:
 
 # C2 is deterministic and kit-owned. C3 is always explicit on the CLI because
 # adapters, configuration and domain content belong to the consumer.
-c2_commands:
-  - [python3, scripts/wiki_build_demo.py]
+c2_commands: []

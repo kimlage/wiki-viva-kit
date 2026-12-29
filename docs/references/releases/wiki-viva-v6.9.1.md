@@ -20,7 +20,7 @@ wikis; no private repository is changed by this release.
 ## What Changed
 
 - **Canonical visual order.**
-  [apps/wiki-cockpit/src/scene/facets.ts](../../../apps/wiki-cockpit/src/scene/facets.ts)
+  [apps/wiki-cockpit/src/scene/facets.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/facets.ts)
   now maps the quadrant scene/minimap coordinates to the Wilber/AQAL screen
   order: Q1 upper-left, Q2 upper-right, Q3 lower-left, Q4 lower-right. The HUD
   compass, scene labels, minimap and quadrant floor planes all derive from the
@@ -31,7 +31,7 @@ wikis; no private repository is changed by this release.
   `?quadrant=<facet>` animates the camera to the selected region even when the
   perspective itself stays `quadrants`.
 - **Richer recursive company example.**
-  [scripts/wiki_build_demo.py](../../../scripts/wiki_build_demo.py) expands
+  [scripts/wiki_build_demo.py](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/scripts/wiki_build_demo.py) expands
   `Clearpath Labs` as a company root under Alex Rivera. The company is Q4 from
   Alex's root, but becomes its own center with Q1 intent, Q2 evidence/metrics,
   Q3 lived roles and meetings, and Q4 process/governance.

@@ -140,12 +140,6 @@ def test_observer_refuses_without_dispatch(content, monkeypatch):
     assert result['answer_committed'] is True and not invoked.called
 
 
-def test_external_builder_is_not_implicitly_qualified(content):
-    from wiki_core.web.vercel_preview import _build_frontend
-    with pytest.raises(ValueError, match='installed_external_build_unavailable'):
-        _build_frontend(content, 'head')
-
-
 def test_server_separates_code_content_and_frontend(content, tmp_path, monkeypatch):
     from wiki_core.web import server
     bundle = (tmp_path / 'frontend').resolve(); bundle.mkdir(); (bundle / 'index.html').write_text('synthetic')
@@ -420,5 +414,5 @@ def test_a_frontend_inside_a_root_is_refused_with_what_to_do(content, monkeypatc
         server.main(["--installed-code", "--root", str(content), "--frontend", str(nested)])
     said = capsys.readouterr().err
     assert stopped.value.code == 2 and "Traceback" not in said
-    assert said.startswith("wiki web-server: the folder of --frontend is inside") and "npm run build" in said
+    assert said.startswith("wiki web-server: the folder of --frontend is inside") and "built client" in said
     assert "copy it to a folder outside both" in said

@@ -12,7 +12,9 @@ lives in [wiki.templates.yaml](../../../wiki.templates.yaml) (`blocks:` and
 `packages:` sections, `schema_version: wiki_templates.v2`). The compiler reads
 the registry, the pages and the link graph; it writes nothing. Its outputs land
 in the snapshot as `blocks.json` (the registry + vocabulary) and
-`block_stacks.json` (one resolved record per anchor), which the cockpit reads.
+`block_stacks.json` (one resolved record per anchor), for clients to read.
+Examples of visual controls below refer to the archived city client. The
+[Desk](desk.md) has its own interface.
 
 ---
 
@@ -23,7 +25,7 @@ A block contributes one kind of thing to a scope (`BLOCK_KINDS`):
 | Kind | Contributes | Kit examples |
 | --- | --- | --- |
 | `interpretation` | a lens — how pages below the anchor are read | `wiki.block.quadrants.v1`, `wiki.block.relations.v1`, `wiki.block.perspective_bundle.v1` |
-| `interface` | a surface — something the cockpit offers | `ui_views`, `ui_missions`, `ui_create`, `ui_intake`, `gamification` |
+| `interface` | a surface a client can implement | `ui_views`, `ui_missions`, `ui_create`, `ui_intake`, `gamification` |
 | `gate` | a rule that can fail — errors/warnings for the audit | `privacy_boundary`, `git_human_gate`, `source_recipe` |
 | `skill` | a capability reference (human or agent) | declared per type under `skills:` |
 
@@ -304,11 +306,10 @@ short-circuiting.
 3. Validate: `wiki audit --check` (the
    `templates_registry` check runs `validate_blocks`) and run the synthetic
    block/template tests.
-4. Inspect: open the anchor in the cockpit and use the **Blocks** surface — the
-   resolved stack with each block's origin, the composed interface and the
-   derived outputs.
-5. Verify the selected registered modules in desktop, mobile and fallback; run
-   architecture, bundle and demo-drift gates before release.
+4. Inspect the resolved stack, origin and derived outputs for the anchor in
+   `block_stacks.json`.
+5. Verify the snapshot with `wiki web-snapshot --check-contract` and test
+   any client that consumes the new stack.
 
 For the registry-first extension contract — including a new block, source,
 visual primitive or person module — see

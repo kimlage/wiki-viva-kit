@@ -4,7 +4,7 @@ Deterministic Python core for the wiki viva kit.
 
 This package owns configuration loading, source manifests, extraction, chunking,
 indexes, gates, graph checks, page types, score events, quality telemetry,
-Wilber/AQAL quadrant contracts, the local web cockpit read/action model and
+Wilber/AQAL quadrant contracts, the local operator read/action model and
 portable export/import helpers. The retired release-certification and drift
 machinery is removed; downstream adoption uses
 `wiki_sync_from_kit.py`. The web package also owns safe source triage,
@@ -88,7 +88,7 @@ that uses the network and makes commits, and [web/desk_state.py](web/desk_state.
 the private folder and the sessions. See [Desk](../docs/references/guides/desk.md).
 
 Agent-facing commands live in [scripts](../scripts/README.md).
-The cockpit uses [source review evidence](freshness_impact.py) to group
+The operator uses [source review evidence](freshness_impact.py) to group
 candidate reviews in the existing source queue.
 
 [action_contribution.py](action_contribution.py) writes one reviewed action body

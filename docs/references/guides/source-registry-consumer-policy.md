@@ -1,4 +1,4 @@
-# Source registry and downstream fixture ownership
+# Source registry for consumer wikis
 
 The shared registry emits an explicit collection of the exact canonical source
 IDs it renders. Collection members do not move source nodes or their ingestion
@@ -27,11 +27,6 @@ Keep one canonical shared source page and reference it from its consumers.
 Global projections aggregate the existing pages, without a second source list
 or symlink aliases. Discovery prunes symlinks and nested Git repositories and
 never grants cross-context access.
-
-The public demo is authored against its own
-[fixture page-type registry](https://github.com/kimlage/wiki-viva-kit/blob/c46568234f8d16d81f1e38140246a31d4faff9c8/docs/references/fixtures/demo-wiki/wiki.page-types.yaml).
-Its cross-surface tests use that registry, preserving all five-event checks.
-A downstream root's own type declarations do not redefine the synthetic demo.
 
 ## Upgrading
 

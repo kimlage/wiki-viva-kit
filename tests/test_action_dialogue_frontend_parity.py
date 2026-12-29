@@ -1,4 +1,4 @@
-"""Shared public histories exercise backend and frontend relationship semantics."""
+"""Public histories exercise the action dialogue relationship contract."""
 import json
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import pytest
 from wiki_core.action_dialogue import validate_history
 
 CASES = json.loads((Path(__file__).resolve().parents[1] /
-    "apps/wiki-cockpit/src/data/fixtures/action-dialogue-relationships.json").read_text())
+    "tests/fixtures/action-dialogue-relationships.json").read_text())
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["name"])

@@ -41,11 +41,11 @@ complete module contracts, and the interface materializes from them.
   anchored summary plate at the node; the genesis tutorial speaks through a
   beacon anchored to each step's subject. The shell composes its instruments
   from the root's resolved block stack
-  ([apps/wiki-cockpit/src/data/surfaces.ts](../../../apps/wiki-cockpit/src/data/surfaces.ts))
+  ([apps/wiki-cockpit/src/data/surfaces.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/data/surfaces.ts))
   — no gamification package, no missions and no weather; no quadrants block,
   no quadrant map; empty world, no instruments at all.
 - **Curated creation.** Every create surface reads
-  [apps/wiki-cockpit/src/data/creation.ts](../../../apps/wiki-cockpit/src/data/creation.ts)
+  [apps/wiki-cockpit/src/data/creation.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/data/creation.ts)
   instead of dumping the registry: the scope's `ui_create` catalog is the small
   first level, everything else creatable waits behind "more types…", and
   `creatable: false` types (generated/system/rite-owned) are never offered —
@@ -55,7 +55,7 @@ complete module contracts, and the interface materializes from them.
   scene's per-page classification is the compiler's derived
   `quadrant_assignments` (frontmatter `home_quadrant`/`observed_quadrants`,
   sub-lenses and registry overrides all honored) with the static page-type map
-  only as fallback ([apps/wiki-cockpit/src/scene/facets.ts](../../../apps/wiki-cockpit/src/scene/facets.ts)).
+  only as fallback ([apps/wiki-cockpit/src/scene/facets.ts](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/src/scene/facets.ts)).
   A selected quadrant scopes the quadrant-aware perspectives
   (quadrants/radar/districts).
 - **Source sync derived from ingestion events.**
@@ -72,7 +72,7 @@ complete module contracts, and the interface materializes from them.
   snapshot for `SNAPSHOT_CACHE_TTL_S = 600`; every mutating action invalidates
   it, so the TTL only bounds staleness from external edits — a browsing session
   no longer pays a full wiki walk per request.
-- **Staged demo.** [scripts/wiki_build_demo.py](../../../scripts/wiki_build_demo.py)
+- **Staged demo.** [scripts/wiki_build_demo.py](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/scripts/wiki_build_demo.py)
   builds the demo as a real fixture wiki (Alex Rivera) compiled by the same
   `build_snapshot` as any wiki, plus one real snapshot per genesis stage
   (`stages/<k>/` + `stages.json`). `/demo` is a title screen: start from zero

@@ -3,8 +3,8 @@
 The wiki's Git reader, context packages and finite ingestion commands work
 without a web server, frontend, scheduler or external agent process. Start the
 local operator, `wiki web-server`, only when an HTTP client
-needs it. The [board](native-action-board.md) projects canonical Markdown actions;
-its presence does not prove that an executor or schedule is running.
+needs it. The [action API](native-action-board.md) works on canonical Markdown actions.
+Its presence does not prove that an executor or schedule is running.
 
 ## Read and effect boundaries
 
@@ -78,9 +78,7 @@ The root must be an existing, canonical, nonsymlink directory distinct from the
 code root. It needs a `wiki.config.yaml`: without it a dispatched command stops with
 the exit code 125, as [every command does](../../../scripts/README.md#which-wiki-a-command-works-on)
 when it does not know its wiki. An optional frontend directory must also be canonical and distinct
-from both roots. The `dist` folder that `npm run build` makes inside a clone of the kit is
-refused when that clone is the code release: copy it to a folder outside both roots and name
-that copy. The binding is fixed for the process lifetime; replacing the content
+from both roots. Supply your own built client in a folder outside both roots. The binding is fixed for the process lifetime; replacing the content
 root or changing tracked code or resources under the checked release paths causes
 subsequent dispatch to fail.
 Keep the code release immutable while the operator is running: checks before
@@ -93,15 +91,14 @@ run from the code release, with the content root explicitly bound and isolated
 imports. The isolated child checks the parent binding before importing release
 code and restores that binding before invoking the entrypoint. Consumer-configured source adapters, source-review jobs, answer
 observers, contribution gates requiring scratch or arbitrary commands, and
-external frontend builds, and Codex/Claude job execution are unavailable until
+Codex/Claude job execution are unavailable until
 separately qualified; they do
 not fall back to running code from the content checkout. The `pytest` gate is
-unavailable in installed-code mode: the cockpit disables its action and does
-not treat an older receipt as a current pass. The old receipt remains intact.
+unavailable in installed-code mode. An older receipt does not establish a current pass. The old receipt remains intact.
 A separately authorized and qualified operator must perform any required test
 validation; this unavailable gate does not establish a pass. This does not change
 permissions, enable jobs or make untrusted content safe. Default startup retains
-the legacy coupled behavior, also in a wiki without a copy of the kit: the buttons then run the
+the legacy coupled behavior, also in a wiki without a copy of the kit: the endpoints then run the
 commands of the program, because the wiki has no such `scripts/`, and everything else runs from
 the wiki. Read and review the actual code/content/frontend
 state before claiming an installed process is serving the intended versions.

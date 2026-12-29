@@ -110,19 +110,14 @@ unsatisfied dependency, capability conflict or exclusive-slot collision blocks
 snapshot construction and publication. The snapshot builder never catches
 these failures and substitutes an apparently healthy empty payload.
 
-Snapshot and cockpit registries consume this adapter; pack code must not import
+Snapshot and client registries consume this adapter; pack code must not import
 or patch frontend modules directly. Slot consumers must preserve the declared
 `views`, `commands`, `operations` and `timelines` namespaces and use
 `composition_sha256` to distinguish compositions, rather than inferring pack
 state from the presence of copied assets.
 
-The base cockpit mounts a generic lazy `pack_view` fallback for every verified
-view contribution. It selects only canonical pages whose registered
-`page_type` belongs to that pack namespace, supports search/keyboard/mobile,
-opens the real reader and can route to the full Chronoscope. It deliberately
-does not execute a declared command/operation or claim that a temporal profile
-was applied. A richer renderer or operator adapter is a separate versioned
-capability, not a side effect of installing declarative YAML.
+Clients may project `pack_view` entries. Installing declarative YAML never
+executes a declared command or installs a custom renderer.
 
 ## Declarative execution boundary
 
@@ -149,7 +144,3 @@ content-preserving install/upgrade plans for conceptual diffs and review. Any
 future executor that transforms user data must ship as a new, explicitly
 versioned capability with its own contract, rollback proof and human Git/PR
 gate. It cannot be introduced by broadening migration v1 semantics.
-
-The public, navigable fixture workflow and its explicit runtime limitations are
-documented in the
-[experience-pack showcase demo guide](experience-pack-showcase-demos.md).

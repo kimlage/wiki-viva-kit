@@ -75,7 +75,7 @@ The shared graph envelope can represent a future cursor-paginated HTTP result;
 the following example demonstrates that transport shape. It is **not** a valid
 static snapshot result. A committed `temporal_graph.json` must instead have
 `returned_count == total_count`, `truncated: false`, `next_cursor: null` and
-`page.remaining_count: 0` because the current cockpit has no temporal paging
+`page.remaining_count: 0` because the snapshot format has no temporal paging
 endpoint.
 
 The stable envelope is:
@@ -168,7 +168,7 @@ feed as semantic history.
 
 ## Chronoscope consumer contract
 
-The bundled cockpit treats Chronoscope as the fifth native view and lazy-loads
+The archived client treated Chronoscope as the fifth native view and lazy-loaded
 the graph only when that view opens. The WebGL host remains mounted but is
 suspended and inert while the 2D surface owns the workspace. Three strict modes
 answer different questions without clock fallback:

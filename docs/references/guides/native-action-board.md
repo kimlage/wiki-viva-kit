@@ -1,39 +1,11 @@
-# Native action board
+# Action pages and the local operator
 
-The cockpit's `/board` route groups canonical `page_type: action` pages by their
-existing action state. It does not create a task database. A card opens the page,
-its source references and evidence alongside the editable next step, priority,
-blocker or result. Context and search filters share the same snapshot.
-
-Action state is distinct from executor activity. This first board does not
-claim that an agent is running, refresh external sources, dispatch agents or
-copy Hermes tasks. Existing executor ownership and STOP records remain in their
-own operational system until an explicit adapter connects them by canonical
-page ID. Terminal actions remain terminal and can be shown with the history
-filter. Missing or invalid states are visible for review.
-
-## Run locally
-
-```sh
-npm --prefix apps/wiki-cockpit ci
-npm --prefix apps/wiki-cockpit run build
-wiki web-server --root . \
-  --frontend apps/wiki-cockpit/dist --port 8765
-```
-
-Open `http://127.0.0.1:8765/board`. The operator serves the built frontend and API
-from one loopback origin. It serves only UI assets from the given dist directory;
-repository files are read through the existing page API. If the real wiki cannot
-be loaded, the board shows an error instead of substituting the demo.
-`/demo/board` is an explicit read-only synthetic demo.
-
-Writes require a current effect-authorized administrative session and use the
-existing action transition API, operator nonce, attempt key,
-expected page hash, transition constraints, atomic persistence and receipt
-chain. A stale write is rejected. The board rereads after success; it never
-pretends an optimistic movement has been persisted. Saving edits the current
-workspace, not approved `main`: the consumer's normal review/promotion policy
-still applies.
+Each task is a canonical `page_type: action` page. The [Desk](desk.md) shows
+what needs the owner's attention. Use the CLI to list or change the recorded
+state, or supply a client for the [local operator](local-operator.md).
+The former [board](https://github.com/kimlage/wiki-viva-kit/blob/e7a86074a9b6b7ad7adac775fa3b3ec4add6da57/apps/wiki-cockpit/README.md)
+is preserved separately. A page records responsibility and evidence. The
+executor's connection, permissions and current activity are separate facts.
 
 ## From the command line
 
@@ -55,59 +27,20 @@ that the state does not allow is refused with exit code 1, and the page stays as
 `wiki action list` shows the actions in any state; `wiki action-queue` has only the active
 ones, and `--check` compares them with the approved branch.
 
-## Standalone browser
-
-Serve the built cockpit using the local operator:
-
-```sh
-wiki web-server --root . \
-  --frontend apps/wiki-cockpit/dist --port 8765
-```
-
-Open `http://127.0.0.1:8765/board`. The operator nonce, revision checks and
-canonical Markdown persistence apply unchanged. The cancelled Hermes extension
-is no longer distributed; its removal does not remove the action board.
-See the [withdrawal record](https://github.com/kimlage/wiki-viva-kit/blob/main/docs/references/releases/hermes-integration-withdrawal-2026-10-22.md).
-
-## Reading completed work
-
-The card distinguishes its recorded state from the current executor connection
-and general automation. The latter two are **not verified in this interface**:
-no live heartbeat is available. Neither a terminal action nor static coordinator
-flags establish live execution. The complete original receipt remains expandable.
-
-Related `artifact` pages that link back to the action appear with their canonical
-title and short summary. They open in the existing confined page reader, with a
-return-to-card button. This is a relation, not proof that the executor produced
-or approved that artifact. Local paths and hashes in messages stay inert text;
-there is no arbitrary file endpoint. A consumer may version a readable artifact
-copy with provenance, assisted execution and retained failures stated explicitly.
-
-Conversation display resolves known page IDs to human titles, while expandable
-original records preserve literal questions, answers, identities and hashes.
-Reply submission and revision checks continue to use the original protocol.
-
 ## Creating and editing a task page
 
-In local operator mode, **New task** asks for title, text, context, responsible
-and next step. Contexts come from the repository configuration. Creation uses
-the registered action template and its configured output directory, through the
-same safe creation writer as `wiki new`. It validates the final
-page and creates it without overwriting an existing destination. A repeated
-operator attempt returns its original result. A title collision is shown to the
-operator; it never silently produces a differently named task. If the response
-is lost, refresh and inspect the board before submitting a different title.
+The local API uses the same writer as `wiki new`, with the registered template
+and configured directory. A title collision cannot overwrite an existing file.
+Retrying the same attempt returns its original result. Verify the current page
+before submitting a different attempt if the original response was lost.
 
-Open a card to edit the page. **Move to column** selects the canonical action
-state in the same save. Blocking requires a reason, completion requires result
-evidence, and cancellation requires its reason. Completed and cancelled tasks
-retain the existing read-only rule. Assignment records responsibility only;
-it does not grant accounts, permissions or tools, select an executor profile,
-or start a bot.
+Blocking requires a reason, completion requires result evidence and cancellation
+requires a reason. Completed and cancelled tasks stay read-only. These operations
+change the local working tree and still require the consumer's review process.
 
 The operator uses the page's exact content SHA for optimistic concurrency.
-A stale save is rejected without overwriting the file. The draft remains in
-the form; copy it before refreshing and reconcile against the current page.
+A stale save is rejected without overwriting the file. Keep any draft until
+you have reconciled it against the current page.
 Body edits preserve the submitted text, including trailing blank lines. Exact
 body hashes decide whether a write is needed; the newline-normalized Git audit
 projection does not decide whether text was saved. Existing v5 receipts remain
@@ -138,7 +71,7 @@ contract.
 The API accepts a small `page_edit` allowlist, never a frontmatter patch. Other
 frontmatter values, prior history and dialogue are preserved structurally;
 YAML comments and formatting can change during the existing serialization.
-Demo and static readers do not offer writes.
+Static readers do not offer writes.
 
 ## API and compatibility
 
@@ -165,7 +98,7 @@ date or an unreceipted date cannot use this exception. Only the explicit [upgrad
 Audit accepts v1–v8 and verifies interleaved edits, dialogue and contributions
 without treating an operator edit as an independently reviewed contribution.
 The operator advertises `wiki_web_server.v9` and `action_page_authoring_v1`;
-the browser handshake detects an old running process before a mutation.
+clients should check the handshake before attempting a mutation.
 
 ## Upgrading
 
@@ -177,7 +110,6 @@ C3 migration only if its own policy requires one. This increment needs no
 rewriting of existing task pages and no automatic model or bot activation.
 
 Apply the sync in that proposal, validate the consumer's own gates and review
-policy, and merge it normally. The serving owner then builds the frontend,
-updates the served checkout and restarts the existing operator. Read back its
+policy, and merge it normally. The serving owner then updates the served checkout and restarts the existing operator. Read back its
 v9 capability and verify a synthetic create/edit/move flow on the same page.
 A public-kit merge does not establish personal-wiki adoption or served state.

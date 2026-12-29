@@ -2357,7 +2357,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--root", default=None)
     parser.add_argument("--installed-code", action="store_true", help="Use installed code with an explicit separate content root")
-    parser.add_argument("--frontend", type=Path, help="Built cockpit dist directory, served on the operator origin")
+    parser.add_argument("--frontend", type=Path, help="Optional client directory with index.html, served on the operator origin")
     parser.add_argument("--frame-origin", action="append", default=[], help="Explicit loopback embedding origin, or file: for native desktop hosts")
     args = parser.parse_args(argv)
     if args.host not in LOOPBACK_HOSTS:
@@ -2380,11 +2380,11 @@ def main(argv: list[str] | None = None) -> int:
 
 _WHAT_TO_DO = {
     "installed_frontend_not_distinct": (
-        "the folder of --frontend is inside the wiki or inside the program of the kit. The `dist` folder that "
-        "`npm run build` makes in a clone of the kit is refused: copy it to a folder outside both, and name that one"),
+        "the folder of --frontend is inside the wiki or inside the program of the kit. For a built client, "
+        "copy it to a folder outside both, and name that one"),
     "installed_frontend_invalid": "the folder of --frontend is a link, or has one on its path: name the real folder",
     "frontend must contain a built index.html": (
-        "the folder of --frontend has no index.html: run `npm run build` in apps/wiki-cockpit and name the result"),
+        "the folder of --frontend has no index.html: name the root of a built client, or omit --frontend for API access"),
     "installed_roots_not_distinct": "the wiki and the program of the kit are in one folder: name a wiki outside it",
     "installed_job_runner_unavailable": (
         "with --installed-code the agents and the review of a source do not run. Start without it, or turn off "
