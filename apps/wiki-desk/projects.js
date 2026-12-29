@@ -71,7 +71,7 @@ function withProjects() {
   const was = { route, trace, settle, answer, answers, bar, step, queue, view: DO.view };
   const map = document.createElement("div"), panel = document.createElement("dialog");
   map.id = "map"; panel.id = "p-dialog"; panel.setAttribute("aria-labelledby", "card-title");
-  const board = { show, finish, total: () => requests().filter(r => !checking(r)).length };
+  const board = { show, finish, recover, total: () => requests().filter(r => !checking(r)).length };
   const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
   let id = "", filter = "", query = "", origin, agent, review, sequence = [], model, lastVisit;
   // The short key in a link is not a safe identity for a private draft.
@@ -409,8 +409,16 @@ function withProjects() {
     agent = review = origin = null; sequence = [];
     Object.assign(S, { view:"projects", key:null, panel:null, notice });
     render(); trace();
-    // A receipt can move the original row into a folded group.
-    const row = focus && $(`[data-do="${CSS.escape(focus)}"]`, map);
+    restore(focus);
+  }
+  // The receipt may arrive after dismissal. Only follow the current focus.
+  function recover(el) {
+    if (S.view !== "projects" || !el.closest(".p-inbox")) return false;
+    restore(el.dataset.do, el.matches("summary"));
+    return true;
+  }
+  function restore(focus, summary = false) {
+    const row = summary ? $(".p-inbox summary") : focus && $(`[data-do="${CSS.escape(focus)}"]`, map);
     const target = row?.closest("details:not([open])")?.querySelector("summary") || row;
     if (target?.getClientRects().length) {
       focusOn(target); target.scrollIntoView({block:"nearest"});

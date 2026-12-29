@@ -1431,3 +1431,29 @@ test("when a delivered reply moves under See all its summary keeps the keyboard 
   await expect(row).toContainText("Sent");
   expect(await wiki.tell("received")).toHaveLength(1);
 });
+
+test("a late receipt moves focus to See all if the owner has already closed the dialog", async ({page, wiki}) => {
+  const {request, text, review, send, status} = await agentRequest(page, wiki, true, 3);
+  await page.keyboard.press("Escape");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  const row = page.locator(".p-inbox button").filter({hasText: request.question});
+  let finish!: () => void;
+  const held = new Promise<void>(done => { finish = done; });
+  await page.route("**/reply", async route => { await held; await route.continue(); });
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await text.fill("Use the east bed.");
+  await review.click();
+  await send.click();
+  await expect(status).toContainText("Sending to T3");
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  finish();
+  await expect(row).toContainText("Sent");
+  const summary = page.locator(".p-inbox summary");
+  await expect(summary).toBeFocused();
+  await expect(summary).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(row).toBeVisible();
+  expect(await wiki.tell("received")).toHaveLength(1);
+});
