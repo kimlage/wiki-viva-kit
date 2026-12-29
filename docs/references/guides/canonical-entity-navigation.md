@@ -40,7 +40,6 @@ Run the normal gates after a merge:
 
 ```sh
 wiki check
-wiki page-graph --check
 wiki pr-summary
 git diff --check
 ```

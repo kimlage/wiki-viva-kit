@@ -351,6 +351,11 @@ APART: tuple[tuple[str, ...], ...] = (("secrets", "personal_data", "links", "orp
 ASKED_BY_THE_LIST = ("orphan_check", "reachability_check")
 
 
+def graph_config(config: WikiConfig) -> WikiConfig:
+    """Both the orphans check and an explicit page-graph run request both tests."""
+    return replace(config, audit={**config.audit, **dict.fromkeys(ASKED_BY_THE_LIST, True)})
+
+
 def _keeps_only_text(config: WikiConfig) -> bool:
     policy = config.audit.get("wiki_text_storage")
     return isinstance(policy, dict) and policy.get("enabled") is True
@@ -499,7 +504,7 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[st
     report.language = config.language
     chosen, unknown = selected_checks(config.check["run"])
     _name_what_is_left_out(report, chosen, config)
-    config = replace(config, audit={**config.audit, **dict.fromkeys(ASKED_BY_THE_LIST, True)})
+    config = graph_config(config)
     context = audit.AuditContext(config, public_export=public_export)
     run = Run(audit, config, context)
     named = {part for check in chosen for part in check.parts if isinstance(part, str)}

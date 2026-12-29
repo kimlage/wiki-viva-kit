@@ -19,13 +19,7 @@ from scripts._common import ROOT
 from wiki_core.config import WikiConfig, load_config  # noqa: E402
 from wiki_core.git_env import git_tree_blobs, read_git_blobs  # noqa: E402
 from wiki_core.git_safety import GitSafetyError  # noqa: E402
-from wiki_core.graph import (  # noqa: E402
-    build_page_graph,
-    graph_to_dict,
-    min_outbound_violations,
-    orphan_pages,
-    unreachable_pages,
-)
+from wiki_core.graph import build_page_graph, graph_to_dict  # noqa: E402
 from wiki_core.paths import WikiPaths  # noqa: E402
 
 
@@ -223,7 +217,10 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
 
-    config = load_config(ROOT)
+    from scripts.wiki_audit import audit_page_graph
+    from wiki_core.check import graph_config
+
+    config = graph_config(load_config(ROOT))
     graph = build_page_graph(ROOT, config)
 
     if args.write:
@@ -239,23 +236,7 @@ def main(argv=None) -> int:
 
     errors: list[str] = []
     warnings: list[str] = []
-    audit_config = config.audit
-    root_page = str(
-        audit_config.get("reachability_root")
-        or config.paths["memory_root"].rstrip("/") + "/index.md"
-    )
-    for rel in orphan_pages(graph, set(audit_config.get("orphan_exempt_types") or [])):
-        errors.append(f"{rel}: orphan memory page")
-    for rel in unreachable_pages(graph, root_page):
-        errors.append(f"{rel}: unreachable from {root_page}")
-    try:
-        minimum = int(str(audit_config.get("min_outbound_links", 0) or 0))
-    except ValueError:
-        minimum = 0
-        errors.append("config: audit.min_outbound_links invalid (integer expected)")
-    if minimum > 0:
-        for rel in min_outbound_violations(graph, minimum=minimum):
-            warnings.append(f"{rel}: fewer than {minimum} outbound graph links")
+    audit_page_graph(errors, warnings, config, lambda: graph)
 
     for warning in warnings:
         print(f"WARN: {warning}")

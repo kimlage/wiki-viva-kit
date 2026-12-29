@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,14 +18,6 @@ def _load_script():
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
-
-
-def _stub_clean_graph(monkeypatch: pytest.MonkeyPatch, module) -> None:
-    config = SimpleNamespace(audit={}, paths={"memory_root": "memories"})
-    monkeypatch.setattr(module, "load_config", lambda _root: config)
-    monkeypatch.setattr(module, "build_page_graph", lambda _root, _config: object())
-    monkeypatch.setattr(module, "orphan_pages", lambda _graph, _exempt: ())
-    monkeypatch.setattr(module, "unreachable_pages", lambda _graph, _root: ())
 
 
 def test_changed_paths_include_committed_worktree_untracked_and_deleted_paths(
@@ -147,10 +136,10 @@ def test_git_changes_include_both_sides_of_rename(tmp_path, change):
 
 
 def test_full_graph_mode_does_not_resolve_or_require_a_base(
-    monkeypatch, capsys
+    tmp_path, monkeypatch, capsys
 ) -> None:
     module = _load_script()
-    _stub_clean_graph(monkeypatch, module)
+    monkeypatch.setattr(module, "ROOT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["wiki_page_graph.py", "--check"])
     monkeypatch.setattr(
         module,

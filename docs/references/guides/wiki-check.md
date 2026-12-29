@@ -95,7 +95,8 @@ end of the answer names the ones that leave something off:
 
 `orphans` needs no other key: it runs when it is in the list, also with
 `audit.orphan_check` and `audit.reachability_check` off, as `wiki page-graph
---check` does.
+--check` does. Both skip `AGENTS.md`, `AGENTS.override.md` and `CLAUDE.md` in
+folders with an `index.md`.
 
 | Group | Name | What it looks for |
 | --- | --- | --- |
@@ -236,7 +237,7 @@ the mistake in a synthetic wiki, and both have to refuse it.
 | `wiki audit --public-export --check` | The same, with `--public-export` |
 | `wiki action-queue --check` | `actions` |
 | `wiki consolidate --check`, `wiki ingestion-closure-report --check` | `events` |
-| `wiki page-graph --check` | `orphans` and `references` |
+| `wiki page-graph --check` | `orphans` |
 | `wiki semantic-inventory --check` | `references`, and `events` for an event that does not cite the page of its source |
 | `wiki quality-report --check` | `quality` |
 | `wiki input-stage --check` | `input_stage` |
@@ -245,10 +246,8 @@ the mistake in a synthetic wiki, and both have to refuse it.
 | `wiki source-registry --check` | `source_registry` |
 | `wiki check-methodology-coverage --check` | `methodology` |
 
-Three differences are on purpose:
+Two differences are on purpose:
 
-- `wiki page-graph` also calls orphans the instruction files of a folder
-  (`AGENTS.md`, `CLAUDE.md`). They are not pages, and here they are not a problem.
 - `wiki semantic-inventory` also compares the wiki with the snapshot of the
   cockpit. That is a test of the kit, and it stays there. So only that command says
   when the cockpit does not show a declaration as the page has it, such as an event
