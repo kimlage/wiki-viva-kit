@@ -162,3 +162,40 @@ def test_cli_only_gets_text_on_stdin(garden, monkeypatch):
     monkeypatch.delattr(g.client, "_call")
     monkeypatch.setattr(subprocess, "run", fake)
     assert g.client.send(g.request) == "queued"
+
+
+@pytest.mark.parametrize("question", [
+    "Qual é a senha do Wi-Fi?", "Send the access key", "¿Cuál es tu contraseña?",
+    "Confirme o código do aplicativo", "Your API key?", "Provide a passphrase",
+    "Qual é a se\u200bnha?", "What are the credentials?", "A long request…",
+])
+def test_no_text_reply_to_credential_requests(garden, question):
+    garden.thread.closing.text = question
+    row = garden.client._requests(fresh=True)[0]["needs_you"][0]
+    assert "reply_id" not in row
+    with pytest.raises(Refused):
+        garden.client.send(dict(garden.request, text="Sunflower"))
+    assert not garden.sent
+
+
+@pytest.mark.parametrize("uncertain", [True, False])
+def test_one_attempt_across_wikis_even_when_their_titles_and_time_zones_differ(garden, monkeypatch, uncertain):
+    g = garden
+    if uncertain:
+        g.result.clear()
+        with pytest.raises(Refused) as error:
+            g.client.send(g.request)
+        assert error.value.code == "uncertain"
+    else:
+        assert g.client.send(g.request) == "started"
+    g.today["repo_id"] = "second"
+    g.thread.title = "Other name"
+    g.thread.closing.since = NOW.astimezone(dt.timezone(dt.timedelta(hours=-3)))
+    other = replies.Replies(g.client.service, "second")
+    other.cli = g.client.cli
+    monkeypatch.setattr(other, "_call", g.client._call)
+    row = other._requests(fresh=True)[0]["needs_you"][0]
+    assert "reply_id" not in row and row["delivery"] == ("uncertain" if uncertain else "started")
+    with pytest.raises(Refused):
+        other.send(g.request)
+    assert len(g.sent) == 1

@@ -64,8 +64,9 @@ before invoking `t3 thread send` once. It sends up to 4,000 UTF-8 bytes over std
 Avoid changing the conversation in another window while sending. T3 checks its
 current state at send time and the CLI has no conditional send. If the receipt is
 unclear, check the conversation directly. The Desk keeps an opaque marker and
-delivery status in the wiki's private state folder under `replies/`, without the
-message text. It never retries. To turn this off, remove `agent_replies` and
+delivery status in `~/.local/state/wiki-desk/.t3-replies/`, without the message
+text. Wikis on this host that show the same request share this record, so
+a second wiki cannot repeat a send. The Desk never retries. To turn this off, remove `agent_replies` and
 restart the service. Copy and open remain available.
 
 ## The Mac app

@@ -260,6 +260,15 @@ def _is_card(number: str) -> bool:
     return sum(digits[::2] + [sum(divmod(2 * digit, 10)) for digit in digits[1::2]]) % 10 == 0
 
 
+def asks_for_secret(question: str) -> bool:
+    """Even an ordinary word can be a password when an agent asks for one."""
+    question = unicodedata.normalize("NFKC", question)
+    text = _meant("".join(c for c in question if unicodedata.category(c) != "Cf"))
+    return bool(re.search(rf"{_ANY}|{_CARD}|{_CVC}|{_CARD_WORD}|"
+                          r"\b(?:credenciais|credencial(?:es)?|credentials?|passphrases?|2fa|mfa|secreto[s]?|"
+                          r"frase de recupera(?:ção|ción)|recovery phrase|access pass|api[ -]?keys?)\b", text, re.IGNORECASE))
+
+
 def looks_secret(text: str, asked: str = "") -> bool:
     """Whether the words of the owner seem to have a password, a code, a key or the number of a card.
 

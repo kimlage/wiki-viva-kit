@@ -6,6 +6,7 @@ in Git. Keep only an opaque receipt per request, even across service restarts.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import os
@@ -14,7 +15,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from wiki_core.web.desk_answers import Refused, looks_secret
+from wiki_core.web.desk_answers import Refused, asks_for_secret, looks_secret
 from wiki_core.web.desk_state import private_folder, state_folder, write_private
 from wiki_core.work_agents import Thread
 from wiki_core.work_service import WorkService
@@ -43,7 +44,9 @@ def _uncertain() -> Refused:
 class Replies:
     def __init__(self, service: WorkService, repo_id: str) -> None:
         self.service, self.repo_id = service, repo_id
-        self.folder = private_folder(state_folder(repo_id) / "replies")
+        # The same T3 request can appear in more than one wiki on this host.
+        # A dot prefix is outside the namespace of repository ids.
+        self.folder = private_folder(state_folder(repo_id).parent / ".t3-replies")
         self.home = data_file().parent.parent.absolute()
         self.cli = Path.home() / ".t3" / "bin" / "t3"
 
@@ -65,9 +68,13 @@ class Replies:
             link = _LINK.fullmatch(thread.link or "")
             if (not link or link[2] != thread.id or row["link"] != thread.link or not question or not question.since
                     or question.text != row["question"] or not thread.title or not row.get("project_id")
-                    or len(thread.questions) != 1 or thread.questions[0] is not question):
+                    or len(thread.questions) != 1 or thread.questions[0] is not question
+                    or question.text.endswith("…") or asks_for_secret(question.text)
+                    or self.service.strings["hidden"] in (thread.title, question.text)):
                 continue
-            identity = _digest(thread.link, question.since.isoformat(), question.text)
+            if question.since.tzinfo is None:
+                continue
+            identity = _digest(thread.link, question.since.astimezone(dt.timezone.utc).isoformat())
             receipt = self.folder / identity
             row["reply_to"] = thread.title
             if receipt.exists():
@@ -76,8 +83,8 @@ class Replies:
                 except (OSError, UnicodeError):
                     state = ""
                 row["delivery"] = state if state in _DELIVERIES else "uncertain"
-            elif thread.status == "idle" and question.text != self.service.strings["hidden"]:
-                key = _digest(self.repo_id, identity, thread.title, row["project_id"])
+            elif thread.status == "idle":
+                key = _digest(self.repo_id, identity, question.text, thread.title, row["project_id"])
                 row["reply_id"] = key
                 targets[key] = thread, receipt
         return day, targets
