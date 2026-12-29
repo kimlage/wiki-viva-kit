@@ -217,10 +217,12 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
 
-    from scripts.wiki_audit import audit_page_graph
+    from scripts.wiki_audit import access_blocked, audit_page_graph
     from wiki_core.check import graph_config
 
     config = graph_config(load_config(ROOT))
+    if access_blocked(ROOT, config):
+        return 1
     graph = build_page_graph(ROOT, config)
 
     if args.write:

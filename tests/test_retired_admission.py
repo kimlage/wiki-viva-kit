@@ -69,7 +69,7 @@ impact_closure: {}""")
 def test_denial_stops_before_ordinary_reads_until_removed(wiki, manifest, monkeypatch):
     import json
     import yaml
-    from scripts import wiki_audit
+    from scripts import wiki_audit, wiki_page_graph
     from wiki_core.check import report_to_dict, run_check
     from wiki_core.config import load_config
     from wiki_core.ingest import run
@@ -92,6 +92,8 @@ def test_denial_stops_before_ordinary_reads_until_removed(wiki, manifest, monkey
         report = report_to_dict(run_check(wiki_audit))
         assert not report["ok"] and not report["complete"] and report["pages_read"] == 0
         assert report["errors"][0]["code"] == "legacy_denial"
+        assert wiki.old(wiki_audit, "--check", "--only", "secrets") == 1
+        assert wiki.old(wiki_page_graph, "--check") == 1
         result = run(str(wiki.path / source), "garden", wiki.path, load_config(wiki.path), entry_folder="memories/garden")
         assert result.context_error_code == "legacy_access_denied" and not result.written
         for response in (report, result.to_dict()):
