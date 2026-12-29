@@ -2,10 +2,15 @@
    without areas keep their day view, with a link here if they have a catalogue. */
 "use strict";
 Object.assign(DESK_STRINGS, {
+"respondHere":["Reply","Responder","Responder"],
+"conversation":["Agent replies","Respuestas a agentes","Respostas aos agentes"],
+"checkReply":["Check delivery","Comprobar envío","Conferir envio"],
+"replyDone":["Sent","Enviada","Enviada"],
 "projects":["Projects","Proyectos","Projetos"],
 "dates":["Deadlines","Plazos","Prazos"],
-"yourDesk":["Your desk","Tu mesa","Sua Mesa"],
-"deskSearch":["Search the desk","Buscar en la mesa","Buscar na Mesa"],
+"yourDesk":["Your desk","Tu mesa","Central"],
+"quickFind":["Search","Buscar","Buscar"],
+"deskSearch":["Search the desk","Buscar en la mesa","Buscar na Central"],
 "unassigned":["Unassigned","Por clasificar","A classificar"],
 "dueNow":["Due now","Para ahora","Para agora"],
 "overall":["{n} total","{n} en total","{n} no total"],
@@ -46,17 +51,18 @@ Object.assign(DESK_STRINGS, {
 "changedItem":["The item changed. Review it again.","El asunto cambió. Revísalo de nuevo.","O item mudou. Revise de novo."],
 "openChat":["Open conversation","Abrir conversación","Abrir conversa"],
 "closeItem":["Close","Cerrar","Fechar"],
-"pReadHint":["Read only. Open the desk from your shortcut to answer.","Solo lectura. Abre la mesa desde tu acceso directo para responder.","Só leitura. Abra a Mesa pelo atalho para responder."],
+"pReadHint":["Read only. Open the desk from your shortcut to answer.","Solo lectura. Abre la mesa desde tu acceso directo para responder.","Só leitura. Abra a Central pelo atalho para responder."],
 "partialDesk":["Partial reading","Lectura parcial","Leitura parcial"],
 "workRead":["Activity at {time}","Actividad a las {time}","Atividade às {time}"]
 });
 
 function projectHeader() {
   document.body.classList.add("p-desk");
-  const page = S.view === "sources" ? "sources" : S.board.dates ? "dates" : "projects";
-  paint("#nav", [["projects", "work"], ["dates", "calendar"], ["sources", "sources"]].map(([v, ic]) =>
-    act(v === "sources" ? "view:sources" : `board:${v}`, icon(ic) + h(v), "", v === page ? 'aria-current="page"' : "")).join(""));
+  const page = S.view === "work" || S.view === "sources" ? S.view : S.board.dates ? "dates" : "projects";
+  paint("#nav", [["projects", "list"], ["dates", "calendar"], ["work", "work"], ["sources", "sources"]].map(([v, ic]) =>
+    act(["work","sources"].includes(v) ? `view:${v}` : `board:${v}`, icon(ic) + h(v), "", v === page ? 'aria-current="page"' : "")).join(""));
   paint("#box", input("p-find", "deskSearch"));
+  if (phone()) $("#p-find").placeholder = t("quickFind");
   $("#date b").textContent = "Wiki Viva";
   for (const e of $$(".lock")) e.title = t("pReadHint");
 }
@@ -209,6 +215,21 @@ function withProjects() {
     const note = [showProject && tag(r.p), esc(whenAsked(r)), r.maybe_answered && !hints.has(hintKey(r)) && h("maybe")].filter(Boolean).join(" · ");
     return act(`pItem:${r.key}`, line(esc(r.item?.name || r.short || r.question), note, chevron), "p-request");
   }
+  function messages(rows) {
+    if (!replies) return "";
+    const list = rows.filter(r => !r.item && (r.reply_id || r.delivery)).map(r => ({ r, ...replies.state(r) }))
+      .filter(x => x.enabled || x.locked);
+    if (!list.length) return "";
+    const done = x => ["started", "queued"].includes(x.result);
+    list.sort((a,b) => Number(done(a))-Number(done(b)));
+    const button = x => {
+      const { r } = x;
+      const key = done(x) ? "replyDone" : x.locked ? "checkReply" : "respondHere";
+      return act(`pItem:${r.key}`, line(esc(r.question), tag(r.p) + " · " + esc(r.reply_to || r.blocks),
+        `<span class="p-intent">${h(key)}${icon(done(x) ? "check" : "right")}</span>`), "p-request");
+    };
+    return `<section class="p-inbox p-box"><h2>${icon("pen")}${h("conversation")}</h2>${more(list,button)}</section>`;
+  }
   function home() {
     const { groups, rows, due, total } = model, sources = arr(S.data.sources), tomorrow = rows.filter(r => r.bucket === "tomorrow").length;
     const areas = groups.filter(a => a.id !== unplaced);
@@ -223,7 +244,7 @@ function withProjects() {
     return `<div class="p-title"><div><h1 tabindex="-1">${h("yourDesk")}</h1><p>${esc(dots(heading(today), hour(wall(S.data.now))))}</p></div><div id="p-refresh"></div></div>
       <div class="p-home"><div class="p-areas">${groups.map(district).join("")}</div>
       <div class="p-compact">${areas.map(compact).join("")}${areas.filter(a => expanded.has(a.id)).map(a => cardBox(esc(a.name), a.members.map(areaRow).join(""))).join("")}${groups.some(a => a.id === unplaced) ? areaRow(model.all.get(unplaced)) : ""}</div>
-      <div class="p-now"><section class="p-box"><h2><strong class="amber">${due.length}</strong> ${low(h("dueNow"))}${all}</h2>
+      <div class="p-now">${messages(rows)}<section class="p-box"><h2><strong class="amber">${due.length}</strong> ${low(h("dueNow"))}${all}</h2>
       ${now || `<p class="muted">${h("noWaiting")}</p>`}${links}</section>${src}${held}</div></div>`;
   }
   const row = x => open(x.link || x.url, line(esc(plain(x.title)), esc(x.next_action || stamp(x.at)), chevron), "p-request");
@@ -335,7 +356,7 @@ function withProjects() {
       if (w?.off) issues.unshift(w.off);
       const warnings = issues.map(x => box({ title: t("partialDesk"), note: x, bad:true })).join("");
       const info = data ? t("workRead", { time: stamp(data.read_at) }) : w ? t("readingWork") : "";
-      const footer = `<footer>${act("all:all",h("allTitle") + chevron,"back")}${act("view:work", h("work")+chevron,"back")}<span>${esc(dots(contentLine(), info))}</span></footer>`;
+      const footer = `<footer>${act("all:all",h("allTitle") + chevron,"back")}<span>${esc(dots(contentLine(), info))}</span></footer>`;
       const notes = S.broken ? act("all:all", icon("alert")+h("warnings",{n:S.broken}), "sec hot") : "";
       const body = query ? search() : filter ? dates() : p ? project(p) : home();
       const rf = $("#rf");

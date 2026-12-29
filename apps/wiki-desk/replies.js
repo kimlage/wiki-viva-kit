@@ -96,5 +96,5 @@ function withReplies(current, draftId, drafts) {
     if (current() === request) { say(t(`reply_${result}`)); focusOn($("#p-recipient")); }
     if (received.includes(result) || result === "no_session") refresh();
   });
-  return { body, sync };
+  return { body, sync, state };
 }

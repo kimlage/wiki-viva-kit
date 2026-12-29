@@ -426,7 +426,7 @@ def _answer_strings(name: str = desk.ANSWERS_SCRIPT) -> dict[str, list[str]]:
 def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     names = ("index.html", "desk.css", *[name for name in SCRIPTS if name != "projects.js"])
     projects = ("projects.css", "projects.js")
-    assert sum((desk.APP / name).stat().st_size for name in projects) < 42_000
+    assert sum((desk.APP / name).stat().st_size for name in projects) < 45_000
     assert sum((desk.APP / name).stat().st_size for name in names) < 101_000
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)

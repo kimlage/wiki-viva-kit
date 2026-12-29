@@ -1062,7 +1062,7 @@ for (const [language, locale, texts] of [
     secret: "Parece una contraseña o un código. No lo guardé.", changed: "El asunto cambió. Tu respuesta no entró.", closed: "Solo lectura. Ábrela con el atajo de la Mesa." }],
   ["pt", "pt-BR", { hint: "Registra sua escolha. Não paga nem envia nada.", saved: `Guardado ${process.platform === "darwin" ? "neste Mac" : "neste computador"}. Vai para a wiki em instantes.`,
     state: "1 resposta ainda não está na wiki", wiki: /^Na wiki (?:às|à) \d\d?h(?:\d\d)?\. Falta um agente tratar\.$/, undo: "Desfazer", did: "Um agente procura a prova e fecha", drop: "Um agente fecha, com o seu motivo", undone: "Desfeito. O item voltou.",
-    secret: "Parece senha ou código. Não guardei.", changed: "O item mudou. Sua resposta não entrou.", closed: "Só leitura. Abra pelo atalho da Mesa." }]
+    secret: "Parece senha ou código. Não guardei.", changed: "O item mudou. Sua resposta não entrou.", closed: "Só leitura. Abra pelo atalho da Central." }]
 ] as const) {
   test.describe(language, () => {
     test.use({ language, locale });
@@ -1379,4 +1379,32 @@ test("an in-flight reply never switches conversations or reports against another
   await expect(status).toContainText("T3 queued");
   await expect(text).toHaveValue("Plant two pear trees");
   await expect(review).toHaveCount(0);
+});
+
+test("the project home opens a reply and shows delivery without a second send", async ({page, wiki}) => {
+  const {request, text, review, send} = await agentRequest(page, wiki);
+  await page.keyboard.press("Escape");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  const row = page.locator(".p-inbox button").filter({hasText:request.question});
+  await expect(row).toContainText(request.reply_to);
+  await expect(row).toContainText("Reply");
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await text.fill("Use the west bed.");
+  await review.click();
+  await send.click();
+  await expect(page.locator("#p-result")).toContainText("T3 queued");
+  await page.keyboard.press("Escape");
+  await expect(row).toContainText("Sent");
+  await expect(page.locator(".p-inbox .p-request").first()).toContainText("Which flowers?");
+  await row.click();
+  await expect(review).toHaveCount(0);
+  expect(await wiki.tell("received")).toEqual([{reply_id: replyId, text:"Use the west bed."}]);
+  await page.keyboard.press("Escape");
+  const work = page.locator('#nav [data-do="view:work"]');
+  await work.click();
+  await expect(work).toHaveAttribute("aria-current", "page");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await expect(row).toContainText("Sent");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
