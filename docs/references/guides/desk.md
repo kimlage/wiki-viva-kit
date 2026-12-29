@@ -14,7 +14,10 @@ A task can link two projects when it belongs to one and its conversation to
 another. Requests without a clear owner remain visible under **Unassigned**.
 
 **Deadlines** filters the same requests by date. Search finds projects, requests
-and tasks. An agent's request linked to a list item counts once. A possible
+and tasks. Open **Work** directly from the top navigation. Portuguese users
+see **Central** as the home title. With [direct replies](#reply-to-a-conversation)
+enabled, eligible conversations and their delivery status appear on the home
+page above the deadlines. An agent's request linked to a list item counts once. A possible
 reply is a reason to check. **I already answered** sets the item aside for
 review on this page, where you can restore it. It does not close a wiki item.
 
