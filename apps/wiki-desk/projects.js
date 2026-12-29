@@ -408,7 +408,13 @@ function withProjects() {
     const focus = origin?.focus;
     agent = review = origin = null; sequence = [];
     Object.assign(S, { view:"projects", key:null, panel:null, notice });
-    render(); trace(); focusOn(focus && $$(`[data-do="${CSS.escape(focus)}"]`,map).find(el => el.offsetParent) || $("#map h1"));
+    render(); trace();
+    // A receipt can move the original row into a folded group.
+    const row = focus && $(`[data-do="${CSS.escape(focus)}"]`, map);
+    const target = row?.closest("details:not([open])")?.querySelector("summary") || row;
+    if (target?.getClientRects().length) {
+      focusOn(target); target.scrollIntoView({block:"nearest"});
+    } else focusOn($("#map h1"));
   }
   function navigate(projectId = "", band = "", text = "") {
     id = projectId; filter = band; query = text; board.dates = !!filter;
@@ -497,7 +503,7 @@ function withProjects() {
     if (e.target.id === "p-find") navigate("", "", e.target.value);
   });
   on("keydown", e => {
-    if (!S.board || S.view === "work" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!S.board || (S.view === "work" && S.activity) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape" && !panel.open) { e.preventDefault(); e.stopImmediatePropagation(); navigate(); $("#p-find").value = ""; }
     if (e.key === "/" && panel.open && !e.target.matches("input,textarea")) { e.stopImmediatePropagation(); return; }
     if (e.key === "/" && !panel.open && !e.target.matches("input,textarea")) { e.preventDefault(); e.stopImmediatePropagation(); $("#p-find")?.focus(); }

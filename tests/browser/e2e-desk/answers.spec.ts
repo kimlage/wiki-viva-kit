@@ -1216,7 +1216,7 @@ test("with project areas an answer is reviewed before it is recorded, then can b
 
 // The person replies to the conversation that asked, without recording a list answer.
 const replyId = "a".repeat(64);
-async function agentRequest(page: Page, wiki: Wiki, signedIn = true) {
+async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) {
   await wiki.tell("conversations");
   const request = {
     code: null, project_id: "garden", project: "orchard", question: "Which trees should we plant?",
@@ -1228,6 +1228,8 @@ async function agentRequest(page: Page, wiki: Wiki, signedIn = true) {
     day.areas = [{id: "nature", name: "Nature"}];
     day.project_catalog = [{id: "garden", name: "Garden", area: "nature", figure: "plant"}];
     day.needs_you = [request, {...request, link: "t3code://threads/local/pond", question: "Which flowers?", reply_to: "Pond", reply_id: "b".repeat(64)}];
+    for (let i = 0; i < extra; i++) day.needs_you.push({...request, project: `bed-${i}`,
+      link: `t3code://threads/local/bed-${i}`, question: `Which bed ${i}?`, reply_to: `Bed ${i}`, reply_id: String(i).repeat(64)});
     await route.fulfill({json: day});
   });
   await page.goto(wiki.url + (signedIn ? "#" + await wiki.tell("code") : ""));
@@ -1407,4 +1409,25 @@ test("the project home opens a reply and shows delivery without a second send", 
   await page.locator('#nav [data-do="board:projects"]').click();
   await expect(row).toContainText("Sent");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("when a delivered reply moves under See all its summary keeps the keyboard focus", async ({page, wiki}) => {
+  const {request, text, review, send} = await agentRequest(page, wiki, true, 3);
+  await page.keyboard.press("Escape");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  const row = page.locator(".p-inbox button").filter({hasText: request.question});
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await text.fill("Use the west bed.");
+  await review.click();
+  await send.click();
+  await expect(page.locator("#p-result")).toContainText("T3 queued");
+  await page.keyboard.press("Escape");
+  const summary = page.locator(".p-inbox summary");
+  await expect(summary).toBeFocused();
+  await expect(summary).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("Sent");
+  expect(await wiki.tell("received")).toHaveLength(1);
 });

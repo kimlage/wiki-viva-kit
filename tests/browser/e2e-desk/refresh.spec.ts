@@ -673,5 +673,10 @@ test("project catalogues without agents keep the update action across sources an
   await expect(page.locator("#map h1")).toHaveText("Prazos");
   await page.locator('#nav [data-do="board:projects"]').click();
   await expect(page.locator("#p-refresh #rf")).toHaveCount(1);
+  await page.locator('#nav [data-do="view:work"]').click();
+  await page.keyboard.press("/");
+  await expect(page.locator("#p-find")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#map h1")).toHaveText("Central");
   expect(await opened(page)).toEqual([]);
 });
