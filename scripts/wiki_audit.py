@@ -42,7 +42,7 @@ from wiki_core.traversal import (
 )
 from wiki_core.llm.context_pass import read_matching_result, is_local_folder_request, result_cache_for_request
 from wiki_core.command_names import runs_here
-from wiki_core.config import WikiConfig, load_config
+from wiki_core.config import WikiConfig, legacy_access_problem, load_config
 from wiki_core.action_adoption import (
     ACTION_ADOPTION_RECEIPT_PATH,
     verify_action_adoption_git_contract,
@@ -2450,8 +2450,7 @@ def audit_page_graph(errors: list[str], warnings: list[str], config: WikiConfig,
         errors.append("config: audit.min_outbound_links invalid (integer expected)")
         minimum = 0
     if minimum > 0:
-        extra_exempt = set(audit_config.get("orphan_exempt_types") or [])
-        for rel in min_outbound_violations(graph, minimum=minimum, exempt_types=extra_exempt):
+        for rel in min_outbound_violations(graph, minimum=minimum):
             if rel in instruction_paths:
                 continue
             warnings.append(f"{rel}: fewer than {minimum} outbound graph links")
@@ -3417,6 +3416,18 @@ def one_run() -> Iterator[None]:
         forget_previous_run()
 
 
+def access_blocked(root: Path, config: WikiConfig) -> bool:
+    try:
+        problem = legacy_access_problem(root, config)
+    except PermissionError:
+        problem = ("Cannot inspect access rules without permission to list the wiki folders.",)
+    if not problem:
+        return False
+    print("ERROR:", *problem)
+    print("Audit coverage unavailable. Checks did not run.")
+    return True
+
+
 # Most checks ask about the same pages. During one run each text is interpreted
 # once and each folder is checked once; nothing is remembered after the run.
 @one_run()
@@ -3448,6 +3459,8 @@ def _run_global_audit(parser: argparse.ArgumentParser, args: argparse.Namespace,
         for error in ctx.errors:
             print(f"ERROR: {error}")
         print("wiki_audit: audit coverage unavailable; checks not completed")
+        return 1
+    if access_blocked(ROOT, config):
         return 1
     stopped: list[str] = []
     for position, (name, run) in enumerate(selected):

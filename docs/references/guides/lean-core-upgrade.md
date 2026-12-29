@@ -105,8 +105,8 @@ a profile, a Git revision or a digest grants no access. The ordinary audit
 can open any file in its inventory. Never convert a partial secret scan
 into a global scan for a restricted caller.
 
-`wiki check`, `wiki ingest`, `wiki llm-context-pass` and `wiki consolidate`
-stop on a legacy denial in `context_access` or a `context.yaml` manifest.
+`wiki check`, `wiki audit`, `wiki page-graph`, `wiki ingest`, `wiki llm-context-pass`
+and `wiki consolidate` stop on a legacy denial in `context_access` or a `context.yaml` manifest.
 A `context.yaml` that the ignore rules of the repository leave out is not a
 manifest and is not opened. The ignore rules of the computer do not count.
 Move restricted data outside the checkout before switching. Only after verifying

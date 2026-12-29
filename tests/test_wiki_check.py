@@ -963,6 +963,27 @@ def test_the_configuration_says_what_runs_and_a_wrong_name_is_a_problem(wiki):
     assert any("links" in note and "commands" in note for note in report["not_checked"])
 
 
+def test_graph_commands_skip_instructions_in_indexed_folders(wiki, capsys):
+    wiki.write(GARDEN + "AGENTS.md", "# Instructions\n")
+    wiki.write(GARDEN + "CLAUDE.md", "@AGENTS.md\n")
+    wiki.add("memories/system/log.md", TOLD)
+    wiki.setting("min_outbound_links", "1")
+    assert wiki.check()["ok"], wiki.text
+    assert wiki.old(wiki_page_graph, "--check") == 0
+    output = capsys.readouterr().out
+    assert "AGENTS.md" not in output and "CLAUDE.md" not in output
+
+
+def test_a_type_that_may_be_an_orphan_is_still_told_to_link_out(wiki, capsys):
+    wiki.setting("min_outbound_links", "1")
+    wiki.setting("orphan_exempt_types", "[concept]")
+    wiki.write(GARDEN + "leaf.md", page("leaf"))
+    wiki.old(wiki_page_graph, "--check")
+    warnings = capsys.readouterr().out
+    assert f"{GARDEN}leaf.md: fewer than 1 outbound graph links" in warnings
+    assert "leaf.md: orphan" not in warnings
+
+
 @pytest.mark.parametrize("keys", ["absent", "false"])
 def test_a_page_that_nobody_links_is_a_problem_when_the_list_asks_for_it(wiki, keys):
     """The graph command never looked at these two keys, and only the audit needs them."""
