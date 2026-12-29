@@ -1,0 +1,210 @@
+"""Deliver only to a freshly checked, local, existing conversation. Never run the real host."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from test_desk import _serving
+from test_desk_answers import Place, first_place, place  # noqa: F401
+from test_desk_service import send
+from wiki_core import work
+from wiki_core.config import load_config
+from wiki_core.today import TodayPayload, project_fields
+from wiki_core.web import desk_replies as replies
+from wiki_core.web.desk_answers import Refused
+from wiki_core.work_agents import Agents, Question, Thread
+from wiki_core.work_service import WorkService
+
+NOW = dt.datetime(2026, 3, 18, 15, 0, tzinfo=dt.timezone.utc)
+
+
+@pytest.fixture
+def garden(tmp_path, monkeypatch):
+    (tmp_path / "wiki.config.yaml").write_text("""repo_id: example
+language: en
+today: {answers: true}
+work:
+  agents: t3-code
+  agent_replies: true
+  proposals: off
+  projects: [{id: orchard, conversations: [garden]}]
+""")
+    config = load_config(tmp_path)
+    today = TodayPayload({"now": NOW.isoformat(), "repo_id": "example", "items": [], "counts": {"open": 0},
+                          "warnings": [], **project_fields(config, {})}, config)
+    question = Question("Where to plant?", "", NOW)
+    thread = Thread("garden", "Garden beds", "t3code://threads/local/garden", questions=[question], closing=question)
+    monkeypatch.setitem(work.AGENT_READERS, "t3-code", lambda *_: Agents([thread]))
+    monkeypatch.setattr(replies, "state_folder", lambda repo: tmp_path / repo)
+    service = WorkService(tmp_path, lambda: today, config)
+    client = replies.Replies(service, "example")
+    client.cli = tmp_path / "t3"
+    client.cli.write_text("#!/bin/sh\nexit 1\n")
+    client.cli.chmod(0o700)
+    client.home = tmp_path
+    state = dict(threadId="garden", link="https://app.t3.codes/threads/local/garden", archived=False,
+                 settled=False, pendingRequestCount=0, status="completed", activeRunId=None)
+    result = dict(delivery="started", threadId="garden", runId="new", messageId="receipt")
+    sent = []
+
+    def call(*args, body=b""):
+        if args[0] == "show":
+            assert args == ("show", "--messages", "0", "garden") and not body
+            return {"thread": state}
+        assert args == ("send", "garden", "-")
+        sent.append(body)
+        return result
+
+    monkeypatch.setattr(client, "_call", call)
+    row = client._requests(fresh=True)[0]["needs_you"][0]
+    assert row["reply_to"] == "Garden beds"
+    return SimpleNamespace(client=client, state=state, sent=sent, result=result, thread=thread, today=today,
+                           request={"reply_id": row["reply_id"], "text": "Perto da água.\nNa sombra."})
+
+
+def test_authenticated_post_and_readback_after_restart(garden, place: Place):
+    g = garden
+    with place.desk() as answers, _serving(dict, answers=answers, repo_id="example", replies=g.client) as server:
+        port = server.server_port
+        page = send(port, "/").body
+        assert page.index(b"answers.js") < page.index(b"replies.js") < page.index(b"desk.js")
+        assert send(port, "/reply", g.request).status == 401
+        session = {"X_Desk_Session": answers.sessions.enter(answers.sessions.new_code())}
+        assert send(port, "/reply", g.request, Origin="http://other.example", **session).status == 403
+        assert send(port, "/reply", dict(g.request, thread="other"), **session).status == 400
+        assert send(port, "/reply", dict(g.request, reply_id="0" * 64), **session).status == 409
+        assert not g.sent
+        assert send(port, "/reply", g.request, **session).body == {"repo_id": "example", "delivery": "started"}
+        assert send(port, "/reply", g.request, **session).status == 409
+        assert not answers.status()["answers"]
+    assert g.sent == [g.request["text"].encode()]
+    other = replies.Replies(g.client.service, "example")
+    other.cli = g.client.cli
+    row = other._requests(fresh=True)[0]["needs_you"][0]
+    assert row["delivery"] == "started" and "reply_id" not in row
+    assert [file.read_text() for file in other.folder.iterdir()] == ["started"]
+    with _serving(dict, replies=g.client) as server:
+        assert b"replies.js" not in send(server.server_port, "/").body
+        assert send(server.server_port, "/reply", g.request).status == 405
+
+
+@pytest.mark.parametrize("change", ["title", "link", "question", "disabled", "form", "working", "closed", "another"])
+def test_a_stale_view_is_not_authority(garden, change):
+    g = garden
+    if change == "title":
+        g.thread.title = "Other"
+    if change == "link":
+        g.thread.link = "t3code://threads/local/different"
+    if change == "question":
+        g.thread.closing.text = "Other question"
+    if change == "disabled":
+        g.today.config.work["agent_replies"] = False
+    if change == "form":
+        g.thread.closing = None
+    if change == "working":
+        g.thread.status = "working"
+    if change == "closed":
+        g.thread.questions.clear()
+    if change == "another":
+        g.thread.questions.append(Question("Allow?", "", NOW))
+    with pytest.raises(Refused) as caught:
+        g.client.send(g.request)
+    assert caught.value.code == "changed" and not g.sent
+
+
+@pytest.mark.parametrize("change", [dict(pendingRequestCount=1), dict(archived=True), dict(settled=True), dict(status="running"),
+                                    dict(threadId="other"), dict(readOnly=True), dict(activeRunId="run"), dict(link="other")])
+def test_recheck_on_the_host(garden, change):
+    garden.state.update(change)
+    with pytest.raises(Refused) as caught:
+        garden.client.send(garden.request)
+    assert caught.value.code == "changed" and not garden.sent
+
+
+@pytest.mark.parametrize(("value", "code"), [(" ", "bad_request"), ("á" * 2001, "too_long"), ("password: tiger7783", "secret")])
+def test_rejected_text_stays_here(garden, value, code):
+    with pytest.raises(Refused) as caught:
+        garden.client.send(dict(garden.request, text=value))
+    assert caught.value.code == code and not garden.sent
+
+
+def test_two_windows_and_a_lost_receipt(garden):
+    garden.result.clear()
+    def attempt(_):
+        with pytest.raises(Refused) as caught:
+            garden.client.send(garden.request)
+        return caught.value.code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert set(pool.map(attempt, range(2))) <= {"uncertain", "changed"}
+    assert len(garden.sent) == 1
+    row = garden.client._requests(fresh=True)[0]["needs_you"][0]
+    assert row["delivery"] == "uncertain" and "reply_id" not in row
+
+
+def test_cli_only_gets_text_on_stdin(garden, monkeypatch):
+    g = garden
+    def fake(argv, **kwargs):
+        assert argv[0] == str(g.client.cli) and argv[1] == "thread"
+        assert argv[-3:] == ["--json", "--base-dir", str(g.client.home)]
+        assert kwargs["stderr"] == subprocess.DEVNULL and kwargs["timeout"] > 0 and not kwargs.get("shell")
+        if argv[2] == "show":
+            assert not kwargs["input"]
+            return SimpleNamespace(stdout=json.dumps({"thread": g.state}))
+        assert argv[2:-3] == ["send", "garden", "-"] and kwargs["input"] == g.request["text"].encode()
+        return SimpleNamespace(stdout=json.dumps(dict(g.result, delivery="queued")))
+    monkeypatch.delattr(g.client, "_call")
+    monkeypatch.setattr(subprocess, "run", fake)
+    assert g.client.send(g.request) == "queued"
+
+
+@pytest.mark.parametrize("question", [
+    "Qual é o TOTP do autenticador?", "Quais são os seis dígitos que você recebeu por SMS para entrar?",
+    "HOTP?", "Enter the digits for sign in", "¿Qué llegó por SMS?", "One-time value?",
+    "Qual é a senha do Wi-Fi?", "Send the access key", "¿Cuál es tu contraseña?",
+    "Confirme o código do aplicativo", "Your API key?", "Provide a passphrase",
+    "Qual é a se\u200bnha?", "What are the credentials?", "A long request…",
+])
+def test_no_text_reply_to_credential_requests(garden, question):
+    garden.thread.closing.text = question
+    row = garden.client._requests(fresh=True)[0]["needs_you"][0]
+    assert "reply_id" not in row
+    with pytest.raises(Refused):
+        garden.client.send(dict(garden.request, text="Sunflower"))
+    assert not garden.sent
+
+
+@pytest.mark.parametrize("uncertain", [True, False])
+def test_one_attempt_across_wikis_even_when_their_titles_and_time_zones_differ(garden, monkeypatch, uncertain):
+    g = garden
+    if uncertain:
+        g.result.clear()
+        with pytest.raises(Refused) as error:
+            g.client.send(g.request)
+        assert error.value.code == "uncertain"
+    else:
+        assert g.client.send(g.request) == "started"
+    g.today["repo_id"] = "second"
+    g.thread.title = "Other name"
+    g.thread.closing.since = NOW.astimezone(dt.timezone(dt.timedelta(hours=-3)))
+    other = replies.Replies(g.client.service, "second")
+    other.cli = g.client.cli
+    monkeypatch.setattr(other, "_call", g.client._call)
+    row = other._requests(fresh=True)[0]["needs_you"][0]
+    assert "reply_id" not in row and row["delivery"] == ("uncertain" if uncertain else "started")
+    with pytest.raises(Refused):
+        other.send(g.request)
+    assert len(g.sent) == 1
+
+
+@pytest.mark.parametrize("text", ["000000", "000 000", "00-00-00", "００００００", "00\u200b00 00", "١٢٣٤"])
+def test_a_bare_access_code_never_leaves_the_desk(garden, text):
+    with pytest.raises(Refused) as error:
+        garden.client.send(dict(garden.request, text=text))
+    assert error.value.code == "secret" and not garden.sent

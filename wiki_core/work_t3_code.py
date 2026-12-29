@@ -1,7 +1,7 @@
 """Read the conversations of T3 Code from the file where it keeps them on this computer.
 
-T3 Code (https://t3.codes) has no public way to ask for this from outside: its
-service answers only to its own windows and agents. The file is internal and may
+The Desk uses the T3 CLI separately for confirmed replies. This reader needs
+the full project and task tree. The file is internal and may
 change with any version, so the columns are checked first, and a file that is not
 understood is said to be unread. It can have tens of gigabytes and it is in use:
 this opens it for reading only, asks through the indexes that T3 Code has, takes

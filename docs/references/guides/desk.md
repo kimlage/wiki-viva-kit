@@ -19,10 +19,10 @@ reply is a reason to check. **I already answered** sets the item aside for
 review on this page, where you can restore it. It does not close a wiki item.
 
 For a list question, review the answer and choose **Save to the wiki**. When
-reading without a session, sign in to answer if the wiki allows it. For a task
-or an agent request, prepare the reply, open its conversation or choose one and
-send it there. The text stays on this page. **More options** lets you copy it
-explicitly. No draft travels in the link.
+reading without a session, sign in to answer if the wiki allows it. For an agent request, a wiki can also
+enable [direct replies](#reply-to-a-conversation). Otherwise, prepare the reply,
+copy it under **More options** and open the conversation. Opening a link never sends
+the draft. Drafts live in the open page, so keep any unfinished text before reloading.
 
 ```bash
 wiki desk --ref origin/main    # the approved pages
@@ -33,6 +33,41 @@ wiki desk --ref origin/main --export desk.html   # one file
 Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
 and `--data FILE` shows a saved `wiki today --json`. The page is in the
 `language` of the wiki.
+
+## Reply to a conversation
+
+Direct replies are off by default. Only enable them on a trusted computer where
+the owner of the wiki also owns the T3 conversations. The project catalogue
+groups local conversations. It does not isolate workspaces. Leave agents off
+on a shared computer or when other projects must stay out of this wiki.
+
+Keep your project catalogue and existing configuration. In the same wiki, set
+`today.answers: true`, `work.agents: t3-code` and `work.agent_replies: true`.
+Follow [the requirements for answers](#what-it-needs) and restart the service.
+The desktop [T3 command](https://t3.codes/docs/outside-agents#host-scripts-t3-thread)
+must be available at `~/.t3/bin/t3` on the host. This feature uses the local T3
+environment, including `T3CODE_HOME` when set.
+
+1. Open a project and pick a text request from a conversation that finished its turn.
+2. Type a reply. Review the destination, question and text. Use **Edit** to change it.
+3. Choose **Send to T3** to start work in that conversation. A receipt means
+   T3 accepted the message or queued it. Check the conversation for the outcome.
+
+Only a single outstanding closing request in a main conversation assigned to a
+project is eligible. Use T3 for live turns, child tasks, forms, permissions, private
+codes and ambiguous requests. A message sent by the CLI has agent provenance in T3.
+It cannot serve as proof of owner approval. It never writes a list answer or closes
+a wiki action. The owner still approves consequential steps in their original context.
+
+The service checks the current request again and asks the host about the destination
+before invoking `t3 thread send` once. It sends up to 4,000 UTF-8 bytes over stdin.
+Avoid changing the conversation in another window while sending. T3 checks its
+current state at send time and the CLI has no conditional send. If the receipt is
+unclear, check the conversation directly. The Desk keeps an opaque marker and
+delivery status in `~/.local/state/wiki-desk/.t3-replies/`, without the message
+text. Wikis on this host that show the same request share this record, so
+a second wiki cannot repeat a send. The Desk never retries. To turn this off, remove `agent_replies` and
+restart the service. Copy and open remain available.
 
 ## The Mac app
 
@@ -338,6 +373,7 @@ page itself.
 | `GET /answers.json?identity` | Only the wiki identifier, before sending the session or an answer |
 | `GET /answers.json` | What is on its way, and whether this browser may answer |
 | `POST /answers` | Keeps one answer |
+| `POST /reply` with `reply_id` and `text` | With direct replies enabled, returns `repo_id` and `delivery` (`started` or `queued`). The service resolves the destination. Only eligible requests on the live day carry a `reply_id` and `reply_to`. An attempted request may instead show `delivery`, including `uncertain`. |
 | `POST /answers/undo` `{"key": "…"}` | Takes one back |
 | `POST /answers/retry` `{}` | Sends now, also after a problem that stopped it |
 

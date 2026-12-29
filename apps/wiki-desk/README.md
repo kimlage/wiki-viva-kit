@@ -16,6 +16,7 @@ another address. The scripts share one scope and load in this order:
 | `projects.js`, `projects.css` | The project catalogue, deadlines, search and answer review |
 | `native.js` | The versioned window adapter, served only to the Mac app |
 | `answers.js` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts |
+| `replies.js` | Optional review and delivery to the conversation behind an agent request |
 | `work.js`, `work.css` | The page of [what the agents are doing](../../docs/references/guides/desk.md#what-the-agents-are-doing), with its texts |
 | `desk.js` | The state, the views, the copying and the keyboard |
 | `refresh.js`, `refresh.css` | The [Update button](../../docs/references/guides/desk.md#the-state-of-the-sources) and the round that it asks for, with its texts. Loaded after `desk.js` |
@@ -40,8 +41,9 @@ assignments stay visible. A partial reading carries its warning.
 Projects and Deadlines use the same requests. A possible reply is evidence to
 check, never a reason for the page to close a request. The person can set it
 aside for review on this page and restore it. Recording a list answer requires
-review and an active session. Action and agent replies stay as local drafts in
-the open page. A link opens an existing conversation without sending the text.
+review and an active session. The same session is required for optional
+[direct agent replies](../../docs/references/guides/desk.md#reply-to-a-conversation).
+All other drafts stay in the page. A link opens an existing conversation without sending the text.
 The person can copy the draft explicitly under More options.
 
 ## Keeping installed Mac windows compatible

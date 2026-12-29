@@ -260,6 +260,24 @@ def _is_card(number: str) -> bool:
     return sum(digits[::2] + [sum(divmod(2 * digit, 10)) for digit in digits[1::2]]) % 10 == 0
 
 
+def asks_for_secret(question: str) -> bool:
+    """Even an ordinary word can be a password when an agent asks for one."""
+    question = unicodedata.normalize("NFKC", question)
+    text = _meant("".join(c for c in question if unicodedata.category(c) != "Cf"))
+    return bool(re.search(rf"{_ANY}|{_CARD}|{_CVC}|{_CARD_WORD}|"
+                          r"\b(?:credenciais|credencial(?:es)?|credentials?|passphrases?|2fa|mfa|secreto[s]?|"
+                          r"[th]?otp|sms|authenticator|autenticador(?:es)?|one[ -]?time|two[ -]?factor|"
+                          r"(?:double|duplo|doble|segundo) (?:factor|fator)|d[íi]gitos?|digits?|"
+                          r"frase de recupera(?:ção|ción)|recovery phrase|access pass|api[ -]?keys?)\b", text, re.IGNORECASE))
+
+
+def looks_like_access_code(text: str) -> bool:
+    """A short numeric reply on its own may be a one-time code, even without a cue in the question."""
+    compact = "".join(c for c in unicodedata.normalize("NFKC", text)
+                      if unicodedata.category(c) != "Cf" and not c.isspace() and c not in "-.‐‑–—")
+    return len(compact) >= 3 and compact.isdecimal()
+
+
 def looks_secret(text: str, asked: str = "") -> bool:
     """Whether the words of the owner seem to have a password, a code, a key or the number of a card.
 
