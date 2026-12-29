@@ -182,20 +182,24 @@ jobs:
         timeout-minutes: 5
         run: python3 -m pip install -r requirements.txt
       - name: Verify complete browser collection across groups
+        timeout-minutes: 1
         if: matrix.group == 'cross-browser'
         run: python3 .github/scripts/check_browser_groups.py
       # Hardware frame-time evidence remains a separate local GPU run. These
       # are all functional projects, not a claim that software rendering is GPU.
       - name: Browser journeys (desktop, keyboard, mobile, fallback, Firefox)
+        timeout-minutes: 8
         working-directory: apps/wiki-cockpit
         run: |
           npm run build
           npx playwright test --config=playwright.ci.config.ts --retries=0
       - name: Desk at three window sizes
+        timeout-minutes: 15
         if: ${{ !cancelled() && matrix.group == 'cross-browser' }}
         working-directory: apps/wiki-cockpit
         run: npx playwright test --config=playwright.desk.config.ts
       - name: Verify built UI against the native operator
+        timeout-minutes: 2
         if: ${{ !cancelled() && matrix.group == 'cross-browser' }}
         env:
           WIKI_COCKPIT_REAL_BASE_URL: http://127.0.0.1:18765
