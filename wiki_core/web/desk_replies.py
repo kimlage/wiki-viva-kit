@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from wiki_core.web.desk_answers import Refused, asks_for_secret, looks_secret
+from wiki_core.web.desk_answers import Refused, asks_for_secret, looks_like_access_code, looks_secret
 from wiki_core.web.desk_state import private_folder, state_folder, write_private
 from wiki_core.work_agents import Thread
 from wiki_core.work_service import WorkService
@@ -117,7 +117,7 @@ class Replies:
             if key not in targets:
                 raise _changed()
             thread, receipt = targets[key]
-            if looks_secret(text, thread.closing.text):
+            if looks_like_access_code(text) or looks_secret(text, thread.closing.text):
                 raise Refused(400, "secret", "Remove sensitive information.")
             current = self._call("show", "--messages", "0", thread.id)["thread"]
             # The CLI would otherwise answer a pending form instead of posting

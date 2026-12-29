@@ -165,6 +165,8 @@ def test_cli_only_gets_text_on_stdin(garden, monkeypatch):
 
 
 @pytest.mark.parametrize("question", [
+    "Qual é o TOTP do autenticador?", "Quais são os seis dígitos que você recebeu por SMS para entrar?",
+    "HOTP?", "Enter the digits for sign in", "¿Qué llegó por SMS?", "One-time value?",
     "Qual é a senha do Wi-Fi?", "Send the access key", "¿Cuál es tu contraseña?",
     "Confirme o código do aplicativo", "Your API key?", "Provide a passphrase",
     "Qual é a se\u200bnha?", "What are the credentials?", "A long request…",
@@ -199,3 +201,10 @@ def test_one_attempt_across_wikis_even_when_their_titles_and_time_zones_differ(g
     with pytest.raises(Refused):
         other.send(g.request)
     assert len(g.sent) == 1
+
+
+@pytest.mark.parametrize("text", ["000000", "000 000", "00-00-00", "００００００", "00\u200b00 00", "١٢٣٤"])
+def test_a_bare_access_code_never_leaves_the_desk(garden, text):
+    with pytest.raises(Refused) as error:
+        garden.client.send(dict(garden.request, text=text))
+    assert error.value.code == "secret" and not garden.sent
