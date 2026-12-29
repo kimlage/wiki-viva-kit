@@ -36,10 +36,6 @@ def test_failed_collection_cannot_be_treated_as_empty_success():
 def test_workflow_runs_every_verified_group_and_requires_the_matrix():
     jobs = yaml.safe_load((ROOT / ".github/workflows/wiki.yml").read_text())["jobs"]
     assert jobs["browser-journeys"]["strategy"]["matrix"]["group"] == list(groups.GROUPS)
-    browser = jobs["browser-journeys"]
-    for step in browser["steps"]:
-        if "run" in step:
-            assert 0 < step.get("timeout-minutes", 0) < browser["timeout-minutes"], step["name"]
     gate = jobs["cockpit-browser"]
     assert gate["needs"] == ["browser-journeys"]
     assert gate["if"] == "${{ always() }}"

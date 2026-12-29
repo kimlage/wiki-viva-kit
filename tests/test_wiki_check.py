@@ -974,6 +974,16 @@ def test_graph_commands_skip_instructions_in_indexed_folders(wiki, capsys):
     assert "AGENTS.md" not in output and "CLAUDE.md" not in output
 
 
+def test_a_type_that_may_be_an_orphan_is_still_told_to_link_out(wiki, capsys):
+    wiki.setting("min_outbound_links", "1")
+    wiki.setting("orphan_exempt_types", "[concept]")
+    wiki.write(GARDEN + "leaf.md", page("leaf"))
+    wiki.old(wiki_page_graph, "--check")
+    warnings = capsys.readouterr().out
+    assert f"{GARDEN}leaf.md: fewer than 1 outbound graph links" in warnings
+    assert "leaf.md: orphan" not in warnings
+
+
 @pytest.mark.parametrize("keys", ["absent", "false"])
 def test_a_page_that_nobody_links_is_a_problem_when_the_list_asks_for_it(wiki, keys):
     """The graph command never looked at these two keys, and only the audit needs them."""

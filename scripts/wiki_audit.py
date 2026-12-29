@@ -2450,8 +2450,7 @@ def audit_page_graph(errors: list[str], warnings: list[str], config: WikiConfig,
         errors.append("config: audit.min_outbound_links invalid (integer expected)")
         minimum = 0
     if minimum > 0:
-        extra_exempt = set(audit_config.get("orphan_exempt_types") or [])
-        for rel in min_outbound_violations(graph, minimum=minimum, exempt_types=extra_exempt):
+        for rel in min_outbound_violations(graph, minimum=minimum):
             if rel in instruction_paths:
                 continue
             warnings.append(f"{rel}: fewer than {minimum} outbound graph links")
