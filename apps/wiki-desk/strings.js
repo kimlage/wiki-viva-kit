@@ -1,6 +1,6 @@
 /* English, Spanish and Portuguese. Strict JSON after the assignment, because the tests read it. */
 const DESK_STRINGS = {
-"title":["Desk","Mesa","Mesa"],
+"title":["Desk","Mesa","Central"],
 "skip":["Go to the item","Ir al asunto","Ir para o item"],
 "work":["Work","Trabajo","Trabalho"],
 "sources":["Sources","Fuentes","Fontes"],

@@ -53,7 +53,7 @@ extension Desk {
             "Reinstall with wiki desk --install.", "Reinstala con wiki desk --install.", "Instale de novo com wiki desk --install.")
             : problem == "port_in_use" ? words(
             "Port \(port) is in use by another service.", "Otro servicio usa el puerto \(port).", "Outro serviço usa a porta \(port).") : words(
-            "The desk is unavailable. Trying again…", "La Mesa no responde. Reconectando…", "A Mesa não responde. Tentando de novo…"))
+            "The desk is unavailable. Trying again…", "La Mesa no responde. Reconectando…", "A Central não responde. Tentando de novo…"))
         text.font = .systemFont(ofSize: 18, weight: .medium)
         text.alignment = .center
         let retry = NSButton(title: words("Try again", "Reintentar", "Tentar de novo"), target: self, action: #selector(connect))

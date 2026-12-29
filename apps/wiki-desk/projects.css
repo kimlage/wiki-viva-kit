@@ -83,3 +83,14 @@ body:has(#p-dialog[open]){overflow:hidden}
 .p-reply .cta{flex:auto}.p-reply :disabled{opacity:.6;cursor:default}
 .p-draft #p-text:read-only{background:var(--tile)}
 .p-draft:has(.p-sensitive) :is(#p-destination,details){display:none}
+
+#map .p-inbox{border-color:color-mix(in srgb,var(--mark) 46%,var(--line));background:linear-gradient(120deg,color-mix(in srgb,var(--mark) 9%,var(--panel)),var(--panel))}
+#map .p-inbox h2{font-size:16px;gap:9px;margin:0 0 4px;color:var(--mark)}
+#map .p-inbox .p-request{flex-wrap:wrap;gap:12px;padding:12px 0 6px}
+#map .p-inbox .p-request:last-child{border-bottom:0}
+.p-inbox .p-intent{display:flex;align-items:center;justify-content:center;min-height:42px;gap:6px;padding:7px 12px;border-radius:12px;font-weight:650;background:var(--tx);color:var(--bg)}
+.p-inbox .p-text{flex-basis:200px;font-size:17px}
+.p-inbox .p-intent svg{width:15px;height:15px}
+.p-inbox .p-request:hover .p-intent{background:var(--mark)}
+#map .p-inbox .p-request:hover{background:none}
+@media(max-width:550px){.p-inbox .p-intent{width:100%}.p-compact>.p-tile:last-of-type:nth-child(odd){grid-column:1/-1}.p-compact>.p-tile:last-of-type:nth-child(odd) img{width:54px}.p-desk .nav button{flex-direction:column;gap:3px;min-height:50px;font-size:13px}.p-desk .nav .i{display:block;width:17px;height:17px}}

@@ -324,7 +324,7 @@ function render() {
   const el = document.activeElement; header();
   if (S.board) S.board.show(); else { queue(); center(); side(); layGround(); }
   globalThis.wikiVivaDesk?.update();
-  if (!el || el === document.activeElement) return;
+  if (!el || el === document.activeElement || S.board?.recover?.(el)) return;
   const again = el.id ? $(`#${el.id}`) : el.dataset.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`).find(x => x.offsetParent);
   focusOn(again || $("#center h1"));
 }

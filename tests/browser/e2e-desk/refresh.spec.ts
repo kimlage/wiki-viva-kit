@@ -661,7 +661,7 @@ test("project catalogues without agents keep the update action across sources an
     day.project_catalog = [{id:"studio", name:"Ateliê", figure:"camera"}];
     day.items.forEach((i: any) => { i.project_id = "studio"; });
   });
-  await expect(page.locator("#map h1")).toHaveText("Sua Mesa");
+  await expect(page.locator("#map h1")).toHaveText("Central");
   await expect(button(page)).toBeInViewport({ ratio: 1 });
   const width = await page.locator("#p-refresh .rf-head p").evaluate(el => el.getBoundingClientRect().width);
   expect(width).toBeGreaterThan(110);
@@ -673,5 +673,10 @@ test("project catalogues without agents keep the update action across sources an
   await expect(page.locator("#map h1")).toHaveText("Prazos");
   await page.locator('#nav [data-do="board:projects"]').click();
   await expect(page.locator("#p-refresh #rf")).toHaveCount(1);
+  await page.locator('#nav [data-do="view:work"]').click();
+  await page.keyboard.press("/");
+  await expect(page.locator("#p-find")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#map h1")).toHaveText("Central");
   expect(await opened(page)).toEqual([]);
 });

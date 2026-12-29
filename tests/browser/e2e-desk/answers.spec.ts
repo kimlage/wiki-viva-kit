@@ -1062,7 +1062,7 @@ for (const [language, locale, texts] of [
     secret: "Parece una contraseña o un código. No lo guardé.", changed: "El asunto cambió. Tu respuesta no entró.", closed: "Solo lectura. Ábrela con el atajo de la Mesa." }],
   ["pt", "pt-BR", { hint: "Registra sua escolha. Não paga nem envia nada.", saved: `Guardado ${process.platform === "darwin" ? "neste Mac" : "neste computador"}. Vai para a wiki em instantes.`,
     state: "1 resposta ainda não está na wiki", wiki: /^Na wiki (?:às|à) \d\d?h(?:\d\d)?\. Falta um agente tratar\.$/, undo: "Desfazer", did: "Um agente procura a prova e fecha", drop: "Um agente fecha, com o seu motivo", undone: "Desfeito. O item voltou.",
-    secret: "Parece senha ou código. Não guardei.", changed: "O item mudou. Sua resposta não entrou.", closed: "Só leitura. Abra pelo atalho da Mesa." }]
+    secret: "Parece senha ou código. Não guardei.", changed: "O item mudou. Sua resposta não entrou.", closed: "Só leitura. Abra pelo atalho da Central." }]
 ] as const) {
   test.describe(language, () => {
     test.use({ language, locale });
@@ -1216,7 +1216,7 @@ test("with project areas an answer is reviewed before it is recorded, then can b
 
 // The person replies to the conversation that asked, without recording a list answer.
 const replyId = "a".repeat(64);
-async function agentRequest(page: Page, wiki: Wiki, signedIn = true) {
+async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) {
   await wiki.tell("conversations");
   const request = {
     code: null, project_id: "garden", project: "orchard", question: "Which trees should we plant?",
@@ -1228,6 +1228,8 @@ async function agentRequest(page: Page, wiki: Wiki, signedIn = true) {
     day.areas = [{id: "nature", name: "Nature"}];
     day.project_catalog = [{id: "garden", name: "Garden", area: "nature", figure: "plant"}];
     day.needs_you = [request, {...request, link: "t3code://threads/local/pond", question: "Which flowers?", reply_to: "Pond", reply_id: "b".repeat(64)}];
+    for (let i = 0; i < extra; i++) day.needs_you.push({...request, project: `bed-${i}`,
+      link: `t3code://threads/local/bed-${i}`, question: `Which bed ${i}?`, reply_to: `Bed ${i}`, reply_id: String(i).repeat(64)});
     await route.fulfill({json: day});
   });
   await page.goto(wiki.url + (signedIn ? "#" + await wiki.tell("code") : ""));
@@ -1379,4 +1381,79 @@ test("an in-flight reply never switches conversations or reports against another
   await expect(status).toContainText("T3 queued");
   await expect(text).toHaveValue("Plant two pear trees");
   await expect(review).toHaveCount(0);
+});
+
+test("the project home opens a reply and shows delivery without a second send", async ({page, wiki}) => {
+  const {request, text, review, send} = await agentRequest(page, wiki);
+  await page.keyboard.press("Escape");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  const row = page.locator(".p-inbox button").filter({hasText:request.question});
+  await expect(row).toContainText(request.reply_to);
+  await expect(row).toContainText("Reply");
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await text.fill("Use the west bed.");
+  await review.click();
+  await send.click();
+  await expect(page.locator("#p-result")).toContainText("T3 queued");
+  await page.keyboard.press("Escape");
+  await expect(row).toContainText("Sent");
+  await expect(page.locator(".p-inbox .p-request").first()).toContainText("Which flowers?");
+  await row.click();
+  await expect(review).toHaveCount(0);
+  expect(await wiki.tell("received")).toEqual([{reply_id: replyId, text:"Use the west bed."}]);
+  await page.keyboard.press("Escape");
+  const work = page.locator('#nav [data-do="view:work"]');
+  await work.click();
+  await expect(work).toHaveAttribute("aria-current", "page");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await expect(row).toContainText("Sent");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("when a delivered reply moves under See all its summary keeps the keyboard focus", async ({page, wiki}) => {
+  const {request, text, review, send} = await agentRequest(page, wiki, true, 3);
+  await page.keyboard.press("Escape");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  const row = page.locator(".p-inbox button").filter({hasText: request.question});
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await text.fill("Use the west bed.");
+  await review.click();
+  await send.click();
+  await expect(page.locator("#p-result")).toContainText("T3 queued");
+  await page.keyboard.press("Escape");
+  const summary = page.locator(".p-inbox summary");
+  await expect(summary).toBeFocused();
+  await expect(summary).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("Sent");
+  expect(await wiki.tell("received")).toHaveLength(1);
+});
+
+test("a late receipt moves focus to See all if the owner has already closed the dialog", async ({page, wiki}) => {
+  const {request, text, review, send, status} = await agentRequest(page, wiki, true, 3);
+  await page.keyboard.press("Escape");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  const row = page.locator(".p-inbox button").filter({hasText: request.question});
+  let finish!: () => void;
+  const held = new Promise<void>(done => { finish = done; });
+  await page.route("**/reply", async route => { await held; await route.continue(); });
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await text.fill("Use the east bed.");
+  await review.click();
+  await send.click();
+  await expect(status).toContainText("Sending to T3");
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  finish();
+  await expect(row).toContainText("Sent");
+  const summary = page.locator(".p-inbox summary");
+  await expect(summary).toBeFocused();
+  await expect(summary).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(row).toBeVisible();
+  expect(await wiki.tell("received")).toHaveLength(1);
 });
