@@ -1213,3 +1213,170 @@ test("with project areas an answer is reviewed before it is recorded, then can b
   await expect(paid).toBeVisible();
   await expect(page.locator(".p-now h2").first()).toContainText("8 total");
 });
+
+// The person replies to the conversation that asked, without recording a list answer.
+const replyId = "a".repeat(64);
+async function agentRequest(page: Page, wiki: Wiki, signedIn = true) {
+  await wiki.tell("conversations");
+  const request = {
+    code: null, project_id: "garden", project: "orchard", question: "Which trees should we plant?",
+    link: "t3code://threads/local/orchard", blocks: "Garden", since: "2026-01-01T08:00:00Z",
+    reply_to: "Orchard <north>", reply_id: replyId as string | undefined, delivery: undefined as string | undefined,
+  };
+  await page.route("**/today.json", async route => {
+    const response = await route.fetch(), day = await response.json();
+    day.areas = [{id: "nature", name: "Nature"}];
+    day.project_catalog = [{id: "garden", name: "Garden", area: "nature", figure: "plant"}];
+    day.needs_you = [request, {...request, link: "t3code://threads/local/pond", question: "Which flowers?", reply_to: "Pond", reply_id: "b".repeat(64)}];
+    await route.fulfill({json: day});
+  });
+  await page.goto(wiki.url + (signedIn ? "#" + await wiki.tell("code") : ""));
+  await page.locator('#nav [data-do="board:dates"]').click();
+  const requests = page.locator(".p-deadlines [data-do^='pItem:@']");
+  await requests.filter({hasText: request.question}).click();
+  await expect(page.locator("#card-title")).toHaveText(request.question);
+  return {request, requests, text: page.locator("#p-text"), review: page.locator('[data-do="replyReview"]'),
+    send: page.locator("#p-send"), status: page.locator('.p-draft [role="status"]').first()};
+}
+
+test("review a reply, edit it, then send it to its own conversation exactly once", async ({ page, wiki }) => {
+  const {request, requests, text, review, send, status} = await agentRequest(page, wiki);
+  const draft = "Plant <pear> trees.\nOne per row.";
+  await expect(review).toBeDisabled();
+  await text.fill("é".repeat(2001));
+  await expect(review).toBeDisabled();
+  await expect(page.locator("#p-limit")).toContainText("4,000");
+  await text.fill("é".repeat(2000));
+  await expect(review).toBeEnabled();
+  await text.fill("First draft");
+  await text.press("Enter");
+  await review.dblclick();
+  await expect(page.locator("#p-recipient")).toContainText(request.reply_to);
+  expect(await page.locator("#p-dialog").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(text).toHaveJSProperty("readOnly", true);
+  await send.press("Enter");
+  await page.getByRole("button", {name: "Edit", exact:true}).click();
+  await expect(text).toHaveValue("First draft\n");
+  await text.fill(draft);
+  await text.press("Escape");
+  await requests.filter({hasText: "Which flowers?"}).click();
+  await expect(text).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await requests.filter({hasText: request.question}).click();
+  await expect(text).toHaveValue(draft);
+  await review.click();
+  await expect(page.locator("#p-destination a")).toHaveAttribute("href", request.link);
+  expect(await wiki.tell("received")).toEqual([]);
+  await send.dblclick();
+  await expect(status).toContainText("T3 queued");
+  await expect(send).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await expect(text).toHaveValue(draft);
+  expect(await wiki.tell("received")).toEqual([{reply_id: replyId, text: draft}]);
+  expect(await wiki.tell("kept")).not.toContain("One per row");
+  expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage]))).not.toContain("One per row");
+  await expect(page.locator("#p-destination a")).toHaveAttribute("href", request.link);
+  request.reply_id = undefined;
+  request.delivery = "queued";
+  await page.reload();
+  await expect(status).toContainText("T3 queued");
+  await expect(review).toHaveCount(0);
+  await expect(page.locator(".p-draft summary")).toBeHidden();
+});
+
+test("a lost receipt keeps the draft and blocks resending, even when revisiting the request", async ({ page, wiki }) => {
+  const {request, text, review, send, status} = await agentRequest(page, wiki);
+  await page.route("**/reply", async route => { await route.fetch(); await route.abort(); });
+  await text.fill("Two apple trees");
+  await review.click();
+  await send.click();
+  await expect(status).toContainText("Delivery unconfirmed");
+  await expect(text).toHaveValue("Two apple trees");
+  await expect(review).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  request.reply_id = undefined;
+  request.delivery = "uncertain";
+  await page.reload();
+  await expect(status).toContainText("Delivery unconfirmed");
+  await expect(review).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  await expect(page.locator("#p-destination a")).toHaveAttribute("href", request.link);
+  await expect(page.locator(".p-draft summary")).toBeHidden();
+  await expect(page.locator("#p-text")).toHaveCount(0);
+  expect(await wiki.tell("received")).toHaveLength(1);
+});
+
+test("a refreshed day cannot redirect a reviewed reply or discard the draft", async ({ page, wiki }) => {
+  const {request, text, review, send, status} = await agentRequest(page, wiki);
+  await text.fill("Two apple trees");
+  await review.click();
+  await expect(send).toBeVisible();
+  request.reply_id = "c".repeat(64);
+  await page.evaluate("refresh.again()");
+  await expect(status).toContainText("The request changed");
+  await expect(text).toHaveValue("Two apple trees");
+  await expect(review).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  expect(await wiki.tell("received")).toEqual([]);
+});
+
+test("signed out, an agent request still offers just a draft, a link and a copy", async ({ page, wiki }) => {
+  const {request, text, review, send} = await agentRequest(page, wiki, false);
+  await text.fill("Try apples");
+  await expect(review).toHaveCount(0);
+  await expect(send).toHaveCount(0);
+  await expect(page.locator("#p-destination a")).toHaveAttribute("href", request.link);
+  await page.locator(".p-draft summary").click();
+  await expect(page.locator('[data-do="copyDraft"]')).toBeVisible();
+  expect(await wiki.tell("received")).toEqual([]);
+});
+
+test("a refused private reply remains editable, with an explicit new review after corrections", async ({ page, wiki }) => {
+  const {text, review, send, status} = await agentRequest(page, wiki);
+  const refuse = (code: string) => page.route("**/reply", route => route.fulfill({status: 400, json: {error:{code}}}), {times:1});
+  await refuse("secret");
+  await text.fill("First idea");
+  await review.click();
+  await send.click();
+  await expect(status).toContainText("Remove any passwords");
+  await expect(page.locator(".p-draft summary")).toBeHidden();
+  await expect(review).toBeDisabled();
+  await expect(text).toHaveValue("First idea");
+  await text.fill("Second idea");
+  await expect(page.locator(".p-draft summary")).toBeVisible();
+  await refuse("unavailable");
+  await review.click();
+  await send.click();
+  await expect(status).toContainText("T3 is unavailable");
+  await expect(text).toHaveValue("Second idea");
+  await text.fill("Pears");
+  await expect(page.locator(".p-draft")).not.toContainText("unavailable");
+  await review.click();
+  expect(await wiki.tell("received")).toEqual([]);
+  await send.click();
+  await expect(status).toContainText("T3 queued");
+  expect(await wiki.tell("received")).toEqual([{reply_id: replyId, text: "Pears"}]);
+});
+
+test("an in-flight reply never switches conversations or reports against another request", async ({ page, wiki }) => {
+  const {request, requests, text, review, send, status} = await agentRequest(page, wiki);
+  let finish!: () => void;
+  const held = new Promise<void>(done => { finish = done; });
+  await page.route("**/reply", async route => { await held; await route.continue(); });
+  await text.fill("Plant two pear trees");
+  await review.click();
+  await send.click();
+  await expect(status).toContainText("Sending to T3");
+  await page.keyboard.press("Escape");
+  await requests.filter({hasText: "Which flowers?"}).click();
+  await text.fill("Lilies");
+  finish();
+  await expect.poll(() => wiki.tell("received")).toHaveLength(1);
+  await expect(text).toHaveValue("Lilies");
+  await expect(review).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await requests.filter({hasText: request.question}).click();
+  await expect(status).toContainText("T3 queued");
+  await expect(text).toHaveValue("Plant two pear trees");
+  await expect(review).toHaveCount(0);
+});

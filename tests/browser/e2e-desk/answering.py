@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -96,10 +97,10 @@ class Desk:
         self.answers = desk_answers.Answers(self.place.root, RevisionFolder(self.place.root, "origin/main"), self.place.base / "state")
         self.answers.start()
 
-    def up(self, answers: Any) -> None:
+    def up(self, answers: Any, replies: Any = None) -> None:
         # The Work page is there too, because both scripts change the functions of the same page.
         work = desk.file_reader(desk.APP / "example/work.json", "work.v1")
-        self.server = desk.DeskServer(self.answers.read, self.port, answers=answers, repo_id="example", work=work, work_page=True)
+        self.server = desk.DeskServer(self.answers.read, self.port, answers=answers, repo_id="example", work=work, work_page=True, replies=replies)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
 
@@ -108,6 +109,20 @@ class Desk:
         self.server.server_close()
 
     # -- what a test asks for ----------------------------------------------------
+
+    def conversations(self) -> None:
+        """Keep the HTTP service and the session. Replace only the conversation service."""
+        self.down()
+        self.messages: list[dict[str, str]] = []
+
+        def send(request: dict[str, str]) -> str:
+            self.messages.append(request)
+            return "queued"
+
+        self.up(self.answers, SimpleNamespace(read=self.answers.read, send=send))
+
+    def received(self) -> list[dict[str, str]]:
+        return self.messages
 
     def code(self) -> str:
         return self.answers.sessions.new_code()

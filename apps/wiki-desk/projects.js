@@ -68,6 +68,9 @@ function withProjects() {
   const board = { show, finish, total: () => requests().filter(r => !checking(r)).length };
   const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
   let id = "", filter = "", query = "", origin, agent, review, sequence = [], model, lastVisit;
+  // The short key in a link is not a safe identity for a private draft.
+  const draftId = r => r?.item ? r.key : r && JSON.stringify([r.project, r.link, r.question, r.since]);
+  const replies = globalThis.withReplies?.(() => agent, draftId, drafts);
   const available = () => arr(S.data?.project_catalog).length || arr(S.data?.areas).length;
   const inCard = () => S.view === "today" || S.view === "agent";
   const chat = url => /^t3code:\/\/threads\/[\w:.%~-]+\/[\w:.%~-]+$/.test(url || "");
@@ -276,8 +279,9 @@ function withProjects() {
     const direct = [r.link, r.open, r.item?.resolve?.url].map(url => String(url || "").replace(/^t3-thread:\/\/v2\//, "t3code://threads/")).find(chat);
     const select = !direct && chats.length ? `<select id="p-dest" aria-label="${h("chooseChat")}"><option value="">${h("chooseChat")}</option>${chats.map(p =>
       `<option value="${esc(p.link)}">${esc(dots(p.name, stamp(p.last_sign_at)))}</option>`).join("")}</select>` : "";
-    return `<div class="p-draft"><h3>${h("prepare")}</h3>${select}<textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
-      <p class="amber">${h("unsent")}</p><p class="muted">${h(direct || chats.length ? "draftHint" : "noChat")}</p>
+    const reply = r === agent && direct && replies?.body(r);
+    return `<div class="p-draft">${reply || `<h3>${h("prepare")}</h3>${select}<textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
+      <p class="amber">${h("unsent")}</p><p class="muted">${h(direct || chats.length ? "draftHint" : "noChat")}</p>`}
       <div id="p-destination">${direct ? open(direct, h("openChat"), "sec") : ""}</div>
       <details><summary>${h("moreOptions")}</summary>${act("copyDraft", icon("copy")+h("copyReply"), "sec")}</details></div>`;
   }
@@ -351,10 +355,14 @@ function withProjects() {
     }
     const find = $("#p-find"); if (find && find !== document.activeElement) find.value = query;
     const text = $("#p-text");
-    if (text && !text.value) {
-      text.value = drafts.get(current()?.key) || "";
+    if (text && text.draft !== draftId(current())) {
+      text.draft = draftId(current());
+      text.value = drafts.get(text.draft) || "";
       if (dest && $("#p-dest")) { $("#p-dest").value = dest; destination(); }
     }
+    const more = $(".p-draft details");
+    if (more) more.hidden = !text?.value;
+    replies?.sync();
     if (active) {
       if (!$(".p-bar")) $("#top").insertAdjacentHTML("beforebegin", barFor(current()));
     }
@@ -457,14 +465,14 @@ function withProjects() {
       try { answer(...review.args); } finally { if (review) review.saving = false; }
     },
     copyDraft: async () => {
-      const text = $("#p-text").value; if (text && await copy(text)) { say(t("copied")); if ($('[data-do="copyDraft"]')) $('[data-do="copyDraft"]').textContent = t("copied"); }
+      const text = $("#p-text")?.value; if (text && await copy(text)) { say(t("copied")); if ($('[data-do="copyDraft"]')) $('[data-do="copyDraft"]').textContent = t("copied"); }
     },
     view: v => S.board && v === "today" ? navigate() : was.view(v)
   });
   panel.addEventListener("cancel", e => { e.preventDefault(); if (!held()) finish(null); });
   on("change", e => { if (e.target.id === "p-dest") destination(); });
   on("input", e => {
-    if (e.target.id === "p-text") drafts.set(current()?.key, e.target.value);
+    if (e.target.id === "p-text") { drafts.set(e.target.draft, e.target.value); $(".p-draft details").hidden = !e.target.value; replies?.sync(true); }
     if (e.target.id === "p-find") navigate("", "", e.target.value);
   });
   on("keydown", e => {

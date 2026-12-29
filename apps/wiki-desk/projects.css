@@ -79,3 +79,7 @@ body:has(#p-dialog[open]){overflow:hidden}
  #p-dialog{margin:auto 0 0;width:100%;max-width:100%;padding:0 16px 14px;border-radius:20px 20px 0 0}
  #p-dialog h1{font-size:20px}.p-bar{gap:6px;font-size:13px}.p-bar button:first-child{font-size:14px}.p-bar .ico{width:34px}
 }
+.p-reply{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.p-reply .cta{flex:auto}.p-reply :disabled{opacity:.6;cursor:default}
+.p-draft #p-text:read-only{background:var(--tile)}
+.p-draft:has(.p-sensitive) :is(#p-destination,details){display:none}

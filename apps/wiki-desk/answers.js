@@ -84,11 +84,13 @@ function withAnswers() {
     if (body && S.wrong) throw Error();
     if (S.repo) await identify();
     const headers = { "X-Desk-Session": session, "Content-Type": "application/json" };
-    const reply = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), cache: "no-store" });
+    const reply = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), cache: "no-store",
+      signal: path === "reply" ? AbortSignal.timeout(45000) : undefined });
     const told = await reply.json();
     if (!reply.ok) throw Object.assign(new Error(), told.error, { status: reply.status });
     return path === "session" ? told : sameWiki(told);
   }
+  S.sendReply = (reply_id, text) => ask("reply", { reply_id, text });
   async function enter(code) {
     session = (await ask("session", { code })).session;
     localStorage.setItem(KEY, session);
