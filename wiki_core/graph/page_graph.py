@@ -294,10 +294,13 @@ def orphan_pages(graph: PageGraph, exempt_types: set[str] | None = None) -> tupl
     return tuple(sorted(out))
 
 
-def min_outbound_violations(graph: PageGraph, *, minimum: int) -> tuple[str, ...]:
+def min_outbound_violations(
+    graph: PageGraph, *, minimum: int, exempt_types: set[str] | None = None
+) -> tuple[str, ...]:
+    exempt = DEFAULT_ORPHAN_EXEMPT_TYPES | (exempt_types or set())
     out: list[str] = []
     for rel, node in graph.nodes.items():
-        if node.page_type in DEFAULT_ORPHAN_EXEMPT_TYPES or node.orphan_exempt:
+        if node.page_type in exempt or node.orphan_exempt:
             continue
         if len(node.outbound_links) < minimum:
             out.append(rel)
