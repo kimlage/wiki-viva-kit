@@ -41,6 +41,7 @@ storage.
 
 ## Release documentation
 
+- [Wiki Viva v11.0.0](references/releases/wiki-viva-v11.0.0.md) brings decisions and work into one Desk by project and retires the old web client.
 - [Wiki Viva v10.0.0](references/releases/wiki-viva-v10.0.0.md) covers the smaller kit, action receipts and access requirements.
 - [Wiki Viva v9.6.0](references/releases/wiki-viva-v9.6.0.md): the desk as an app on the Mac, and the same projects in the list of the day and in the work.
 - [Wiki Viva v9.5.0](references/releases/wiki-viva-v9.5.0.md): what waits for the person and what the agents are doing, and a button to read the sources again.

@@ -10,13 +10,14 @@ the sources, changes and reasons behind each decision. The tools check structure
 links and privacy. An agent can read the sources and prepare a proposal without
 an embedded model client.
 
-Release and migration notes: [Wiki Viva v10.0.0](docs/references/releases/wiki-viva-v10.0.0.md);
-previous releases: [v9.6.0](docs/references/releases/wiki-viva-v9.6.0.md),
+Release and migration notes: [Wiki Viva v11.0.0](docs/references/releases/wiki-viva-v11.0.0.md);
+previous releases: [v10.0.0](docs/references/releases/wiki-viva-v10.0.0.md),
+[v9.6.0](docs/references/releases/wiki-viva-v9.6.0.md),
 [v9.5.0](docs/references/releases/wiki-viva-v9.5.0.md),
 [v9.4.0](docs/references/releases/wiki-viva-v9.4.0.md),
 [v9.3.0](docs/references/releases/wiki-viva-v9.3.0.md) and
 [v9.2.4](docs/references/releases/wiki-viva-v9.2.4.md). For new adoption, use the
-reviewed v10.0.0 tag after publication and follow its migration notes. The
+reviewed v11.0.0 tag after publication and follow its migration notes. The
 preserved v9.0.0 tag predates the reader/catalog secret-output correction.
 
 ```mermaid
@@ -64,12 +65,12 @@ needs. It also needs Git, and `pdftotext` of poppler to read a PDF:
 
 ```sh
 uv tool install --managed-python --compile-bytecode \
-  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v10.0.0.tar.gz"
+  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v11.0.0.tar.gz"
 ```
 
 The command is the same since v9.3.0, the first version that has it, so nobody has to install
 it again. If the [published versions](https://github.com/kimlage/wiki-viva-kit/tags) do not
-have v10.0.0 yet, put v9.6.0 in its place. Always write the whole address: the kit is not in
+have v11.0.0 yet, put v10.0.0 in its place. Always write the whole address: the kit is not in
 PyPI, where anybody can take the name `wiki-viva`.
 
 ```sh
