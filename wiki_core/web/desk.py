@@ -58,7 +58,8 @@ PAGES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
     "/desk.css": ("desk.css", "text/css"),
-    **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "desk.js", "native.js")},
+    "/projects.css": ("projects.css", "text/css"),
+    **{f"/{name}": (name, "text/javascript") for name in ("strings.js", "text.js", "figures.js", "projects.js", "desk.js", "native.js")},
 }
 PAYLOAD = "/today.json"
 REFRESH = "/refresh.json"  # what is known of each source, and of the round that reads them
@@ -94,6 +95,24 @@ class DeskError(ValueError):
 
 
 # --- where the payload comes from ---------------------------------------------
+
+
+def desk_mark(root: Path, name: str) -> bytes:
+    """Read optional artwork once from the local installation, never from a requested URL."""
+    if not name:
+        return b""
+    from wiki_core.web.desk_mac import checked
+
+    try:
+        path = checked(root / name)
+        if path.is_file():
+            with path.open("rb") as source:
+                png = source.read(32769)
+            if len(png) <= 32768 and png.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"):
+                return b"data:image/png;base64," + base64.b64encode(png)
+    except (OSError, ValueError):
+        pass
+    return b""
 
 
 def file_reader(path: Path, schema: str = "wiki_today.v1") -> Reader:
@@ -329,7 +348,7 @@ class DeskServer(ThreadingHTTPServer):
 
     def __init__(self, read: Reader, port: int = DEFAULT_PORT, app: Path = APP,
                  answers: Answers | GitProblem | None = None, repo_id: str = "", refresh: Reader | None = None,
-                 work: Reader | None = None, work_page: bool = False) -> None:
+                 work: Reader | None = None, work_page: bool = False, mark: bytes = b"") -> None:
         """``answers`` is ``None`` when the wiki has them off, and the reason when they are on and cannot work.
 
         ``refresh`` reads what is known of the sources, ``work`` what is happening, and ``work_page`` shows the latter in
@@ -340,6 +359,7 @@ class DeskServer(ThreadingHTTPServer):
         self._refreshes: tuple[bool, float] | None = None
         self._closed = False
         self._looking, self._look_again = threading.Lock(), threading.Thread()
+        self.mark = mark
         self.pages = dict(PAGES)
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
@@ -392,6 +412,11 @@ class DeskServer(ThreadingHTTPServer):
         """A file of the page. The index asks for the answers, the Work page and the button only when they have something to do."""
         text = (self.app / name).read_bytes()
         if name == "index.html":
+            if self.mark:
+                text = text.replace(b'href="data:,"', b'href="' + self.mark + b'"')
+                text = re.sub(rb'(<div class="brand">\s*)<svg[^>]*>.*?</svg>',
+                              rb'\1<img alt="" width="34" height="34" src="' + self.mark + b'">',
+                              text, count=1, flags=re.S)
             last, style = b'<script src="desk.js" defer></script>', b'<link rel="stylesheet" href="desk.css">\n'
             if native and (self.app / "native.js").is_file():
                 adapter = f'<script src="native.js" data-kit="{__version__}" defer></script>\n'
@@ -547,13 +572,15 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 read = answers.read if isinstance(answers, Answers) else read
                 refresh = file_reader(args.refresh, REFRESH_SCHEMA) if args.refresh else None if args.data else \
                     refresh_reader(root, revision, lock, answers)
-                repo_id = "" if args.data else load_config(root).repo_id
+                local = None if args.data else load_config(root)
+                repo_id = local.repo_id if local else ""
+                mark = desk_mark(root, local.desk_app["mark"]) if local else b""
                 work, work_page = file_reader(args.work, WORK_SCHEMA_VERSION) if args.work else None, bool(args.work)
                 if not args.data:
                     service = wiki_work(root, revision, read, WorkService)
                     read, work, work_page = service.list_of_the_day, service.read, service.config.work["agents"] != "off"
                 with DeskServer(read, args.port, answers=answers, repo_id=repo_id, refresh=refresh, work=work,
-                                work_page=work_page) as server:
+                                work_page=work_page, mark=mark) as server:
                     address = f"http://127.0.0.1:{server.server_port}/"
                     threading.Thread(target=server.refreshes, daemon=True).start()  # so that the first page does not wait for it
                     if isinstance(answers, Answers):

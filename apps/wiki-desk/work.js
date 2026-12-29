@@ -126,8 +126,9 @@ function withWork() {
   const W = { view: "all", id: "", task: "", asking: false, q: "", ready: SOME, next: SOME, pages: FEW, tries: 0, at: 0 };
 
   /* The reading: again and again while somebody looks, and never while nobody does */
+  S.activity = W;
   let timer;
-  const watched = () => (S.view === "work" || !S.data && /^#\/work\b/.test(location.hash)) && !document.hidden;
+  const watched = () => (S.view === "work" || S.view === "projects" || !S.data && /^#\/work\b/.test(location.hash)) && !document.hidden;
   const plan = () => { clearTimeout(timer); timer = setTimeout(look, W.tries ? Math.min(SOON * 2 ** (W.tries - 1), 2 * EVERY) : EVERY); };
   const look = readings(W, async () => {
     if (!watched()) { W.missed = true; return; } // it is made when somebody looks again
@@ -142,7 +143,10 @@ function withWork() {
       W.tries = body.readers.some(r => r.state === "unread") ? W.tries + 1 : 0;
     } catch (e) { W.off = e.name === "Error" && e.message || t("errorService"); W.tries++; }
     W.at = Date.now();
-    if (S.data && S.view === "work") render();
+    if (S.data && watched()) {
+      render();
+      if (S.board && W.data && JSON.stringify(W.data.needs_you) !== JSON.stringify(S.data.needs_you)) refresh();
+    }
     plan();
   });
   const reader = id => arr(W.data?.readers).find(r => r.id === id) || { state: "off" };
@@ -194,7 +198,7 @@ function withWork() {
   const total = state => W.projects.reduce((n, p) => n + count(p, state), 0);
   const blocking = () => arr(W.data.needs_you).filter(n => n.blocking ?? n.project), needs = id => blocking().filter(n => n.project === id);
   // The list of the day may be newer than the reading, or older
-  const waits = () => { const codes = new Set(blocking().map(n => n.code)); return Math.max(arr(W.data.needs_you).length, codes.size && blocking().length + S.mine.filter(i => !codes.has(i.code)).length); };
+  const waits = () => { if (S.board) return S.board.total(); const codes = new Set(blocking().map(n => n.code)); return Math.max(arr(W.data.needs_you).length, codes.size && blocking().length + S.mine.filter(i => !codes.has(i.code)).length); };
   const keyOf = n => n.code || String(hash(`${n.project} ${n.question}`));
   // What is shown is old: of another reading, or of a service that went silent
   const old = () => W.blind || W.off, seen = () => wall(W.good?.read_at || W.data?.read_at);
@@ -519,7 +523,10 @@ function withWork() {
   render = () => {
     const on = S.view === "work", el = document.activeElement;
     $("#desk").hidden = on; page.hidden = jump.hidden = !on;
-    if (!on) { move(); return was.render(); }
+    if (!on) {
+      if (watched() && (W.missed || !W.at || Date.now() - W.at > EVERY)) look();
+      move(); return was.render();
+    }
     if (W.early) { take(W.early); W.early = null; }
     header(); paint("#w-box", input("w-find", "findWork")); $("#skip").textContent = t("skipWork"); jump.setAttribute("aria-label", t("goTo"));
     if ($("#w-find") !== el) $("#w-find").value = W.q;
