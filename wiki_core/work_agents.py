@@ -114,6 +114,7 @@ class Thread:
     text_replies: dict[str, dt.datetime] = field(default_factory=dict)
     replies: dict[str, dt.datetime] = field(default_factory=dict)
     closing: Question | None = None  # separate from live interactive cards
+    closing_failed: bool = field(default=False, kw_only=True)  # a failed turn since this question
     words_key: tuple = ()  # version of the conversation and its last messages
     proposals: list[Proposal] = field(default_factory=list)
     spent: tuple[float, bool] | None = None  # today, in any unit, to compare the projects, and whether it has everything

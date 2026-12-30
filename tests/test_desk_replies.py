@@ -248,6 +248,44 @@ def test_uuid_order_cannot_hide_a_new_request_at_the_same_time(garden, tmp_path,
     assert len(garden.sent) == 1
 
 
+@pytest.mark.parametrize("delivery", ["started", "queued"])
+def test_failed_reply_stays_retired_when_another_run_starts(garden, tmp_path, monkeypatch, delivery):
+    from test_work import today
+    from test_work_t3_code import T3, NOW as clock
+
+    monkeypatch.setenv("T3CODE_HOME", str(tmp_path))
+    monkeypatch.setitem(work.AGENT_READERS, "t3-code", work.read_t3_code)
+    host = T3(tmp_path)
+    name = host.thread("garden")
+    host.message(name, "I need you to: Choose the seeds", 10)
+    garden.today.update(today(now=clock.isoformat()))
+    garden.result["delivery"] = delivery
+
+    def reply():
+        row, = garden.client._requests(fresh=True)[0]["needs_you"]
+        garden.state["link"] = row["link"].replace("t3code://", "https://app.t3.codes/")
+        assert garden.client.send(dict(garden.request, reply_id=row["reply_id"])) == delivery
+
+    def sent():
+        pages = garden.client._requests(fresh=True)[0], garden.client.service.read(clock)
+        assert all(not page["needs_you"] for page in pages)
+        return [len(page.get("sent_replies", [])) for page in pages]
+
+    reply()
+    assert sent() == [1, 1]
+    host.run(name, "failed", ago=9, ended=8)
+    assert sent() == [0, 0]
+    host.run(name, "completed", ago=7, ended=6)
+    assert sent() == [0, 0]
+    host.message(name, "I need you to: Choose the seeds", 5)
+    reply()
+    assert sent() == [1, 1]
+    host.run(name, "failed", ago=4, ended=3)
+    host.run(name, "running", ago=2)
+    assert sent() == [0, 0]
+    assert len(garden.sent) == 2
+
+
 @pytest.mark.parametrize("outcome", [
     "started", "queued", "ready", "another", "failed", "uncertain", "form", "same time", "same words", "after ready",
 ])

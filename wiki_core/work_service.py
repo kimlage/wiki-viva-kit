@@ -176,7 +176,7 @@ class WorkService(WorkReader):
                 if not receipt:
                     continue
                 thread.questions = [q for q in thread.questions if q is not question]
-                if thread.status in ("failed", "done") or question.completed:
+                if thread.status in ("failed", "done") or question.completed or thread.closing_failed:
                     continue
                 state, at = receipt
                 sent.append({"project": thread.id, "project_id": view.assignment(thread), "link": thread.link,
@@ -312,4 +312,5 @@ class WorkService(WorkReader):
                 if thread.last_sign_at == old.last_sign_at or not thread.parent and thread.seen_at == old.seen_at:
                     if not thread.questions:
                         thread.questions, thread.closing = old.questions, old.closing
+                        thread.closing_failed = old.closing_failed
         return reading

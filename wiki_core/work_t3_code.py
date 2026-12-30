@@ -495,10 +495,19 @@ class _Reader:
                 asked.answer, asked.answered_at = line or brief(rest, self.strings["hidden"]), moment(answer["created_at"])
 
     def read_failure(self, thread: Thread) -> None:
-        """Whether the last turn of a main conversation failed, which leaves it stopped without a word."""
-        row = next(iter(self.rows(f"SELECT status FROM {_P}runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread.id,))), None)
-        if row is not None and row["status"] == "failed":
-            thread.status = "failed"
+        """Only the last turn can stall a project. A later turn cannot revive an old reply."""
+        if thread.status == "idle":
+            row = next(iter(self.rows(f"SELECT status FROM {_P}runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread.id,))), None)
+            if row is not None and row["status"] == "failed":
+                thread.status = "failed"
+        # Runs change even when the cached messages do not.
+        question = thread.closing
+        if question and question.since and not question.completed:
+            failures = self.rows(
+                f"SELECT coalesce(completed_at, requested_at) AS ended FROM {_P}runs"
+                " WHERE thread_id = ? AND status = 'failed' ORDER BY ordinal DESC LIMIT 1", (thread.id,))
+            if failures and (ended := moment(failures[0]["ended"])):
+                thread.closing_failed = ended >= question.since
 
     def read_proposals(self, keys: list[str]) -> None:
         for row in self.rows(
@@ -635,8 +644,7 @@ def _read_words(reader: _Reader, known: Mapping[str, Thread]) -> None:
             reader.add_parents(thread)
     reader.read_proposals([thread.id for thread in threads])
     for thread in projects:
-        if thread.status == "idle":
-            reader.read_failure(thread)
+        reader.read_failure(thread)
         if thread.id in requests:
             reader.read_asked(thread, requests[thread.id])
     for key, thread in reader.threads.items():
