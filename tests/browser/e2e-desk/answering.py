@@ -76,7 +76,7 @@ updated_at: {today}
 
 
 class Desk:
-    def __init__(self, base: Path, language: str) -> None:
+    def __init__(self, base: Path, language: str, *, conversations: bool = False) -> None:
         self.place = Place(base)
         self.place.make()
         self.place.push({"wiki.config.yaml": self.place.config(language), LIST: requests(language)})
@@ -91,7 +91,10 @@ class Desk:
         desk_answers.QUIET_SECONDS, desk_answers.LONGEST_SECONDS, desk_answers.DOWNLOAD_SECONDS = 1, 3, 1
         self.begin()
         self.port = 0
-        self.up(self.answers)
+        if conversations:
+            self.conversations()
+        else:
+            self.up(self.answers)
 
     def begin(self) -> None:
         self.answers = desk_answers.Answers(self.place.root, RevisionFolder(self.place.root, "origin/main"), self.place.base / "state")
@@ -111,8 +114,7 @@ class Desk:
     # -- what a test asks for ----------------------------------------------------
 
     def conversations(self) -> None:
-        """Keep the HTTP service and the session. Replace only the conversation service."""
-        self.down()
+        """Install the fake conversation service before binding the ephemeral port."""
         self.messages: list[dict[str, str]] = []
 
         def send(request: dict[str, str]) -> str:
@@ -234,7 +236,7 @@ def main() -> None:
     for name in [name for name in os.environ if name.startswith(("GIT_", "XDG_"))]:
         del os.environ[name]
     os.environ["HOME"] = str(base / "home")
-    made = Desk(base, sys.argv[2])
+    made = Desk(base, sys.argv[2], conversations="--conversations" in sys.argv[3:])
     print(json.dumps(f"http://127.0.0.1:{made.port}/"), flush=True)
     for line in sys.stdin:
         name, *args = json.loads(line)

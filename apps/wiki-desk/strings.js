@@ -9,6 +9,7 @@ const DESK_STRINGS = {
 "readOnlyHint":["This page reads and copies. It never writes to the wiki.","Esta pantalla lee y copia. Nunca escribe en la wiki.","Esta tela lê e copia. Ela nunca escreve na wiki."],
 "contentFrom":["Request list from {date}","Lista de pedidos de {date}","Lista de pedidos de {date}"],
 "syncPartial":["Unconfirmed","Sin confirmar","Sem confirmação"],
+"partialDesk":["Partial reading","Lectura parcial","Leitura parcial"],
 "syncWait":["Waiting for confirmation","Esperando confirmación","Aguardando confirmação"],
 "behind":["Approved changes missing: {n}","Cambios aprobados que faltan: {n}","Mudanças aprovadas que faltam: {n}"],
 "readAt":["Read {date}, {time}","Leído {date}, {time}","Lido {date}, {time}"],

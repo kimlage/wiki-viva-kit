@@ -107,8 +107,12 @@ test("healthy rereads keep Reply stable for two minutes, then one persistent war
   await page.locator('#nav [data-do="board:projects"]').click();
   const intent = page.locator(".p-inbox .p-intent").first();
   const warning = page.locator("#desk-sync.sync-warning");
+  await expect(page.locator("#p-refresh #rf")).toContainText("Finished");
+  await expect(intent).toHaveText("Reply");
   const top = () => page.locator("#map h1").evaluate(e => e.getBoundingClientRect().top);
+  const replyTop = () => intent.evaluate(e => e.getBoundingClientRect().top);
   const before = await top();
+  const replyBefore = await replyTop();
   for (let n = 0; n < 40; n++) {
     work.readers[0].refreshing = n % 2 === 0;
     work.projects[0].said = "Water level " + n;
@@ -116,6 +120,7 @@ test("healthy rereads keep Reply stable for two minutes, then one persistent war
     await expect(intent).toHaveText("Reply");
     await expect(warning).toHaveCount(0);
     expect(await top()).toBe(before);
+    expect(await replyTop()).toBe(replyBefore);
   }
   Object.assign(work.readers[0], {state:"partial", reason:"Conversations unavailable"});
   for (let n = 0; n < 3; n++) {
@@ -129,6 +134,7 @@ test("healthy rereads keep Reply stable for two minutes, then one persistent war
   await expect(warning).toHaveCount(0);
   await expect(intent).toHaveText("Reply");
   expect(await top()).toBe(before);
+  expect(await replyTop()).toBe(replyBefore);
   expect(requests.work).toBeGreaterThan(30);
   expect(errors).toEqual([]);
 });
@@ -179,6 +185,28 @@ for (const outcome of ["started","queued","ready","next","failed","uncertain"]) 
     expect(errors).toEqual([]);
   });
 }
+
+test("an identical question in a later message never inherits a draft or a delivery", async ({page}) => {
+  const {day,work,requests,errors} = await live(page);
+  const original = day.needs_you[0];
+  const open = page.locator('#map [data-do^="pItem:@"]').first();
+  await open.click();
+  await page.locator("#p-text").fill("Private draft");
+  await page.locator('[data-do="replyReview"]').click();
+  await expect(page.locator("#p-send")).toBeVisible();
+  day.needs_you = [{...original, event:"b".repeat(64), reply_id:"c".repeat(64)}];
+  work.needs_you = [{...work.needs_you[0], event:day.needs_you[0].event}];
+  work.reply_version = day.reply_version = "next-message";
+  await page.clock.fastForward(3000);
+  await expect(page.locator("#p-send")).toHaveCount(0);
+  await expect(page.locator("#p-text")).toHaveValue("Private draft");
+  await page.keyboard.press("Escape");
+  await open.click();
+  await expect(page.locator("#p-text")).toHaveValue("");
+  await expect(page.locator('[data-do="replyReview"]')).toBeVisible();
+  expect(requests.posts).toBe(0);
+  expect(errors).toEqual([]);
+});
 
 test("stable decorated requests never reload the day and a focused private draft survives a partial read", async ({page}) => {
   const {day, work, requests, errors} = await live(page);

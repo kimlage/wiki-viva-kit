@@ -62,6 +62,7 @@ body:has(#p-dialog[open]){overflow:hidden}
 .p-review p,.p-draft p,.p-read button{margin:10px 0}.p-review button{display:inline-flex;margin-right:8px}
 .p-draft :is(textarea,select){width:100%;background:var(--sunk);color:var(--tx);font:inherit;border:1px solid var(--line2);border-radius:12px;padding:10px;margin-top:12px}
 @media(max-width:1099px){
+ .p-desk #date .facts{min-height:2lh}
  .p-desk .top{gap:12px}.p-home{gap:22px;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
  .p-area{grid-template-columns:minmax(112px,27%) minmax(0,1fr);gap:10px}.p-row .p-stats{display:block;text-align:right}
 }

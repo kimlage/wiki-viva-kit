@@ -18,11 +18,13 @@ const expect = every.configure({ timeout: 20_000 });
 
 type Wiki = { url: string; tell: (name: string, ...args: unknown[]) => Promise<any>; open: (code?: string) => Promise<void>; show: (code: string, title: string) => Promise<void> };
 
-const test = base.extend<{ language: string; wiki: Wiki }>({
+const test = base.extend<{ language: string; conversations: boolean; wiki: Wiki }>({
   language: ["en", { option: true }],
-  wiki: async ({ page, language }, use) => {
+  conversations: [false, { option: true }],
+  wiki: async ({ page, language, conversations }, use) => {
     const folder = mkdtempSync(join(tmpdir(), "desk-answers-"));
-    const service = spawn(process.env.PYTHON ?? "python3", [SERVICE, folder, language], { stdio: ["pipe", "pipe", "inherit"] });
+    const args = [SERVICE, folder, language, ...(conversations ? ["--conversations"] : [])];
+    const service = spawn(process.env.PYTHON ?? "python3", args, { stdio: ["pipe", "pipe", "inherit"] });
     const lines = createInterface({ input: service.stdout })[Symbol.asyncIterator]();
     const said = async () => {
       const { value, done } = await lines.next();
@@ -1215,9 +1217,9 @@ test("with project areas an answer is reviewed before it is recorded, then can b
 });
 
 // The person replies to the conversation that asked, without recording a list answer.
+const replyTest = test.extend({ conversations:true });
 const replyId = "a".repeat(64);
 async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) {
-  await wiki.tell("conversations");
   const request = {
     code: null, project_id: "garden", project: "orchard", question: "Which trees should we plant?",
     link: "t3code://threads/local/orchard", blocks: "Garden", since: "2026-01-01T08:00:00Z",
@@ -1243,7 +1245,7 @@ async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) 
     send: page.locator("#p-send"), status: page.locator('.p-draft [role="status"]').first()};
 }
 
-test("review a reply, edit it, then send it to its own conversation exactly once", async ({ page, wiki }) => {
+replyTest("review a reply, edit it, then send it to its own conversation exactly once", async ({ page, wiki }) => {
   const {request, requests, text, review, send, status} = await agentRequest(page, wiki);
   const draft = "Plant <pear> trees.\nOne per row.";
   await expect(review).toBeDisabled();
@@ -1288,7 +1290,7 @@ test("review a reply, edit it, then send it to its own conversation exactly once
   await expect(page.locator(".p-draft summary")).toBeHidden();
 });
 
-test("a lost receipt keeps the draft and blocks resending, even when revisiting the request", async ({ page, wiki }) => {
+replyTest("a lost receipt keeps the draft and blocks resending, even when revisiting the request", async ({ page, wiki }) => {
   const {request, text, review, send, status} = await agentRequest(page, wiki);
   await page.route("**/reply", async route => { await route.fetch(); await route.abort(); });
   await text.fill("Two apple trees");
@@ -1310,7 +1312,7 @@ test("a lost receipt keeps the draft and blocks resending, even when revisiting 
   expect(await wiki.tell("received")).toHaveLength(1);
 });
 
-test("a refreshed day cannot redirect a reviewed reply or discard the draft", async ({ page, wiki }) => {
+replyTest("a refreshed day cannot redirect a reviewed reply or discard the draft", async ({ page, wiki }) => {
   const {request, text, review, send, status} = await agentRequest(page, wiki);
   await text.fill("Two apple trees");
   await review.click();
@@ -1324,7 +1326,7 @@ test("a refreshed day cannot redirect a reviewed reply or discard the draft", as
   expect(await wiki.tell("received")).toEqual([]);
 });
 
-test("signed out, an agent request still offers just a draft, a link and a copy", async ({ page, wiki }) => {
+replyTest("signed out, an agent request still offers just a draft, a link and a copy", async ({ page, wiki }) => {
   const {request, text, review, send} = await agentRequest(page, wiki, false);
   await text.fill("Try apples");
   await expect(review).toHaveCount(0);
@@ -1335,7 +1337,7 @@ test("signed out, an agent request still offers just a draft, a link and a copy"
   expect(await wiki.tell("received")).toEqual([]);
 });
 
-test("a refused private reply remains editable, with an explicit new review after corrections", async ({ page, wiki }) => {
+replyTest("a refused private reply remains editable, with an explicit new review after corrections", async ({ page, wiki }) => {
   const {text, review, send, status} = await agentRequest(page, wiki);
   const refuse = (code: string) => page.route("**/reply", route => route.fulfill({status: 400, json: {error:{code}}}), {times:1});
   await refuse("secret");
@@ -1362,7 +1364,7 @@ test("a refused private reply remains editable, with an explicit new review afte
   expect(await wiki.tell("received")).toEqual([{reply_id: replyId, text: "Pears"}]);
 });
 
-test("an in-flight reply never switches conversations or reports against another request", async ({ page, wiki }) => {
+replyTest("an in-flight reply never switches conversations or reports against another request", async ({ page, wiki }) => {
   const {request, requests, text, review, send, status} = await agentRequest(page, wiki);
   let finish!: () => void;
   const held = new Promise<void>(done => { finish = done; });
@@ -1387,7 +1389,7 @@ test("an in-flight reply never switches conversations or reports against another
   await expect(review).toHaveCount(0);
 });
 
-test("the project home opens a reply and shows delivery without a second send", async ({page, wiki}) => {
+replyTest("the project home opens a reply and shows delivery without a second send", async ({page, wiki}) => {
   const {request, text, review, send} = await agentRequest(page, wiki);
   await page.keyboard.press("Escape");
   await page.locator('#nav [data-do="board:projects"]').click();
@@ -1415,7 +1417,7 @@ test("the project home opens a reply and shows delivery without a second send", 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("when a delivered reply moves under See all its summary keeps the keyboard focus", async ({page, wiki}) => {
+replyTest("when a delivered reply moves under See all its summary keeps the keyboard focus", async ({page, wiki}) => {
   const {request, text, review, send} = await agentRequest(page, wiki, true, 3);
   await page.keyboard.press("Escape");
   await page.locator('#nav [data-do="board:projects"]').click();
@@ -1436,7 +1438,7 @@ test("when a delivered reply moves under See all its summary keeps the keyboard 
   expect(await wiki.tell("received")).toHaveLength(1);
 });
 
-test("a late receipt moves focus to See all if the owner has already closed the dialog", async ({page, wiki}) => {
+replyTest("a late receipt moves focus to See all if the owner has already closed the dialog", async ({page, wiki}) => {
   const {request, text, review, send, status} = await agentRequest(page, wiki, true, 3);
   await page.keyboard.press("Escape");
   await page.locator('#nav [data-do="board:projects"]').click();

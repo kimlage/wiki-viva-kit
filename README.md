@@ -15,7 +15,7 @@ its guides and [resolve a request](docs/references/guides/desk.md#resolve) with 
 reviewed handoff. The [local reader](docs/references/guides/work.md#limit-the-local-reader)
 can be limited to selected host projects.
 
-Read the [Wiki Viva v11.3.1 upgrade notes](docs/references/releases/wiki-viva-v11.3.1.md).
+Release and migration notes: [Wiki Viva v11.3.1](docs/references/releases/wiki-viva-v11.3.1.md).
 Previous releases include [v11.3.0](docs/references/releases/wiki-viva-v11.3.0.md),
 [v11.2.0](docs/references/releases/wiki-viva-v11.2.0.md),
 [v11.1.0](docs/references/releases/wiki-viva-v11.1.0.md),

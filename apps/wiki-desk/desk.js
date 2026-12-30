@@ -65,9 +65,9 @@ const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: n
 const contentDay = () => S.data.content?.oldest_list;
 const lastRead = r => r?.success_at || (r?.state === "ok" && r.read_at);
 const dots = (...parts) => parts.filter(Boolean).join(" · ");
-function contentLine() {
+function contentLine(brief) {
   const from = contentDay();
-  return dots(from && t("contentFrom", { date: near(from) }), !from ? readAt() : !S.fresh && low(readAt()));
+  return dots(from && t("contentFrom", { date: near(from) }), !from ? readAt() : !brief && !S.fresh && low(readAt()));
 }
 // The date of a request list, a repository revision and a successful read are independent.
 const stampOf = iso => {
@@ -98,7 +98,7 @@ const picture = (i, size, cls, options) => figure(subject(`${i.name} ${i.code}`.
 function header() {
   const from = contentDay(), behind = S.data.content?.behind, old = !S.fresh || from && from !== today;
   const date = S.fresh && S.data.language?.startsWith(lang) && S.data.today_label || heading(today), on = S.view === "all" ? "today" : S.view;
-  const facts = `class="${old ? "old" : ""}">${esc(contentLine())}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
+  const facts = `class="${old ? "old" : ""}">${esc(contentLine(S.board))}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
     + (behind > 0 ? `<span class="old">${h("behind", { n: behind })}</span>` : "");
   paint("#date", `<b>${esc(date)}</b><p class="facts"><span id="content-date" ${facts}</p>`); paint("#pin", `<span ${facts}`);
   globalThis.syncStatus?.();
