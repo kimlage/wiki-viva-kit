@@ -442,13 +442,15 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)
     assert all(name not in index for name in (*live, *operations))
     # The answers have a limit of their own, and the page does not know the file: the service adds it.
-    assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 22_000 and desk.ANSWERS_SCRIPT not in index
+    answers = (desk.ANSWERS_SCRIPT, "answers.css")
+    assert sum((desk.APP / name).stat().st_size for name in answers) <= 22_000
+    assert all(name not in index for name in answers)
     assert (desk.APP / desk.REPLIES_SCRIPT).stat().st_size <= 7_000 and desk.REPLIES_SCRIPT not in index
     work = ("work.js", "work.css")
     assert sum((desk.APP / name).stat().st_size for name in work) < 73_000 and "work" not in index
     button = ("refresh.js", "refresh.css")
     assert (desk.APP / "refresh.js").stat().st_size <= 14_000 and "refresh" not in index
-    for name in (*names, *projects, *live, *operations, desk.ANSWERS_SCRIPT, desk.REPLIES_SCRIPT, *work, *button):
+    for name in (*names, *projects, *live, *operations, *answers, desk.REPLIES_SCRIPT, *work, *button):
         text = (desk.APP / name).read_text(encoding="utf-8")
         if name == "desk.js":
             # A user-activated documentation link, never loaded by the page.

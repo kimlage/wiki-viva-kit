@@ -6,6 +6,35 @@ const asset = (name: string) => readFileSync(new URL("../../../apps/wiki-desk/" 
 const sample = (name: string) => JSON.parse(asset("example/" + name + ".json"));
 const start = "2026-03-18T23:59:45-03:00";
 
+test.describe("Mac startup", () => {
+  test.use({ userAgent: "WikiVivaDesk/1" });
+  for (const [language, retry] of [["pt-BR", "Tentar de novo"], ["en-US", "Try again"], ["es-ES", "Reintentar"]]) {
+    test(`a missing script offers a retry in ${language} without sending anything`, async ({page}) => {
+      await page.addInitScript(language => {
+        Object.defineProperty(navigator, "language", { value: language });
+        Object.assign(window, { webkit: { messageHandlers: { desk: { postMessage(message: { error?: string }) {
+          if (message.error === "startup") document.documentElement.dataset.failed = "startup";
+        } } } } });
+      }, language);
+      const posts: string[] = [];
+      page.on("request", request => { if (request.method() !== "GET") posts.push(request.method()); });
+      await page.route("**/desk.js", route => route.fulfill({ body: "", contentType: "text/javascript" }), { times: 1 });
+      await page.goto("/#/item/kiln-inspection");
+      const button = page.getByRole("alert").getByRole("button", { name: retry });
+      await expect(button).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-failed", "startup");
+      await button.click();
+      await expect(page.locator("#card-title")).toContainText("kiln inspection");
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await page.locator("#free").fill("unfinished");
+      await page.evaluate(() => window.dispatchEvent(new ErrorEvent("error")));
+      await expect(page.locator("#free")).toHaveValue("unfinished");
+      await expect(page.locator("html")).not.toHaveAttribute("data-failed", "startup");
+      expect(posts).toEqual([]);
+    });
+  }
+});
+
 async function live(page: Page, language = "en") {
   const day = sample("today"), work = sample("work"), round = sample("refresh");
   const question = { project: "garden", project_id: "plants", link: "t3code://threads/local/garden", question: "Which seeds?", since: start, blocking:true };

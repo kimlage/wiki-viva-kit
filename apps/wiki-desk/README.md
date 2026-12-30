@@ -14,16 +14,16 @@ another address. The scripts share one scope and load in this order:
 | `text.js` | Escaping, links, Markdown, days and hours |
 | `figures.js` | Icons, block figures and the ground, drawn by code |
 | `projects.js`, `projects.css` | The project catalogue, deadlines, search and answer review |
-| `native.js` | The versioned window adapter, served only to the Mac app |
+| `native.js` | The versioned window adapter and startup recovery, served only to the Mac app |
 | **live.js**, **live.css** | Service-only status, synchronization, activity reconciliation and interface language |
-| `answers.js` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts |
+| `answers.js`, `answers.css` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts and styles |
 | `replies.js` | Optional review and delivery to the conversation behind an agent request |
 | `work.js`, `work.css` | The page of [what the agents are doing](../../docs/references/guides/desk.md#what-the-agents-are-doing), with its texts |
 | **operations.js**, **operations.css** | Optional authenticated project settings, preview, start and delivery status |
 | `desk.js` | The state, the views, the copying and the keyboard |
 | `refresh.js`, `refresh.css` | The [Check sources button](../../docs/references/guides/desk.md#the-state-of-the-sources) and the round that it asks for, with its texts. Loaded after `desk.js` |
 
-`index.html` does not name `answers.js`, the two files of the Work page or the two of the button: the
+`index.html` does not name the answer files, the two files of the Work page or the two of the button. The
 service adds them, only when `today.answers` or `work.agents` is on, or when a source has `refresh_by`.
 `refresh.js` comes after `desk.js` and changes `center`, `card`, `answer`, `answers`, `fresh` and the Sources view itself. The startup sequence installs the optional answer handlers, then `withProjects()`,
 then the optional Work handlers. They share the state and controls in `desk.js`. Whoever renames one of them changes these files too.

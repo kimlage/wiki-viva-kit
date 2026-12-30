@@ -299,6 +299,50 @@ def check_other_pages(folder, port, binary):
             thread.join()
 
 
+@swift
+def test_menu_reloads_after_interrupted_startup(trial):
+    """A page error before the first list read must release the real Mac Reload command."""
+    from test_desk_service import serving
+    from wiki_core.web.desk_clone import GitProblem
+
+    place, _, binary, main = trial
+    # Use the windowless app. At the first failure check the recovery button and
+    # perform the menu action once, without touching any other running instance.
+    anchor = "    func report(_ canAnswer: Bool?, title: String? = nil) {"
+    hook = """
+        if canAnswer == nil && errors.contains("page") && !retried {
+            guard !busy, let menu = NSApp.mainMenu?.item(withTitle: "View")?.submenu,
+                  let reload = menu.item(withTitle: "Reload") else { exit(11) }
+            retried = true
+            web.evaluateJavaScript("!!document.querySelector('#center [role=alert] button')") { result, _ in
+                guard result as? Bool == true else { exit(12) }
+                self.errors.removeAll()
+                menu.performActionForItem(at: menu.index(of: reload))
+            }
+            return
+        }
+    """
+    main.write_text(main.read_text().replace(anchor, "    var retried = false\n" + anchor + hook))
+    day = {**json.loads((desk.APP / "example/today.json").read_text()), "repo_id": "example"}
+    starts = []
+    with serving(GitProblem("no_git", "read only"), read=lambda: day) as server:
+        page = server.page
+
+        def interrupt_once(name, **options):
+            if name == "projects.js":
+                starts.append(name)
+                if len(starts) == 1:
+                    return b'function withProjects() { throw Error("interrupted startup"); }'
+            return page(name, **options)
+
+        server.page = interrupt_once
+        desk_mac.install(place.root, server.server_port, shortcut=False, remove=False)
+        result = subprocess.run([binary, "--check"], text=True, capture_output=True, timeout=25)
+        assert result.returncode == 0 and len(starts) == 2, (result.returncode, result.stdout, starts)
+        report = json.loads(result.stdout)
+        assert report["page_shown"] and report["can_answer"] is False and not report["errors"]
+
+
 @pytest.fixture
 def packages(sandbox, monkeypatch):
     def build(path, settings, icon):

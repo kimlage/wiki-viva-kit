@@ -5,6 +5,30 @@
   if (!channel) return;
   const version = 1, kit = document.currentScript.dataset.kit;
   const send = body => channel.postMessage({ version, kit, ...body });
+
+  // boot() paints the loading message before its first await. If a deferred script
+  // failed earlier, even the normal rendering and translation helpers may be missing.
+  document.addEventListener("DOMContentLoaded", () => {
+    const center = document.querySelector("#center:empty");
+    if (!center || document.querySelector("input, textarea, select, button, [contenteditable]")) return;
+    send({error: "startup"}); // Release the Mac window’s Reload command.
+    const language = navigator.language.slice(0, 2);
+    const [title, hint, retry] = ({
+      pt: ["A Central não abriu", "Você também pode pressionar ⌘R para recarregar a janela.", "Tentar de novo"],
+      es: ["La Mesa no se abrió", "También puedes pulsar ⌘R para recargar la ventana.", "Reintentar"]
+    })[language] || ["The Desk could not start", "You can also press ⌘R to reload the window.", "Try again"];
+    document.documentElement.lang = ["pt", "es"].includes(language) ? language : "en";
+    document.body.classList.add("p-desk");
+    document.querySelector("#box:empty")?.remove();
+    document.querySelector("#date:empty")?.insertAdjacentHTML("afterbegin", "<b>Wiki Viva</b>");
+    center.innerHTML = '<div class="view" role="alert"><h1></h1><div class="none"><button class="cta"></button><p></p></div></div>';
+    center.querySelector("h1").textContent = title;
+    center.querySelector("p").textContent = hint;
+    const button = center.querySelector("button");
+    button.textContent = retry;
+    button.addEventListener("click", () => location.reload());
+  }, { once: true });
+
   const login = window.webkit.messageHandlers.deskSignIn;
   const label = ["Sign in to answer", "Entrar para responder", "Entrar para responder"];
   Object.assign(DESK_STRINGS, {login: label, login_hint: label, login_here: label});
