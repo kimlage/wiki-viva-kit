@@ -834,6 +834,7 @@ def read_request_list(
     columns: dict[str, int] | None = None  # None outside a table
     header = 0
     quoted = False
+    quote_depth, quote_fence = 0, ""
     previous = ""
     unclosed: list[int] = []
 
@@ -847,15 +848,27 @@ def read_request_list(
         current = None
 
     for number, line, code in _lines(body, first_line, unclosed):
-        if code or not line.strip():
+        text = line.strip()
+        quote = _QUOTE_RE.match(text)
+        table_line = text[quote.end():] if quote else text
+        depth = quote[0].count(">") if quote else 0
+        # A quoted fence is code only inside its own block quote.
+        if code or depth < quote_depth:
+            quote_depth = 0
+        if quote_depth:
+            code = True
+            if depth == quote_depth and _closes(table_line, quote_fence):
+                quote_depth = 0
+        elif depth and not code and (opening := _FENCE_RE.match(table_line)):
+            quote_depth, quote_fence = depth, opening.group(1)
+            code = True
+        if code or not text:
             if current is not None:
                 current[2].append((number, ""))
                 end = number + 1 if code else end
             after_blank, columns, previous = True, None, ""
             continue
-        text = line.strip()
-        table_line = _QUOTE_RE.sub("", text)
-        in_quote = table_line != text
+        in_quote = bool(quote)
         # Markdown permits short rows with no pipes. A new block starts
         # ordinary list parsing again, even without an intervening blank.
         if (columns is not None and quoted == in_quote and table_line
