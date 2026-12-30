@@ -321,6 +321,26 @@ def test_round_two_work_rechecks_pages_after_wait(place, monkeypatch):
         assert inflight.result()["counts"]["total"] == 1
 
 
+def test_replacing_a_recent_reading_preserves_the_question_time_and_reply_target(place):
+    place.reader.config.work["agent_replies"] = True
+    place.reader.config.today["answers"] = True
+    place.pages.value.update(project_catalog=[], areas=[])
+    thread = place.agents.value.threads[0]
+    thread.questions = [Question("Which plants?", "", NOW)]
+    place.read()
+    place.settle()
+    place.agents.open.clear()
+    work = place.read()
+    row = next(x for x in work["readers"] if x["id"] == "agents")
+    assert row["refreshing"] and row["state"] == "ok" and row["success_at"] == NOW.isoformat()
+    day, targets = place.reader.desk_day()
+    assert day["agents"] == {"refreshing": True, "state": "ok", "reason": "", "read_at": NOW.isoformat()}
+    assert thread.id in targets and day["needs_you"] == work["needs_you"]
+    place.reader._agents._at -= service.MAX_AGENT_AGE + 1
+    day, targets = place.reader.desk_day()
+    assert day["agents"]["state"] == "partial" and not targets
+
+
 def test_round_two_completion_expiry_and_midnight(place, monkeypatch):
     from test_work import today, item
 

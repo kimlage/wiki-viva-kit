@@ -87,8 +87,10 @@ def test_authenticated_post_and_readback_after_restart(garden, place: Place):
     assert g.sent == [g.request["text"].encode()]
     other = replies.Replies(g.client.service, "example")
     other.cli = g.client.cli
-    row = other._requests(fresh=True)[0]["needs_you"][0]
-    assert row["delivery"] == "started" and "reply_id" not in row
+    day = other._requests(fresh=True)[0]
+    assert not day["needs_you"] and day["counts"]["total"] == 0
+    row = day["sent_replies"][0]
+    assert row["delivery"] == "started" and "reply_id" not in row and row["delivered_at"]
     assert [file.read_text() for file in other.folder.iterdir()] == ["started"]
     with _serving(dict, replies=g.client) as server:
         assert b"replies.js" not in send(server.server_port, "/").body
@@ -196,11 +198,62 @@ def test_one_attempt_across_wikis_even_when_their_titles_and_time_zones_differ(g
     other = replies.Replies(g.client.service, "second")
     other.cli = g.client.cli
     monkeypatch.setattr(other, "_call", g.client._call)
-    row = other._requests(fresh=True)[0]["needs_you"][0]
+    row = other._requests(fresh=True)[0]["needs_you" if uncertain else "sent_replies"][0]
     assert "reply_id" not in row and row["delivery"] == ("uncertain" if uncertain else "started")
     with pytest.raises(Refused):
         other.send(g.request)
     assert len(g.sent) == 1
+
+
+@pytest.mark.parametrize("outcome", ["started", "queued", "ready", "another", "failed", "uncertain", "form"])
+def test_receipt_retires_only_the_closing_question_in_day_and_work(garden, tmp_path, monkeypatch, outcome):
+    from test_work import item, today
+    from test_work_t3_code import T3, NOW as clock
+
+    g = garden
+    monkeypatch.setenv("T3CODE_HOME", str(tmp_path))
+    monkeypatch.setitem(work.AGENT_READERS, "t3-code", work.read_t3_code)
+    host = T3(tmp_path)
+    name = host.thread("garden")
+    host.message(name, "I need you to: Choose the seeds", 10)
+    g.today.update(today(item("pot"), now=clock.isoformat()))
+    service = g.client.service
+    row = next(r for r in g.client._requests(fresh=True)[0]["needs_you"] if not r["code"])
+    request = dict(g.request, reply_id=row["reply_id"])
+    g.state["link"] = row["link"].replace("t3code://", "https://app.t3.codes/")
+    if outcome == "uncertain":
+        g.result.clear()
+        with pytest.raises(Refused, match="Check the conversation"):
+            g.client.send(request)
+    else:
+        g.result["delivery"] = "queued" if outcome == "queued" else "started"
+        g.client.send(request)
+    host.message(name, "Use beans", 9, role="user", by="agent")
+    if outcome == "ready":
+        host.message(name, "For you: Beans planted.", 8)
+    elif outcome == "another":
+        host.message(name, "I need you to: Choose a pot", 8)
+    elif outcome == "failed":
+        host.run(name, "failed", ago=9, ended=8)
+    elif outcome == "form":
+        host.item(name, "user_input_request", "waiting", questions=[{"question": "Which size?"}])
+    day = g.client._requests(fresh=True)[0]
+    current = service.read(clock)
+    waiting = outcome in ("uncertain", "another", "form")
+    for page in (current, day):
+        assert page["counts"]["total"] == 1 + waiting
+        assert [r["code"] for r in page["needs_you"] if r["code"]] == ["pot"]
+        assert bool(page.get("sent_replies")) == (outcome in ("started", "queued", "form"))
+        if outcome == "another":
+            assert "Choose a pot" in page["needs_you"][0]["question"]
+        assert "Use beans" not in str(page)
+    if outcome == "uncertain":
+        assert day["needs_you"][0]["delivery"] == "uncertain"
+    if outcome == "form":
+        assert "reply_id" not in day["needs_you"][0]
+    assert (current["projects"][0]["state"] == "needs_you") == waiting
+    if outcome == "failed":
+        assert current["projects"][0]["state"] == "stuck"
 
 
 @pytest.mark.parametrize("text", ["000000", "000 000", "00-00-00", "００００００", "00\u200b00 00", "١٢٣٤"])

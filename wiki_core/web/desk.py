@@ -606,7 +606,6 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                     read, work, work_page = service.list_of_the_day, service.read, service.config.work["agents"] != "off"
                     if isinstance(answers, Answers) and local.work["agent_replies"] and local.today["answers"]:
                         replies = Replies(service, repo_id)
-                        service.reply_paths = (replies.folder, replies.cli)
                     if isinstance(answers, Answers) and local.work["executors"] and local.today["answers"]:
                         adapters = {"t3-code": ("T3 Code", Dispatch(repo_id))}
                         operations = Operations(service, answers, repo_id, {k: adapters[k] for k in local.work["executors"]})
