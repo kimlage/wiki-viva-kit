@@ -71,7 +71,7 @@ function withProjects() {
   const was = { route, trace, settle, answer, answers, bar, step, queue, view: DO.view };
   const map = document.createElement("div"), panel = document.createElement("dialog");
   map.id = "map"; panel.id = "p-dialog"; panel.setAttribute("aria-labelledby", "card-title");
-  const board = { show, finish, recover, total: () => requests().filter(r => !checking(r)).length };
+  const board = { show, finish, recover, total: () => requests().filter(r => !checking(r) && !r.sent).length };
   const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
   let id = "", filter = "", query = "", origin, agent, review, sequence = [], model, lastVisit;
   // The short key in a link is not a safe identity for a private draft.
@@ -85,6 +85,7 @@ function withProjects() {
   const activity = () => S.activity?.data;
   const incomplete = () => S.offline || S.activity?.off || S.activity?.blocked || ["partial", "unread"].includes(S.data.agents?.state);
   board.incomplete = incomplete;
+  board.blocking = () => requests().filter(r => !r.item && r.blocking && !r.sent && !checking(r)).length;
   const incoming = globalThis.watchRequests?.(draftId) || (() => arr(S.data.needs_you));
   const whenAsked = r => r.item ? when(r.item, true) : dots(t("agentRequest"), stamp(r.since));
   const hintKey = r => JSON.stringify([r.key, r.item?.mark, r.maybe_answered?.at, r.question]);
@@ -99,15 +100,16 @@ function withProjects() {
       return { ...fromDay(i), ...n, bucket: band(i) };
     });
     return list.concat(current.filter(n => !n.code).map(n => ({
-      ...n, key: `@${hash(JSON.stringify([n.project, n.link, n.question, n.since]))}`, bucket: "undated"
+      ...n, sent:replies?.sent(n), key: `@${hash(draftId(n))}`, bucket: "undated"
     })));
   }
   const nowDue = r => ["today", "overdue"].includes(r.bucket);
+  const empty = () => S.tables ? "partialDesk" : "noWaiting";
   const rank = p => p.rows.some(r => r.bucket === "overdue") ? 0 : p.rows.some(nowDue) ? 1 : p.stopped ? 2 : p.running ? 3 : 4;
   const unplaced = "~", other = { id: unplaced, area: unplaced };
   function group() {
     const day = S.data, work = activity(), areas = new Map(arr(day.areas).map(a => [a.id, { ...a, members: [] }]));
-    const all = new Map(), incoming = requests(), rows = incoming.filter(r => !checking(r)), conversations = new Map();
+    const all = new Map(), incoming = requests(), rows = incoming.filter(r => !r.sent && !checking(r)), conversations = new Map();
     for (const p of [...arr(day.project_catalog), { ...other, name: t("unassigned") }]) {
       const hue = /^#[a-f\d]{6}$/i.test(p.color) ? p.color : color(hash(p.id) % 7);
       const shape = /^\d /.test(p.figure) || Object.hasOwn(FRONT, p.figure) || Object.hasOwn(WORDS, p.figure) || ABSTRACT.includes(p.figure) ? p.figure : subject(p.name, "", p.id);
@@ -126,6 +128,7 @@ function withProjects() {
     }
     for (const r of incoming) {
       r.p = owner(r);
+      if (r.sent) continue;
       if (!checking(r)) r.p.rows.push(r);
       for (const x of arr(r.origins).length ? r.origins : [r]) connect(r, conversations.get(x.project));
     }
@@ -158,7 +161,7 @@ function withProjects() {
     }
     groups.sort((a, b) => rank(a.members[0]) - rank(b.members[0]));
     rows.sort((a, b) => BANDS.indexOf(a.bucket) - BANDS.indexOf(b.bucket) || Number(b.blocking || false) - Number(a.blocking || false));
-    return { all, groups, rows, held: incoming.filter(checking), due: rows.filter(nowDue), total: rows.length };
+    return { all, groups, rows, sent:incoming.filter(r => r.sent), held: incoming.filter(checking), due: rows.filter(nowDue), total: rows.length };
   }
 
   // Reuse the block renderer. Three catalogue figures share one island per area.
@@ -223,13 +226,10 @@ function withProjects() {
     const list = rows.filter(r => !r.item && (r.reply_id || r.delivery)).map(r => ({ r, ...replies.state(r) }))
       .filter(x => x.enabled || x.locked || incomplete());
     if (!list.length) return "";
-    const done = x => ["started", "queued"].includes(x.result);
-    list.sort((a,b) => Number(done(a))-Number(done(b)));
-    const button = x => {
-      const { r } = x;
-      const key = incomplete() ? "syncPartial" : done(x) ? "replyDone" : x.locked ? "checkReply" : "respondHere";
-      return act(`pItem:${r.key}`, line(esc(r.question), tag(r.p) + " · " + esc(r.reply_to || r.blocks),
-        `<span class="p-intent">${h(key)}${icon(done(x) ? "check" : "right")}</span>`), "p-request");
+    const button = ({r, locked}) => {
+      const key = r.sent ? "replyDone" : incomplete() ? "syncPartial" : locked ? "checkReply" : "respondHere";
+      return act(`pItem:${r.key}`, line(esc(r.question), tag(r.p) + " · " + esc(dots(r.reply_to || r.blocks, stamp(r.delivered_at))),
+        `<span class="p-intent">${h(key)}${icon(r.sent ? "check" : "right")}</span>`), "p-request");
     };
     return `<section class="p-inbox p-box"><h2>${icon("pen")}${h("conversation")}</h2>${more(list,button)}</section>`;
   }
@@ -247,8 +247,8 @@ function withProjects() {
     return `<div class="p-title"><div><h1 tabindex="-1">${h("yourDesk")}</h1><p>${esc(dots(heading(today), hour(wall(S.data.now))))}</p></div><div id="p-refresh"></div></div>
       <div class="p-home"><div class="p-areas">${groups.map(district).join("")}</div>
       <div class="p-compact">${areas.map(compact).join("")}${areas.filter(a => expanded.has(a.id)).map(a => cardBox(esc(a.name), a.members.map(areaRow).join(""))).join("")}${groups.some(a => a.id === unplaced) ? areaRow(model.all.get(unplaced)) : ""}</div>
-      <div class="p-now">${messages(rows)}<section class="p-box"><h2><strong class="amber">${due.length}</strong> ${low(h("dueNow"))}${all}</h2>
-      ${now || `<p class="muted">${h("noWaiting")}</p>`}${links}</section>${src}${held}</div></div>`;
+      <div class="p-now">${messages(rows.concat(model.sent))}<section class="p-box"><h2><strong class="amber">${due.length}</strong> ${low(h("dueNow"))}${all}</h2>
+      ${now || `<p class="muted">${h(empty())}</p>`}${links}</section>${src}${held}</div></div>`;
   }
   const row = x => {
     const source = open(x.link || x.url, line(esc(plain(x.title)), esc(x.next_action || stamp(x.at)), chevron), "p-request");
@@ -266,8 +266,9 @@ function withProjects() {
     return `<div class="p-title p-project">${act("board:projects", icon("left")+h("projects"), "back")}${island([p])}
       <div><h1 tabindex="-1">${esc(p.name)}</h1><p class="p-stats">${status(p)}</p>${globalThis.wikiOperations?.project(p) || ""}</div>${count()}</div>
       <div class="p-cols"><div>
-      ${cardBox(h("waiting"), waiting.map(r => request(r, false)).join("") || none("noWaiting"), p.rows.length)}
+      ${cardBox(h("waiting"), waiting.map(r => request(r, false)).join("") || none(empty()), p.rows.length)}
       ${cardBox(h("reviewing"), held.map(recheck).join(""))}
+      ${messages(model.sent.filter(r => r.p === p))}
       ${cardBox(h("nowWork"), more(p.tasks, task) + actions.map(row).join(""), p.tasks.filter(x => x.state === "working").length + actions.length)}
       ${cardBox(h("chats"), chats)}</div><div>
       ${cardBox(h("changes"), changes.filter(x => !earlier(x)).map(row).join("") + details("beforeVisit", changes.filter(earlier), row)
@@ -288,7 +289,7 @@ function withProjects() {
       return cardBox(h(b), l.map(r => request(r)).join(""), l.length);
     }).join("");
     const review = cardBox(h("reviewing"), model.held.map(recheck).join(""));
-    return headingOf(h("dates")) + chips("byDate", filters) + `<div class="p-deadlines">${groups || review ? groups + review : none("noWaiting")}</div>`;
+    return headingOf(h("dates")) + chips("byDate", filters) + `<div class="p-deadlines">${groups || review ? groups + review : none(empty())}</div>`;
   }
   function search() {
     const list = [...model.all.values()].filter(p => p.id !== unplaced);
@@ -328,7 +329,7 @@ function withProjects() {
         <details><summary>${h("moreOptions")}</summary>${act("copyDraft", h("copyReply"), "sec")}</details></div></article>`;
     }
     return `<article class="p-agent"><h1 id="card-title" tabindex="-1">${esc(r.question)}</h1>
-    <p>${esc(r.why)}</p><p class="muted">${esc(dots(r.blocks, stamp(r.since)))}</p>${proof(r)}${earlier(r)}${globalThis.wikiOperations?.agent(r) || ""}${draft(r)}</article>`;
+    <p>${esc(r.why)}</p><p class="muted">${esc(dots(r.blocks, stamp(r.since)))}</p>${proof(r)}${earlier(r)}${!replies?.sent(r) && globalThis.wikiOperations?.agent(r) || ""}${draft(r)}</article>`;
   };
   function itemAnswers(i) {
     const r = current();
@@ -362,26 +363,26 @@ function withProjects() {
     if (active && !panel.open) { panel.append(page); panel.showModal(); }
     else if (!active && panel.open) { panel.close(); map.before(page); }
     if (!active && inCard()) S.view = "projects";
+    board.home = S.view === "projects" && !id && !filter && !query;
     const rfNode = $("#rf");
     if (rfNode && map.contains(rfNode)) page.prepend(rfNode);
     center();
     map.hidden = !active && S.view !== "projects";
     if (!active && S.view === "projects") {
       const w = S.activity, data = activity(), p = model.all.get(id), agents = S.data.agents;
-      const issues = arr(data?.readers || (agents ? [agents] : [])).filter(x => /unread|partial/.test(x.state)).map(x => x.reason || t("partialDesk"));
-      if (w?.off) issues.unshift(w.off);
-      const warnings = issues.map(x => box({ title: t("partialDesk"), note: x, bad:true })).join("");
+      const issue = w?.off || arr(data?.readers || [agents]).find(x => /unread|partial/.test(x?.state))?.reason;
+      const warnings = issue && S.embedded ? box({ title:t("partialDesk"), note:issue, bad:true }) : "";
       const success = w?.success.agents || lastRead(agents);
       const info = success ? t("workRead", { time: stamp(success) }) : w ? t(data ? "syncWait" : "readingWork") : "";
       const footer = `<footer>${act("all:all",h("allTitle") + chevron,"back")}<span>${esc(dots(contentLine(), info))}</span></footer>`;
-      const notes = S.broken ? act("all:all", icon("alert")+h("warnings",{n:S.broken}), "sec hot") : "";
+      const notes = S.broken ? act("all:all", icon("alert")+h("warnings",{n:S.broken})+" "+esc(S.tables), "sec hot") : "";
       const body = query ? search() : filter ? dates() : p ? project(p) : home();
       const rf = $("#rf");
       paint("#map", notes + warnings + body + footer);
       if (rf && $("#p-refresh")) $("#p-refresh").append(rf);
       else if (rf && !page.contains(rf)) page.prepend(rf);
       for (const node of $$("[data-scene]", map)) if (!node.src) node.src = scenes.get(node.dataset.scene);
-      if (p && success && !issues.length && !document.hidden) {
+      if (p && success && !issue && !document.hidden) {
         try { localStorage.setItem(visit(p.id), success); } catch { /* private browsing */ }
       }
     }
@@ -411,7 +412,7 @@ function withProjects() {
     paint("#p-destination", chat(to) ? open(to, h("openChat"), "sec") : "");
   }
   function display(key, keep = false) {
-    const row = [...model.rows,...model.held].find(r => r.key === key);
+    const row = [...model.rows,...model.held,...model.sent].find(r => r.key === key);
     if (!row && !S.by.has(key)) return;
     if (!keep) {
       sequence = $$('[data-do^="pItem:"]', map).filter(el => el.offsetParent).map(el => el.dataset.do.slice(6));

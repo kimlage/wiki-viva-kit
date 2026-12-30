@@ -96,7 +96,7 @@ function withRefresh() {
     const D = R.data, r = round(), st0 = ["open", "silent", "finished"].find(s => s === r?.state), p = D.proposal, all = D.request?.all;
     const told = st0 !== "open" && !R.one && R.told, bad = !r?.reached || arr(r.not_read).some(s => s.reason !== "login");
     const st = told ? "" : st0 === "finished" && bad ? "missed" : st0; // a source that failed is no success
-    const go = st0 === "open" ? "" : act("rfall", icon("turn") + h(st0 === "silent" ? "rfGoOn" : opens(all) ? "rfAll" : "rfCopyAll"), "cta");
+    const go = st0 === "open" ? "" : act("rfall", icon("turn") + h(st0 === "silent" ? "rfGoOn" : opens(all) ? "rfAll" : "rfCopyAll"), S.board?.home && S.view === "projects" ? "sec" : "cta");
     const text = told || r?.label || `${reads()}.`, mark = st === "open" ? '<i class="rf-on"></i>' : icon(/silent|missed/.test(st) ? "alert" : st === "finished" ? "check" : "turn");
     const stale = R.off ? `<p class="rf-stale">${icon("alert")}<span>${h("rfStale", { time: hour(wall(R.off)), at: hour(wall(R.at)) })}</span></p>` : "";
     const head = `<div class="rf-head ${st || ""}">${mark}<p role="status">${esc(text || "")}</p>${go}</div>`;
@@ -115,7 +115,7 @@ function withRefresh() {
     was.center();
     protect();
     let el = $("#rf");
-    if (!(has() || R.off && !R.data) || !["today", "sources", "projects"].includes(S.view)) return el?.remove();
+    if (!(has() || R.off && !R.data) || S.view !== "sources" && !(S.board ? S.board.home : S.view === "today")) return el?.remove();
     if (!el) { el = Object.assign(document.createElement("div"), { id: "rf", className: "rf" }); $("#center").prepend(el); }
     paint("#rf", strip());
   };

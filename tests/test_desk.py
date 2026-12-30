@@ -450,6 +450,11 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     assert (desk.APP / "refresh.js").stat().st_size <= 14_000 and "refresh" not in index
     for name in (*names, *projects, *live, *operations, desk.ANSWERS_SCRIPT, desk.REPLIES_SCRIPT, *work, *button):
         text = (desk.APP / name).read_text(encoding="utf-8")
+        if name == "desk.js":
+            # A user-activated documentation link, never loaded by the page.
+            guide = 'anchor("https://github.com/kimlage/wiki-viva-kit/blob/main/docs/references/guides/work.md#where-it-looks", h("workGuide"))'
+            assert text.count(guide) == 1
+            text = text.replace(guide, "")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name
         assert not re.search(r"\beval\(|new Function|\.write\(", text), name
 

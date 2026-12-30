@@ -22,6 +22,7 @@
   #desk-sync summary,#desk-language,#desk-sync button{min-height:44px}
   .p-desk .brand>div,.brand #date{max-width:calc(100% - 42px);min-width:0}
   #date #content-date{display:block;white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:12px}
+  .p-desk #content-date{min-height:3lh}
   #date,.top .brand{min-width:0}
 }
 

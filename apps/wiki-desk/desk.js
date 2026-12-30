@@ -22,7 +22,8 @@ function apply(data) {
   const first = here(data.front), more = here(S.more).filter(k => by.get(k).mine);
   Object.assign(S, {
     data, by, items: [...by.values()], fresh: data.today === today, batch: first.length || 7, front: more.length ? more : first, tones: new Map(),
-    broken: arr(data.warnings).filter(w => w.severity === "error").length
+    broken: arr(data.warnings).filter(w => w.severity === "error" || w.code === "unread_table").length,
+    tables: arr(data.warnings).filter(w => w.code === "unread_table").map(w => `${w.path}:${w.line} · ${w.message}`).join(" ")
   });
   S.mine = S.items.filter(i => i.mine);
   // Stable area colors.
@@ -215,6 +216,7 @@ function card(i) {
     + line("where", /^(?:answer|reply|respond\w+) (?:here|aqui)\W*$/.test(fold(i.resolve?.text)) ? t(`${verb(i)}_here`) : i.resolve?.text);
   const resolve = globalThis.wikiOperations?.item(i) || "";
   const links = resolve + main(i.resolve, "resolve", resolve ? "" : "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
+  const choices = resolve && arr(i.answers).length, reply = answers(i);
   const origin = `<code>${esc(i.code)}</code>${i.since ? `<span>${h("since", { date: brief(i.since) })}${i.days_open > 0 ? `, ${many("days", i.days_open)}` : ""}</span>` : ""}`
     + (address(i.page?.url) ? anchor(i.page.url, h("page")) : "")
     + (ready && plain(i.text).length > plain(i.why).length + 40 ? `<details><summary>${h("fullText")}</summary><div class="md">${markdown(i.text)}</div></details>` : "")
@@ -223,8 +225,8 @@ function card(i) {
     + `<div class="stage">${picture(i, phone() ? 5 : 7.4, "big", { base: 1, ticks: checked.length })}</div><div class="card-title"><p class="meta">${meta}</p>`
     + `<h1 id="card-title" tabindex="-1" class="${length > 130 ? "longer" : length > 62 ? "long" : ""}">${esc(head)}</h1>${head === i.ask ? "" : `<p class="ask">${esc(i.ask)}</p>`}</div></div>`
     + `<div class="body">${banners}<div class="cols ${checked.length ? "" : "one"}"><div class="why ${ready ? "asked" : ""}">${why}</div>${checked.length ? checks(checked) : ""}</div>`
-    + `<div class="low">${told || links ? `<div class="would"><div>${told || label("where", "b")}</div>${links ? `<div class="links">${links}</div>` : ""}</div>` : ""}`
-    + `${answers(i)}<div class="origin muted">${origin}</div></div></div></article>`
+    + `<div class="low">${choices ? reply : ""}${told || links ? `<div class="would"><div>${told || label("where", "b")}</div>${links ? `<div class="links${choices ? "" : " primary"}">${links}</div>` : ""}</div>` : ""}`
+    + `${choices ? "" : reply}<div class="origin muted">${origin}</div></div></div></article>`
     + (S.front.length > 1 && ahead(i.code) ? `<div class="phone-foot">${act("step:-1", icon("left") + h("previous"), "sec")}${act("step:1", h("next") + icon("right"), "sec")}</div>` : "");
 }
 
@@ -236,7 +238,7 @@ function receipt() {
     return `<li>${picture(i, 2.6)}<div class="grow">${two(`${i.name}: ${m.text}`, copiedAt(m))}</div>${act(`unmark:${k}`, h("unmark"), "mini")}</li>`;
   }).join("");
   const image = n ? figure("tree", 0, phone() ? 3.8 : 4.8, "", { base: 1, radius: 5, leaves: mine.slice(0, 66).map(i => color(tone(i))) }) : figure("plant", 6, 8, "", { base: 1 });
-  return `<div class="receipt" id="receipt"><div class="picture">${image}</div><h1 tabindex="-1">${some ? many("receipt", all) : h("emptyTitle")}</h1>`
+  return `<div class="receipt" id="receipt"><div class="picture">${image}</div><h1 tabindex="-1">${some ? many("receipt", all) : h(S.tables ? "partialDesk" : "emptyTitle")}</h1>${esc(S.tables)}`
     + (some ? `<p class="lead">${h("receiptLead", { n })} ${due ? h("nextDue", { date: low(when(due)), title: due.name }) : ""}</p><ul>${rows}</ul>` : "") + '<div class="foot">'
     + (some ? act("together", icon("copy") + (all > 1 ? h("copyAll", { n: all }) : h("copyAgain")), "cta") : "") + (some && more ? act("more", h("keepGoing", { n: more }), "sec") : "")
     + (S.items.length ? act("all:all", h("seeAll"), "sec") : "") + "</div></div>";
@@ -273,12 +275,12 @@ const VIEWS = {
         .concat(lots ? unfold("areas", names.length - areas.length, "") : [])) : "")
       + (S.broken ? notes + list : list + notes)];
   }],
-  work: () => [view("workTitle"), () => [contentLine(), arr(S.data.work).map(w => {
+  work: () => [view("workTitle"), () => [contentLine(), (S.board ? `<p class="muted">${h("enableAgents")} ${anchor("https://github.com/kimlage/wiki-viva-kit/blob/main/docs/references/guides/work.md#where-it-looks", h("workGuide"))}</p>` : "") + (arr(S.data.work).map(w => {
     const [ic, cls] = STATE[w.state] || ["clock", ""], n = tone(w), name = plain(w.title);
     const fine = dots(w.owner && t("withWho", { who: plain(w.owner) }), w.due && t("due", { date: near(w.due) }), w.updated_at && t("updated", { date: near(w.updated_at) }));
     return `<article data-tone="${n}">${figure(subject(name, w.next_action, w.page_id), n, 2.9, "", { base: 1 })}<div><p class="state ${cls}">${icon(ic)}${h(`state_${w.state}`)}</p><h2>${esc(name)}</h2>`
       + `${label("nextStep")}<p>${w.next_action ? inline(w.next_action) : h("noNextStep")}</p><p class="muted">${esc(fine)}<br>${address(w.url) ? anchor(w.url, h("page")) : ""}</p>${globalThis.wikiOperations?.action(w) || ""}</div></article>`;
-  }).join("") || none("noWork")]],
+  }).join("") || none("noWork"))]],
   sources: () => [view("sources", `<label class="search">${input("sq", "findSource")}</label>`), () => {
     const all = arr(S.data.sources), off = all.filter(s => !fresh(s)).length, l = all.filter(s => S.sq ? matches(S.sq, s.title, s.group, s.needs) : !S.behind || !fresh(s));
     const rows = l.map((s, x) => {

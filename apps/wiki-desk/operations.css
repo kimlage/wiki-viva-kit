@@ -68,7 +68,8 @@ body:has(#op-dialog[open]){overflow:hidden}
 .p-project .op-trigger,.w-next .op-trigger,#card .op-trigger,.p-agent .op-trigger{margin-block:10px}
 #card .op-trigger{min-height:44px;padding-inline:20px}
 .op-trigger:focus-visible{outline:2px solid var(--mark);outline-offset:3px}
-#card .links>.op-trigger{background:var(--amber);border-color:transparent;color:var(--ink);margin:0}
+#card .links>.op-trigger{margin:0}
+#card .links.primary>.op-trigger{background:var(--amber);border-color:transparent;color:var(--ink)}
 #card .links{flex-wrap:wrap;align-items:center;max-width:100%}
 .op-actions label:has(#op-reviewed){display:flex;align-items:center;gap:10px;flex-basis:100%;padding:2px 0 6px}
 @media(max-width:640px){#card .links>.op-trigger{width:100%;justify-content:center}}

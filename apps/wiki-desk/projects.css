@@ -1,12 +1,15 @@
 /* Project catalogue. The day, sources and the Work drill-down keep the common controls. */
 .brand>img{width:34px;flex:none}
-.p-desk .top,.p-desk #desk{max-width:1420px;padding-inline:clamp(22px,4vw,62px)}
+.p-desk .top,.p-desk #desk{max-width:1420px;padding-inline:clamp(22px,4vw,62px);margin-block:0}
 .p-desk .top{display:grid;grid-template-columns:auto auto minmax(120px,1fr);gap:24px;min-height:78px;border-bottom:1px solid var(--line2)}
 .p-desk .brand{gap:8px}.p-desk .brand b{font-size:19px;white-space:nowrap}
 .p-desk .nav{grid-column:2;grid-row:1}.p-desk .box{display:flex;grid-column:3;max-width:300px;justify-self:end;min-height:44px;box-shadow:none}
 .p-desk .top .facts:not(#w-read) span:not(.lock):not(.old),.p-desk .lock:empty,.p-desk :is(#queue,#side,#ground),#map[hidden],.p-compact{display:none}
-.p-desk:not([data-view=work]) #desk{display:block;padding-top:18px;min-height:0}
+.p-desk #desk:not([hidden]){display:block;padding-top:18px;min-height:0}
 .p-desk #center>.view{max-width:920px;margin:auto}
+.p-desk[data-view=work] #part>:is(p,article:only-of-type){grid-column:1/-1}
+.p-desk #part>p a{white-space:nowrap;color:var(--mark)}
+.p-desk #map>.hot{height:auto;text-align:left;overflow-wrap:anywhere}
 #map,.p-title>div,.p-home>*,.p-cols>*,.p-area>div{min-width:0}
 #map h1{font-size:36px;line-height:1.12;letter-spacing:-.035em}
 #map h2,.p-actions,.p-summary,.p-row,.p-row>span,.p-stats,.p-request,.p-title,.p-count,.p-bar,.p-bar button,.p-expand,#map footer,.p-tile,#map h3{display:flex;align-items:center;gap:10px}
@@ -73,7 +76,7 @@ body:has(#p-dialog[open]){overflow:hidden}
  .p-compact>.p-row{grid-column:1/-1}.p-compact .p-box{grid-column:1/-1;margin-bottom:0}.p-title{gap:10px;flex-wrap:wrap;margin-top:0}
  #map h1{font-size:24px}#map h2{font-size:19px}.p-title #p-refresh{max-width:100%;flex:1 1 320px}
  #p-refresh .rf{padding:6px 10px}#p-refresh .rf-head{gap:8px}#p-refresh .rf-head>.i{display:none}
- #p-refresh .rf-head p{font-size:13px;flex-basis:125px}#p-refresh .rf-head .cta{width:auto;max-width:100%}
+ #p-refresh .rf-head p{font-size:13px;flex-basis:125px}#p-refresh .rf-head .sec{width:auto;max-width:100%}
  .p-box{padding:14px 16px}.p-project .p-art{width:90px;height:80px}.p-project .back{margin-right:auto}
  .p-project>div{order:4;flex-basis:100%}.p-project .p-count{padding:6px 9px}
  #p-dialog{margin:auto 0 0;width:100%;max-width:100%;padding:0 16px 14px;border-radius:20px 20px 0 0}

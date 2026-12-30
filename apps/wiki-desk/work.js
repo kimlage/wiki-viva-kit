@@ -170,7 +170,7 @@ function withWork() {
     for (const r of data.readers) if (lastRead(r)) W.success[r.id] = lastRead(r);
     // A changing assembly time alone should neither redraw the map nor touch local storage.
     const signature = JSON.stringify({ ...data, read_at: undefined, readers: data.readers.map(r => ({
-      ...r, read_at: wall(r.read_at), attempt_at: wall(r.attempt_at), success_at: wall(r.success_at)
+      ...r, refreshing:undefined, read_at: wall(r.read_at), attempt_at: wall(r.attempt_at), success_at: wall(r.success_at)
     })) });
     const blocked = W.blocked;
     reconcileActivity(W, data);
@@ -322,7 +322,7 @@ function withWork() {
         "w-need", `data-key="${esc(key)}" data-a="${a}" ${W.view === "need" && W.id === key ? 'aria-current="true"' : ""}`);
     }).join("");
     const unsure = W.blind && !W.good, half = reader("agents").state === "partial", past = !unsure && old();
-    const calm = past ? [t("calmSeen"), cap(t("seenHour", { at: inHour(seen()) }))] : unsure || half ? [t(half ? "calmSeen" : "needUnknown"), cap(reader("agents").reason)] : [t(S.mine.length ? "calmWork" : "calmAll"), t("calmNote")];
+    const calm = S.tables ? [t("partialDesk"), S.tables] : past ? [t("calmSeen"), cap(t("seenHour", { at: inHour(seen()) }))] : unsure || half ? [t(half ? "calmSeen" : "needUnknown"), cap(reader("agents").reason)] : [t(S.mine.length ? "calmWork" : "calmAll"), t("calmNote")];
     const list = S.mine.length ? `<div class="w-list"><h3>${h("inTheList")}</h3><div>${bands.map(([b, n]) => act(`all:${b}`, `<span>${h(b)}</span><b>${n}</b>`, b === "overdue" ? "hot" : "")).join("")}</div></div>` : "";
     const asked = W.projects.filter(p => p.asked[0]).sort((a, b) => a.asked[0].at < b.asked[0].at ? 1 : -1);
     const n = waits();

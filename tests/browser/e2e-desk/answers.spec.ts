@@ -1379,7 +1379,9 @@ test("an in-flight reply never switches conversations or reports against another
   await expect(text).toHaveValue("Lilies");
   await expect(review).toBeEnabled();
   await page.keyboard.press("Escape");
-  await requests.filter({hasText: request.question}).click();
+  await expect(requests.filter({hasText: request.question})).toHaveCount(0);
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await page.locator(".p-inbox button").filter({hasText: request.question}).click();
   await expect(status).toContainText("T3 queued");
   await expect(text).toHaveValue("Plant two pear trees");
   await expect(review).toHaveCount(0);

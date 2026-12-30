@@ -117,6 +117,8 @@ const DESK_STRINGS = {
 "updated":["Updated {date}","Actualizado {date}","Atualizado {date}"],
 "noNextStep":["No next step written.","Sin próximo paso escrito.","Sem próximo passo escrito."],
 "noWork":["No work in progress.","Ningún trabajo en marcha.","Nenhum trabalho andando."],
+"enableAgents":["To see conversations here, enable the agent reader.","Para ver conversaciones aquí, activa el lector de agentes.","Para ver conversas aqui, ative a leitura de agentes."],
+"workGuide":["View setup guide","Ver guía","Ver guia"],
 "sourcesRead":["{n} of {total} sources read today","{n} de {total} fuentes leídas hoy","{n} de {total} fontes lidas hoje"],
 "notReadToday":["Not read today","No leídas hoy","Não lidas hoje"],
 "allSources":["All","Todas","Todas"],
