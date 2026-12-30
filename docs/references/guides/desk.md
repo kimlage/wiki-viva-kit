@@ -48,11 +48,22 @@ A partial reading can keep previously confirmed conversations with a warning.
 With a project restriction the Desk drops unverified conversations instead.
 It never uses an incomplete reading to authorize a direct reply.
 
+A routine reread keeps the last successful result and its time visible.
+`refreshing` means a replacement is in progress. A failed read or a result
+older than 30 seconds shows a warning in the status control. Open it for
+details. Sending always checks the conversation again. A change in the
+set of permitted conversations invalidates the previous result immediately.
+
 **Sync now** checks the wiki, activity and round status without starting an
 agent or reading an external source. **Check sources** prepares the separate
 [request for a source round](#the-state-of-the-sources). A request list dated
 yesterday can still be the latest approved version. Check its date, the last
 successful download and the activity reader separately.
+
+In the project view, **Check sources** is available on the home screen
+and in **Sources**. Item cards put the available answers before **Resolve**.
+When the agent reader is off, **Work** still lists the wiki's active actions
+and links to the [setup guide](work.md#where-it-looks).
 
 ## Resolve
 
@@ -115,6 +126,14 @@ tool access. Never include passwords or private codes.
 The optional **T3 Code** adapter uses the installed CLI to start a new
 conversation by project ID. The message goes through standard input. The
 local environment and project folder must still match the saved selection.
+The review names where the agent will work. In a Git project, T3 creates a
+separate worktree at the commit recorded by the local `origin/HEAD`. With
+no `origin`, it uses the local `HEAD`. The Desk does not fetch new commits.
+If the base changes, review again. If the base cannot be verified, no agent
+starts. For a folder without Git, the review warns that the agent works on
+the original files. For wiki requests and actions, the brief asks the agent to
+propose an update to the source page. The owner reviews the result.
+
 An existing direct reply uses a separate flow. Other adapters can implement
 the same destination, start and receipt interface. No change to the desktop
 app or its update channel is needed.
@@ -151,6 +170,13 @@ project is eligible. Use T3 for live turns, child tasks, forms, permissions, pri
 codes and ambiguous requests. A message sent by the CLI has agent provenance in T3.
 It cannot serve as proof of owner approval. It never writes a list answer or closes
 a wiki action. The owner still approves consequential steps in their original context.
+
+When T3 confirms delivery, the matching question leaves **Needs you** and
+the pending counts. The Mac badge counts urgent wiki items and separate
+agent requests that block work. **Agent replies** shows **Sent** and the delivery time.
+The entry disappears when the agent reports completion. A later request
+is a new question. A failed run shows as stalled. An unconfirmed delivery
+stays pending with **Check delivery**.
 
 The service checks the current request again and asks the host about the destination
 before invoking `t3 thread send` once. It sends up to 4,000 UTF-8 bytes over stdin.
