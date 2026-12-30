@@ -249,7 +249,9 @@ def project_context(root: Path, config: WikiConfig, project_id: str, day: dict) 
 
     # Inherit only from the actual ancestors. Their other children and sources stay out.
     for folder, (slug, info) in hubs.items():
-        guide_only = folder not in selected and slug in shared and unique[slug] == 1
+        # A guide-only declaration never authorizes source references, even
+        # when no other catalogue entry happens to claim this folder.
+        guide_only = slug in shared and unique[slug] == 1
         if folder not in selected and not guide_only:
             continue
         parents = []

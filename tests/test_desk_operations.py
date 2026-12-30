@@ -215,3 +215,36 @@ def test_prepare_without_sharing_the_secret_request(language, expected):
     item = dict(question="What is the password?", title="Access", why="Do not share this detail")
     result = _brief(language, "example", "abc123", "studio", "Studio", {"kind": "item", "id": "help"}, item, ctx, "")
     assert expected in result and "Do not share" not in result and "password" not in result
+
+
+def test_explicit_action_context_cannot_borrow_the_policy_of_an_item_selector(desk):
+    prepare(desk)
+    from test_desk_answers import ACTION
+    desk.place.push({
+        "wiki.config.yaml": desk.place.config() + CONFIG.replace("paid-plan, kitchen-colour", "paid-plan, kitchen-colour, action-permit"),
+        "memories/home/actions/permit.md": ACTION.replace("context: home", "context: art").replace("waiting_human", "in_progress"),
+    })
+    desk.answers._download()
+    desk.req["ref"] = {"kind": "action", "id": "action-permit"}
+    view = inspect(desk)
+    assert view["contexts"] == [] and not view["suggested"]
+    with pytest.raises(Refused):
+        desk.ops.request(dict(desk.req, op="preview", version=view["version"], context_id="home", note=""))
+    assert not desk.dest.calls
+
+
+def test_minimal_agent_request_omits_the_question_and_private_fields():
+    from wiki_core.web.desk_operations import _brief, _defaults
+
+    context = dict(name="Garden", path="garden", policy=_defaults(), rules=[], tools=[], processes=[], sources=[])
+    ref = {"kind": "agent", "id": "garden"}
+    data = {"question": "What should we do about flowers?", "why": "Private notes from an agent"}
+    def brief():
+        return _brief("en", "example", "abc123", "plants", "Plants", ref, data, context, "")
+    assert "flowers" not in brief() and "Private notes" not in brief()
+    context["policy"]["details"] = True
+    assert "flowers" in brief() and "Private notes" in brief()
+    data.update(owner_only=True)
+    assert "Private step" in brief() and "flowers" not in brief() and "Private notes" not in brief()
+    data.update(owner_only=False, why="password: 123456")
+    assert "123456" not in brief() and "[…]" in brief()

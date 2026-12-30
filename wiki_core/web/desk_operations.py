@@ -165,6 +165,7 @@ _PRIVATE_STEP = {
     "pt": "Etapa privada. Prepare o que for possível sem credenciais. Deixe aprovações e login para a pessoa responsável.",
     "es": "Paso privado. Prepara lo posible sin credenciales. Deja la aprobación o el acceso a la persona responsable.",
 }
+_AGENT_REQUEST = {"en": "Agent request", "pt": "Pedido de agente", "es": "Solicitud del agente"}
 
 
 def _plain(value: Any, limit: int = 1200) -> str:
@@ -178,7 +179,8 @@ def _brief(language: str, repo: str, commit: str, project: str, name: str, ref: 
     policy = context["policy"]
     if not ref and not note:
         raise _bad()
-    sensitive = ref and any(asks_for_secret(str(row.get(k) or "")) for k in ("question", "title"))
+    sensitive = ref and (row.get("owner_only") or any(
+        asks_for_secret(str(row.get(k) or "")) or looks_secret(str(row.get(k) or "")) for k in ("question", "title")))
     if sensitive:
         # An owner-only step can be prepared, never answered by a new thread.
         # Exclude the original text, even when details were enabled.
@@ -188,8 +190,12 @@ def _brief(language: str, repo: str, commit: str, project: str, name: str, ref: 
     solve, propose, limits, labels = _BRIEF.get(language, _BRIEF["en"])
     names = dict(zip(_FIELDS, labels.split("|"), strict=True))
     heading = _plain(row.get("title") or row.get("question")) if ref else names["rules"]
-    lines = [f"{_plain(name)} · {heading}", solve if ref else propose,
-             f"{names['project']} · {_plain(name)} / {_plain(context['name'])}"]
+    if ref and ref["kind"] == "agent" and not policy["details"] and not sensitive:
+        heading = _AGENT_REQUEST.get(language, _AGENT_REQUEST["en"])
+    lines = [f"{_plain(name)} · {heading}"]
+    if not sensitive:
+        lines.append(solve if ref else propose)
+    lines.append(f"{names['project']} · {_plain(name)} / {_plain(context['name'])}")
     if note:
         lines.append(f"\n{names['note']}\n{note}")
     if policy["guidance"]:
@@ -201,11 +207,17 @@ def _brief(language: str, repo: str, commit: str, project: str, name: str, ref: 
         due = row.get("due")
         if isinstance(due, dict):
             detail["due"] = " ".join(str(due[k]) for k in ("date", "time") if due.get(k))
+        def include(key: str, value: str) -> None:
+            # A sensitive supporting note does not have to travel with the
+            # rest of the item. Its omission is visible in the same preview.
+            safe = "[…]" if looks_secret(value) or looks_like_access_code(value) else value
+            lines.append(f"{names[key]} · {safe}")
+
         for key in ("question", "why", "next_action", "depends_on", "recommendation", "due"):
             if detail.get(key) and detail[key] != (row.get("title") or row.get("question")):
-                lines.append(f"{names[key]} · {_plain(detail[key])}")
+                include(key, _plain(detail[key]))
         for item in (row.get("checked") or [])[:5]:
-            lines.append(f"{names['evidence']} · {_plain(item.get('text'), 320)}")
+            include("evidence", _plain(item.get("text"), 320))
 
     for key in ("rules", "tools", "processes", "sources"):
         if key == "sources" and not policy["sources"]:
@@ -338,7 +350,7 @@ class Operations:
         # For a real action use its authoritative context. A daily list
         # folder alone is not evidence of the subject of a question.
         own = row.get("context") if row.get("action") or (ref and ref["kind"] == "action") else None
-        if own and any(c["id"] == own for c in info["contexts"]):
+        if own:
             info["contexts"] = [c for c in info["contexts"] if c["id"] == own]
         commit = day["content"]["commit"]
         info["suggested"] = info["contexts"][0]["id"] if len(info["contexts"]) == 1 else ""

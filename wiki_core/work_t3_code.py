@@ -257,7 +257,7 @@ class _Reader:
         still = [row for row in group if row["status"] in ("pending", "running", "waiting")]
         if run is None and not still and last["status"] not in ("completed", "failed"):
             return None  # somebody cancelled it or interrupted it
-        task = Thread(key, str(last["title"] or (self.threads[key].title if key in self.threads else "")), self.link(key), last["thread_id"])
+        task = self.conversation(key, str(last["title"] or (self.threads[key].title if key in self.threads else "")), last["thread_id"])
         task.model = str(last["model"] or "")
         task.last_sign_at = moment(last["updated_at"])
         if run is None and not still:
@@ -349,7 +349,8 @@ class _Reader:
             more = len(questions) - 1
             why = self.strings["more_questions_one" if more == 1 else "more_questions_many"].format(count=more) if more > 0 else ""
         asks = brief(text, hidden) or self.strings["asks_permission" if kind == "approval_request" else "asks_something"]
-        return Question(asks, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden), codes_in(text))
+        return Question(asks, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden),
+                        codes_in(text), owner_only=True)
 
     # -- what was said, asked and spent --------------------------------------------
 

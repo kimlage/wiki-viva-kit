@@ -69,6 +69,7 @@ class Question:
     since: dt.datetime | None
     short: str = ""
     earlier: list[Question] = field(default_factory=list, kw_only=True)
+    owner_only: bool = field(default=False, kw_only=True)  # a live host form, permission or private step
     codes: tuple[str, ...] = ()  # what it has between backticks, such as the code of an item of the list of the day
 
 

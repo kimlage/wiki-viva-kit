@@ -227,16 +227,17 @@ def test_selects_only_the_action_context_and_reads_no_arbitrary_bodies(tmp_path,
     assert row["id"] == "one" and "Soil care" in titles(row, "rules")
 
 
-def test_sharing_guides_preserves_item_ownership_and_excludes_the_other_projects_sources(tmp_path):
+@pytest.mark.parametrize("owner", [True, False])
+def test_sharing_guides_preserves_item_ownership_and_excludes_the_other_projects_sources(tmp_path, owner):
     from wiki_core.project_looks import project_for
 
     hub(tmp_path, "memories/garden", "garden")
     write(tmp_path, "memories/garden/skills.md", "- Watering\n")
     write(tmp_path, "memories/garden/rules.md", "## Protected hours\n")
-    cfg = config({"id": "plants", "contexts": ["garden"]}, {"id": "studio", "guide_contexts": ["garden"]})
+    cfg = config({"id": "plants", "contexts": ["garden"] if owner else []}, {"id": "studio", "guide_contexts": ["garden"]})
     row, = project_context(tmp_path, cfg, "studio", {})["contexts"]
     assert "Watering" in titles(row, "tools") and "Protected hours" in titles(row, "rules")
     assert not row["sources"]
-    assert project_for(cfg.work["projects"], context="garden") == "plants"
+    assert project_for(cfg.work["projects"], context="garden") == ("plants" if owner else None)
     with pytest.raises(ValueError, match="guide_contexts"):
         config({"id": "studio", "guide_contexts": ["../outside"]})

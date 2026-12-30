@@ -200,3 +200,26 @@ def test_failed_refresh_cannot_restore_a_previous_scoped_reading(host):
     payload = service.read(NOW)
     assert not payload["projects"] and "Choose seeds?" not in json.dumps(payload)
     assert next(r["state"] for r in payload["readers"] if r["id"] == "agents") == "unread"
+
+
+@pytest.mark.parametrize("kind", ["approval_request", "secret_request", "user_input_request", "link_request"])
+def test_owner_only_survives_the_projection_of_a_host_request(host, kind):
+    host.thread("bed", parent="garden")
+    host.task("garden", "bed")
+    host.item("bed", kind, "waiting", 1, run=host.run("bed"), label="Garden login", reason="Private reason")
+    service = wiki(host, ["p"])
+    day = service.desk_day(fresh=True)[0]
+    assert any(r.get("owner_only") and r["link"].endswith("/bed") for r in day["needs_you"])
+
+
+def test_child_leaving_an_allowed_project_changes_the_scope_version(host):
+    host.thread("potting", parent="garden")
+    host.task("garden", "potting")
+    host.item("potting", "secret_request", "waiting", 1, run=host.run("potting"), label="Garden login")
+    service = wiki(host, ["p"])
+    first = service.read(NOW)
+    assert "Garden login" in str(first)
+    move(host, "potting", "q")
+    second = service.read(NOW)
+    assert "Garden login" not in str(second)
+    assert first["agent_scope"] != second["agent_scope"]

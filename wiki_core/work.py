@@ -333,6 +333,7 @@ class _Work:
         rows = [
             {
                 "project_id": self.assignment(thread, codes=question.codes),
+                **({"owner_only": True} if question.owner_only else {}),
                 "earlier": [{"question": old.text, "since": self.iso(old.since), "link": thread.link,
                              "project_id": self.assignment(thread, codes=old.codes)} for old in question.earlier],
                 "maybe_answered": self.reply(thread, question.since),
@@ -349,6 +350,8 @@ class _Work:
             if len(codes) == 1:
                 code = question.codes[0]
                 first = by_code.setdefault(code, row)
+                if question.owner_only:
+                    first["owner_only"] = True
                 first.setdefault("origins", []).append({k: row[k] for k in ("link", "project", "since", "question", "earlier")})
                 if first is not row:
                     continue

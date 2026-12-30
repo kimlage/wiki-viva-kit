@@ -21,7 +21,7 @@ from wiki_core.work_agents import Thread
 from wiki_core.work_service import WorkService
 from wiki_core.work_t3_code import ScopedThread, data_file
 
-_LINK = re.compile(r"t3code://threads/([\w-]{1,64})/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})")
+_LINK = re.compile(r"t3code://threads/([\w-]{1,64})/((?:mcp:)?[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})")
 _DELIVERIES = ("started", "queued")
 
 

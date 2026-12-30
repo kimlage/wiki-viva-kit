@@ -141,8 +141,10 @@ class WorkService(WorkReader):
                 linked.setdefault(route["project"], []).append(thread.id)
         if linked:
             from wiki_core.project_looks import project_id
+            rules = view.rules or tuple({"id": item["id"], "contexts": (item["id"],)}
+                                        for item in view.fields["project_catalog"])
             view.rules = tuple({**row, "conversations": (*row.get("conversations", ()), *linked.get(project_id(row), ()))}
-                               for row in view.rules)
+                               for row in rules)
 
     def _parts(self, own: _Reading | None = None):
         # A new configuration gets new parts. Late workers can only publish to their old ones.
@@ -165,6 +167,7 @@ class WorkService(WorkReader):
         view = self._view(now, until)
         self._locate(view)
         payload = view.payload()
+        payload["repo_id"] = view.config.repo_id
         for row in payload["readers"]:
             part = {"wiki": self._pages, "agents": self._agents, "proposals": self._pulls}[row["id"]]
             with part._change:
@@ -223,6 +226,7 @@ class WorkService(WorkReader):
             view = self._view(now, own=own)
         self._locate(view)
         day_payload = dict(view.day_payload())
+        day_payload["work_identity"] = True
         self._versions(day_payload, view)
         if (view.config.work["agent_replies"] and view.config.today["answers"]
                 and all(view.readings[name].state == "ok" for name in ("agents", "wiki"))):

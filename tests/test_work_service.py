@@ -518,3 +518,15 @@ def test_conversation_started_from_a_project_returns_to_that_project(place):
     assert place.read()["projects"][0]["project_id"] == "clay"
     place.agents.value = Agents([Thread("garden", "Garden", "t3code://threads/another/garden", status="working", last_sign_at=NOW)])
     assert place.read()["projects"][0]["project_id"] is None
+
+
+def test_explicit_dispatch_keeps_the_project_for_a_context_only_catalogue(place):
+    import hashlib
+
+    link = "t3code://threads/local/seedling"
+    place.agents.value = Agents([Thread("seedling", "Seedling", link, status="working", last_sign_at=NOW)])
+    reader = place.reader
+    reader.config = replace(reader.config, work={**reader.config.work, "projects": (), "executors": ("t3-code",)})
+    place.pages.value.update(project_catalog=[{"id": "garden", "name": "Garden"}], areas=[])
+    reader.routes = {hashlib.sha256(link.encode()).hexdigest(): {"host": "studio", "provider": "t3-code", "project": "garden"}}
+    assert place.read()["projects"][0]["project_id"] == "garden"
