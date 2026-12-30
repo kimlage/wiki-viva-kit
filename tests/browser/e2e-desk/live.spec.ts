@@ -190,17 +190,33 @@ test("an identical question in a later message never inherits a draft or a deliv
   const {day,work,requests,errors} = await live(page);
   const original = day.needs_you[0];
   const open = page.locator('#map [data-do^="pItem:@"]').first();
+  const oldKey = await open.getAttribute("data-do");
   await open.click();
   await page.locator("#p-text").fill("Private draft");
   await page.locator('[data-do="replyReview"]').click();
   await expect(page.locator("#p-send")).toBeVisible();
+  // Activity can cancel a review before the new list has reached the page.
+  // Hold the second response so both sides of that transition are exercised.
+  let release!: () => void;
+  const pending = new Promise<void>(done => { release = done; });
+  await page.route("**/today.json", async route => { await pending; await route.fallback(); });
   day.needs_you = [{...original, event:"b".repeat(64), reply_id:"c".repeat(64)}];
   work.needs_you = [{...work.needs_you[0], event:day.needs_you[0].event}];
   work.reply_version = day.reply_version = "next-message";
-  await page.clock.fastForward(3000);
-  await expect(page.locator("#p-send")).toHaveCount(0);
-  await expect(page.locator("#p-text")).toHaveValue("Private draft");
+  try {
+    await page.clock.fastForward(3000);
+    await expect(page.locator("#p-send")).toHaveCount(0);
+    await expect(page.locator("#p-text")).toHaveValue("Private draft");
+    await page.keyboard.press("Escape");
+    await expect(open).toHaveAttribute("data-do", oldKey!);
+    await open.click();
+    await expect(page.locator("#p-text")).toHaveValue("Private draft");
+    await expect(page.locator("#p-send,[data-do=replyReview]")).toHaveCount(0);
+  } finally { release(); }
+  await expect.poll(() => page.evaluate("S.data.reply_version")).toBe("next-message");
+  await expect(page.locator("#p-send,[data-do=replyReview]")).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(open).not.toHaveAttribute("data-do", oldKey!);
   await open.click();
   await expect(page.locator("#p-text")).toHaveValue("");
   await expect(page.locator('[data-do="replyReview"]')).toBeVisible();
