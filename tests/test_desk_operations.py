@@ -30,6 +30,7 @@ class Recorder:
         self.projects_here = [{"id": name, "name": name.title(), "binding": "desk-a"} for name in ("studio", "excluded")]
         self.calls = []
         self.receipts = {}
+        self.base = ("folder", "")
 
     def projects(self):
         return self.projects_here
@@ -37,7 +38,11 @@ class Recorder:
     def receipt(self, key):
         return self.receipts.get(key)
 
-    def start(self, *, key, project_id, prompt, expected_binding):
+    def workspace(self, project_id, binding):
+        return self.base
+
+    def start(self, *, key, project_id, prompt, expected_binding, expected_workspace):
+        assert expected_workspace == self.base
         self.calls.append((project_id, prompt, expected_binding))
         self.receipts[key] = {"state": "started", "link": "local://example"}
         return self.receipts[key]
@@ -108,6 +113,17 @@ def test_inspect_and_preview_include_ancestor_guides_without_their_contents(desk
     assert "(AGENTS.md)" in prompt and "(memories/AGENTS.md)" in prompt and "Opening hours" in prompt
     assert "House rules" not in prompt and "Private operating instructions" not in prompt and "Unrelated process" not in prompt
     assert not desk.dest.calls
+
+
+@pytest.mark.parametrize(("mode", "words"), [("folder", "original files"), ("local", "local commit"), ("origin", "default branch")])
+def test_workspace_is_reviewed_and_the_exact_commit_is_bound(desk, mode, words):
+    desk.dest.base = mode, "" if mode == "folder" else "a" * 40
+    preview, start = prepare(desk)
+    assert words in preview["prompt"] and "original wiki page" in preview["prompt"]
+    desk.dest.base = ("local" if mode == "folder" else mode), "b" * 40
+    with pytest.raises(Refused) as caught:
+        desk.ops.request(start)
+    assert caught.value.code == "changed" and not desk.dest.calls
 
 
 def test_an_inspect_is_not_an_execution_and_only_one_review_can_start(desk):
