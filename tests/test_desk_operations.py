@@ -263,6 +263,19 @@ def test_explicit_action_context_cannot_borrow_the_policy_of_an_item_selector(de
     assert not desk.dest.calls
 
 
+def test_same_agent_words_and_time_do_not_redirect_a_review_to_a_later_message():
+    from wiki_core.web.desk_operations import _item
+
+    request = {"kind": "agent", "id": "garden", "question": "Pick the seeds", "since": "2026-03-18T12:00:00Z"}
+    row = {"project_id": "plants", "project": "garden", "question": request["question"], "since": request["since"],
+           "event": "b" * 64}
+    day = {"agents": {"state": "ok"}, "needs_you": [row]}
+    assert _item(day, dict(request, event=row["event"]), "plants") == row
+    for other in (request, dict(request, event="a" * 64), dict(request, event=None)):
+        with pytest.raises(Refused):
+            _item(day, other, "plants")
+
+
 def test_minimal_agent_request_omits_the_question_and_private_fields():
     from wiki_core.web.desk_operations import _brief, _defaults
 

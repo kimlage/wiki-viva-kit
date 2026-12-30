@@ -17,6 +17,10 @@ Existing pages, answers and settings work unchanged. Save drafts before
 restarting an open Desk window. See the [11.3 setup notes](wiki-viva-v11.3.0.md#upgrading)
 when upgrading from an earlier version.
 
+Earlier reply markers lack a message identifier. Check these deliveries
+in the original conversation. The Desk keeps them visible and prevents
+duplicate sends.
+
 For [Resolve](../guides/desk.md#resolve), use a T3 CLI that supports
 `thread start --worktree`. Select a Git project at its repository root.
 The base must resolve locally to a commit at `origin/HEAD` or, without

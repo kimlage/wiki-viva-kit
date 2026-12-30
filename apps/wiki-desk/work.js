@@ -219,7 +219,7 @@ function withWork() {
   const blocking = () => arr(W.data.needs_you).filter(n => n.blocking ?? n.project), needs = id => blocking().filter(n => n.project === id);
   // The list of the day may be newer than the reading, or older
   const waits = () => { if (S.board) return S.board.total(); const codes = new Set(blocking().map(n => n.code)); return Math.max(arr(W.data.needs_you).length, codes.size && blocking().length + S.mine.filter(i => !codes.has(i.code)).length); };
-  const keyOf = n => n.code || String(hash(`${n.project} ${n.question}`));
+  const keyOf = n => n.code || String(hash(`${n.project} ${n.question} ${n.event || ""}`));
   // What is shown is old: of another reading, or of a service that went silent
   const old = () => W.blind || W.off, seen = () => wall(W.success.agents);
 

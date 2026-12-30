@@ -87,12 +87,15 @@ def _item(day: dict, ref: Any, project: str) -> dict:
         raise _bad()
     kind = ref.get("kind")
     if kind == "agent":
-        if set(ref) != {"kind", "id", "since", "question"} or not isinstance(ref["question"], str):
+        if set(ref) - {"event"} != {"kind", "id", "since", "question"} or not isinstance(ref["question"], str):
+            raise _bad()
+        if "event" in ref and (not isinstance(ref["event"], str) or not re.fullmatch("[0-9a-f]{64}", ref["event"])):
             raise _bad()
         if day.get("agents", {}).get("state") != "ok":
             raise _unavailable()
         rows = [row for row in day.get("needs_you", []) if not row.get("code") and row.get("project") == ref["id"]
-                and row.get("since") == ref["since"] and row.get("question") == ref["question"]]
+                and row.get("since") == ref["since"] and row.get("question") == ref["question"]
+                and row.get("event") == ref.get("event")]
     elif kind in ("item", "action") and set(ref) == {"kind", "id"}:
         group, identity = ("items", "code") if kind == "item" else ("work", "page_id")
         rows = [row for row in day[group] if row[identity] == ref["id"]]

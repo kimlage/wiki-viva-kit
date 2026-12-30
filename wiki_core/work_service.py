@@ -176,10 +176,11 @@ class WorkService(WorkReader):
                 if not receipt:
                     continue
                 thread.questions = [q for q in thread.questions if q is not question]
-                if thread.status in ("failed", "done") or (thread.line and thread.said_at and thread.said_at > question.since):
+                if thread.status in ("failed", "done") or question.completed:
                     continue
                 state, at = receipt
                 sent.append({"project": thread.id, "project_id": view.assignment(thread), "link": thread.link,
+                             **({"event": question.event} if question.event else {}),
                              "question": question.text, "since": view.iso(question.since), "reply_to": thread.title,
                              "delivery": state, "delivered_at": view.iso(at)})
         payload = dict(view.day_payload()) if day else view.payload()
@@ -227,7 +228,7 @@ class WorkService(WorkReader):
         for row in payload.get("needs_you", []):
             thread = view.tree.threads.get(row["project"])
             if thread and not row["code"]:
-                flags.append((thread.id, thread.title, thread.status, thread.parent,
+                flags.append((thread.id, thread.title, thread.status, thread.parent, row.get("event", ""),
                               len(thread.questions), any(q is thread.closing for q in thread.questions),
                               getattr(thread, "host_project", None), getattr(thread, "host_parent", None),
                               getattr(thread, "host_relation", None)))

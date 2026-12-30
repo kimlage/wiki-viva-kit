@@ -52,7 +52,6 @@ Object.assign(DESK_STRINGS, {
 "openChat":["Open conversation","Abrir conversación","Abrir conversa"],
 "closeItem":["Close","Cerrar","Fechar"],
 "pReadHint":["Read only. Open the desk from your shortcut to answer.","Solo lectura. Abre la mesa desde tu acceso directo para responder.","Só leitura. Abra a Central pelo atalho para responder."],
-"partialDesk":["Partial reading","Lectura parcial","Leitura parcial"],
 "workRead":["Activity at {time}","Actividad a las {time}","Atividade às {time}"]
 });
 
@@ -75,7 +74,7 @@ function withProjects() {
   const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
   let id = "", filter = "", query = "", origin, agent, review, sequence = [], model, lastVisit;
   // The short key in a link is not a safe identity for a private draft.
-  const draftId = r => r?.item ? r.key : r && JSON.stringify([r.project, r.link, r.question, r.since]);
+  const draftId = r => r?.item ? r.key : r && JSON.stringify([r.project, r.link, r.question, r.since, r.event]);
   const replies = globalThis.withReplies?.(() => agent, draftId, drafts);
   const available = () => arr(S.data?.project_catalog).length || arr(S.data?.areas).length;
   const inCard = () => S.view === "today" || S.view === "agent";

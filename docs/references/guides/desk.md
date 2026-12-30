@@ -185,7 +185,10 @@ current state at send time and the CLI has no conditional send. If the receipt i
 unclear, check the conversation directly. The Desk keeps an opaque marker and
 delivery status in `~/.local/state/wiki-desk/.t3-replies/`, without the message
 text. Wikis on this host that show the same request share this record, so
-a second wiki cannot repeat a send. The Desk never retries. To turn this off, remove `agent_replies` and
+a second wiki cannot repeat a send. Distinct messages with the same timestamp
+have separate receipts. An older marker that identifies only the timestamp
+keeps the request visible with **Check delivery** and blocks resending.
+The Desk never retries. To turn this off, remove `agent_replies` and
 restart the service. Copy and open remain available.
 
 ## The Mac app

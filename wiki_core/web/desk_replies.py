@@ -58,7 +58,10 @@ class Replies:
         if (not link or link[2] != thread.id or thread.parent or not question or question.owner_only
                 or question.codes or not question.since or question.since.tzinfo is None):
             return None
-        return self.folder / _digest(thread.link, question.since.astimezone(dt.timezone.utc).isoformat())
+        # Reuse the old timestamp slot as a directory. Older clients see an
+        # existing marker and cannot repeat a send. Each message has its own file.
+        slot = _digest(thread.link, question.since.astimezone(dt.timezone.utc).isoformat())
+        return self.folder / slot / _digest(slot, question.event, question.text)
 
     def _confirmed(self, thread: Thread) -> tuple[str, dt.datetime] | None:
         receipt = self._receipt(thread)
@@ -95,12 +98,10 @@ class Replies:
                     or self.service.strings["hidden"] in (thread.title, question.text)):
                 continue
             row["reply_to"] = thread.title
-            if receipt.exists():
-                try:
-                    state = receipt.read_text(encoding="ascii")
-                except (OSError, UnicodeError):
-                    state = ""
-                row["delivery"] = state if state in _DELIVERIES else "uncertain"
+            if receipt.exists() or receipt.parent.is_file():
+                # A legacy marker has no message identity. Keep the question
+                # visible and block retries until the owner checks the conversation.
+                row["delivery"] = "uncertain"
             elif thread.status == "idle":
                 # The wiki catalogue can keep the same label after a move on the host.
                 source = (thread.host_project, thread.host_parent, thread.host_relation) if isinstance(thread, ScopedThread) else ()
@@ -153,10 +154,12 @@ class Replies:
                 raise _changed()
             # Reserve before the irreversible step. Even a crash or a second
             # window must leave this request unable to dispatch twice.
+            private_folder(receipt.parent)
             with receipt.open("x", encoding="ascii") as file:
                 file.write("uncertain")
                 file.flush()
                 os.fsync(file.fileno())
+            os.utime(self.folder, None)  # invalidate other desks even within a shared timestamp
         except Refused:
             raise
         except FileExistsError:

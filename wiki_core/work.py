@@ -352,6 +352,7 @@ class _Work:
         rows = [
             {
                 "project_id": self.assignment(thread, codes=question.codes),
+                **({"event": question.event} if question.event else {}),
                 **({"owner_only": True} if question.owner_only else {}),
                 "earlier": [{"question": old.text, "since": self.iso(old.since), "link": thread.link,
                              "project_id": self.assignment(thread, codes=old.codes)} for old in question.earlier],
