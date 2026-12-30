@@ -567,6 +567,17 @@ def test_a_request_inside_another_table_or_a_closed_row_without_a_day_is_reporte
     assert [(problem.code, problem.line) for problem in found.problems] == [("unparsed_item", 3), ("unparsed_closed", 8)]
 
 
+def test_quoted_and_short_table_rows_never_swallow_the_following_list():
+    found = read(
+        "> | Request | Owner |\n> | --- | --- |\n> | Plant | Dana |\n>\n"
+        "Request | Owner\n--- | ---\nInspect\nWater | Dana\n"
+        "- **Prune.** `prune`, since 2026-03-10\n\n"
+        "> | Item | Closed |\n> | --- | --- |\n> | A quote | 2026-03-17 |\n"
+    )
+    assert found.unread_tables == {1: 1, 5: 2, 11: 1}
+    assert not found.closed and [item.code for item in found.items] == ["prune"]
+
+
 def test_text_code_and_comments_are_not_items() -> None:
     found = read(
         "Plain text with **bold** and `code`.\n\n- a plain bullet\n- [a link](x.md)\n\n"
