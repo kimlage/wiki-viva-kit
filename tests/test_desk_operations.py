@@ -1,0 +1,217 @@
+"""Resolve is explicit, scoped to an approved context and independent of the execution adapter."""
+
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+
+from test_desk import _serving
+from test_desk_answers import PAGE, LIST, first_place, place  # noqa: F401
+from test_desk_service import send
+from wiki_core.web.desk_answers import Refused
+from wiki_core.web.desk_operations import Operations
+from wiki_core.work import wiki_work
+from wiki_core.work_service import WorkService
+
+
+CONFIG = """
+work:
+  proposals: off
+  executors: [t3-code]
+  agent_projects: [studio, spare]
+  projects:
+    - {id: house, name: House, items: [paid-plan, kitchen-colour], contexts: [home]}
+    - {id: art, name: Art, contexts: [art]}
+"""
+
+
+class Recorder:
+    def __init__(self):
+        self.projects_here = [{"id": name, "name": name.title(), "binding": "desk-a"} for name in ("studio", "excluded")]
+        self.calls = []
+        self.receipts = {}
+
+    def projects(self):
+        return self.projects_here
+
+    def receipt(self, key):
+        return self.receipts.get(key)
+
+    def start(self, *, key, project_id, prompt, expected_binding):
+        self.calls.append((project_id, prompt, expected_binding))
+        self.receipts[key] = {"state": "started", "link": "local://example"}
+        return self.receipts[key]
+
+
+@pytest.fixture
+def desk(place):
+    place.push({
+        "wiki.config.yaml": place.config() + CONFIG,
+        "AGENTS.md": "# House rules\n",
+        "memories/home/index.md": "---\ncontext: home\npage_type: context_hub\npage_id: hub-home\n---\n",
+        "memories/home/skills.md": "# Skills\n- **Forecast**\n- **Builder**\n",
+        "memories/home/rules.md": "# Rules\n## Check soil first\n",
+        "memories/home/processes.md": "# Processes\n## Annual inspection\n",
+        "memories/art/index.md": "---\ncontext: art\npage_type: context_hub\npage_id: hub-art\n---\n",
+        "memories/art/rules.md": "# Rules\n## Unrelated advice\n",
+    })
+    with place.desk() as answers:
+        answers._download()
+        reader = wiki_work(place.root, today=answers.read, reader=WorkService)
+        destination = Recorder()
+        ops = Operations(reader, answers, "example", {"t3-code": ("Example adapter", destination)})
+        req = {"project_id": "house", "ref": {"kind": "item", "id": "paid-plan"}}
+        yield SimpleNamespace(ops=ops, dest=destination, answers=answers, req=req, place=place)
+
+
+def inspect(desk):
+    return desk.ops.request(dict(desk.req, op="inspect"))
+
+
+def settings(desk, **changes):
+    view = inspect(desk)
+    context, = view["contexts"]
+    target, = view["destinations"]
+    policy = {**context["policy"], "enabled": True, "target": target["id"], **changes}
+    return dict(desk.req, op="configure", context_id=context["id"], version=view["version"], policy=policy)
+
+
+def prepare(desk, note="Prefer a reversible change", **changes):
+    configured = desk.ops.request(settings(desk, **changes))
+    preview = dict(desk.req, op="preview", version=configured["version"], context_id=configured["suggested"], note=note)
+    reviewed = desk.ops.request(preview)
+    return reviewed, dict(preview, op="start", ticket=reviewed["ticket"])
+
+
+def test_read_only_by_default_and_local_scope(desk):
+    view = inspect(desk)
+    assert view["name"] == "House" and view["suggested"] == "home" and not view["receipt"]
+    context, = view["contexts"]
+    assert not context["policy"]["enabled"] and not context["policy"]["target"]
+    assert [target["name"] for target in view["destinations"]] == ["Studio"]
+    assert "excluded" not in str(view) and "Unrelated" not in str(view)
+    assert "Forecast" in str(context["tools"]) and "Check soil" in str(context["rules"])
+    assert not desk.ops.folder.exists()
+    with pytest.raises(Refused, match="not enabled"):
+        desk.ops.request(dict(desk.req, op="preview", version=view["version"], context_id="home", note=""))
+
+
+def test_an_inspect_is_not_an_execution_and_only_one_review_can_start(desk):
+    tool = next(r["id"] for r in inspect(desk)["contexts"][0]["tools"] if r["title"] == "Forecast")
+    preview, start = prepare(desk, details=True, tools=[tool], guidance="Keep the original folder")
+    prompt = preview["prompt"]
+    assert "Keep the paid plan?" in prompt and "Keep the original folder" in prompt
+    assert "Forecast" in prompt and "Builder" not in prompt
+    assert "memories/home/rules.md" in prompt and "memories/home/index.md" not in prompt
+    assert preview["provider_name"] == "Example adapter" and preview["target_name"] == "Studio"
+    assert not desk.dest.calls
+    stored, = desk.ops.folder.glob("*.json")
+    assert stored.stat().st_mode & 0o777 == 0o600
+    assert "paid-plan" not in stored.read_text() and "Prefer a reversible change" not in stored.read_text()
+    assert inspect(desk)["contexts"][0]["policy"]["tools"] == [tool]
+
+    def run(_):
+        try:
+            return desk.ops.request(start)["receipt"]["state"]
+        except Refused as exc:
+            return exc.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(run, [1, 2])) == ["started", "uncertain"]
+    assert desk.dest.calls == [("studio", prompt, "desk-a")]
+    assert inspect(desk)["receipt"]["state"] == "started"
+    assert not desk.dest.receipt("paid-plan")
+
+
+def test_sources_details_and_tools_are_opt_in(desk):
+    result, _ = prepare(desk)
+    assert "paid-plan" in result["prompt"] and "Keep the paid plan?" not in result["prompt"]
+    assert "Forecast" not in result["prompt"] and "memories/home/index.md" not in result["prompt"]
+    result, _ = prepare(desk, sources=True)
+    assert "memories/home/index.md" in result["prompt"]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("tools", ["not-a-tool"]), ("details", 1), ("sources", "yes"), ("target", "excluded"),
+    ("enabled", 1), ("guidance", "132495"), ("guidance", "q" * 801), ("extra", True),
+])
+def test_reject_bad_policy_or_implicit_access(desk, field, value):
+    with pytest.raises(Refused):
+        desk.ops.request(settings(desk, **{field: value}))
+    assert not desk.ops.folder.exists() and not desk.dest.calls
+
+
+@pytest.mark.parametrize("change", ["moved", "wiki", "note", "tools", "project", "ticket", "other", "revoked", "command"])
+def test_recheck_after_review(desk, change):
+    _, request = prepare(desk)
+    if change == "moved":
+        desk.dest.projects_here[0]["binding"] = "desk-b"
+    if change == "wiki":
+        desk.place.push({LIST: PAGE.replace("Keep the paid plan", "Change the plan")})
+        desk.answers._download()
+    if change == "note":
+        request["note"] = "Something else"
+    if change == "tools":
+        desk.ops.request(settings(desk, details=True))
+    if change == "project":
+        request["project_id"] = "art"
+    if change == "ticket":
+        request["ticket"] = "another-review"
+    if change == "other":
+        request["ref"] = {"kind": "item", "id": "kitchen-colour"}
+    if change == "revoked":
+        desk.ops.request(settings(desk, enabled=False))
+    if change == "command":
+        request["command"] = "unexpected"
+    with pytest.raises(Refused):
+        desk.ops.request(request)
+    assert not desk.dest.calls
+
+
+def test_rule_changes_are_proposals_and_do_not_edit_the_wiki(desk):
+    desk.req["ref"] = None
+    before = desk.place.head()
+    with pytest.raises(Refused):
+        prepare(desk, note=" ")
+    review, send_it = prepare(desk, note="Add an inspection before planting")
+    assert "proposed rule change" in review["prompt"]
+    assert "paid-plan" not in review["prompt"]
+    assert desk.ops.request(send_it)["receipt"]["state"] == "started"
+    assert desk.place.head() == before
+
+
+def test_an_unassigned_item_does_not_inherit_the_project_destination(desk):
+    prepare(desk)
+    desk.req = {"project_id": "~", "ref": {"kind": "item", "id": "old-lamp"}}
+    context, = inspect(desk)["contexts"]
+    assert not context["policy"]["enabled"] and context["path"] == "."
+    assert "home/rules" not in str(context)
+
+
+def test_operation_route_requires_an_owner_and_same_origin(desk):
+    with _serving(desk.answers.read, answers=desk.answers, repo_id="example", operations=desk.ops) as server:
+        port = server.server_port
+        page = send(port, "/").body
+        assert b"operations.css" in page and page.index(b"operations.js") < page.index(b"desk.js")
+        data = dict(desk.req, op="inspect")
+        assert send(port, "/operations").status == 404
+        assert send(port, "/operations", data).status == 401
+        code = desk.answers.sessions.new_code()
+        auth = dict(X_Desk_Session=desk.answers.sessions.enter(code))
+        assert send(port, "/operations", data, Origin="https://example.org", **auth).status == 403
+        assert send(port, "/operations", data, **auth).body["name"] == "House"
+    with _serving(dict, operations=desk.ops) as server:
+        assert b"operations.js" not in send(server.server_port, "/").body
+        assert send(server.server_port, "/operations", {}).status == 405
+    assert not desk.dest.calls
+
+
+@pytest.mark.parametrize("language,expected", [("pt", "Etapa privada"), ("es", "Paso privado"), ("en", "Private step")])
+def test_prepare_without_sharing_the_secret_request(language, expected):
+    from wiki_core.web.desk_operations import _brief, _defaults
+
+    policy = {**_defaults(), "details": True}
+    ctx = dict(name="Garden", path="garden", policy=policy, rules=[], tools=[], processes=[], sources=[])
+    item = dict(question="What is the password?", title="Access", why="Do not share this detail")
+    result = _brief(language, "example", "abc123", "studio", "Studio", {"kind": "item", "id": "help"}, item, ctx, "")
+    assert expected in result and "Do not share" not in result and "password" not in result
