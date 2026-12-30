@@ -81,9 +81,11 @@ function withProjects() {
   const inCard = () => S.view === "today" || S.view === "agent";
   const chat = url => /^t3code:\/\/threads\/[\w:.%~-]+\/[\w:.%~-]+$/.test(url || "");
   const open = (url, html, cls = "") => chat(url) ? `<a class="${cls}" href="${esc(url)}">${html}</a>` : anchor(url, html, `class="${cls}"`);
-  const stamp = iso => { const w = wall(iso); return w ? dots(!w.startsWith(today) && brief(w), hour(w)) : ""; };
+  const stamp = stampOf;
   const activity = () => S.activity?.data;
-  const incoming = () => arr(S.data.needs_you);
+  const incomplete = () => S.offline || S.activity?.off || S.activity?.blocked || ["partial", "unread"].includes(S.data.agents?.state);
+  board.incomplete = incomplete;
+  const incoming = globalThis.watchRequests?.(draftId) || (() => arr(S.data.needs_you));
   const whenAsked = r => r.item ? when(r.item, true) : dots(t("agentRequest"), stamp(r.since));
   const hintKey = r => JSON.stringify([r.key, r.item?.mark, r.maybe_answered?.at, r.question]);
   const checking = r => hints.get(hintKey(r)) === "check";
@@ -91,12 +93,12 @@ function withProjects() {
   // The day owns requests (including agents). The activity feed only adds work.
   // An optimistic save or undo changes S.mine before the next full day arrives.
   function requests() {
-    const linked = new Map(incoming().filter(n => n.code).map(n => [n.code, n]));
+    const current = incoming(), linked = new Map(current.filter(n => n.code).map(n => [n.code, n]));
     const list = S.mine.map(i => {
       const n = linked.get(i.code);
       return { ...fromDay(i), ...n, bucket: band(i) };
     });
-    return list.concat(incoming().filter(n => !n.code).map(n => ({
+    return list.concat(current.filter(n => !n.code).map(n => ({
       ...n, key: `@${hash(JSON.stringify([n.project, n.link, n.question, n.since]))}`, bucket: "undated"
     })));
   }
@@ -212,19 +214,20 @@ function withProjects() {
   const details = (k, l, row) => l.length ? `<details><summary>${h(k)} · ${l.length}</summary>${l.map(row).join("")}</details>` : "";
   const more = (l, row) => l.slice(0, 4).map(row).join("") + details("seeAll", l.slice(4), row);
   function request(r, showProject = true) {
-    const note = [showProject && tag(r.p), esc(whenAsked(r)), r.maybe_answered && !hints.has(hintKey(r)) && h("maybe")].filter(Boolean).join(" · ");
-    return act(`pItem:${r.key}`, line(esc(r.item?.name || r.short || r.question), note, chevron), "p-request");
+    const note = [showProject && tag(r.p), esc(whenAsked(r)), !r.item && incomplete() && h("syncPartial"), r.maybe_answered && !hints.has(hintKey(r)) && h("maybe")].filter(Boolean).join(" · ");
+    const row = act(`pItem:${r.key}`, line(esc(r.item?.name || r.short || r.question), note, chevron), "p-request");
+    return globalThis.wikiOperations?.request(r, row) || row;
   }
   function messages(rows) {
     if (!replies) return "";
     const list = rows.filter(r => !r.item && (r.reply_id || r.delivery)).map(r => ({ r, ...replies.state(r) }))
-      .filter(x => x.enabled || x.locked);
+      .filter(x => x.enabled || x.locked || incomplete());
     if (!list.length) return "";
     const done = x => ["started", "queued"].includes(x.result);
     list.sort((a,b) => Number(done(a))-Number(done(b)));
     const button = x => {
       const { r } = x;
-      const key = done(x) ? "replyDone" : x.locked ? "checkReply" : "respondHere";
+      const key = incomplete() ? "syncPartial" : done(x) ? "replyDone" : x.locked ? "checkReply" : "respondHere";
       return act(`pItem:${r.key}`, line(esc(r.question), tag(r.p) + " · " + esc(r.reply_to || r.blocks),
         `<span class="p-intent">${h(key)}${icon(done(x) ? "check" : "right")}</span>`), "p-request");
     };
@@ -247,18 +250,21 @@ function withProjects() {
       <div class="p-now">${messages(rows)}<section class="p-box"><h2><strong class="amber">${due.length}</strong> ${low(h("dueNow"))}${all}</h2>
       ${now || `<p class="muted">${h("noWaiting")}</p>`}${links}</section>${src}${held}</div></div>`;
   }
-  const row = x => open(x.link || x.url, line(esc(plain(x.title)), esc(x.next_action || stamp(x.at)), chevron), "p-request");
+  const row = x => {
+    const source = open(x.link || x.url, line(esc(plain(x.title)), esc(x.next_action || stamp(x.at)), chevron), "p-request");
+    return x.page_id && globalThis.wikiOperations ? `<div class="op-row">${source}${wikiOperations.action(x)}</div>` : source;
+  };
   function project(p) {
     const waiting = p.rows, held = model.held.filter(r => r.p === p);
-    const task = x => act(`pTask:${x.id}`, line(esc(x.title), esc(dots(t(`st_${x.state}`), stamp(x.last_sign_at), x.chat.title)), icon(/failed|stuck/.test(x.state) ? "alert" : "right")), "p-request");
+    const task = x => act(`pTask:${x.id}`, line(esc(x.title), esc(dots(t(`st_${x.state}`), stamp(x.last_sign_at), x.chat.title, (x.unconfirmed || x.chat.unconfirmed) && t("syncPartial"))), icon(/failed|stuck/.test(x.state) ? "alert" : "right")), "p-request");
     const actions = p.actions.filter(a => a.state === "in_progress");
     const steps = p.news.filter(x => x.kind === "task"), changes = p.news.filter(x => x.kind !== "task");
     const earlier = x => lastVisit && x.at && x.at <= lastVisit;
     const connections = [...p.links.values()].map(x => act(`pj:${x.p.id}`, line(tag(x.p), esc(x.title), chevron), "p-request")).join("");
-    const chats = p.chats.map(c => act(`pChat:${c.id}`, line(esc(c.name), esc(c.said || stamp(c.last_sign_at)), chevron), "p-request")).join("");
+    const chats = p.chats.map(c => act(`pChat:${c.id}`, line(esc(c.name), esc(dots(c.said || stamp(c.last_sign_at), c.unconfirmed && t("syncPartial"))), chevron), "p-request")).join("");
     const sources = p.sources.map(s => open(s.url, line(esc(source(s)), esc(s.last_read ? near(s.last_read) : t("neverRead")), chevron), "p-request")).join("");
     return `<div class="p-title p-project">${act("board:projects", icon("left")+h("projects"), "back")}${island([p])}
-      <div><h1 tabindex="-1">${esc(p.name)}</h1><p class="p-stats">${status(p)}</p></div>${count()}</div>
+      <div><h1 tabindex="-1">${esc(p.name)}</h1><p class="p-stats">${status(p)}</p>${globalThis.wikiOperations?.project(p) || ""}</div>${count()}</div>
       <div class="p-cols"><div>
       ${cardBox(h("waiting"), waiting.map(r => request(r, false)).join("") || none("noWaiting"), p.rows.length)}
       ${cardBox(h("reviewing"), held.map(recheck).join(""))}
@@ -300,8 +306,10 @@ function withProjects() {
     const direct = [r.link, r.open, r.item?.resolve?.url].map(url => String(url || "").replace(/^t3-thread:\/\/v2\//, "t3code://threads/")).find(chat);
     const select = !direct && chats.length ? `<select id="p-dest" aria-label="${h("chooseChat")}"><option value="">${h("chooseChat")}</option>${chats.map(p =>
       `<option value="${esc(p.link)}">${esc(dots(p.name, stamp(p.last_sign_at)))}</option>`).join("")}</select>` : "";
-    const reply = r === agent && direct && replies?.body(r);
-    return `<div class="p-draft">${reply || `<h3>${h("prepare")}</h3>${select}<textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
+    // A different object cancels a pending review. Keep the editor under its original private draft key.
+    const paused = r === agent && incomplete();
+    const reply = r === agent && direct && replies?.body(paused ? { ...r, reply_id:null } : r);
+    return `<div class="p-draft">${paused ? `<p class="amber">${h("syncPartial")}</p>` : ""}${reply || `<h3>${h("prepare")}</h3>${select}<textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
       <p class="amber">${h("unsent")}</p><p class="muted">${h(direct || chats.length ? "draftHint" : "noChat")}</p>`}
       <div id="p-destination">${direct ? open(direct, h("openChat"), "sec") : ""}</div>
       <details><summary>${h("moreOptions")}</summary>${act("copyDraft", icon("copy")+h("copyReply"), "sec")}</details></div>`;
@@ -312,8 +320,16 @@ function withProjects() {
     return banner("alert", open(clue.link, h("maybe") + " · " + esc(stamp(clue.at))), act("pCheck",h("already"),"sec") + act("pKeep",h("keepOpen"),"sec"), "amber");
   }
   const earlier = r => details("earlier", arr(r.earlier), x => open(x.link, line(esc(x.question), esc(stamp(x.since))), "p-request"));
-  const agentCard = r => `<article class="p-agent"><h1 id="card-title" tabindex="-1">${esc(r.question)}</h1>
-    <p>${esc(r.why)}</p><p class="muted">${esc(dots(r.blocks, stamp(r.since)))}</p>${proof(r)}${earlier(r)}${draft(r)}</article>`;
+  const agentCard = r => {
+    if ((S.data.agent_scope || activity()?.agent_scope) && !incoming().some(n => draftId(n) === draftId(r))) {
+      replies?.body({ ...r, reply_id:null });
+      return `<article class="p-agent"><h1 id="card-title" tabindex="-1">${h("syncPartial")}</h1>
+        <div class="p-draft"><textarea id="p-text" rows="4" aria-label="${h("prepare")}"></textarea>
+        <details><summary>${h("moreOptions")}</summary>${act("copyDraft", h("copyReply"), "sec")}</details></div></article>`;
+    }
+    return `<article class="p-agent"><h1 id="card-title" tabindex="-1">${esc(r.question)}</h1>
+    <p>${esc(r.why)}</p><p class="muted">${esc(dots(r.blocks, stamp(r.since)))}</p>${proof(r)}${earlier(r)}${globalThis.wikiOperations?.agent(r) || ""}${draft(r)}</article>`;
+  };
   function itemAnswers(i) {
     const r = current();
     const agentNote = r?.project ? `<details><summary>${h("agentRequest")}</summary>${(arr(r.origins).length ? r.origins : [r]).map(x =>
@@ -324,7 +340,7 @@ function withProjects() {
     if (mode !== "record") return prompt + `<div class="p-read">${mode === "login" ? act("pLogin", icon("lock") + h("login"), "cta") : h("pReadHint")}
       ${arr(i.answers).map(x => `<button class="answer" disabled>${two(plain(x.label), plain(x.effect))}</button>`).join("")}</div>`;
     if (review?.key === i.code) {
-      if (review.mark !== i.mark) return banner("alert", h("changedItem"), act("pEdit",h("back"),"sec"));
+      if (i.withdrawn || review.mark !== i.mark) return banner("alert", h("changedItem"), act("pEdit",h("back"),"sec"));
       return `<div class="p-review"><h3>${h("reviewChoice")}</h3><p>${esc(review.text)}</p><p class="muted">${h("record_hint")}</p>
         ${act("pEdit",h("back"),"sec")}${act("pSave",h("saveChoice"),"cta")}<div id="why"></div></div>`;
     }
@@ -355,7 +371,8 @@ function withProjects() {
       const issues = arr(data?.readers || (agents ? [agents] : [])).filter(x => /unread|partial/.test(x.state)).map(x => x.reason || t("partialDesk"));
       if (w?.off) issues.unshift(w.off);
       const warnings = issues.map(x => box({ title: t("partialDesk"), note: x, bad:true })).join("");
-      const info = data ? t("workRead", { time: stamp(data.read_at) }) : w ? t("readingWork") : "";
+      const success = w?.success.agents || lastRead(agents);
+      const info = success ? t("workRead", { time: stamp(success) }) : w ? t(data ? "syncWait" : "readingWork") : "";
       const footer = `<footer>${act("all:all",h("allTitle") + chevron,"back")}<span>${esc(dots(contentLine(), info))}</span></footer>`;
       const notes = S.broken ? act("all:all", icon("alert")+h("warnings",{n:S.broken}), "sec hot") : "";
       const body = query ? search() : filter ? dates() : p ? project(p) : home();
@@ -364,8 +381,8 @@ function withProjects() {
       if (rf && $("#p-refresh")) $("#p-refresh").append(rf);
       else if (rf && !page.contains(rf)) page.prepend(rf);
       for (const node of $$("[data-scene]", map)) if (!node.src) node.src = scenes.get(node.dataset.scene);
-      if (p && data && !issues.length && !document.hidden) {
-        try { localStorage.setItem(visit(p.id), data.read_at); } catch { /* private browsing */ }
+      if (p && success && !issues.length && !document.hidden) {
+        try { localStorage.setItem(visit(p.id), success); } catch { /* private browsing */ }
       }
     }
     for (const node of $$("[data-color]")) node.style.setProperty("--a", node.dataset.color);
@@ -470,7 +487,7 @@ function withProjects() {
   answer = (...args) => {
     if (!S.board) return was.answer(...args);
     const i = S.by.get(S.key);
-    if (!i || verb(i) !== "record") return;
+    if (!i || i.withdrawn || verb(i) !== "record") return;
     if (review?.saving) return was.answer(...args);
     const [label, kind, value] = args;
     if (label === t("a_forMe")) return;
@@ -495,7 +512,7 @@ function withProjects() {
     },
     pSave: () => {
       const i = S.by.get(S.key);
-      if (!review || !i || i.code !== review.key || review.mark !== i.mark || verb(i) !== "record" || S.wrong) return;
+      if (!review || !i || i.withdrawn || i.code !== review.key || review.mark !== i.mark || verb(i) !== "record" || S.wrong) return;
       review.saving = true;
       try { answer(...review.args); } finally { if (review) review.saving = false; }
     },

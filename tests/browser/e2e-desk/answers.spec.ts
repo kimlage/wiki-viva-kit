@@ -1223,7 +1223,7 @@ async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) 
     link: "t3code://threads/local/orchard", blocks: "Garden", since: "2026-01-01T08:00:00Z",
     reply_to: "Orchard <north>", reply_id: replyId as string | undefined, delivery: undefined as string | undefined,
   };
-  await page.route("**/today.json", async route => {
+  const feed = async (route: Route) => {
     const response = await route.fetch(), day = await response.json();
     day.areas = [{id: "nature", name: "Nature"}];
     day.project_catalog = [{id: "garden", name: "Garden", area: "nature", figure: "plant"}];
@@ -1231,7 +1231,9 @@ async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) 
     for (let i = 0; i < extra; i++) day.needs_you.push({...request, project: `bed-${i}`,
       link: `t3code://threads/local/bed-${i}`, question: `Which bed ${i}?`, reply_to: `Bed ${i}`, reply_id: String(i).repeat(64)});
     await route.fulfill({json: day});
-  });
+  };
+  await page.route("**/today.json", feed);
+  await page.route("**/work.json", feed);
   await page.goto(wiki.url + (signedIn ? "#" + await wiki.tell("code") : ""));
   await page.locator('#nav [data-do="board:dates"]').click();
   const requests = page.locator(".p-deadlines [data-do^='pItem:@']");

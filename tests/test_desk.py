@@ -157,7 +157,9 @@ def test_what_is_happening_has_the_protections_of_the_list() -> None:
 
 def test_the_work_page_comes_only_when_there_is_one() -> None:
     read, work = desk.file_reader(EXAMPLE), desk.file_reader(EXAMPLE_WORK, "work.v1")
-    index = (desk.APP / "index.html").read_bytes()
+    with _serving(dict) as bare:
+        index = _ask(bare, "/").body
+        assert b"live.js" in index and b"live.css" in index
     with _serving(read, work=work) as server:  # a wiki without agents has what is happening, and no page for it
         assert _ask(server, "/").body == index and _ask(server, "/work.json").status == 200
         assert [_ask(server, path).status for path in ("/work.js", "/work.css")] == [404, 404]
@@ -177,7 +179,9 @@ def test_the_button_comes_only_with_a_source_that_says_who_reads_it(lines: Any) 
             raise OSError("the state cannot be read")
         return {"schema_version": "wiki_refresh.v1", "lines": lines}
 
-    index = (desk.APP / "index.html").read_bytes()
+    with _serving(dict) as bare:
+        index = _ask(bare, "/").body
+        assert b"live.js" in index and b"live.css" in index
     with _serving(desk.file_reader(EXAMPLE), refresh=refresh) as server:  # the day of whoever does not use it stays the same
         assert _ask(server, "/").body == index
         assert [_ask(server, path).status for path in ("/refresh.js", "/refresh.css")] == [404, 404]
@@ -426,19 +430,25 @@ def _answer_strings(name: str = desk.ANSWERS_SCRIPT) -> dict[str, list[str]]:
 def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     names = ("index.html", "desk.css", *[name for name in SCRIPTS if name != "projects.js"])
     projects = ("projects.css", "projects.js")
-    assert sum((desk.APP / name).stat().st_size for name in projects) < 45_000
-    assert sum((desk.APP / name).stat().st_size for name in names) < 101_000
+    # Limit optional features separately. Exported files need neither the live service nor a runner.
+    live = ("live.js", "live.css")
+    operations = (desk.OPERATIONS_SCRIPT, "operations.css")
+    assert sum((desk.APP / name).stat().st_size for name in projects) < 47_000
+    assert sum((desk.APP / name).stat().st_size for name in names) < 104_000
+    assert sum((desk.APP / name).stat().st_size for name in live) < 10_000
+    assert sum((desk.APP / name).stat().st_size for name in operations) < 25_000
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)
+    assert all(name not in index for name in (*live, *operations))
     # The answers have a limit of their own, and the page does not know the file: the service adds it.
-    assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 21_200 and desk.ANSWERS_SCRIPT not in index
+    assert (desk.APP / desk.ANSWERS_SCRIPT).stat().st_size <= 22_000 and desk.ANSWERS_SCRIPT not in index
     assert (desk.APP / desk.REPLIES_SCRIPT).stat().st_size <= 7_000 and desk.REPLIES_SCRIPT not in index
     work = ("work.js", "work.css")
-    assert sum((desk.APP / name).stat().st_size for name in work) < 71_000 and "work" not in index
+    assert sum((desk.APP / name).stat().st_size for name in work) < 73_000 and "work" not in index
     button = ("refresh.js", "refresh.css")
     assert (desk.APP / "refresh.js").stat().st_size <= 14_000 and "refresh" not in index
-    for name in (*names, *projects, desk.ANSWERS_SCRIPT, desk.REPLIES_SCRIPT, *work, *button):
+    for name in (*names, *projects, *live, *operations, desk.ANSWERS_SCRIPT, desk.REPLIES_SCRIPT, *work, *button):
         text = (desk.APP / name).read_text(encoding="utf-8")
         assert not re.search(r"@import|url\(|(?<!https\?:)//(?:[\w-]+\.)+\w{2,}", text), name
         assert not re.search(r"\beval\(|new Function|\.write\(", text), name
@@ -479,6 +489,7 @@ def test_the_button_has_its_own_words() -> None:
 def test_every_text_exists_in_the_three_languages_and_is_used(answers: bool) -> None:
     strings = _answer_strings() if answers else _strings()
     code = "".join((desk.APP / name).read_text(encoding="utf-8") for name in ("text.js", "desk.js"))
+    code += (desk.APP / "projects.js").read_text(encoding="utf-8").split("\n});", 1)[1]
     # What the card does with an answer names two of its texts: "copy", or "record" when the wiki takes answers.
     verbs = re.findall(r"`\$\{verb\(i\)\}(_\w+)`", code)
     code += "".join(f" {'record' if answers else 'copy'}{end}" for end in verbs)
@@ -492,6 +503,17 @@ def test_every_text_exists_in_the_three_languages_and_is_used(answers: bool) -> 
     for key in strings:
         base = re.sub(r"_(?:one|other|note)$", "", key)
         assert re.search(rf"\b{base}\b", code) or any(key.startswith(prefix) for prefix in prefixes), f"{key} is not used"
+
+
+def test_live_and_operation_labels_in_all_languages():
+    known = set(_strings()) | set(_answer_strings()) | set(_answer_strings("work.js")) | set(_answer_strings("refresh.js"))
+    for script in ("live.js", desk.OPERATIONS_SCRIPT):
+        entries = _answer_strings(script)
+        assert entries and not entries.keys() & known
+        for key, translations in entries.items():
+            assert len(translations) == len(LANGUAGES) and all(item.strip() for item in translations), key
+            assert len({tuple(sorted(re.findall(r"\{\w+\}", item))) for item in translations}) == 1, key
+        known.update(entries.keys())
 
 
 def test_every_reason_of_the_service_has_words() -> None:

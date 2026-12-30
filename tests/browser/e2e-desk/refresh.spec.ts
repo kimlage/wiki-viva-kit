@@ -97,7 +97,7 @@ test("a wiki without a source that says who reads it has no button, and its page
 
 test("before the first round there is only the button, on the day and on the sources", async ({ service }) => {
   const page = await service.open(quiet);
-  await expect(button(page)).toHaveText(isPhone(page) ? "Copy the request" : "Update");
+  await expect(button(page)).toHaveText(isPhone(page) ? "Copy the request" : "Check sources");
   await expect(page.locator("#rf .rf-prop")).toHaveCount(0);
   await page.locator('#nav [data-do="view:sources"]').click();
   await expect(button(page)).toBeVisible();
@@ -173,13 +173,13 @@ test("an open round says how far it got, in its own words, and asks again every 
   const hours = await askedAt(page);
   expect(hours.length).toBeGreaterThan(3);
   for (const [n, at] of hours.slice(1).entries()) expect(at - hours[n]).toBeGreaterThanOrEqual(10_000);
-  // Once it ends, the clock asks nothing more
+  // Once it ends, status checks continue for independently started rounds
   service.now(finished("Checked 6 of 6 at 07:40. Nothing changed in your list.", false));
   await until(page, async () => (await strip(page).locator("p[role=status]").textContent())!.startsWith("Checked"));
   await expect(strip(page).locator("p[role=status]")).toHaveText("Checked 6 of 6 at 07:40. Nothing changed in your list.");
   const ended = service.reads();
   await page.clock.runFor(120_000);
-  expect(service.reads()).toBe(ended);
+  expect(service.reads()).toBeGreaterThan(ended);
 });
 
 test("when the round ends the list is read again, and until it comes a changed item takes no answer", async ({ service }) => {
@@ -205,7 +205,7 @@ test("when the round ends the list is read again, and until it comes a changed i
   await expect(page.locator("#card .answers")).toBeVisible();
   const ended = service.reads();
   await page.clock.runFor(120_000);
-  expect(service.reads()).toBe(ended);
+  expect(service.reads()).toBeGreaterThan(ended);
 });
 
 test("a proposal that was discarded at the end of a round is forgotten soon", async ({ service }) => {
@@ -219,7 +219,7 @@ test("a proposal that was discarded at the end of a round is forgotten soon", as
   await expect(page.locator("#card .rf-later")).toHaveCount(0);
   const ended = service.reads();
   await page.clock.runFor(120_000);
-  expect(service.reads()).toBe(ended);
+  expect(service.reads()).toBeGreaterThan(ended);
 });
 
 test("a round that began and ended behind another window brings the new list too", async ({ service }) => {
@@ -284,7 +284,7 @@ test("a proposal that waits after its round ended has the list read again, also 
     await route.fulfill({ body: list, contentType: "application/json" });
   });
   // To read the list is what asks the service for the download
-  await page.clock.runFor(121_000);
+  await page.clock.runFor(33_000);
   // The retry appears only after the failed reading has finished.
   const retry = page.locator('[data-do="refresh"]');
   await expect(retry).toBeVisible();
@@ -371,15 +371,17 @@ test("a quick look away does not stop an open round", async ({ service }) => {
   await expect.poll(service.reads).toBeGreaterThan(before);
 });
 
-test("without a round nothing is asked by the clock, only when the person comes back", async ({ service }) => {
+test("without a round the clock checks for external starts and resumes on return", async ({ service }) => {
   const page = await service.open(quiet);
   await expect(button(page)).toBeVisible();
   const before = service.reads();
   await page.clock.runFor(120_000);
-  expect(service.reads()).toBe(before);
+  expect(service.reads()).toBeGreaterThan(before);
+  await hide(page, true);
   await page.clock.runFor(3_000);
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect.poll(() => service.reads()).toBe(before + 1);
+  const after = service.reads();
+  await hide(page, false);
+  await expect.poll(() => service.reads()).toBe(after + 1);
 });
 
 test("a round without a sign offers to continue", async ({ service }) => {
@@ -415,7 +417,7 @@ test("a request that was never sent is forgotten after half an hour", async ({ s
   await expect(strip(page).locator("p[role=status]")).toHaveText("The button reads 8 of 11 sources, in 6 readings.");
 });
 
-test("a round without a sign, or with a proposal that waits, is asked about every two minutes", async ({ service }) => {
+test("a silent round and a waiting proposal are watched until the change arrives", async ({ service }) => {
   const page = await service.open(silent);
   await expect(button(page)).toHaveText("Continue");
   service.now(finished("Checked 6 of 6 at 07:40. 1 closed."));
@@ -427,7 +429,7 @@ test("a round without a sign, or with a proposal that waits, is asked about ever
   await expect(page.locator("#rf .rf-prop")).toHaveCount(0);
   const ended = service.reads();
   await page.clock.runFor(300_000);
-  expect(service.reads()).toBe(ended);
+  expect(service.reads()).toBeGreaterThan(ended);
 });
 
 test("one source tells beside it what to do, and has no button while a round reads", async ({ service }) => {
@@ -640,7 +642,7 @@ test("in Portuguese, with the words of the round as they come", async ({ service
     quiet(round);
     round.language = "pt";
   }, "", (day) => { day.language = "pt"; });
-  await expect(button(page)).toHaveText(isPhone(page) ? "Copiar o pedido" : "Atualizar");
+  await expect(button(page)).toHaveText(isPhone(page) ? "Copiar o pedido" : "Consultar fontes");
 });
 
 test("the keyboard reaches the button, and the moving dot rests when asked for less movement", async ({ service, page: tab }) => {
