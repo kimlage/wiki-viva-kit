@@ -670,7 +670,12 @@ def test_external_desk_restart_and_takeover(trial):
         guard canAnswer == false && errors.isEmpty else { exit(10) }
         print("connected"); fflush(stdout)
         guard readLine() != nil else { exit(11) }
-        self.wake()
+        // --check never shows a window. Reproduce a visible wake so the Desk
+        // can actually request the list while its external service is down.
+        web.evaluateJavaScript("Object.defineProperty(document, 'hidden', {value:false}); void 0") { _, error in
+            if error != nil { exit(12) }
+            self.wake()
+        }
         return
     """
     anchor = "    func report(_ canAnswer: Bool?, title: String? = nil) {"
