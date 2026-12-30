@@ -258,6 +258,10 @@ at startup, even with `--ref`. Restart the service to pick up changes. A missing
 or unsupported file leaves the standard symbol in place. An export or a desk
 started with `--data` uses the standard symbol.
 
+If startup stops before the Mac window displays the list or its controls, choose
+**Try again** or press **⌘R**. Both reload the page. Save any drafts before
+reloading a working window. A later script error never reloads a draft automatically.
+
 Quit and reinstall after changing the kit, wiki location or app name. The installer finds the
 previous app by wiki identifier and moves its standard desktop shortcut. Other links stay where
 they are. If the command names a custom shortcut, update its destination after a rename.
