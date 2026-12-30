@@ -433,8 +433,14 @@ class Operations:
         view, row, commit, language, targets = self._snapshot(project, ref)
         # Editing a draft or switching destination must not dispatch the same
         # item twice. A new rule proposal has its own scope and note.
-        key = _digest(self.repo_id, ref, row.get("mark") or row.get("updated_at"))
+        revision = row.get("mark") or row.get("updated_at")
+        key = _digest(self.repo_id, ref, revision)
         view["receipt"] = self._receipt(key) if ref else None
+        if ref and "event" in ref and not view["receipt"]:
+            # Older Resolve receipts predate message identity. Only fall back
+            # for lookup, never for validation or starting a new operation.
+            legacy = {field: value for field, value in ref.items() if field != "event"}
+            view["receipt"] = self._receipt(_digest(self.repo_id, legacy, revision))
         if view["receipt"] and view["receipt"].get("link"):
             link = hashlib.sha256(view["receipt"]["link"].encode()).hexdigest()
             route = self.service.routes.get(link, {})
@@ -464,7 +470,7 @@ class Operations:
         note = _note(request["note"], 1000)
         if not ref:
             key = _digest(self.repo_id, "proposal", project, context["id"], commit, note)
-        if self._receipt(key):
+        if view["receipt"] or self._receipt(key):
             raise Refused(409, "uncertain", "Check the existing operation before starting another.")
         adapter = self.adapters[target.provider][1]
         workspace = adapter.workspace(target.project, target.binding)

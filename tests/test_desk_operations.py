@@ -276,6 +276,27 @@ def test_same_agent_words_and_time_do_not_redirect_a_review_to_a_later_message()
             _item(day, other, "plants")
 
 
+@pytest.mark.parametrize("state", ["started", "uncertain"])
+def test_legacy_agent_receipt_blocks_preview_and_reviewed_start(desk, monkeypatch, state):
+    from wiki_core.web.desk_operations import _digest
+
+    legacy = {"kind": "agent", "id": "garden", "question": "Pick the seeds", "since": "2026-03-18T12:00:00Z"}
+    row = dict(project_id="house", project="garden", question=legacy["question"], since=legacy["since"], event="b" * 64)
+    day = dict(desk.answers.read(), agents={"state": "ok"}, needs_you=[row])
+    monkeypatch.setattr(desk.ops.service, "desk_day", lambda *, fresh: (day, {}))
+    desk.req["ref"] = dict(legacy, event=row["event"])
+    _, start = prepare(desk)
+    desk.dest.receipts[_digest("example", legacy, None)] = {"state": state}
+    preview = dict(start, op="preview")
+    del preview["ticket"]
+    for request in (preview, start):
+        with pytest.raises(Refused) as caught:
+            desk.ops.request(request)
+        assert caught.value.code == "uncertain"
+    assert inspect(desk)["receipt"] == {"state": state}
+    assert not desk.dest.calls
+
+
 def test_minimal_agent_request_omits_the_question_and_private_fields():
     from wiki_core.web.desk_operations import _brief, _defaults
 
