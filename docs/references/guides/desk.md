@@ -34,15 +34,97 @@ wiki desk --ref origin/main --export desk.html   # one file
 ```
 
 Then open `http://127.0.0.1:8766/`. `--port` changes the port, `--root` the wiki
-and `--data FILE` shows a saved `wiki today --json`. The page is in the
-`language` of the wiki.
+and `--data FILE` shows a saved `wiki today --json`. The live page starts in the language of
+the wiki. Its language menu remembers the interface language on this device
+for this wiki. It leaves authored content, generated requests and the wiki
+configuration in their original language.
+
+## Live updates
+
+A visible Desk checks agent activity about every 2.5 seconds, including while
+you are editing. A local change signal permits a new reading before the normal
+cache expires. **Last successful reads** shows when each reader succeeded.
+A partial reading can keep previously confirmed conversations with a warning.
+With a project restriction the Desk drops unverified conversations instead.
+It never uses an incomplete reading to authorize a direct reply.
+
+**Sync now** checks the wiki, activity and round status without starting an
+agent or reading an external source. **Check sources** prepares the separate
+[request for a source round](#the-state-of-the-sources). A request list dated
+yesterday can still be the latest approved version. Check its date, the last
+successful download and the activity reader separately.
+
+## Resolve
+
+This feature is off by default. On a trusted computer, enable answers in the
+approved wiki and add an executor. For example, merge these keys into your
+existing configuration.
+
+~~~yaml
+today:
+  answers: true
+work:
+  executors: [t3-code]
+  areas:
+    - {id: home, name: Home}
+  projects:
+    - id: garden
+      name: Garden
+      area: home
+      contexts: [garden]
+      guide_contexts: [workshop]
+~~~
+
+1. Start the authenticated Desk. Open **Projects**, choose a project and open
+   **Context and access**. Choose a context if several match. Review its
+   inherited rules, tools, processes and sources. A catalogue-only project
+   uses the root guide and a separate local policy.
+2. Choose the exact execution destination. Enable requests from this context
+   and select which tools to reference, whether to include task details,
+   and whether to send references to sources. Add local guidance if needed.
+   **Save access settings** stores these choices on this device for this wiki,
+   project and context. A new context starts disabled.
+3. Use **Resolve** on a request or action. Check the item and the destination.
+   Add instructions and choose **Preview message**. The text includes the
+   project, approved revision, item reference, guides and selected material.
+   A potentially sensitive question gets a preparation-only brief that leaves
+   sign-in and personal approvals to its owner.
+4. Confirm the destination and message, then choose **Start now**. This may
+   start billable agent work. A new conversation gets the reviewed text.
+   An uncertain start blocks a repeat. Inspect the destination before doing
+   anything else. Opening an external link remains a separate action.
+5. Reopen the item to check its receipt. A started conversation can appear
+   in **Work** when that reader is enabled and the conversation is in scope.
+   Starting a conversation does not answer or close the wiki item.
+
+Choose **Propose a rule change** in the project settings to prepare a
+reviewable change. Your local guidance cannot override the approved rules.
+The Desk controls what it sends and where. Tool selection passes instructions
+and references. It cannot grant credentials, change host privileges or act
+as a sandbox for a running agent. Use the host's own controls to enforce
+tool access. Never include passwords or private codes.
+
+The optional **T3 Code** adapter uses the installed CLI to start a new
+conversation by project ID. The message goes through standard input. The
+local environment and project folder must still match the saved selection.
+An existing direct reply uses a separate flow. Other adapters can implement
+the same destination, start and receipt interface. No change to the desktop
+app or its update channel is needed.
+
+The local service accepts **POST /operations** only with the same origin,
+session and JSON requirements as answers. **inspect** resolves an approved
+item and context. **configure** saves the local policy. **preview** returns
+the exact message and a short-lived review ticket. **start** rechecks the
+revision, item, policy and destination, then consumes the ticket. The client
+cannot submit a command or an arbitrary prompt to run. Saved exports never
+contain the operation module, local policy or tickets.
 
 ## Reply to a conversation
 
 Direct replies are off by default. Only enable them on a trusted computer where
 the owner of the wiki also owns the T3 conversations. The project catalogue
-groups local conversations. It does not isolate workspaces. Leave agents off
-on a shared computer or when other projects must stay out of this wiki.
+groups local conversations. Set a [reader scope](work.md#limit-the-local-reader)
+before enabling a reader that should see only selected projects.
 
 Keep your project catalogue and existing configuration. In the same wiki, set
 `today.answers: true`, `work.agents: t3-code` and `work.agent_replies: true`.
@@ -203,11 +285,11 @@ With `today.answers: true` in the approved branch the page also
   ones wait for an agent, and two sections: **Work**, with the day
   each one was updated, and **Sources**, with the day each one was last read. In a wiki that
   says which program has its agents, **Work** is [another page](#what-the-agents-are-doing).
-- **Update**, at the top of the day and of the sources, in a wiki where a source says who reads
+- **Check sources**, at the top of the day and of the sources, in a wiki where a source says who reads
   it. It is the [button of a round](#the-state-of-the-sources).
-- **The date of the content**, always. It stands out when it is not today's, and
-  also when approved changes on this disk are missing from what is shown. When
-  the reading is from another day, its date comes beside the date of the content.
+- **The request list date** describes the oldest configured request list. The
+  service separately reports its last download and any approved changes missing
+  from the displayed revision.
   An older text says when it was written.
 
 | Key | What it does |
@@ -229,10 +311,10 @@ back at the next reading. Nothing is fetched: `origin/main` is as new as
 the last `git fetch` of this computer. With answers on, the service downloads the
 branch into its own copy and reads that.
 
-The service reads the wiki again for every request. The page asks again when you
-come back to it, every ten minutes and when the day turns. A question that is
-open stays open, with what you have written in it. If its item left the list
-meanwhile, the new reading waits until you answer or close the question.
+The visible page asks for the day every 30 seconds, on return and when the
+local date changes. It retries a failed read sooner. A question in progress
+keeps its draft if its item is withdrawn. The rest of the list advances.
+An outdated draft cannot be silently applied to a different item.
 
 ## What the agents are doing
 
@@ -256,10 +338,9 @@ A project opens with its tasks. **Open the conversation** goes to the program of
 for something** opens it with a request already written, such as «stop the task»: nothing is sent
 until the person sends it there. The page never stops, repeats or answers anything by itself.
 
-It reads again every half a minute while somebody looks, and stops when the page is hidden or
-another one is open. Only what changed is painted. When the conversations cannot be read, the last
-ones that were read stay, faded, with their hour and the reason, and the page says that it does not
-know what is happening now. The other parts say the same for themselves.
+The activity reader follows the [live update cycle](#live-updates) across
+views. Hidden windows stop polling. The next visible reading reconciles any
+changes while away.
 
 | Key | What it does |
 |---|---|
@@ -427,7 +508,7 @@ The other three return what `GET /answers.json` does:
 
 `/today.json` already has the answers that are on their way, so an answered item
 leaves the front at once. It waits up to two seconds for the approved branch, which
-is downloaded once a minute at most.
+can be checked again 25 seconds after the last download attempt.
 
 A refusal is `{"error": {"code": "…", "message": "…"}}`. For an answer: `secret`,
 `changed`, `gone`, `action_only`, `past_day`, `too_long`, `repeated_key` or
@@ -444,9 +525,9 @@ how the round that reads them is going. It only reads and asks for no download. 
 and the address only exists with `--refresh FILE`, which shows a saved `wiki_refresh.v1`.
 
 When a page of a source says who reads it with `refresh_by`, the page of the desk has an
-**Update** button at the top of the day and of the sources:
+**Check sources** button at the top of the day and of the sources:
 
-1. **Update** opens T3 Code with the request written, and the person sends it there. The page
+1. **Check sources** opens T3 Code with the request written, and the person sends it there. The page
    sends nothing. Where the link does not open, as on a phone, the request is copied, and the
    button and what the page says after it tell that.
 2. A line tells the round in the words of the payload: how far it got, who waits for a login, that
@@ -457,7 +538,7 @@ When a page of a source says who reads it with `refresh_by`, the page of the des
    leaves when the approved branch has the same item.
 4. When the round ends, or the approved branch is another one, the page reads the list again. Until
    it comes, for up to 100 seconds, the marks at the top leave and the card of a changed or closed item
-   keeps its notice. The service downloads the wiki once a minute at most.
+   keeps its notice. The next day read checks for an eligible download.
 5. Nothing takes the text from who writes. A question that was open when its item changed stays with its
    text, and sends nothing while the change waits. Once it is in the wiki, the service refuses the answer,
    which was about the item as it was read, and the page offers to confirm it. When the item left the list, the page keeps it until the person ends.
@@ -466,12 +547,10 @@ When a page of a source says who reads it with `refresh_by`, the page of the des
    the top. The sources that the button does not read come at the end, with the reason. A source that a
    round read today counts as read today, also when it had nothing new.
 
-The page asks again only while the window is in sight: every 10 seconds while a round reads, for 30
-minutes after a tap or while it waits for the new list, and every two minutes while a round gives no
-sign or its proposal is not in the wiki yet. When that round already ended, it reads the list too.
-Otherwise it asks when it opens and when the person comes back to it. Neither opening the page nor a
-new day reads a source. When the service does not answer, the last answer stays, with its hour. A wiki
-without `refresh_by` has no button, and its page is the same.
+The visible page checks round status every 10 seconds during a round or
+just after a request, and every 15 seconds at rest. It can pick up a round
+started elsewhere. Neither opening the page nor a new day starts a source
+read. A failed check keeps the last result with its time.
 
 ## Who can open it
 

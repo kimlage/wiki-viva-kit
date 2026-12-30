@@ -157,9 +157,11 @@ conversation tree and existing `project` values as conversation ids. Use `projec
 The examples below show the legacy fields so saved files still work.
 
 Today and Work build the queue from the same page, agent and proposal readings on each
-request. Pages carry their own configuration. The agent reading is reused for five
-seconds. While it is refreshed, the previous result keeps its time and a partial status.
-A new local day clears old readings. It never waits for T3 or starts a GitHub request.
+request. Pages carry their own configuration. The service uses local change
+signals to recheck activity and periodically reconciles when nothing changes.
+An older reading retains its own time and a partial status. Restricted readers
+discard stale material when membership cannot be verified. A new local day
+clears old readings. The normal day view never waits for T3 or starts a GitHub request.
 Requests linked to items that were put aside appear in `set_aside` with both links and
 stay outside the open count. When several conversations cite the same code, `origins`
 keeps their individual links and questions in one row. Sum `counts.overdue`, `today`,
@@ -275,6 +277,25 @@ A task that was cancelled or interrupted is not in the list, and neither is a sm
 that ended inside the turn of an agent. A task that ended or failed is there until midnight. A
 conversation beside another one is a task while it works or waits for the person.
 
+## Limit the local reader
+
+The catalogue determines where work appears. It does not grant or restrict
+access. To limit **work.agents** to selected T3 projects, set
+**work.agent_projects** in the approved wiki to a list of stable host project
+IDs, for example `agent_projects: [orchard, studio]`. Use actual IDs from your
+host, not wiki project names. An empty list denies all. Omitting the key
+preserves the original host-wide reading. A malformed filter is rejected.
+
+Only authorized roots and descendants with a verified parent chain can be
+read. A missing project or unknown relationship never widens the scope. The
+same filter applies when checking a direct reply and selecting a destination.
+If the host format changes, leave the reader off until it can verify scope.
+
+A project can also declare **guide_contexts** to reference guides from a
+different context. This shares rule, tool and process references only. It
+does not reassign the other project's requests or sources. Each pairing
+keeps its own [local settings](desk.md#resolve).
+
 ## T3 Code
 
 A link such as `t3code://threads/…` opens the conversation in T3 Code, from any program.
@@ -284,7 +305,7 @@ The Work reader stays read-only. To build the full task tree it opens the file w
 keeps the conversations, `~/.t3/userdata/statev2.sqlite`, or the same in the folder of
 `T3CODE_HOME`. It opens it for reading only, uses the indexes that are there and stops after
 1.8 seconds in the command or five seconds in the background on the desk.
-Today never waits for this read. Work waits up to 1.5 seconds for a first result.
+Today never waits for this read. Work waits up to 1.5 seconds for a completed reading.
 What waits for the person is read before the other messages. On a busy computer, or
 after a long time without use, some messages may be left out: the reader is then `partial`, and
 the next reading is faster.
