@@ -62,6 +62,15 @@ const test = base.extend<{ language: string; conversations: boolean; wiki: Wiki 
 
 test.describe.configure({ timeout: 120_000 });
 
+test("the answer form opens without writing to a stylesheet", async ({ page, wiki }) => {
+  await page.addInitScript(() => {
+    CSSStyleSheet.prototype.insertRule = () => { throw new Error("stylesheet is not writable"); };
+  });
+  await wiki.open("");
+  await expect(page.locator("#free")).toBeVisible();
+  await expect(page.locator("#date .lock")).toHaveCSS("white-space", "normal");
+});
+
 const notice = (page: Page) => page.locator("#notice"), news = (page: Page) => page.locator("#news .notice"), state = (page: Page) => page.locator("#date .lock");
 const note = (page: Page) => notice(page).locator("p span"), first = (page: Page) => page.locator('[data-do="answer:0"]');
 const stop = (page: Page, code: string) => page.locator(`.stop[data-do="go:${code}"]`);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 11.3.2
+
+- Load answer styles without modifying a stylesheet during startup.
+- Offer **Try again** and unlock **Reload** if the Mac window opens without a list or controls.
+- See [Upgrading](docs/references/releases/wiki-viva-v11.3.2.md#upgrading) for the Mac update.
+
 ## 11.3.1
 
 - Keep conversations and reply controls stable while refreshing the Desk.

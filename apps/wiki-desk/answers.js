@@ -145,7 +145,6 @@ function withAnswers() {
   const is = code => reason("is", { code });
   verb = i => i.kind === "action" ? "copy" : S.login ? "login" : closed() ? "copy" : "record";
 
-  document.styleSheets[0].insertRule("@media all{.facts .lock{white-space:normal}#why .notice{flex:1}#news .notice>div{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}@media(641px<=width<1100px){button.left-out{width:calc(100% + 14px);margin-inline:-7px}}}");
   function where(a, pending = asks(a)) {
     if (a.state === "refused") return "";
     const at = a.in_wiki_at || "", time = hour(at), one = /^(?:0h|1[h:])/.test(time);

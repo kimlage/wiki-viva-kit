@@ -243,16 +243,22 @@ def test_off_nothing_changes(place: Place, tmp_path: Path) -> None:
     ).replace(b'<link rel="stylesheet" href="desk.css">', b'<link rel="stylesheet" href="desk.css">\n<link rel="stylesheet" href="live.css">')
     with serving(None, app=app) as server:
         assert send(server.server_port, "/").body == index
-        for path in ("/answers.json", "/answers.js"):
+        for path in ("/answers.json", "/answers.js", "/answers.css"):
             assert send(server.server_port, path).status == 404
         for path in ("/answers", "/session", "/today.json"):
             reply = send(server.server_port, path, ANSWER)
             assert (reply.status, reply.headers["Allow"], reply.body) == (405, "GET", {"error": {"message": "this service only reads"}})
-    # On, the page asks for one more script, before the one that starts it.
+    # Answer styles are optional. Starting the list never needs a writable stylesheet.
     with serving(GitProblem("no_git", "x"), app=app) as server:
         page = send(server.server_port, "/").body
-        assert page.replace(b'<script src="answers.js" defer></script>\n', b"") == index
+        assert page.replace(b'<script src="answers.js" defer></script>\n', b"").replace(
+            b'<link rel="stylesheet" href="answers.css">\n', b"") == index
+        assert send(server.server_port, "/answers.css").body == (desk.APP / "answers.css").read_bytes()
         assert page.index(b"answers.js") < page.index(b"desk.js") and send(server.server_port, "/answers.js").status == 200
+    (app / "answers.css").unlink()
+    with serving(GitProblem("no_git", "x"), app=app) as server:
+        page = send(server.server_port, "/").body
+        assert b"answers.js" in page and b"answers.css" not in page
 
 
 # --- the command --------------------------------------------------------------

@@ -1,0 +1,4 @@
+.facts .lock{white-space:normal}
+#why .notice{flex:1}
+#news .notice>div{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+@media(641px<=width<1100px){button.left-out{width:calc(100% + 14px);margin-inline:-7px}}

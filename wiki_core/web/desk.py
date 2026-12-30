@@ -379,6 +379,8 @@ class DeskServer(ThreadingHTTPServer):
         self.pages["/live.css"] = ("live.css", "text/css")
         if answers is not None and (app / ANSWERS_SCRIPT).is_file():
             self.pages[f"/{ANSWERS_SCRIPT}"] = (ANSWERS_SCRIPT, "text/javascript")
+            if (app / "answers.css").is_file():
+                self.pages["/answers.css"] = ("answers.css", "text/css")
         if self.replies is not None:
             self.read = self.replies.read
             self.pages[f"/{REPLIES_SCRIPT}"] = (REPLIES_SCRIPT, "text/javascript")
@@ -446,7 +448,7 @@ class DeskServer(ThreadingHTTPServer):
             for script in ("live.js", ANSWERS_SCRIPT, REPLIES_SCRIPT, "work.js", OPERATIONS_SCRIPT):
                 if f"/{script}" in self.pages:
                     text = text.replace(last, last.replace(b"desk.js", script.encode()) + b"\n" + last)
-            styles = [name for name in ("live", "work", "refresh", "operations")
+            styles = [name for name in ("live", "answers", "work", "refresh", "operations")
                       if f"/{name}.css" in self.pages or name == "refresh" and self.refreshes()]
             text = text.replace(style, style + b"".join(style.replace(b"desk", name.encode()) for name in styles))
             if "refresh" in styles:  # after desk.js, because it changes some of its functions once they exist
