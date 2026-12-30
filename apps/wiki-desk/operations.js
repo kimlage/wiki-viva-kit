@@ -2,52 +2,50 @@
 (() => {
   "use strict";
   Object.assign(DESK_STRINGS, {
-    "opRunning": ["Work in progress", "En curso", "Em andamento"],
-    "opWaiting": ["Waiting for input", "Esperando una respuesta", "Aguardando resposta"],
-    "opDone": ["Conversation finished. Check the result in the wiki.", "Conversación terminada. Comprueba el resultado en la wiki.", "Conversa encerrada. Confira o resultado na wiki."],
-    "opLink": ["Open link", "Abrir enlace", "Abrir link"],
-    "opAccess": ["Context and access", "Contexto y accesos", "Contexto e acessos"],
-    "opResolve": ["Resolve", "Resolver", "Resolver"],
-    "opPropose": ["Propose a rule change", "Proponer un cambio de regla", "Propor ajuste de regra"],
-    "opContext": ["Context", "Contexto", "Contexto"],
-    "opChoose": ["Choose a context", "Elige un contexto", "Escolha um contexto"],
-    "opEmpty": ["No context is available for this project.", "Este proyecto no tiene contextos disponibles.", "Não há contexto disponível para este projeto."],
-    "opRules": ["Inherited rules", "Reglas heredadas", "Regras herdadas"],
-    "opAlways": ["These rules always apply.", "Estas reglas se aplican siempre.", "Estas regras sempre se aplicam."],
-    "opProcesses": ["Processes", "Procesos", "Processos"],
-    "opTools": ["Tools to include", "Herramientas que se incluirán", "Ferramentas a incluir"],
-    "opNone": ["None listed", "Ninguno en la lista", "Nenhum registro"],
-    "opLocal": ["Access on this device", "Acceso en este dispositivo", "Acessos neste dispositivo"],
-    "opLimit": ["This only controls what the Desk sends. It grants no credentials and does not change the executor’s permissions.",
-      "Solo controla lo que envía la Mesa. No concede credenciales ni cambia los permisos del ejecutor.",
-      "Controla apenas o que a Central envia. Não concede credenciais nem altera as permissões do executor."],
-    "opEnable": ["Allow requests from this context", "Permitir pedidos desde este contexto", "Permitir pedidos deste contexto"],
-    "opTarget": ["Destination", "Destino", "Destino"],
-    "opPick": ["Choose a destination", "Elige un destino", "Escolha um destino"],
-    "opMissing": ["No destination available. You can still review this context.", "No hay destinos disponibles. Puedes revisar el contexto.", "Nenhum destino disponível. Você pode consultar o contexto."],
-    "opReset": ["The previous settings no longer apply. Review the destination and tools.", "Los ajustes anteriores ya no se aplican. Revisa el destino y las herramientas.", "Os ajustes anteriores perderam a validade. Revise o destino e as ferramentas."],
-    "opDetails": ["Share request details", "Compartir detalles del pedido", "Compartilhar detalhes do pedido"],
-    "opSources": ["Share source references", "Compartir referencias de las fuentes", "Compartilhar referências das fontes"],
-    "opGuide": ["Local guidance for this context", "Orientación local para este contexto", "Diretriz local deste contexto"],
-    "opSave": ["Save access settings", "Guardar accesos", "Salvar acessos"],
-    "opSaved": ["Saved on this device.", "Guardado en este dispositivo.", "Salvo neste dispositivo."],
-    "opUnsaved": ["Save your changes before continuing.", "Guarda los cambios para continuar.", "Salve as alterações para continuar."],
-    "opNote": ["Instructions (optional)", "Instrucciones (opcional)", "Orientações (opcional)"],
-    "opChange": ["What should change and why?", "¿Qué debe cambiar y por qué?", "O que deve mudar e por quê?"],
-    "opNew": ["This opens a new conversation to propose a change. The rules stay in effect.", "Se abrirá una conversación para proponer el cambio. Las reglas siguen vigentes.", "Uma nova conversa vai tratar da proposta. As regras continuam em vigor."],
-    "opPreview": ["Preview message", "Ver mensaje", "Ver prévia"],
-    "opReview": ["Review before sending", "Revisar antes de enviar", "Revisar antes de enviar"],
-    "opCheck": ["I reviewed the destination and message", "Revisé el destino y el mensaje", "Revisei o destino e a mensagem"],
-    "opStart": ["Start now", "Iniciar ahora", "Iniciar agora"],
-    "opStarted": ["Request started. Follow the conversation for the result.", "Pedido iniciado. Consulta el resultado en la conversación.", "Pedido iniciado. Acompanhe o resultado na conversa."],
-    "opUncertain": ["Start unconfirmed. Check the destination before taking any further action.", "Inicio sin confirmar. Comprueba el destino antes de continuar.", "Início sem confirmação. Confira o destino antes de continuar."],
-    "opBusy": ["Please wait…", "Espera un momento…", "Aguarde…"],
-    "opChanged": ["The request or context changed. Reopen it to review the latest version.", "El pedido o el contexto cambió. Vuelve a abrirlo para revisarlo.", "O pedido ou contexto mudou. Abra de novo para revisar a versão atual."],
-    "opUnavailable": ["Service unavailable. Check the connection.", "Servicio no disponible. Comprueba la conexión.", "Serviço indisponível. Confira a conexão."],
-    "opSecret": ["Remove passwords or access codes.", "Quita las contraseñas o códigos de acceso.", "Retire senhas ou códigos de acesso."],
-    "opForbidden": ["This operation is not allowed.", "Esta operación no está permitida.", "Esta operação não é permitida."],
-    "opBad": ["Check the fields and the destination.", "Revisa los campos y el destino.", "Confira os campos e o destino."],
-    "opSession": ["Reopen the Desk from its shortcut to sign in.", "Abre la Mesa desde su acceso directo para iniciar sesión.", "Abra a Central pelo atalho para entrar de novo."]
+"opRunning":["Work in progress","En curso","Em andamento"],
+"opWaiting":["Waiting for input","Esperando una respuesta","Aguardando resposta"],
+"opDone":["Conversation finished. Check the result in the wiki.","Conversación terminada. Comprueba el resultado en la wiki.","Conversa encerrada. Confira o resultado na wiki."],
+"opLink":["Open link","Abrir enlace","Abrir link"],
+"opAccess":["Context and access","Contexto y accesos","Contexto e acessos"],
+"opResolve":["Resolve","Resolver","Resolver"],
+"opPropose":["Propose a rule change","Proponer un cambio de regla","Propor ajuste de regra"],
+"opContext":["Context","Contexto","Contexto"],
+"opChoose":["Choose a context","Elige un contexto","Escolha um contexto"],
+"opEmpty":["No context is available for this project.","Este proyecto no tiene contextos disponibles.","Não há contexto disponível para este projeto."],
+"opRules":["Inherited rules","Reglas heredadas","Regras herdadas"],
+"opAlways":["These rules always apply.","Estas reglas se aplican siempre.","Estas regras sempre se aplicam."],
+"opProcesses":["Processes","Procesos","Processos"],
+"opTools":["Tools to include","Herramientas que se incluirán","Ferramentas a incluir"],
+"opNone":["None listed","Ninguno en la lista","Nenhum registro"],
+"opLocal":["Access on this device","Acceso en este dispositivo","Acessos neste dispositivo"],
+"opLimit":["This only controls what the Desk sends. It grants no credentials and does not change the executor’s permissions.","Solo controla lo que envía la Mesa. No concede credenciales ni cambia los permisos del ejecutor.","Controla apenas o que a Central envia. Não concede credenciais nem altera as permissões do executor."],
+"opEnable":["Allow requests from this context","Permitir pedidos desde este contexto","Permitir pedidos deste contexto"],
+"opTarget":["Destination","Destino","Destino"],
+"opPick":["Choose a destination","Elige un destino","Escolha um destino"],
+"opMissing":["No destination available. You can still review this context.","No hay destinos disponibles. Puedes revisar el contexto.","Nenhum destino disponível. Você pode consultar o contexto."],
+"opReset":["The previous settings no longer apply. Review the destination and tools.","Los ajustes anteriores ya no se aplican. Revisa el destino y las herramientas.","Os ajustes anteriores perderam a validade. Revise o destino e as ferramentas."],
+"opDetails":["Share request details","Compartir detalles del pedido","Compartilhar detalhes do pedido"],
+"opSources":["Share source references","Compartir referencias de las fuentes","Compartilhar referências das fontes"],
+"opGuide":["Local guidance for this context","Orientación local para este contexto","Diretriz local deste contexto"],
+"opSave":["Save access settings","Guardar accesos","Salvar acessos"],
+"opSaved":["Saved on this device.","Guardado en este dispositivo.","Salvo neste dispositivo."],
+"opUnsaved":["Save your changes before continuing.","Guarda los cambios para continuar.","Salve as alterações para continuar."],
+"opNote":["Instructions (optional)","Instrucciones (opcional)","Orientações (opcional)"],
+"opChange":["What should change and why?","¿Qué debe cambiar y por qué?","O que deve mudar e por quê?"],
+"opNew":["This opens a new conversation to propose a change. The rules stay in effect.","Se abrirá una conversación para proponer el cambio. Las reglas siguen vigentes.","Uma nova conversa vai tratar da proposta. As regras continuam em vigor."],
+"opPreview":["Preview message","Ver mensaje","Ver prévia"],
+"opReview":["Review before sending","Revisar antes de enviar","Revisar antes de enviar"],
+"opCheck":["I reviewed the destination and message","Revisé el destino y el mensaje","Revisei o destino e a mensagem"],
+"opStart":["Start now","Iniciar ahora","Iniciar agora"],
+"opStarted":["Request started. Follow the conversation for the result.","Pedido iniciado. Consulta el resultado en la conversación.","Pedido iniciado. Acompanhe o resultado na conversa."],
+"opUncertain":["Start unconfirmed. Check the destination before taking any further action.","Inicio sin confirmar. Comprueba el destino antes de continuar.","Início sem confirmação. Confira o destino antes de continuar."],
+"opBusy":["Please wait…","Espera un momento…","Aguarde…"],
+"opChanged":["The request or context changed. Reopen it to review the latest version.","El pedido o el contexto cambió. Vuelve a abrirlo para revisarlo.","O pedido ou contexto mudou. Abra de novo para revisar a versão atual."],
+"opUnavailable":["Service unavailable. Check the connection.","Servicio no disponible. Comprueba la conexión.","Serviço indisponível. Confira a conexão."],
+"opSecret":["Remove passwords or access codes.","Quita las contraseñas o códigos de acceso.","Retire senhas ou códigos de acesso."],
+"opForbidden":["This operation is not allowed.","Esta operación no está permitida.","Esta operação não é permitida."],
+"opBad":["Check the fields and the destination.","Revisa los campos y el destino.","Confira os campos e o destino."],
+"opSession":["Reopen the Desk from its shortcut to sign in.","Abre la Mesa desde su acceso directo para iniciar sesión.","Abra a Central pelo atalho para entrar de novo."]
 });
 
   const trigger = (project, ref) => {
@@ -111,7 +109,7 @@
   }
 
   // Pending actions and drafts stay in memory.
-  const pending = new Set(), unconfirmed = new Set(), savedNotes = new Map();
+  const pending = new Set(), unconfirmed = new Set(), notes = new Map(), guides = new Map();
   function open(origin) {
     const request = JSON.parse(origin.dataset.operations), { project_id, ref } = request;
     const repo = S.data.repo_id, key = JSON.stringify([repo, project_id, ref]);
@@ -122,8 +120,9 @@
       <button type="button" class="ico" data-op="close" aria-label="${h("closeItem")}">${icon("cross")}</button></header>
       <div class="op-scroll"></div><div class="op-bottom"><p role="status"></p><div class="op-actions"></div></div>`;
     const find = q => $(q, dialog), body = find(".op-scroll"), status = find('[role="status"]');
-    const title = find("h2"), actions = find(".op-actions"), notes = savedNotes.get(key) || new Map(), drafts = new Map();
+    const title = find("h2"), actions = find(".op-actions"), drafts = new Map();
     let info, context, stage, busy = false, stale = false, preview, start;
+    const scopeKey = () => JSON.stringify([key, context.id, context.path]);
     dialog.addEventListener("close", () => {
       dialog.remove();
       const back = origin.isConnected ? origin : $$("[data-operations]").find(b => b.dataset.operations === origin.dataset.operations && b.getClientRects().length);
@@ -171,7 +170,7 @@
         ${resources("opRules", rules)}${resources("opProcesses", processes)}
         ${resources("opTools", tools, p.tools)}${resources("sources", sources)}`,
         (target() && !info.receipt ? button("compose", ref ? "opResolve" : "opPropose") : "") + button("save", "opSave", true));
-      find("#op-guide").value = p.guidance;
+      find("#op-guide").value = guides.get(scopeKey()) ?? p.guidance;
       find("#op-target").disabled = !destinations.length;
       find("#op-enabled").disabled = !destinations.length && !p.enabled;
       validate();
@@ -182,7 +181,7 @@
       screen("compose", ref ? "opResolve" : "opPropose", `${selection()}${destination(dest.name, dest.provider_name)}
         ${ref ? "" : `<p>${h("opNew")}</p>`}${editor("note", ref ? "opNote" : "opChange", 1000)}`,
         button("settings", "opAccess") + button("preview", "opPreview", true));
-      find("#op-note").value = notes.get(context.id) || "";
+      find("#op-note").value = notes.get(scopeKey()) || "";
       validate();
     }
     function review() {
@@ -197,7 +196,7 @@
       const started = r?.state === "started", url = String(r?.link || "").replace(/^t3-thread:\/\/v2\//, "t3code://threads/");
       const link = /^t3code:\/\/threads\/[\w:.%~-]+\/[\w:.%~-]+$/.test(url) ? `<a class="sec" href="${esc(url)}">${h("openChat")}</a>`
         : url.toLowerCase().startsWith("https://") ? anchor(url, h("openChat"), 'class="sec"') : "";
-      info.receipt = r || { state: "uncertain" };
+      if (ref) info.receipt = r || { state: "uncertain" };
       screen("receipt", ref ? "opResolve" : "opPropose", `<p class="${started ? "op-success" : "amber"}">${h(started ? "opStarted" : "opUncertain")}</p>`,
         button("settings", "opAccess") + link);
       if (started && link) {
@@ -219,11 +218,14 @@
       } else if (stage === "review") disable("start", !find("#op-reviewed").checked);
     }
 
+    const choose = edit => edit && target() && !drafts.has(context.id) && !guides.has(scopeKey()) ? compose() : settings();
+
     async function run(payload) {
       if (busy || stale || !dialog.open) return;
       const { op } = payload, sending = op === "start";
-      if (sending && (pending.has(key) || unconfirmed.has(key) || info.receipt)) return receipt(info.receipt);
-      if (sending) pending.add(key);
+      const id = ref ? key : JSON.stringify([key, payload.context_id, payload.note?.trim()]);
+      if ((sending || op === "preview") && (pending.has(id) || unconfirmed.has(id) || info.receipt)) return receipt(info.receipt);
+      if (sending) pending.add(id);
       const previous = document.activeElement;
       busy = body.inert = actions.inert = true;
       status.textContent = t("opBusy");
@@ -232,8 +234,9 @@
         if (S.wrong || S.data.repo_id !== repo) throw { code: "changed" };
         const data = await S.operate({ ...request, ...payload });
         if (S.wrong || data.repo_id !== repo || S.data.repo_id !== repo) throw { code: sending ? "uncertain" : "changed" };
-        if (sending && data.receipt?.state !== "started") unconfirmed.add(key);
-        else if (sending) savedNotes.delete(key);
+        if (sending && data.receipt?.state !== "started") unconfirmed.add(id);
+        else if (sending && notes.get(scopeKey()) === payload.note) notes.delete(scopeKey());
+        if (op === "configure" && guides.get(scopeKey()) === payload.policy.guidance) guides.delete(scopeKey());
         if (!dialog.open) return;
         if (sending) return receipt(data.receipt);
         if (op === "preview") {
@@ -245,14 +248,13 @@
         }
         info = data;
         if (op === "configure") drafts.delete(payload.context_id);
-        const id = payload.context_id || info.suggested;
-        context = info.contexts.find(c => c.id === id) || (!id && info.contexts.length === 1 ? info.contexts[0] : null);
+        context = info.contexts.find(c => c.id === (payload.context_id || info.suggested));
         if (info.receipt?.state === "started") unconfirmed.delete(key);
         if (info.receipt || pending.has(key) || unconfirmed.has(key)) return receipt(info.receipt);
-        if (ref && target() && !drafts.has(context.id)) compose(); else settings();
+        choose(ref);
       } catch (e) {
         const uncertain = e.code === "uncertain" || sending && !errors.has(e.code);
-        if (uncertain) unconfirmed.add(key);
+        if (uncertain) unconfirmed.add(id);
         if (!dialog.open) return;
         if (uncertain && info) return receipt(null);
         failure = errors.get(e.code) || "opUnavailable";
@@ -260,7 +262,7 @@
         if (op === "inspect") screen("error", ref ? "opResolve" : "opAccess", "", stale || uncertain ? "" : button("inspect", "tryAgain"));
         else if (sending) compose();
       } finally {
-        if (sending) pending.delete(key);
+        if (sending) pending.delete(id);
         busy = body.inert = actions.inert = false;
         if (dialog.open) {
           validate();
@@ -278,17 +280,15 @@
       if (e.target.id === "op-context" || busy) return;
       status.textContent = "";
       status.classList.remove("amber");
-      if (stage === "compose") {
-        notes.set(context.id, find("#op-note").value);
-        savedNotes.set(key, notes);
-      }
+      if (stage === "compose") notes.set(scopeKey(), e.target.value);
+      if (e.target.id === "op-guide") guides.set(scopeKey(), e.target.value);
       if (stage === "settings") drafts.set(context.id, policy());
       validate();
     });
     dialog.addEventListener("change", e => {
       if (e.target.id !== "op-context" || busy) return;
       context = info.contexts.find(c => c.id === e.target.value);
-      if (stage === "compose" && target() && !drafts.has(context.id)) compose(); else settings();
+      choose(stage === "compose");
       find("#op-context")?.focus();
     });
     dialog.addEventListener("click", e => {

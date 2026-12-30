@@ -83,12 +83,16 @@ work:
    and select which tools to reference, whether to include task details,
    and whether to send references to sources. Add local guidance if needed.
    **Save access settings** stores these choices on this device for this wiki,
-   project and context. A new context starts disabled.
+   project and context. A new context starts disabled. If a newer revision
+   interrupts a save, reopen the same context. The open page keeps your
+   local guidance as a draft. Check the current permissions again before saving.
 3. Use **Resolve** on a request or action. Check the item and the destination.
    Add instructions and choose **Preview message**. The text includes the
    project, approved revision, item reference, guides and selected material.
    A potentially sensitive question gets a preparation-only brief that leaves
-   sign-in and personal approvals to its owner.
+   sign-in and personal approvals to its owner. This also applies to a list
+   item linked to a private form and to items whose live requests could not
+   be fully checked. A change after preview requires a new review.
 4. Confirm the destination and message, then choose **Start now**. This may
    start billable agent work. A new conversation gets the reviewed text.
    An uncertain start blocks a repeat. Inspect the destination before doing
@@ -98,7 +102,8 @@ work:
    Starting a conversation does not answer or close the wiki item.
 
 Choose **Propose a rule change** in the project settings to prepare a
-reviewable change. Your local guidance cannot override the approved rules.
+reviewable change. An uncertain proposal does not block a different proposal
+or another context. Your local guidance cannot override the approved rules.
 The Desk controls what it sends and where. Tool selection passes instructions
 and references. It cannot grant credentials, change host privileges or act
 as a sandbox for a running agent. Use the host's own controls to enforce
@@ -493,6 +498,9 @@ The other three return what `GET /answers.json` does:
 - `waiting` counts what is still on its way. While it is not zero, ask again every
   few seconds. When `commit` is not the one in `content` of `/today.json`, the list
   has something new.
+- `checking: true` means a download is pending. The previous revision remains
+  readable. The visible page checks status again after three seconds and reads
+  the day on completion, even when there are no pending answers.
 - `list` is `null` when the list comes from the copy of the service. It is `downloading`
   while the first copy is on its way, and `old` when the copy could not be downloaded or
   read. The list is then the one of the last `git fetch`, and may be older than what this

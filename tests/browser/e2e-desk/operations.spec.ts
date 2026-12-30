@@ -221,6 +221,67 @@ test("Resolver identifies the exact agent question and stops on an uncertain rec
   expect(problems).toEqual([]);
 });
 
+test("a settings conflict keeps local guidance but reloads access choices from the service", async ({page}) => {
+  const {origin, result, calls, problems} = await desk(page, "en", "project");
+  const d = dialog(page), guide = d.locator("#op-guide"), share = d.locator("#op-details");
+  await origin.click();
+  await guide.fill("Check the oven.");
+  await share.check();
+  result.error = "changed";
+  await op(page, "save").click();
+  await expect(guide).toBeDisabled();
+  await op(page, "close").click();
+  result.error = "";
+  await origin.click();
+  await expect(guide).toHaveValue("Check the oven.");
+  await expect(share).not.toBeChecked();
+  await expect(op(page, "compose")).toBeDisabled();
+  await d.locator("#op-context").selectOption("glaze");
+  await expect(guide).toHaveValue("");
+  await d.locator("#op-context").selectOption("kiln");
+  await expect(guide).toHaveValue("Check the oven.");
+  await share.check();
+  await op(page, "save").click();
+  await expect(op(page, "compose")).toBeEnabled();
+  expect(calls.at(-1)?.policy).toMatchObject({guidance:"Check the oven.", details:true});
+  expect(problems).toEqual([]);
+});
+
+test("an uncertain proposal blocks only that change in that context", async ({page}) => {
+  const {origin, result, calls, model, problems} = await desk(page, "en", "project");
+  model.contexts[1] = context("glaze", true);
+  const d = dialog(page), field = d.locator("#op-note");
+  await origin.click();
+  await op(page, "compose").click();
+  await field.fill("Check the oven.");
+  result.error = "uncertain";
+  await op(page, "preview").click();
+  await expect(d).toContainText("Start unconfirmed");
+  await op(page, "close").click();
+  result.error = "";
+  await origin.click();
+  await op(page, "compose").click();
+  await expect(field).toHaveValue("Check the oven.");
+  await op(page, "preview").click();
+  await expect(d).toContainText("Start unconfirmed");
+  expect(calls.filter(c => c.op === "preview")).toHaveLength(1);
+  await op(page, "settings").click();
+  await d.locator("#op-context").selectOption("glaze");
+  await op(page, "compose").click();
+  await expect(field).toHaveValue("");
+  await field.fill("Check the oven.");
+  await op(page, "preview").click();
+  await expect(d.locator("pre")).toHaveText(prompt);
+  await op(page, "compose").click();
+  await d.locator("#op-context").selectOption("kiln");
+  await field.fill("Review delivery times.");
+  await op(page, "preview").click();
+  await expect(d.locator("pre")).toHaveText(prompt);
+  expect(calls.filter(c => c.op === "preview").map(c => c.context_id)).toEqual(["kiln", "glaze", "kiln"]);
+  expect(calls.some(c => c.op === "start")).toBe(false);
+  expect(problems).toEqual([]);
+});
+
 test("a refused or stale preview keeps the draft and never starts the request", async ({ page }) => {
   const { origin, result, calls, problems } = await desk(page, "en", "item");
   await origin.click();
