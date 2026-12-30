@@ -3,23 +3,45 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from itertools import count
+from pathlib import Path
 from typing import Any
 
+from wiki_core.config import WikiConfig
 from wiki_core.today import owner_zone
 from wiki_core.work_agents import Thread
-from wiki_core.work import KEEP_PROPOSALS, WorkReader, _agents, _Reading, _strings, _Work
+from wiki_core.work import AGENT_READERS, KEEP_PROPOSALS, WorkReader, _agents, _Reading, _strings, _Work, read_t3_code
+from wiki_core.work_t3_code import data_file
 
 KEEP_PAGES = 120
 KEEP_FAILURE = 10
-SHARED = 5
+SHARED = 2  # fallback when file metadata is unavailable
+UNCHANGED = 20  # recheck even when the signal is unchanged
 PATIENCE = 1.5
 _order = count(1)
+
+
+def _stamp(path: Path) -> tuple[int, ...]:
+    try:
+        info = path.stat()
+        return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    except OSError:
+        return ()
+
+
+def _agent_signal(config: WikiConfig) -> tuple | None:
+    """A hint, never authority. Include SQLite writes that have not reached the main file."""
+    if AGENT_READERS.get(config.work["agents"]) is not read_t3_code:
+        return None
+    path = data_file()
+    stamp = _stamp(path)
+    return (stamp, _stamp(path.with_name(path.name + "-wal")), _stamp(path.parent / "environment-id")) if stamp else None
 
 
 class _Part:
@@ -31,6 +53,9 @@ class _Part:
         self._at, self._busy, self._failed = 0.0, False, False
         self._order, self._since, self._day = 0, 0, None  # of the reading in use, and where its day began
         self._change = threading.Condition()
+        self._signal: tuple | None = None
+        self.success: dt.datetime | None = None
+        self.attempt: dt.datetime | None = None
 
     def put(self, reading: _Reading, order: int = 0) -> None:
         with self._change:
@@ -40,22 +65,37 @@ class _Part:
             if not order and self._last and reading.at < self._last.at:
                 return
             self._order = order or next(_order)
+            self.attempt = reading.at
+            if reading.state == "ok":
+                self.success = reading.at
             self._failed = reading.state == "unread"
             if self._failed and self._last and self._last.value is not None and self._last.at.date() == reading.at.date():
                 reading = replace(self._last, state="partial", reason=reading.reason)
             self._last, self._at = reading, time.monotonic()
             self._change.notify_all()
 
-    def begin(self, read: Callable[[], _Reading], day: dt.date) -> None:
+    def begin(self, read: Callable[[], _Reading], day: dt.date, *, signal: tuple | None = None,
+              share_recent: bool = False, scoped: bool = False) -> None:
         with self._change:
             if self._day != day:
                 self._day, self._since = day, next(_order)
                 if self._last and self._last.at.date() != day:
                     self._last = None
             keep = min(self.keep, KEEP_FAILURE) if self._failed else self.keep
+            if scoped and (signal is None or signal != self._signal):
+                keep = 0
+            elif signal is not None and self._last and self._last.state == "ok":
+                if signal == self._signal:
+                    keep = UNCHANGED
+                elif not share_recent:
+                    keep = 0
             if self._busy or self._last and time.monotonic() - self._at < keep:
                 return
+            if scoped:
+                # The old membership is no longer evidence, even on failure or a slow replacement.
+                self._last = None
             self._busy, order = True, next(_order)
+            previous_signal, self._signal = self._signal, signal
 
         def run() -> None:
             try:
@@ -69,7 +109,7 @@ class _Part:
             threading.Thread(target=run, daemon=True).start()
         except RuntimeError:
             with self._change:
-                self._busy = False
+                self._busy, self._signal = False, previous_signal
 
     def get(self, patience: float, *, fresh: bool = False, updating: str = "") -> _Reading | None:
         with self._change:
@@ -82,7 +122,29 @@ class _Part:
 class WorkService(WorkReader):
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
+        self.reply_paths: tuple[Path, ...] = ()
+        self.routes: dict[str, dict[str, str]] = {}
         self._pages, self._agents, self._pulls = _Part(KEEP_PAGES), _Part(SHARED), _Part(KEEP_PROPOSALS)
+
+    def _locate(self, view: _Work) -> None:
+        """Attach locally started conversations only after applying the reader scope."""
+        if not self.routes or not view.config.work["executors"]:
+            return
+        linked: dict[str, list[str]] = {}
+        for thread in view.tree.projects:
+            if not thread.link:
+                continue
+            route = self.routes.get(hashlib.sha256(thread.link.encode()).hexdigest())
+            if (route and route["provider"] in view.config.work["executors"]
+                    and route["provider"] == view.config.work["agents"]
+                    and route["host"] == getattr(thread, "host_project", route["host"])):
+                linked.setdefault(route["project"], []).append(thread.id)
+        if linked:
+            from wiki_core.project_looks import project_id
+            rules = view.rules or tuple({"id": item["id"], "contexts": (item["id"],)}
+                                        for item in view.fields["project_catalog"])
+            view.rules = tuple({**row, "conversations": (*row.get("conversations", ()), *linked.get(project_id(row), ()))}
+                               for row in rules)
 
     def _parts(self, own: _Reading | None = None):
         # A new configuration gets new parts. Late workers can only publish to their old ones.
@@ -102,7 +164,45 @@ class WorkService(WorkReader):
         now = (now or dt.datetime.now(dt.timezone.utc)).astimezone(zone).replace(microsecond=0)
         self._pages.begin(lambda: self._wiki(self.strings, now, self.today), now.date())
         self._pages.get(until - time.monotonic())
-        return self._view(now, until).payload()
+        view = self._view(now, until)
+        self._locate(view)
+        payload = view.payload()
+        payload["repo_id"] = view.config.repo_id
+        for row in payload["readers"]:
+            part = {"wiki": self._pages, "agents": self._agents, "proposals": self._pulls}[row["id"]]
+            with part._change:
+                reading = view.readings[row["id"]]
+                if reading.state == "ok":
+                    row["success_at"] = row["attempt_at"] = row["read_at"]
+                elif reading.state != "off":
+                    row["success_at"] = view.iso(part.success) if part.success and part.success <= reading.at else None
+                    row["attempt_at"] = view.iso(now if part._busy else part.attempt or now)
+        payload["wiki_commit"] = (view.today or {}).get("content", {}).get("commit")
+        self._versions(payload, view)
+        return payload
+
+    def _versions(self, payload: dict[str, Any], view: _Work) -> None:
+        # A partial reading must never restore conversations from a formerly broader scope.
+        scope = view.config.work["agent_projects"]
+        if scope is not None:
+            reading = view.readings["agents"]
+            membership = sorted((t.id, t.link, t.host_project, t.host_parent, t.host_relation)
+                                for t in reading.value.threads if hasattr(t, "host_project")) if reading.value else []
+            payload["agent_scope"] = hashlib.sha256(repr((scope, membership)).encode()).hexdigest()[:24]
+        # A receipt is created then atomically replaced. Only a change token goes over the wire.
+        # Include eligibility even when the visible request and its project name have not changed.
+        if not view.config.work["agent_replies"] or not view.config.today["answers"]:
+            return
+        flags = []
+        for row in payload.get("needs_you", []):
+            thread = view.tree.threads.get(row["project"])
+            if thread and not row["code"]:
+                flags.append((thread.id, thread.title, thread.status, thread.parent,
+                              len(thread.questions), any(q is thread.closing for q in thread.questions),
+                              getattr(thread, "host_project", None), getattr(thread, "host_parent", None),
+                              getattr(thread, "host_relation", None)))
+        version = sorted(flags), [_stamp(path) for path in self.reply_paths]
+        payload["reply_version"] = hashlib.sha256(repr(version).encode()).hexdigest()[:24]
 
     def list_of_the_day(self) -> dict[str, Any]:
         return self.desk_day()[0]
@@ -124,25 +224,41 @@ class WorkService(WorkReader):
             view = _Work(config, strings, now, {"wiki": own, "agents": agents, "proposals": _Reading("off", "", now)})
         else:
             view = self._view(now, own=own)
-        sources = view.tree.threads if view.config.work["agent_replies"] and view.config.today["answers"] else {}
-        return view.day_payload(), sources
+        self._locate(view)
+        day_payload = dict(view.day_payload())
+        day_payload["work_identity"] = True
+        self._versions(day_payload, view)
+        if (view.config.work["agent_replies"] and view.config.today["answers"]
+                and all(view.readings[name].state == "ok" for name in ("agents", "wiki"))):
+            return day_payload, view.tree.threads
+        return day_payload, {}
 
     def _view(self, now: dt.datetime, until: float = 0, own: _Reading | None = None) -> _Work:
         pages, config, strings, agents, pulls = self._parts(own)
         now = now.astimezone(owner_zone(config.today["timezone"]))
         day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        signal = None
         if config.work["agents"] != "off":
-            agents.begin(partial(self._read_agents, config, strings, now, day, agents.get(0)), day.date())
+            scoped = config.work["agent_projects"] is not None
+            signal = _agent_signal(config)
+            agents.begin(partial(self._read_agents, config, strings, now, day, agents.get(0)), day.date(),
+                         signal=signal, share_recent=not until and not scoped, scoped=scoped)
         if until:
             pulls.begin(partial(self._read_proposals, config, strings, now, day, cache=False), day.date())
-            if config.work["agents"] != "off" and (not agents.keep or not agents.get(0)):
+            if config.work["agents"] != "off":  # return a completed refresh in this poll, even with a cached view
                 agents.get(until - time.monotonic(), fresh=True)
             pulls.get(until - time.monotonic())
         # Today may have finished while Work waited. Select inputs again after the wait.
         pages, config, strings, agents, pulls = self._parts(own)
         reason = strings["reasons"]["on_its_way"]
         late = _Reading("unread", reason, now)
-        found = _agents(config, strings, now, day) if config.work["agents"] == "off" else agents.get(0, updating=reason)
+        if config.work["agents"] == "off":
+            found = _agents(config, strings, now, day)
+        else:
+            with agents._change:
+                # An in-flight worker might have started before the observed move.
+                changed = config.work["agent_projects"] is not None and agents._signal != signal
+                found = None if changed else agents.get(0, updating=reason)
         return _Work(config, strings, now.astimezone(owner_zone(config.today["timezone"])),
                      {"wiki": pages or late, "proposals": (pulls.get(0) if until else None) or late, "agents": found or late})
 
@@ -151,7 +267,7 @@ class WorkService(WorkReader):
         before = previous.value.threads if previous and previous.value and previous.at.date() == day.date() else ()
         known = {thread.id: thread for thread in before}
         reading = _agents(config, strings, now, day, known=known, seconds=5.0)
-        if reading.value and reading.value.missing:
+        if config.work["agent_projects"] is None and reading.value and reading.value.missing:
             for thread in reading.value.threads:
                 old = known.get(thread.id)
                 if not old:

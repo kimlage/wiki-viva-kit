@@ -15,16 +15,20 @@ another address. The scripts share one scope and load in this order:
 | `figures.js` | Icons, block figures and the ground, drawn by code |
 | `projects.js`, `projects.css` | The project catalogue, deadlines, search and answer review |
 | `native.js` | The versioned window adapter, served only to the Mac app |
+| **live.js**, **live.css** | Service-only status, synchronization, activity reconciliation and interface language |
 | `answers.js` | What changes when the wiki [takes answers](../../docs/references/guides/desk.md#recording-answers), with its texts |
 | `replies.js` | Optional review and delivery to the conversation behind an agent request |
 | `work.js`, `work.css` | The page of [what the agents are doing](../../docs/references/guides/desk.md#what-the-agents-are-doing), with its texts |
+| **operations.js**, **operations.css** | Optional authenticated project settings, preview, start and delivery status |
 | `desk.js` | The state, the views, the copying and the keyboard |
-| `refresh.js`, `refresh.css` | The [Update button](../../docs/references/guides/desk.md#the-state-of-the-sources) and the round that it asks for, with its texts. Loaded after `desk.js` |
+| `refresh.js`, `refresh.css` | The [Check sources button](../../docs/references/guides/desk.md#the-state-of-the-sources) and the round that it asks for, with its texts. Loaded after `desk.js` |
 
 `index.html` does not name `answers.js`, the two files of the Work page or the two of the button: the
 service adds them, only when `today.answers` or `work.agents` is on, or when a source has `refresh_by`.
 `refresh.js` comes after `desk.js` and changes `center`, `card`, `answer`, `answers`, `fresh` and the Sources view itself. The startup sequence installs the optional answer handlers, then `withProjects()`,
 then the optional Work handlers. They share the state and controls in `desk.js`. Whoever renames one of them changes these files too.
+
+The service adds the live module only to served pages. The operation module requires an answer session and an opted-in executor. Neither module is embedded in exports.
 
 It shows one `wiki_today.v1` payload, from `/today.json` or from inside the
 exported file. The Work page also shows one `work.v1`, from `/work.json`.

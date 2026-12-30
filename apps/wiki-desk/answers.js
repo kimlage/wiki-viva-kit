@@ -83,13 +83,16 @@ function withAnswers() {
   async function ask(path, body) {
     if (body && S.wrong) throw Error();
     if (S.repo) await identify();
+    if (path === "reply" && (S.board?.incomplete() || !arr(S.data.needs_you).some(n => n.reply_id === body.reply_id && !n.delivery)))
+      throw Object.assign(Error(), { code: "changed" });
     const headers = { "X-Desk-Session": session, "Content-Type": "application/json" };
     const reply = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), cache: "no-store",
-      signal: path === "reply" ? AbortSignal.timeout(45000) : undefined });
+      signal: !body ? AbortSignal.timeout(10000) : path === "reply" || path === "operations" ? AbortSignal.timeout(45000) : undefined });
     const told = await reply.json();
     if (!reply.ok) throw Object.assign(new Error(), told.error, { status: reply.status });
     return path === "session" ? told : sameWiki(told);
   }
+  S.operate = request => ask("operations", request);
   S.sendReply = (reply_id, text) => ask("reply", { reply_id, text });
   async function enter(code) {
     session = (await ask("session", { code })).session;
@@ -106,9 +109,11 @@ function withAnswers() {
   };
   function take(status) {
     S.login = app?.signIn && status && !status.read_only && !status.session;
+    S.downloadFailed = status?.problem || status?.list;
+    S.checking = !!status?.checking;
     A.status = status; A.how = status?.how_to_read || A.how; clearTimeout(timer);
     keepStuck(a => find(a.key) === a);
-    if (rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
+    if (S.checking || rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
   }
   read = async () => {
     for (;;) {
@@ -125,7 +130,8 @@ function withAnswers() {
     try {
       const status = await ask("answers.json");
       if (turn !== A.turn || S.busy) return;
-      const moved = S.offline || JSON.stringify(status) !== JSON.stringify(A.status) || status.commit !== S.data.content?.commit;
+      const moved = S.offline || S.checking && !status.checking || status.commit && status.commit !== S.data.content?.commit
+        || status.list !== A.status?.list || JSON.stringify(status.answers) !== JSON.stringify(A.status?.answers);
       take(status); render(); if (moved) refresh();
     } catch { S.offline = true; take(A.status); render(); }
   }
@@ -226,6 +232,7 @@ function withAnswers() {
     await leave(async () => {
       const slow = setTimeout(() => { card.style.opacity = .6; }, 250);
       A.why = null;
+      if (i.withdrawn) { clearTimeout(slow); return refuse("gone", { ...sent, title: i.name }); }
       try { await post("answers", sent); } catch (e) { card.style.opacity = ""; return refuse(e.code, { ...sent, title: i.name || i.title }); } finally { clearTimeout(slow); }
       const a = find(key); keepStuck(a => a.code !== i.code);
       return a && (sooner(a, true), { answer: key, title: line(a) });

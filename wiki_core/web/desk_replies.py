@@ -19,13 +19,13 @@ from wiki_core.web.desk_answers import Refused, asks_for_secret, looks_like_acce
 from wiki_core.web.desk_state import private_folder, state_folder, write_private
 from wiki_core.work_agents import Thread
 from wiki_core.work_service import WorkService
-from wiki_core.work_t3_code import data_file
+from wiki_core.work_t3_code import ScopedThread, data_file
 
-_LINK = re.compile(r"t3code://threads/([\w-]{1,64})/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})")
+_LINK = re.compile(r"t3code://threads/([\w-]{1,64})/((?:mcp:)?[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})")
 _DELIVERIES = ("started", "queued")
 
 
-def _digest(*parts: str) -> str:
+def _digest(*parts: str | None) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
@@ -60,7 +60,7 @@ class Replies:
             return day, targets
         for row in day.get("needs_you", []):
             thread = threads.get(row["project"])
-            if not thread or thread.parent or row["code"] or row.get("origins") or row.get("maybe_answered"):
+            if not thread or thread.parent or row["code"] or row.get("origins") or row.get("maybe_answered") or row.get("owner_only"):
                 continue
             # A single closing line from the main conversation, never an interactive
             # question, approval, link, credential request or a link from Markdown.
@@ -84,7 +84,9 @@ class Replies:
                     state = ""
                 row["delivery"] = state if state in _DELIVERIES else "uncertain"
             elif thread.status == "idle":
-                key = _digest(self.repo_id, identity, question.text, thread.title, row["project_id"])
+                # The wiki catalogue can keep the same label after a move on the host.
+                source = (thread.host_project, thread.host_parent, thread.host_relation) if isinstance(thread, ScopedThread) else ()
+                key = _digest(self.repo_id, identity, question.text, thread.title, row["project_id"], *source)
                 row["reply_id"] = key
                 targets[key] = thread, receipt
         return day, targets
@@ -126,6 +128,10 @@ class Replies:
                     or current.get("pendingRequestCount") != 0 or current.get("activeRunId") or current.get("readOnly")
                     or current.get("archived") is not False or current.get("settled") is not False
                     or current.get("status") not in ("completed", "idle")):
+                raise _changed()
+            if isinstance(thread, ScopedThread) and (
+                    current.get("projectId") != thread.host_project or current.get("parentThreadId", "") != thread.host_parent
+                    or current.get("relationshipToParent", "") != thread.host_relation):
                 raise _changed()
             # Reserve before the irreversible step. Even a crash or a second
             # window must leave this request unable to dispatch twice.

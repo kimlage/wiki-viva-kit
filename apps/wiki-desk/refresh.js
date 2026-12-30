@@ -1,7 +1,7 @@
 /* Ask for a reading. Only the person sends the request. */
 "use strict";
 Object.assign(DESK_STRINGS, {
-"rfAll":["Update","Actualizar","Atualizar"],
+"rfAll":["Check sources","Consultar fuentes","Consultar fontes"],
 "rfCopyAll":["Copy the request","Copiar el pedido","Copiar o pedido"],
 "rfOne":["Update this one","Actualizar esta","Atualizar esta"],
 "rfCopyOne":["Copy its request","Copiar su pedido","Copiar o pedido"],
@@ -27,7 +27,7 @@ Object.assign(DESK_STRINGS, {
 });
 
 function withRefresh() {
-  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 12e4, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 15e3, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
   const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
   let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
@@ -36,37 +36,38 @@ function withRefresh() {
 
   // A round has other hours once an agent began, went on or ended
   const hours = r => [r?.started_at, r?.sign_at, r?.finished_at].join();
-  // Poll only while visible, more slowly for a silent round or a pending proposal.
+  // A different window may start a round, even after a finished or empty reading.
   const plan = () => {
     clearTimeout(timer);
     const soon = round()?.state === "open" || R.held || Date.now() - R.asked < ASKED;
-    if (!document.hidden && (soon || round()?.state === "silent" || R.data?.proposal)) timer = setTimeout(look, soon ? EVERY : SLOW);
+    if (!document.hidden) timer = setTimeout(look, soon ? EVERY : SLOW);
   };
   async function look() {
     clearTimeout(timer);
-    if (busy) return;
+    if (busy || document.hidden) return;
     busy = true; last = Date.now();
+    const before = R.told;
     if (last - R.asked >= ASKED) R.told = "";
     try {
       const reply = await fetch("refresh.json", { cache: "no-store", signal: AbortSignal.timeout(3 * EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !/^wiki_refresh\.v1\b/.test(body?.schema_version || "")) throw new Error("service");
+      if (S.wrong || S.data && body.repo_id && body.repo_id !== S.data.repo_id) throw new Error("service");
       const said = body.round?.label, had = R.data;
-      /* The round ended, and the list of this page may be the one of before, because the service downloads the wiki once a
-         minute. Until the new one comes, the items stay marked. An answer to one that closed is refused, and the page says so */
+      // Keep a pending proposal marked until the approved list arrives.
       if (had && body.round?.finished_at && body.round.finished_at !== round()?.finished_at) R.ended = last;
       R.held = !body.proposal && !!had && (!!had.proposal || kinds.some(k => body.round?.counts?.[k])) && body.commit === had.commit && last - R.ended < ARRIVES;
       if (R.held) body.proposal = had.proposal;
-      // While a proposal waits, to read the list is what asks for the download. A reading that began before may bring the old one
-      if (had && (R.held || body.commit !== had.commit || body.proposal && body.round?.state === "finished")) {
-        await refresh.again();
-      }
+      // Only transitions need an extra day read. Ordinary polls already check the approved branch.
+      const moved = had && (body.commit !== had.commit || R.ended === last || !!body.proposal !== !!had.proposal);
+      if (moved && S.data) await refresh.again();
       if (body.round?.state === "open" || hours(body.round) !== R.was) R.told = ""; // the request arrived: the round says the rest
       if (R.data && said && said !== R.data.round?.label) say(said);
-      Object.assign(R, { data: body, at: new Date().toISOString(), off: "" });
-    } catch { R.off = new Date().toISOString(); }
-    busy = false;
-    if (S.data) render();
-    plan();
+      const key = JSON.stringify({ ...body, now: undefined, held: R.held });
+      const changed = R.key !== key || R.off || R.told !== before;
+      Object.assign(R, { data: body, at: new Date().toISOString(), off: "", key });
+      if (S.data) { if (changed) render(); else { protect(); syncStatus(); } }
+    } catch { R.off = new Date().toISOString(); if (S.data) render(); }
+    finally { busy = false; plan(); }
   }
   const again = () => { if (!document.hidden) Date.now() - last > 2e3 ? look() : plan(); }; // hiding the window stopped the clock
 
@@ -109,10 +110,10 @@ function withRefresh() {
     }).join("");
     return head + stale + `<div class="rf-prop"><p class="muted">${esc(p.label)}</p><ul>${items}</ul>${rows.length > SHOWN ? unfold("rf", rows.length - SHOWN) : ""}</div>`;
   }
+  const protect = () => $$('#news [data-do^="confirm:"],#news [data-do^="resend:"]').forEach(b => { b.style.display = kind(S.codeOf?.(b.dataset.do.split(":")[1])) === "changed" ? "none" : ""; });
   center = () => {
     was.center();
-    // An answer that did not go in waits too, on the page of any item: to send it again is to answer
-    $$('#news [data-do^="confirm:"],#news [data-do^="resend:"]').forEach(b => { b.style.display = kind(S.codeOf?.(b.dataset.do.split(":")[1])) === "changed" ? "none" : ""; });
+    protect();
     let el = $("#rf");
     if (!(has() || R.off && !R.data) || !["today", "sources", "projects"].includes(S.view)) return el?.remove();
     if (!el) { el = Object.assign(document.createElement("div"), { id: "rf", className: "rf" }); $("#center").prepend(el); }
@@ -162,6 +163,8 @@ function withRefresh() {
 
   Object.assign(DO, { rfall: () => ask(R.data?.request?.all), rfone: id => ask(one(id), id) });
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else again(); });
+  S.roundStatus = R; R.sync = look;
+  addEventListener("online", look);
   addEventListener("focus", again);
   look();
 }

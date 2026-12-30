@@ -18,13 +18,15 @@ import sqlite3
 import time
 from collections.abc import Collection, Mapping
 from contextlib import closing
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from wiki_core.work_agents import (
-    LAST_LINES, OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person, visible,
+    LAST_LINES, OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person,
+    subject_refs, visible,
 )
 from wiki_core.work_proposals import proposal
 from wiki_core.work_text import WORK_STRINGS
@@ -84,10 +86,22 @@ def _written(at: dt.datetime) -> str:
     return at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
+@dataclass(kw_only=True)
+class ScopedThread(Thread):
+    """The local identity checked again by the CLI before a direct reply."""
+
+    host_project: str
+    host_parent: str | None
+    host_relation: str | None
+
+
 class _Reader:
-    def __init__(self, connection: sqlite3.Connection, strings: Mapping[str, Any], day: dt.datetime, environment: str) -> None:
+    def __init__(self, connection: sqlite3.Connection, strings: Mapping[str, Any], day: dt.datetime, environment: str,
+                 agent_projects: tuple[str, ...] | None = None) -> None:
         self.connection, self.strings, self.day = connection, strings, _written(day)
         self.environment = environment
+        self.agent_projects = agent_projects
+        self.scope: dict[str, sqlite3.Row] = {}
         self.threads: dict[str, Thread] = {}
         self.updated: dict[str, str] = {}
         self.runs: dict[str, sqlite3.Row] = {}  # the run that each conversation has now
@@ -100,8 +114,45 @@ class _Reader:
 
     def check(self) -> None:
         for table, wanted in COLUMNS.items():
+            if self.agent_projects is not None and table == f"{_P}threads":
+                wanted = wanted | {"project_id"}
             if not wanted <= {row["name"] for row in self.rows("SELECT name FROM pragma_table_info(?)", (table,))}:
                 raise Unread("agents_version")
+
+    def restrict(self, projects: tuple[str, ...]) -> None:
+        """Resolve identity before reading content, in the same SQLite snapshot.
+
+        Only a complete path from an allowed root can admit a thread. Include
+        closed ancestors for active tasks and archived turns for today's costs.
+        Neither a task id nor a claimed root alone establishes membership.
+        """
+        children: dict[str, list[sqlite3.Row]] = {}
+        pending = []
+        for row in self.rows(
+            f"SELECT thread_id, project_id, {_field('lineage.rootThreadId')} AS root,"
+            f" {_field('lineage.parentThreadId')} AS parent, {_field('lineage.relationshipToParent')} AS relation"
+            f" FROM {_P}threads WHERE project_id COLLATE BINARY IN ({_marks(projects)}) AND deleted_at IS NULL"
+            " AND typeof(thread_id) = 'text' AND thread_id <> '' AND json_valid(payload_json)"
+            " AND json_type(payload_json, '$.lineage.rootThreadId') = 'text'"
+            " AND json_type(payload_json, '$.lineage.parentThreadId') IN ('null', 'text')"
+            " AND json_type(payload_json, '$.lineage.relationshipToParent') IN ('null', 'text')", projects):
+            if row["root"] == row["thread_id"] and row["parent"] is None and row["relation"] is None:
+                pending.append(row)
+            elif row["parent"] and row["relation"] in ("subagent", "fork"):
+                children.setdefault(row["parent"], []).append(row)
+        while pending:
+            row = pending.pop()
+            self.scope[row["thread_id"]] = row
+            pending.extend(child for child in children.pop(row["thread_id"], ()) if child["root"] == row["root"])
+        self.connection.create_function("in_scope", 1, self.scope.__contains__)
+        self.connection.create_function("scope_parent", 1, lambda key: self.scope[key]["parent"] if key in self.scope else None)
+
+    def conversation(self, key: str, title: str, parent: str = "") -> Thread:
+        if self.agent_projects is None:
+            return Thread(key, title, self.link(key), parent)
+        row = self.scope[key]
+        return ScopedThread(key, title, self.link(key), parent, host_project=row["project_id"],
+                            host_parent=row["parent"], host_relation=row["relation"])
 
     def link(self, thread_id: str) -> str | None:
         """The address that T3 Code opens from any program, and not only from its own conversations."""
@@ -111,27 +162,35 @@ class _Reader:
 
     def read_projects(self) -> None:
         """The main conversations that are open, and the ones that the person closed today."""
+        allowed = ""
+        if self.agent_projects is not None:
+            self.restrict(self.agent_projects)
+            if not self.scope:
+                return
+            allowed = " AND in_scope(thread_id)"
         settled, relation = _field("settledAt"), _field("lineage.relationshipToParent")
         rows = self.rows(
             f"SELECT thread_id, title, updated_at, {settled} AS settled, {relation} AS relation, {_field('lineage.sideChat')} AS side,"
             f" {_field('lineage.parentThreadId')} AS parent, {_field('lineage.rootThreadId')} AS root, {_field('lastVisitedAt')} AS seen"
-            f" FROM {_P}threads WHERE deleted_at IS NULL AND archived_at IS NULL"
+            f" FROM {_P}threads WHERE deleted_at IS NULL AND archived_at IS NULL{allowed}"
             f" AND ({settled} IS NULL OR ({settled} >= ? AND {relation} IS NULL)) ORDER BY updated_at DESC", (self.day,))
         if rows and not any(row["root"] for row in rows):
             raise Unread("agents_version")
         self.runs = {row["thread_id"]: row for row in self.rows(
-            f"SELECT run_id, thread_id, status, requested_at FROM {_P}runs WHERE status IN {_ACTIVE_RUNS} ORDER BY ordinal")}
+            f"SELECT run_id, thread_id, status, requested_at FROM {_P}runs WHERE status IN {_ACTIVE_RUNS}{allowed} ORDER BY ordinal")}
         for row in rows:
             key = row["thread_id"]
             self.updated[key] = row["updated_at"]
             if row["relation"] and not (row["relation"] == "fork" and not row["side"]):
-                thread = Thread(key, row["title"], self.link(key), row["parent"] or row["root"] or "", status="working")
+                thread = self.conversation(key, row["title"], row["parent"] or row["root"] or "")
+                thread.status = "working"
                 if key in self.runs:
                     self.threads[key] = thread
                 elif row["side"]:
                     self.beside.append(thread)
                 continue
-            thread = Thread(key, row["title"], self.link(key), seen_at=moment(row["seen"]))
+            thread = self.conversation(key, row["title"])
+            thread.seen_at = moment(row["seen"])
             if row["settled"]:
                 thread.status, thread.ended_at = "done", moment(row["settled"])
             elif key in self.runs:
@@ -148,20 +207,21 @@ class _Reader:
             if row is None:
                 thread.parent = ""
                 return
-            thread = self.threads[thread.parent] = Thread(thread.parent, row["title"], self.link(thread.parent), row["parent"] or "")
+            thread = self.threads[thread.parent] = self.conversation(thread.parent, row["title"], row["parent"] or "")
 
     def read_tasks(self) -> None:
         """What each conversation asked other agents to do. One conversation may have been asked many times."""
         above = [key for key, thread in self.threads.items() if thread.status != "done" and not thread.parent]
         beside = [key for key, thread in self.threads.items() if thread.parent]  # at work, and maybe not asked by any row
         of_projects, known = True, set()
+        allowed = " AND scope_parent(child_thread_id) = thread_id" if self.agent_projects is not None else ""
         while above:
             below, steps = [], {}
             rows = self.rows(
                 f"SELECT subagent_id, thread_id, child_thread_id, origin, status, started_at, completed_at, updated_at,"
                 f" {_field('title')} AS title, {_field('model')} AS model,"
                 f" CASE WHEN status IN ('completed', 'failed') THEN {_field('result')} END AS result FROM {_P}subagents"
-                f" WHERE thread_id IN ({_marks(above)})" + (" AND (completed_at IS NULL OR completed_at >= ?)" if of_projects else "")
+                f" WHERE thread_id IN ({_marks(above)}){allowed}" + (" AND (completed_at IS NULL OR completed_at >= ?)" if of_projects else "")
                 + " ORDER BY started_at", [*above, *([self.day] if of_projects else [])])
             groups: dict[str, list[sqlite3.Row]] = {}
             for row in rows:
@@ -199,7 +259,7 @@ class _Reader:
         still = [row for row in group if row["status"] in ("pending", "running", "waiting")]
         if run is None and not still and last["status"] not in ("completed", "failed"):
             return None  # somebody cancelled it or interrupted it
-        task = Thread(key, str(last["title"] or (self.threads[key].title if key in self.threads else "")), self.link(key), last["thread_id"])
+        task = self.conversation(key, str(last["title"] or (self.threads[key].title if key in self.threads else "")), last["thread_id"])
         task.model = str(last["model"] or "")
         task.last_sign_at = moment(last["updated_at"])
         if run is None and not still:
@@ -284,14 +344,19 @@ class _Reader:
 
     def _question(self, kind: str, request: dict[str, Any], updated_at: str) -> Question:
         hidden, why = self.strings["hidden"], str(request.get("reason") or request.get("prompt") or "")
+        subjects = [str(request.get(k) or "") for k in ("label", "title", "reason", "prompt", "question")]
         text, short = str(request.get("label") or request.get("title") or "") if kind in ("secret_request", "link_request") else "", ""
         if kind == "user_input_request":
             questions = [row for row in request.get("questions") or [] if isinstance(row, dict)]
+            # Only the first question is displayed. Every question can
+            # require the owner, regardless of its position in the form.
+            subjects.extend(str(q.get(k) or "") for q in questions for k in ("header", "question"))
             text, short = (str(questions[0].get(name) or "") for name in ("question", "header")) if questions else ("", "")
             more = len(questions) - 1
             why = self.strings["more_questions_one" if more == 1 else "more_questions_many"].format(count=more) if more > 0 else ""
         asks = brief(text, hidden) or self.strings["asks_permission" if kind == "approval_request" else "asks_something"]
-        return Question(asks, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden), codes_in(text))
+        return Question(asks, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden),
+                        codes_in(text), owner_only=True, owner_refs=subject_refs(*subjects))
 
     # -- what was said, asked and spent --------------------------------------------
 
@@ -318,7 +383,8 @@ class _Reader:
                            " ORDER BY created_at DESC, message_id DESC LIMIT 1", (thread.id,))
         user = self.rows(f"SELECT message_id, updated_at FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
                          " ORDER BY updated_at DESC, message_id DESC LIMIT 1", (thread.id,))
-        return (thread.parent, self.updated.get(thread.id), tuple(self.runs.get(thread.id, ())),
+        scope = (self.agent_projects, self.environment, tuple(self.scope[thread.id])) if self.agent_projects is not None else None
+        return (scope, thread.parent, self.updated.get(thread.id), tuple(self.runs.get(thread.id, ())),
                 tuple(latest[0]) if latest else (), tuple(user[0]) if user else ())
 
     def read_needs(self, thread: Thread, requests: list[sqlite3.Row]) -> None:
@@ -408,9 +474,10 @@ class _Reader:
             run = self.runs.get(thread.id)
             if first is None or run is not None and run["run_id"] == first["run_id"]:  # nothing yet, or still at it
                 continue
+            # Keep the run index, but a fork sharing run ids must not supply this answer.
             for answer in self.rows(
-                    f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE run_id = ? AND role = 'assistant'"
-                    " AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (first["run_id"],)):
+                    f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE run_id = ? AND +thread_id = ? AND role = 'assistant'"
+                    " AND streaming = 0 ORDER BY created_at DESC LIMIT 1", (first["run_id"], thread.id)):
                 line, rest = line_for_person(answer["text"] or "", self.strings["ready_line"], self.strings["hidden"])
                 asked.answer, asked.answered_at = line or brief(rest, self.strings["hidden"]), moment(answer["created_at"])
 
@@ -435,8 +502,9 @@ class _Reader:
 
     def read_spent(self, project: Thread, prices: _Prices) -> tuple[float, bool]:
         """What the turns that ended today cost, and whether it has everything. It serves to compare projects, and not to pay."""
+        allowed = " AND in_scope(thread_id)" if self.agent_projects is not None else ""
         keys = [row["thread_id"] for row in self.rows(
-            f"SELECT thread_id FROM {_P}threads WHERE {_field('lineage.rootThreadId')} = ? AND updated_at >= ?", (project.id, self.day))]
+            f"SELECT thread_id FROM {_P}threads WHERE {_field('lineage.rootThreadId')} = ? AND updated_at >= ?{allowed}", (project.id, self.day))]
         spent, measured = 0.0, True
         for row in self.rows(
                 f"SELECT {_field('turnTokenUsage')} AS used, {_field('model')} AS model FROM {_P}provider_turns"
@@ -488,8 +556,11 @@ def _uncited(text: str) -> str:
 
 
 def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | None = None,
-                seconds: float = SECONDS, known: Mapping[str, Thread] | None = None) -> Agents:
+                seconds: float = SECONDS, known: Mapping[str, Thread] | None = None,
+                agent_projects: tuple[str, ...] | None = None) -> Agents:
     """The conversations that are open, with what was done since ``day``. Raises :class:`Unread` when nothing can be read."""
+    if agent_projects == ():
+        return Agents([])
     file = file or data_file()
     if not file.is_file():
         raise Unread("agents_absent")
@@ -505,7 +576,7 @@ def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | No
             connection.set_progress_handler(lambda: time.monotonic() > last, 2000)
             connection.execute("PRAGMA query_only = 1")
             connection.execute("BEGIN")  # everything is of one moment, and it ends in a moment, because the file is in use
-            reader = _Reader(connection, strings, day, environment if re.fullmatch(r"[\w-]{1,64}", environment) else "")
+            reader = _Reader(connection, strings, day, environment if re.fullmatch(r"[\w-]{1,64}", environment) else "", agent_projects)
             reader.check()
             reader.read_projects()
             reader.read_tasks()

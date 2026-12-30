@@ -1,5 +1,12 @@
 # Changelog
 
+## 11.3.0
+
+- Follow wiki changes and agent activity across views, including while editing.
+- Inspect project guides, choose permitted destinations and review a request with **Resolve**.
+- Limit the T3 reader by host project and change the interface language locally.
+- See [Upgrading](docs/references/releases/wiki-viva-v11.3.0.md#upgrading) for the new opt-in settings.
+
 ## 11.0.0
 
 - Open the Desk by project. See current deadlines, requests, activity, changes and

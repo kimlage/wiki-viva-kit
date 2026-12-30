@@ -1223,7 +1223,7 @@ async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) 
     link: "t3code://threads/local/orchard", blocks: "Garden", since: "2026-01-01T08:00:00Z",
     reply_to: "Orchard <north>", reply_id: replyId as string | undefined, delivery: undefined as string | undefined,
   };
-  await page.route("**/today.json", async route => {
+  const feed = async (route: Route) => {
     const response = await route.fetch(), day = await response.json();
     day.areas = [{id: "nature", name: "Nature"}];
     day.project_catalog = [{id: "garden", name: "Garden", area: "nature", figure: "plant"}];
@@ -1231,7 +1231,9 @@ async function agentRequest(page: Page, wiki: Wiki, signedIn = true, extra = 0) 
     for (let i = 0; i < extra; i++) day.needs_you.push({...request, project: `bed-${i}`,
       link: `t3code://threads/local/bed-${i}`, question: `Which bed ${i}?`, reply_to: `Bed ${i}`, reply_id: String(i).repeat(64)});
     await route.fulfill({json: day});
-  });
+  };
+  await page.route("**/today.json", feed);
+  await page.route("**/work.json", feed);
   await page.goto(wiki.url + (signedIn ? "#" + await wiki.tell("code") : ""));
   await page.locator('#nav [data-do="board:dates"]').click();
   const requests = page.locator(".p-deadlines [data-do^='pItem:@']");
@@ -1456,4 +1458,37 @@ test("a late receipt moves focus to See all if the owner has already closed the 
   await page.keyboard.press("Enter");
   await expect(row).toBeVisible();
   expect(await wiki.tell("received")).toHaveLength(1);
+});
+
+test("a changed item keeps the dismissal reason for editing and requires a new review", async ({page,wiki}) => {
+  let changed = false;
+  await page.route("**/today.json", async route => {
+    const reply = await route.fetch(), day = await reply.json();
+    day.areas = [{id:"family",name:"Family"}];
+    day.project_catalog = [{id:"home",name:"Home",area:"family",figure:"house"}];
+    day.items.forEach((i: any) => {i.project_id = "home"; if (changed) i.mark = "changed";});
+    await route.fulfill({json: day});
+  });
+  await page.goto(wiki.url + "#" + await wiki.tell("code"));
+  await page.locator(".p-now [data-do='pItem:paid-plan']").click();
+  await page.locator('[data-do="general:drop"]').click();
+  const field = page.locator("#asked");
+  await field.fill("Already replaced");
+  await page.route("**/answers.json", async route => {
+    const reply = await route.fetch();
+    await route.fulfill({json:{...await reply.json(), session:false}});
+  });
+  await page.evaluate("refresh.again()");
+  await expect(field).toHaveCount(0);
+  await page.unroute("**/answers.json");
+  await page.evaluate("refresh.again()");
+  await expect(field).toHaveValue("Already replaced");
+  await page.locator('form[data-form="text"] button[type="submit"],form[data-form="text"] button.cta').first().click();
+  await expect(page.locator('[data-do="pSave"]')).toBeVisible();
+  changed=true;
+  await page.evaluate("refresh.again()");
+  await expect(page.locator('[data-do="pSave"]')).toHaveCount(0);
+  await page.locator('[data-do="pEdit"]').click();
+  await expect(field).toHaveValue("Already replaced");
+  expect(await wiki.tell("kept")).not.toContain("**Answered:**");
 });

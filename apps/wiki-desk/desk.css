@@ -159,3 +159,5 @@ textarea{display:block;width:100%;margin-top:8px;line-height:1.45;resize:vertica
   .receipt,.view{padding:12px 16px 16px}.picture{height:186px}.receipt h1{font-size:26px}.chips{flex-wrap:nowrap;overflow-x:auto;margin-right:-16px;padding-right:16px;scrollbar-width:none}.row{align-items:flex-start}.aside{max-width:92px}.view article .fig{width:70px;height:70px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Local reads only. Source requests have their own button and explanation. */

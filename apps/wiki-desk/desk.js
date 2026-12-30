@@ -9,7 +9,8 @@ const S = { view: "today", key: null, band: "all", area: "", q: "", sq: "", behi
 function apply(data) {
   const version = data?.schema_version;
   if (!/^wiki_today\.v1\b/.test(version || "")) throw Object.assign(new Error("format"), { version });
-  speak(data.language); clock(data.now);
+  speak(globalThis.interfaceLanguage?.(data.repo_id) || data.language); clock(data.now);
+  if (S.activity?.data && S.activity.data.agent_scope !== data.agent_scope) S.activity.clear();
   const by = new Map(), used = new Set(), here = l => arr(l).filter(k => by.has(k));
   for (const i of arr(data.items)) if (i?.code) {
     const on = k => arr(data[k]).includes(i.code), others = on("with_others"), late = on("left_out_due"), aside = ["answered", "snoozed"].find(on) || others && "withOthers";
@@ -60,12 +61,18 @@ function copiedAt(m) {
   return t("copiedAt", { when: at.startsWith(today) ? time : `${brief(at)}, ${time}` });
 }
 const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: near(at), time: hour(at) }); };
-const contentDay = () => { const c = S.data.content || {}; return c.oldest_list || c.newest || wall(c.commit_at).slice(0, 10); };
+const contentDay = () => S.data.content?.oldest_list;
+const lastRead = r => r?.success_at || (r?.state === "ok" && r.read_at);
 const dots = (...parts) => parts.filter(Boolean).join(" · ");
 function contentLine() {
-  const from = contentDay(), at = wall(S.data.content?.commit_at), time = S.fresh && from === today && at.startsWith(today) ? `, ${hour(at)}` : "";
-  return cap(dots(from && t("contentFrom", { date: near(from) }) + time, (!from || !S.fresh) && low(readAt())));
+  const from = contentDay();
+  return dots(from && t("contentFrom", { date: near(from) }), !from ? readAt() : !S.fresh && low(readAt()));
 }
+// The date of a request list, a repository revision and a successful read are independent.
+const stampOf = iso => {
+  const at = wall(iso);
+  return at ? dots(!at.startsWith(today) && brief(at), hour(at)) : "";
+};
 const term = i => cap(dots(
   i.pending && t("pending"), i.back && low(t("comesBack", { date: near(i.back) })), (starts(i) ? starts(i) !== i.back : !i.back && !i.pending) && low(when(i))
 ));
@@ -89,10 +96,11 @@ const picture = (i, size, cls, options) => figure(subject(`${i.name} ${i.code}`.
 
 function header() {
   const from = contentDay(), behind = S.data.content?.behind, old = !S.fresh || from && from !== today;
-  const date = S.fresh && S.data.today_label || heading(today), on = S.view === "all" ? "today" : S.view;
+  const date = S.fresh && S.data.language?.startsWith(lang) && S.data.today_label || heading(today), on = S.view === "all" ? "today" : S.view;
   const facts = `class="${old ? "old" : ""}">${esc(contentLine())}</span><span class="lock" title="${h("readOnlyHint")}">${icon("lock")}${h("readOnly")}</span>`
     + (behind > 0 ? `<span class="old">${h("behind", { n: behind })}</span>` : "");
   paint("#date", `<b>${esc(date)}</b><p class="facts"><span id="content-date" ${facts}</p>`); paint("#pin", `<span ${facts}`);
+  globalThis.syncStatus?.();
   if (S.board) projectHeader(); else paint("#nav", ["today", "work", "sources"].map(v => act(`view:${v}`, icon(v) + h(v), "", v === on ? 'aria-current="page"' : "")).join(""));
   if (!S.board) paint("#box", input("find", "search"));
   $("#nav").setAttribute("aria-label", t("title")); $("#skip").textContent = t("skip");
@@ -167,7 +175,7 @@ function question(i) {
 
 function main(l, name, cls) {
   const to = address(l?.url), ic = !OPENS.test(to) ? "copy" : /^tel:/i.test(to) ? "phone" : /^file:/i.test(to) ? "page" : "out";
-  return to && anchor(to, `${icon(ic)}<span>${esc(plain(l.label) || t(name))}</span>`, `class="link ${ic === "copy" ? "" : cls}" title="O" data-main`);
+  return to && anchor(to, `${icon(ic)}<span>${esc(globalThis.wikiOperations?.link(l, name) || plain(l.label) || t(name))}</span>`, `class="link ${ic === "copy" ? "" : cls}" title="O" data-main`);
 }
 const banner = (ic, text, buttons = "", cls = "") => `<div class="say"><p>${icon(ic, cls)}<span>${text}</span></p>${buttons}</div>`;
 const unfold = (k, n, cls = "unfold") => act(`unfold:${k}`, h(S.open[k] ? "less" : "more", { n }), cls, `aria-expanded="${!!S.open[k]}"`);
@@ -205,7 +213,8 @@ function card(i) {
     + (next ? `${label("nextStep")}<p class="next">${inline(next)}</p>` : "");
   const line = (k, text) => text ? `<p>${label(k, "b")}${inline(cap(text))}</p>` : "", told = line("iWould", has("recommendation"))
     + line("where", /^(?:answer|reply|respond\w+) (?:here|aqui)\W*$/.test(fold(i.resolve?.text)) ? t(`${verb(i)}_here`) : i.resolve?.text);
-  const links = main(i.resolve, "resolve", "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
+  const resolve = globalThis.wikiOperations?.item(i) || "";
+  const links = resolve + main(i.resolve, "resolve", resolve ? "" : "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
   const origin = `<code>${esc(i.code)}</code>${i.since ? `<span>${h("since", { date: brief(i.since) })}${i.days_open > 0 ? `, ${many("days", i.days_open)}` : ""}</span>` : ""}`
     + (address(i.page?.url) ? anchor(i.page.url, h("page")) : "")
     + (ready && plain(i.text).length > plain(i.why).length + 40 ? `<details><summary>${h("fullText")}</summary><div class="md">${markdown(i.text)}</div></details>` : "")
@@ -268,7 +277,7 @@ const VIEWS = {
     const [ic, cls] = STATE[w.state] || ["clock", ""], n = tone(w), name = plain(w.title);
     const fine = dots(w.owner && t("withWho", { who: plain(w.owner) }), w.due && t("due", { date: near(w.due) }), w.updated_at && t("updated", { date: near(w.updated_at) }));
     return `<article data-tone="${n}">${figure(subject(name, w.next_action, w.page_id), n, 2.9, "", { base: 1 })}<div><p class="state ${cls}">${icon(ic)}${h(`state_${w.state}`)}</p><h2>${esc(name)}</h2>`
-      + `${label("nextStep")}<p>${w.next_action ? inline(w.next_action) : h("noNextStep")}</p><p class="muted">${esc(fine)}<br>${address(w.url) ? anchor(w.url, h("page")) : ""}</p></div></article>`;
+      + `${label("nextStep")}<p>${w.next_action ? inline(w.next_action) : h("noNextStep")}</p><p class="muted">${esc(fine)}<br>${address(w.url) ? anchor(w.url, h("page")) : ""}</p>${globalThis.wikiOperations?.action(w) || ""}</div></article>`;
   }).join("") || none("noWork")]],
   sources: () => [view("sources", `<label class="search">${input("sq", "findSource")}</label>`), () => {
     const all = arr(S.data.sources), off = all.filter(s => !fresh(s)).length, l = all.filter(s => S.sq ? matches(S.sq, s.title, s.group, s.needs) : !S.behind || !fresh(s));
@@ -312,21 +321,30 @@ function side() {
 /* Keep keyboard focus when repainting. */
 function center() {
   const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? card(i) : receipt()]))();
-  const offline = S.offline ? box({ bad: true, title: t(S.wrong ? "otherWiki" : "errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
+  const offline = i?.withdrawn ? box({ bad: true, title: t("gone") }) : S.offline ? box({ bad: true, title: t(S.wrong ? "otherWiki" : "errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
   const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
   paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
   // Keep the field, cursor and partial dates.
   if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
+  if (!asked && S.panel?.draft && $("#asked")) $("#asked").value = S.panel.draft;
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
 function render() {
-  const el = document.activeElement; header();
+  const el = document.activeElement;
+  const selection = el?.selectionStart != null ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
+  const open = $$("details[open]").map(d => [d, d.querySelector("summary")?.textContent]);
+  header();
   if (S.board) S.board.show(); else { queue(); center(); side(); layGround(); }
+  for (const [node, title] of open) if (!node.isConnected && title) {
+    const same = $$("details > summary").filter(e => e.textContent === title);
+    if (same.length === 1) same[0].parentElement.open = true;
+  }
   globalThis.wikiVivaDesk?.update();
   if (!el || el === document.activeElement || S.board?.recover?.(el)) return;
   const again = el.id ? $(`#${el.id}`) : el.dataset.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`).find(x => x.offsetParent);
   focusOn(again || $("#center h1"));
+  if (again && selection && again.value === el.value && again.selectionStart != null) again.setSelectionRange(...selection);
 }
 let laid = 0;
 const layGround = () => { laid = laid || requestAnimationFrame(() => { laid = 0; pave(); }); };
@@ -441,6 +459,7 @@ function sameWiki(data) {
   S.repo ??= data.repo_id;
   if (data.repo_id !== S.repo) {
     S.wrong = S.offline = true;
+    S.activity?.clear();
     throw Object.assign(Error(), {note: t("otherWiki")});
   }
   return data;
@@ -461,17 +480,20 @@ function readings(state, load) {
 const refresh = readings(S, async () => {
   S.readAt = Date.now();
   try {
-    const next = await read(), was = S.key; S.wrong = S.offline = false;
-    // Keep an item while the person writes.
-    if ((S.panel || S.drafts[was] && document.activeElement?.id === "free") && !arr(next.items).some(i => i?.code === was)) {
-      S.readAt = 0; if (S.data.content) S.data.content.commit = next.content?.commit;
-    } else { apply(next); if (!S.key && (was || !byTime()[0])) S.key = nextOpen(); }
+    const next = await read(), was = S.key, item = S.by.get(was); S.wrong = S.offline = false;
+    // Keep only the editor's item when it disappears. All other requests and clocks advance.
+    const writing = item && S.view === "today" && (S.panel || S.drafts[was] || $("#p-text")?.value || $(".p-review"));
+    apply(next);
+    if (writing && !S.by.has(was)) {
+      S.key = was; S.by.set(was, { ...item, withdrawn: true });
+    } else if (!S.key && S.view === "today" && (was || !byTime()[0])) S.key = nextOpen();
   } catch { S.offline = true; }
   render();
 });
 async function boot() {
-  speak(navigator.language); paint("#center", none("loading"));
+  S.bootFailed = false; speak(navigator.language); paint("#center", none("loading"));
   try { apply(await read()); S.wrong = S.offline = false; S.readAt = Date.now(); route(); render(); enter(); } catch (e) {
+    S.bootFailed = Date.now();
     const why = e.message === "format" ? t("errorFormat", { version: e.version || "?" }) : e.note || t("errorService");
     paint("#center", `<div class="view" id="view" role="alert"><h1>${h("errorTitle")}</h1><p class="none">${esc(why)}${act("boot", h("tryAgain"), "cta")}</p></div>`);
     globalThis.wikiVivaDesk?.update("reading");
@@ -481,7 +503,7 @@ async function boot() {
 const on = addEventListener;
 const set = (k, v) => { S[k] = v; render(); };
 const DO = {
-  boot, refresh: refresh.again, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !ahead(k)),
+  boot, sync: globalThis.syncNow, refresh: refresh.again, skip: () => focusOn($("#center h1")), step: n => step(+n), go: k => go("today", k), open: k => go("today", k, S.view === "all" || !ahead(k)),
   view: v => go(v, v === "today" && (S.marks[S.key] || !ahead(S.key)) ? nextOpen() : S.key),
   all: b => { if (b !== "keep") Object.assign(S, { band: b, area: "", q: "" }); go("all"); },
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },
@@ -517,6 +539,7 @@ on("submit", e => {
 });
 on("input", ({ target: { id, value } }) => {
   if (id === "free") S.drafts[S.key] = value;
+  if (id === "asked" && S.panel) S.panel.draft = value;
   if (id === "sq") { S.sq = value; center(); }
   if (id !== "find") return;
   S.q = value;
@@ -544,11 +567,17 @@ on("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } 
 on("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
 on("popstate", () => { if (S.data) { route(); render(); settle(); } });
 on("storage", e => { if (S.data && e.key === store()) { apply(S.data); render(); } });
-function due(ms) {
-  if (!S.data || document.hidden) return;
+// A local day read asks for the approved revision. Keep it independent of Work and source status.
+function due(wake = false) {
+  if (document.hidden) return;
+  if (!S.data) { if (S.bootFailed && (wake || Date.now() - S.bootFailed >= 1e4)) boot(); return; }
   const turned = now().slice(0, 10) !== today;
-  if (turned) apply(S.data);
-  render();
-  if (!S.embedded && (turned || Date.now() - S.readAt > ms)) refresh();
+  if (turned) { clock(S.data.now); S.fresh = S.data.today === today; }
+  if (turned || wake || S.minute !== now()) { S.minute = now(); render(); }
+  if (!S.embedded && (turned || Date.now() - S.readAt >= (wake ? 2000 : S.offline ? 5000 : 30000))) refresh();
 }
-document.addEventListener("visibilitychange", () => due(6e4)); setInterval(() => due(6e5), 3e4); globalThis.withAnswers?.(); withProjects(); globalThis.withWork?.(); boot();
+document.addEventListener("visibilitychange", () => due(true));
+on("online", () => due(true));
+on("pageshow", e => { if (e.persisted) due(true); });
+setInterval(() => due(), 2500);
+globalThis.withAnswers?.(); withProjects(); globalThis.withWork?.(); boot();

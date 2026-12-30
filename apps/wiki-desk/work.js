@@ -121,50 +121,70 @@ Object.assign(DESK_STRINGS, {
 LINES.talk = "M20 11.5a7.5 7.5 0 01-7.5 7.5H4.5l1.5-3A7.5 7.5 0 1120 11.5z";
 
 function withWork() {
-  const was = { render, route, settle }, EVERY = 3e4, SOON = 5e3, BEAT = 120, FEW = 4, SOME = 6;
+  const was = { render, route, settle }, EVERY = 2500, SOON = 5e3, BEAT = 120, FEW = 4, SOME = 6;
   // What the page shows of the reading, and what the person opened in it
   const W = { view: "all", id: "", task: "", asking: false, q: "", ready: SOME, next: SOME, pages: FEW, tries: 0, at: 0 };
 
   /* The reading: again and again while somebody looks, and never while nobody does */
   S.activity = W;
   let timer;
-  const watched = () => (S.view === "work" || S.view === "projects" || !S.data && /^#\/work\b/.test(location.hash)) && !document.hidden;
-  const plan = () => { clearTimeout(timer); timer = setTimeout(look, W.tries ? Math.min(SOON * 2 ** (W.tries - 1), 2 * EVERY) : EVERY); };
+  W.success = {};
+  W.clear = () => {
+    W.data = W.good = null; W.success = {}; W.projects = []; W.blocked = true;
+  };
+  const watched = () => !document.hidden && (S.data || /^#\/work\b/.test(location.hash));
+  const plan = () => {
+    clearTimeout(timer);
+    if (watched()) timer = setTimeout(look, W.tries ? Math.min(SOON * 2 ** (W.tries - 1), 30000) : EVERY);
+    else W.missed = true;
+  };
+  const reader = id => arr(W.data?.readers).find(r => r.id === id) || { state: "off" };
   const look = readings(W, async () => {
-    if (!watched()) { W.missed = true; return; } // it is made when somebody looks again
+    if (!watched()) { W.missed = true; return; }
     W.missed = false; clearTimeout(timer);
+    let changed = !!W.off;
     try {
-      const reply = await fetch("work.json", { cache: "no-store", signal: AbortSignal.timeout(EVERY) }), body = await reply.json().catch(() => null);
+      const reply = await fetch("work.json", { cache: "no-store", signal: AbortSignal.timeout(1e4) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !body) throw new Error(body?.error?.message || "");
-      if (!/^work\.v1\b/.test(body.schema || "")) throw new Error(t("errorFormat", { version: body.schema || "?" }));
-      // The list of the day says the zone of the hours and which wiki this is, so a reading that comes before it waits
-      if (S.data) take(body); else W.early = body;
+      if (!/^work\.v1\b/.test(body.schema || "") || !arr(body.readers).some(r => r.id === "agents")) throw new Error(t("errorFormat", { version: body.schema || "?" }));
+      // The day establishes the time zone before any conversation is displayed.
       W.off = null;
-      W.tries = body.readers.some(r => r.state === "unread") ? W.tries + 1 : 0;
-    } catch (e) { W.off = e.name === "Error" && e.message || t("errorService"); W.tries++; }
+      if (S.data) changed = take(body) || changed; else W.early = body;
+      W.tries = body.readers.some(r => r.id === "agents" && r.state === "unread") ? W.tries + 1 : 0;
+    } catch (e) { W.off = e.name === "Error" && e.message || t("errorService"); W.tries++; changed = true; }
     W.at = Date.now();
-    if (S.data && watched()) {
-      render();
-      if (S.board && W.data && JSON.stringify(W.data.needs_you) !== JSON.stringify(S.data.needs_you)) refresh();
+    if (S.data && watched() && changed) {
+      if (S.board || S.view === "work") render(); else syncStatus();
     }
     plan();
   });
-  const reader = id => arr(W.data?.readers).find(r => r.id === id) || { state: "off" };
-  /* Without the conversations, the last ones that were read stay on the page, and it says of when they are */
+  W.sync = look.again;
   function take(data) {
-    const blind = arr(data.readers).some(r => r.id === "agents" && r.state === "unread"), last = W.good, before = W.data && new Set(blocking().map(keyOf));
-    if (blind && last) {
-      const seen = new Set(arr(data.done_today).map(d => d.link || d.title));
-      Object.assign(data, {
-        projects: last.projects, needs_you: arr(last.needs_you).filter(n => n.project).concat(arr(data.needs_you)),
-        done_today: arr(data.done_today).concat(arr(last.done_today).filter(d => !seen.has(d.link || d.title) && wall(d.at).startsWith(today))).sort((a, b) => a.at < b.at ? 1 : -1)
-      });
+    // Older example files may have no identity. A live service must supply one.
+    if (S.wrong || (S.data.work_identity || data.repo_id != null) && data.repo_id !== S.data.repo_id) {
+      W.clear(); W.off = t("otherWiki"); return true;
     }
-    if (!blind) W.good = data;
+    const agents = data.readers.find(r => r.id === "agents");
+    const blind = agents?.state === "unread", partial = blind || agents?.state === "partial";
+    if (W.data && W.data.agent_scope !== data.agent_scope) W.clear();
+    for (const r of data.readers) if (lastRead(r)) W.success[r.id] = lastRead(r);
+    // A changing assembly time alone should neither redraw the map nor touch local storage.
+    const signature = JSON.stringify({ ...data, read_at: undefined, readers: data.readers.map(r => ({
+      ...r, read_at: wall(r.read_at), attempt_at: wall(r.attempt_at), success_at: wall(r.success_at)
+    })) });
+    const blocked = W.blocked;
+    reconcileActivity(W, data);
+    if (W.data && W.signature === signature) return blocked !== W.blocked;
+    W.signature = signature;
+    const last = W.data, before = last && new Set(blocking().map(keyOf));
+    if (partial && last && !data.agent_scope) data = preserveActivity(data, last, keyOf);
+    if (!partial) W.good = data;
+    else data = { ...data, projects: arr(data.projects).map(p => ({ ...p, unconfirmed:true })) };
     W.data = data; W.blind = blind;
     arrange(arr(data.projects));
     const fresh = before && blocking().filter(n => !before.has(keyOf(n)));
     if (fresh?.length && S.view === "work") say(`${t("waiting")}: ${fresh.map(n => n.question).join(". ")}`);
+    return true;
   }
   /* Each project keeps its place, the one in the configuration of the wiki or the one that it had here, its color and its figure, so that the person finds it without reading */
   const places = () => `wiki-desk:${S.data.repo_id || ""}:projects`;
@@ -201,7 +221,7 @@ function withWork() {
   const waits = () => { if (S.board) return S.board.total(); const codes = new Set(blocking().map(n => n.code)); return Math.max(arr(W.data.needs_you).length, codes.size && blocking().length + S.mine.filter(i => !codes.has(i.code)).length); };
   const keyOf = n => n.code || String(hash(`${n.project} ${n.question}`));
   // What is shown is old: of another reading, or of a service that went silent
-  const old = () => W.blind || W.off, seen = () => wall(W.good?.read_at || W.data?.read_at);
+  const old = () => W.blind || W.off, seen = () => wall(W.success.agents);
 
   /* Moments and durations */
   const inHour = iso => { const time = hour(wall(iso)); return t(/^1(?:h|:|$)/.test(time) ? "atOneHour" : "atHour", { time }); };
@@ -241,7 +261,7 @@ function withWork() {
   const img = (f, cls = "", place = "") => `<img class="${cls}" data-pic="${esc(f.id)}" ${place && `data-at="${place}"`} width="${Math.round(f.width)}" height="${Math.round(f.height)}" alt="">`;
   const kind = x => x.state === "delivered" ? "box" : x.kind === "machine" ? "machine" : "agent", hueOf = (p, x) => x.state === "failed" ? "#ff6f66" : p.hue();
   function isle(p, W0, H0, s, big) {
-    const off = !!old(), ready = arr(W.data.done_today).filter(d => d.project === p.id).length, base = pic(p.shape, p.hue(), s, { off, disc: true, ready });
+    const off = !!old() || !!p.unconfirmed, ready = arr(W.data.done_today).filter(d => d.project === p.id).length, base = pic(p.shape, p.hue(), s, { off, disc: true, ready });
     const cx = W0 / 2, cy = H0 - (R + .5) * s - s * 1.6 - (big ? 8 : 3), crew = [...p.tasks].sort((a, b) => (a.state === "delivered") - (b.state === "delivered")).slice(0, 16), bs = s * (big ? .5 : .56), slots = [];
     const ring = (r, n, from, to) => { for (let i = 0; i < n; i++) { const a = (n === 1 ? (from + to) / 2 : from + (to - from) * i / (n - 1)) * Math.PI / 180; slots.push([Math.cos(a) * r * s * 1.414, Math.sin(a) * r * s * .707]); } };
     const m = crew.length, front = Math.ceil(m * .58);
@@ -283,7 +303,7 @@ function withWork() {
   // What a reader left out, with the hour and why
   function lack(id, whole = "unread") {
     const r = reader(id);
-    return r.state === "partial" || r.state === whole ? `<p class="w-lack">${icon("alert")}<span>${esc(cap(t(`lack_${id}`, { at: inHour(r.read_at), why: r.reason })))}</span></p>` : "";
+    return r.state === "partial" || r.state === whole ? `<p class="w-lack">${icon("alert")}<span>${esc(cap(t(`lack_${id}`, { at: inHour(r.attempt_at || r.read_at), why: r.reason })))}</span></p>` : "";
   }
 
   /* The left: what waits for the person, and what they asked for */
@@ -298,7 +318,7 @@ function withWork() {
     const first = blocking(), bands = BANDS.map(b => [b, S.mine.filter(i => band(i) === b).length]).filter(b => b[1]);
     const cards = first.map(n => {
       const { a, name } = whose(n), key = keyOf(n);
-      return act(`need:${key}`, `<span class="w-who"><i></i><span class="w-name">${esc(name)}</span>${since(n)}</span><b>${esc(n.question)}</b>${held(n) ? `<span class="w-hold">${h("holds", { what: n.blocks })}</span>` : ""}${icon("right")}`,
+      return act(`need:${key}`, `<span class="w-who"><i></i><span class="w-name">${esc(name)}</span>${since(n)}</span><b>${esc(dots(n.question, n.unconfirmed && t("syncPartial")))}</b>${held(n) ? `<span class="w-hold">${h("holds", { what: n.blocks })}</span>` : ""}${icon("right")}`,
         "w-need", `data-key="${esc(key)}" data-a="${a}" ${W.view === "need" && W.id === key ? 'aria-current="true"' : ""}`);
     }).join("");
     const unsure = W.blind && !W.good, half = reader("agents").state === "partial", past = !unsure && old();
@@ -319,7 +339,11 @@ function withWork() {
     const D = W.data, p = W.view === "project" && by(W.id), mine = l => arr(l).filter(x => !p || x.project === p.id), ready = mine(D.done_today), next = mine(D.next), pages = mine(D.under_way);
     const isNew = d => !old() && d.project && by(d.project)?.seen_at && Date.parse(d.at) > Date.parse(by(d.project).seen_at), news = ready.filter(isNew).length;
     const mark = id => by(id) ? `<i data-a="${by(id).a}" title="${esc(by(id).name)}"></i>` : "<i></i>", of = id => by(id) ? `<span class="sr">${esc(by(id).name)}: </span>` : "";
-    const row = (x, body, cls = "") => `<li data-key="${esc(`${x.link || ""} ${x.title}`)}">${link(x.link, `${mark(x.project)}<b>${of(x.project)}${esc(x.title)}</b>${body}`, `class="w-row ${cls}"`)}</li>`;
+    const row = (x, body, cls = "") => {
+      const ops = globalThis.wikiOperations, action = ops && x.link && !x.kind && arr(S.data.work).find(a => a.url === x.link && a.title === x.title);
+      const source = link(x.link, `${mark(x.project)}<b>${of(x.project)}${esc(x.title)}</b>${body}`, `class="w-row ${cls}"`);
+      return `<li data-key="${esc(`${x.link || ""} ${x.title}`)}">${source}${action ? ops.action(action) : ""}</li>`;
+    };
     const more = (list, n, shown = W[list]) => n > shown ? act(`reveal:${list}`, h("seeMore", { n: Math.min(20, n - shown) }) + icon("right"), "w-unfold") : "";
     const limit = W.ready + (p ? 14 : 0), why = n => n.depends_on ? t("waitsFor", { what: n.depends_on }) : n.due ? t("startsOn", { date: near(n.due) }) : n.waits_on === "agent" ? t("agentCan") : "";
     const spent = W.projects.filter(x => x.spent).sort((a, b) => b.spent.share - a.spent.share), part = spent.filter(x => !x.spent.complete && x.spent.share > .01), share = x => x.spent.share < .01 ? t("spentLess") : Math.round(x.spent.share * 100);
@@ -346,11 +370,11 @@ function withWork() {
   function job(p, x, few) {
     const tail = !x.own && x.state === "stuck" && x.last_sign_at ? `, ${t("noSign", { time: lasting(minutes(x.last_sign_at)) })}` : /stuck|failed/.test(x.state) ? `, ${low(stateOf(x))}` : "";
     const time = !few && !old() && x.state === "working" && x.since ? `<time><span class="sr">${h("sinceWhen", { when: "" })}</span>${lasting(minutes(x.since))}</time>` : x.state === "waiting" && !few ? `<time>${low(h("st_waiting"))}</time>` : "";
-    return act(`task:${x.id}`, `<span>${esc(x.title + tail)}</span>${time}${few ? `<small>${esc(facts(x))}</small>` : ""}`, `w-job w-${esc(x.state)}`, `data-key="${esc(x.id)}" title="${esc(facts(x))}"`);
+    return act(`task:${x.id}`, `<span>${esc(dots(x.title + tail, x.unconfirmed && t("syncPartial")))}</span>${time}${few ? `<small>${esc(facts(x))}</small>` : ""}`, `w-job w-${esc(x.state)}`, `data-key="${esc(x.id)}" title="${esc(facts(x))}"`);
   }
   function rows() {
     const { awake, quiet } = W, few = awake.length < 3, one = innerWidth >= 1340 && awake.length < 2;
-    const card = (p, picture, small) => `<article class="w-pj" data-key="${esc(p.id)}" data-a="${p.a}">${picture}<div><h2>${act(`project:${p.id}`, esc(p.name))}${quietFor(p)}${icon("right")}</h2><p class="w-sum">${sum(p)}</p>`
+    const card = (p, picture, small) => `<article class="w-pj" data-key="${esc(p.id)}" data-a="${p.a}">${picture}<div><h2>${act(`project:${p.id}`, esc(p.name))}${p.unconfirmed ? `<small class="amber">${h("syncPartial")}</small>` : quietFor(p)}${icon("right")}</h2><p class="w-sum">${sum(p)}</p>`
       + (small ? "" : `<div class="w-jobs">${p.tasks.map(x => job(p, x, few)).join("")}${act(`project:${p.id}`, "", "w-job w-rest", 'data-key="rest"')}</div>`) + "</div></article>";
     return (awake.length ? `<div class="w-rows ${few ? "w-few" : ""} ${old() ? "w-old" : ""}">${awake.map(p => card(p, few ? one ? isle(p, 420, 370, 14, true) : isle(p, 330, 290, 11, true) : isle(p, 178, 142, 5.3))).join("")}</div>` : "")
       + (quiet.length ? `<div class="w-rows w-small ${old() ? "w-old" : ""}">${quiet.map(p => card(p, isle(p, 178, 142, 5.3), true)).join("")}</div>` : "");
@@ -362,7 +386,7 @@ function withWork() {
     return w ? `${many("moving", w)}, ${h("noneStuck")}` : h("noneMoving");
   }
   function overview() {
-    const r = reader("agents"), why = W.off ? [t("couldNot", { at: inHour(new Date(W.at).toISOString()) }), W.off] : [t("couldNot", { at: inHour(r.read_at) }), r.reason];
+    const r = reader("agents"), why = W.off ? [t("couldNot", { at: inHour(new Date(W.at).toISOString()) }), W.off] : [t("couldNot", { at: inHour(r.attempt_at || r.read_at) }), r.reason];
     return `<div class="w-head"><h1 tabindex="-1">${title()}</h1></div>`
       + (old() ? `<div class="notice bad" role="alert">${icon("alert")}<p><b>${esc(why[0])}</b><span>${esc(cap(why[1]).replace(/([^.!?…])$/, "$1."))} ${W.projects.length ? h("below", { at: inHour(seen()) }) : ""}</span></p>${act("look", icon("turn") + h("readAgain"), "quiet")}</div>` : lack("agents", "")) + rows();
   }
@@ -378,14 +402,14 @@ function withWork() {
     return `<li data-key="${esc(x.id)}">${act(`fold:${x.id}`, `${img(pic(kind(x), hueOf(p, x), 2.6, { off: !!old() || /stuck|waiting/.test(x.state) }))}<span><b>${esc(x.title)}</b><small>${esc([maker(x.model), x.since && t("sinceWhen", { when: at(x.since) })].filter(Boolean).join(", "))}</small>`
       + (steps ? `<span class="w-steps" role="img" aria-label="${h("parts", steps)}">${Array.from({ length: Math.min(steps.total, 24) }, (_, i) => `<i class="${i < Math.round(steps.done * Math.min(steps.total, 24) / steps.total) ? "w-f" : ""}"></i>`).join("")}</span>` : "")
       + `</span><span class="w-st ${{ stuck: "amber", failed: "hot" }[x.state] || ""}">${esc(stateOf(x))}${x.last_sign_at ? `<small>${esc(ago(x.last_sign_at))}</small>` : ""}</span>`, "w-task", `aria-expanded="${open}"`)}`
-      + (open ? `<div class="w-more">${told(x)}<div class="w-acts">${talks(x.link) ? talk(x.link, icon("talk") + h(x.own ? "openTalk" : "openTask"), "sec") : ""}${x.own || x.state === "delivered" ? "" : talk(p.link, icon("pen") + h(again ? "writeRetry" : "writeStop"), "sec", text) + copyIcon(text)}</div></div>` : "") + "</li>";
+      + (open ? `<div class="w-more">${told(x)}<div class="w-acts">${talks(x.link) ? talk(x.link, icon("talk") + h(x.own ? "openTalk" : "openTask"), "sec") : ""}${x.own || x.state === "delivered" || p.unconfirmed || old() ? "" : talk(p.link, icon("pen") + h(again ? "writeRetry" : "writeStop"), "sec", text) + copyIcon(text)}</div></div>` : "") + "</li>";
   }
   const asksFor = p => `<div class="w-ready"><p class="muted">${h("askNote")}</p><ul>${["status", "ready", "finish", "halt"].map(k => { const text = t(`say_${k}`); return `<li>${talk(p.link, esc(text), "w-say", text)}${copyIcon(text)}</li>`; }).join("")}</ul></div>`;
   function project(p) {
     const waiting = needs(p.id);
-    return `${crumb(true)}<div data-a="${p.a}" class="w-in"><div class="w-hero ${old() ? "w-old" : ""}">${isle(p, 270, 215, 8, true)}<div><h1 tabindex="-1">${esc(p.name)}</h1><p class="w-sum">${sum(p)}</p>${p.said ? `<blockquote>${esc(cap(at(p.said_at)))}: «${esc(p.said)}»</blockquote>` : ""}</div></div>`
-      + `<div class="w-panel"><div class="w-acts">${talk(p.link, icon("talk") + h("openTalk"), "cta")}${act("asking", icon("pen") + h("askFor"), "sec", `aria-expanded="${W.asking}"`)}${waiting.map(n => act(`need:${keyOf(n)}`, icon("people") + `<span>${esc(n.short || n.question)}</span>`, "sec amber w-narrow")).join("")}</div>`
-      + (W.asking ? asksFor(p) : "") + (p.tasks.length ? `<h2>${h("beingDone")}</h2><ul class="w-tasks">${p.tasks.map(x => taskRow(p, x)).join("")}</ul>` : "")
+    return `${crumb(true)}<div data-a="${p.a}" class="w-in"><div class="w-hero ${old() ? "w-old" : ""}">${isle(p, 270, 215, 8, true)}<div><h1 tabindex="-1">${esc(p.name)}</h1>${p.unconfirmed ? `<p class="amber">${h("syncPartial")}</p>` : ""}<p class="w-sum">${sum(p)}</p>${p.said ? `<blockquote>${esc(cap(at(p.said_at)))}: «${esc(p.said)}»</blockquote>` : ""}</div></div>`
+      + `<div class="w-panel"><div class="w-acts">${talk(p.link, icon("talk") + h("openTalk"), "cta")}${p.unconfirmed || old() ? "" : act("asking", icon("pen") + h("askFor"), "sec", `aria-expanded="${W.asking}"`)}${waiting.map(n => act(`need:${keyOf(n)}`, icon("people") + `<span>${esc(n.short || n.question)}</span>`, "sec amber w-narrow")).join("")}</div>`
+      + (W.asking && !p.unconfirmed && !old() ? asksFor(p) : "") + (p.tasks.length ? `<h2>${h("beingDone")}</h2><ul class="w-tasks">${p.tasks.map(x => taskRow(p, x)).join("")}</ul>` : "")
       + (p.asked.length ? `<h2 id="w-p-asked">${h("youAsked")}</h2>${p.asked.map(a => `<div class="w-qa"><q>${esc(a.text)}</q>${path(a, true)} <time>${h("askedWhen", { when: at(a.at) })}</time>${a.answer ? `<p>${esc(a.answer)}</p>` : ""}</div>`).join("")}` : "") + "</div></div>";
   }
   function needCard(n) {
@@ -393,7 +417,7 @@ function withWork() {
     const picture = p ? isle(p, 270, 215, 8, true) : `<div class="w-isle w-alone" aria-hidden="true">${i ? img(pic(subject(i.name, i.ask, i.code), color(tone(i)), 8, { disc: true })) : ""}</div>`;
     return `${crumb()}<div data-a="${a}" class="w-in"><div class="w-hero">${picture}<div><p class="w-who"><i></i><span class="w-name">${esc(name)}</span>${since(n)}</p><h1 tabindex="-1" class="${n.question.length > 90 ? "w-long" : ""}">${esc(n.question)}</h1></div></div><div class="w-panel">`
       + (n.why ? `<h2>${h("whyYou")}</h2><p>${esc(n.why)}</p>` : "") + (held(n) ? `<h2>${h("frees")}</h2><p class="w-frees">${icon("lock")}${esc(n.blocks)}</p>` : "") + (n.due ? `<p class="muted">${esc(cap(n.due))}</p>` : "")
-      + `<div class="w-acts w-last">${opens ? anchor(n.open, icon("out") + h("resolve"), 'class="cta"') : ""}${i ? act(`open:${n.code}`, icon("today") + h("seeInList"), opens ? "sec" : "cta") : ""}${talks(n.link) ? talk(n.link, icon("talk") + h("openTalk"), opens || i ? "sec" : "cta") : ""}</div></div></div>`;
+      + `<div class="w-acts w-last">${globalThis.wikiOperations ? (i ? wikiOperations.item(i) : wikiOperations.agent(n)) : ""}${opens ? anchor(n.open, icon("out") + h(globalThis.wikiOperations ? "page" : "resolve"), 'class="cta"') : ""}${i ? act(`open:${n.code}`, icon("today") + h("seeInList"), opens ? "sec" : "cta") : ""}${talks(n.link) ? talk(n.link, icon("talk") + h("openTalk"), opens || i ? "sec" : "cta") : ""}</div></div></div>`;
   }
   function found() {
     const hits = [], hit = (p, text, note, what) => matches(W.q, p?.name || "", text) && hits.push([p, text, note, what]);
@@ -459,10 +483,10 @@ function withWork() {
       put("#w-jump", [["need", waits()], ["now", old() ? "?" : total("working")], ["asked", ""], ["ready", arr(W.data.done_today).length], ["next", ""]].map(([k, n]) => act(`jump:${k}`, h(`to_${k}`) + (n === "" ? "" : `<b>${n}</b>`))).join(""));
       dress(); fit();
     }
-    const read = W.data && wall(old() ? W.good?.read_at || W.data.read_at : W.data.read_at);
+    const read = seen();
     // With answers on, who may answer here and what is still on its way are told in every page
     const lock = $("#date .lock");
-    paint("#w-read", (read ? `<span class="${old() ? "old" : ""}">${h("readHour", { at: inHour(read) })}</span>` : "") + (lock?.told === undefined ? "" : `<span class="lock">${lock.told}</span>`)); layRoads();
+    paint("#w-read", (read ? `<span class="${old() || reader("agents").state === "partial" ? "old" : ""}">${h("readHour", { at: inHour(read) })}</span>` : "") + (lock?.told === undefined ? "" : `<span class="lock">${lock.told}</span>`)); layRoads();
   }
 
   /* The ground: a road joins the projects, and a lit one goes from what waits for the person to the island that it holds up */
@@ -506,7 +530,7 @@ function withWork() {
   /* The movement. The figures step together, and stop when nobody looks */
   let beats = 0, beat = 0;
   function move() {
-    const on = watched() && !calm.matches && $(".w-hop,.w-blink,.w-beacon,.w-path.w-working:not(.w-still)", page);
+    const on = S.view === "work" && watched() && !calm.matches && $(".w-hop,.w-blink,.w-beacon,.w-path.w-working:not(.w-still)", page);
     if (!on) { clearInterval(beats); beats = 0; }
     else beats = beats || setInterval(() => { beat += BEAT; for (const one of page.getAnimations({ subtree: true })) if (one.animationName) one.currentTime = beat; }, BEAT);
   }
@@ -523,11 +547,11 @@ function withWork() {
   render = () => {
     const on = S.view === "work", el = document.activeElement;
     $("#desk").hidden = on; page.hidden = jump.hidden = !on;
+    if (W.early) { take(W.early); W.early = null; }
     if (!on) {
       if (watched() && (W.missed || !W.at || Date.now() - W.at > EVERY)) look();
       move(); return was.render();
     }
-    if (W.early) { take(W.early); W.early = null; }
     header(); paint("#w-box", input("w-find", "findWork")); $("#skip").textContent = t("skipWork"); jump.setAttribute("aria-label", t("goTo"));
     if ($("#w-find") !== el) $("#w-find").value = W.q;
     show(); move();
@@ -570,6 +594,11 @@ function withWork() {
     else if (!field && e.key === "/") { e.preventDefault(); $("#w-find").focus(); }
     else if (!field && /^[1-9]$/.test(e.key) && W.order?.[e.key - 1]) goto("project", W.order[e.key - 1].id);
   }, true);
-  document.addEventListener("visibilitychange", () => { move(); if (W.missed || !W.at || Date.now() - W.at > 1e4) look(); });
+  document.addEventListener("visibilitychange", () => {
+    move();
+    if (document.hidden) { clearTimeout(timer); W.missed = true; }
+    else if (watched()) look();
+  });
+  on("online", look);
   look();
 }

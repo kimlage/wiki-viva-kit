@@ -208,3 +208,13 @@ def test_a_bare_access_code_never_leaves_the_desk(garden, text):
     with pytest.raises(Refused) as error:
         garden.client.send(dict(garden.request, text=text))
     assert error.value.code == "secret" and not garden.sent
+
+
+def test_a_thread_started_by_the_host_can_receive_a_reviewed_reply(garden):
+    key = "mcp:01234567-1234-4123-8123-123456789012"
+    garden.thread.id = key
+    garden.thread.link = "t3code://threads/local/" + key
+    garden.client.service.config.work["projects"] = ({"id": "orchard", "conversations": (key,)},)
+    day, targets = garden.client._requests(fresh=True)
+    assert day["needs_you"][0]["reply_id"] in targets
+    assert not garden.sent

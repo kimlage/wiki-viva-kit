@@ -1595,6 +1595,34 @@ def test_the_thread_sends_by_itself_and_goes_on_after_a_problem(place: Place, mo
     assert not answers._thread.is_alive()
 
 
+def test_a_slow_download_signals_completion_while_the_previous_revision_is_readable(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with place.desk() as answers:
+        before = answers._download()
+        assert not answers.status().get("checking")
+        place.push({LIST: place.page().replace("Old lamp", "Very old lamp")})
+        entered, release = threading.Event(), threading.Event()
+        download = answers.clone.download
+
+        def slow():
+            entered.set()
+            assert release.wait(timeout=20)
+            return download()
+
+        monkeypatch.setattr(answers.clone, "download", slow)
+        answers.start()
+        try:
+            assert entered.wait(timeout=20)
+            status = answers.status()
+            assert status["checking"] and status["list"] is None
+            assert before.startswith(status["commit"])
+        finally:
+            release.set()
+        until(lambda: not answers.status().get("checking"))
+        assert not before.startswith(answers.status()["commit"])
+
+
 def test_a_reading_at_the_end_of_a_try_that_failed_gets_another_try(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
     away = place.remote.rename(place.base / "away.git")
     monkeypatch.setattr(desk_answers, "READ_WAIT_SECONDS", 0)

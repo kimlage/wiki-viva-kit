@@ -238,7 +238,9 @@ def test_off_nothing_changes(place: Place, tmp_path: Path) -> None:
         if file.is_file():
             (app / file.name).write_bytes(file.read_bytes())
     (app / "answers.js").write_text('"use strict";\n', encoding="utf-8")
-    index = (app / "index.html").read_bytes()
+    index = (app / "index.html").read_bytes().replace(
+        b'<script src="desk.js"', b'<script src="live.js" defer></script>\n<script src="desk.js"'
+    ).replace(b'<link rel="stylesheet" href="desk.css">', b'<link rel="stylesheet" href="desk.css">\n<link rel="stylesheet" href="live.css">')
     with serving(None, app=app) as server:
         assert send(server.server_port, "/").body == index
         for path in ("/answers.json", "/answers.js"):

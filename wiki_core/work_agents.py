@@ -8,6 +8,7 @@ whether a task works, waits, delivered or stopped is in :meth:`Tree.state`.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from functools import reduce
 from typing import Any
 
 from wiki_core.detectors.secrets import scan_secrets
+from wiki_core.today_dates import normalized
 from wiki_core.today_items import first_sentences, plain_text, without_controls
 
 # A task that says it works and gives no sign for longer than this, without waiting for anything, is stuck.
@@ -69,6 +71,8 @@ class Question:
     since: dt.datetime | None
     short: str = ""
     earlier: list[Question] = field(default_factory=list, kw_only=True)
+    owner_only: bool = field(default=False, kw_only=True)  # a live host form, permission or private step
+    owner_refs: frozenset[bytes] = field(default_factory=frozenset, kw_only=True, repr=False)
     codes: tuple[str, ...] = ()  # what it has between backticks, such as the code of an item of the list of the day
 
 
@@ -144,6 +148,19 @@ def _start(markdown: str, hidden: str) -> str:
 def codes_in(markdown: str) -> tuple[str, ...]:
     """What a text has between backticks."""
     return tuple(found.group(2).strip() for found in _CODE_RE.finditer(markdown))
+
+
+def subject_refs(*texts: str, codes: Iterable[str] = ()) -> frozenset[bytes]:
+    """Match a form to a wiki item without keeping additional form text on the thread."""
+    keys = {"code:" + code for code in codes if code}
+    for text in texts:
+        if not text:
+            continue
+        keys.update("code:" + code for code in codes_in(text) if code)
+        label = " ".join(normalized(plain_text(without_controls(text))).split()).rstrip(" .?!")
+        if label:
+            keys.add("text:" + label)
+    return frozenset(hashlib.sha256(key.encode("utf-8", "replace")).digest() for key in keys)
 
 
 def _lines(markdown: str) -> Iterator[str]:

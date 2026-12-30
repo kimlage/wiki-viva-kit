@@ -32,7 +32,7 @@
   window.wikiVivaDesk = Object.freeze({
     version, kit,
     signIn: login && signIn,
-    wake() { if (S.data) refresh(); },
+    wake() { if (S.data) syncNow(); else due(true); },
     update(error = null) {
       // Only this adapter knows how the current page counts and enables answers.
       // A broken adapter must never break a render or replace the page's own explanation.

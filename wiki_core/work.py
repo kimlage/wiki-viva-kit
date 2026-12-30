@@ -26,7 +26,7 @@ from wiki_core.project_looks import project_for
 from wiki_core.revision_folder import RevisionFolder
 from wiki_core.today import build_revision_today, build_today, owner_zone, project_fields, request_counts
 from wiki_core.today_dates import in_zone, normalized
-from wiki_core.work_agents import OPEN, Agents, Proposal, Thread, Tree, Unread, codes_in, short_title
+from wiki_core.work_agents import OPEN, Agents, Proposal, Thread, Tree, Unread, codes_in, short_title, subject_refs
 from wiki_core.work_proposals import EACH, origin_repository, read_proposals
 from wiki_core.work_t3_code import read_agents as read_t3_code
 from wiki_core.work_text import work_strings
@@ -46,6 +46,7 @@ class _Reading:
     at: dt.datetime
     value: Any = None
     places: tuple[str, ...] = ()  # the repositories that answered, also the ones with nothing to show
+    agent_projects: tuple[str, ...] | None = None
 
 
 def _strings(config: WikiConfig) -> dict[str, Any]:
@@ -132,12 +133,15 @@ def _agents(config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, da
         return _Reading("off", reasons["agents_off"], now)
     try:
         reader = AGENT_READERS[config.work["agents"]]
-        found = reader(strings, day, **t3_options) if reader is read_t3_code else reader(strings, day)
+        scope = config.work["agent_projects"]
+        if scope is not None and reader is not read_t3_code:
+            raise Unread("agents_version")
+        found = reader(strings, day, agent_projects=scope, **t3_options) if reader is read_t3_code else reader(strings, day)
     except Unread as why:
         return _Reading("unread", reasons[str(why)], now)
     except Exception as error:  # noqa: BLE001 - only the name of the error, because its text may be of a conversation
         return _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
-    return _Reading("partial" if found.missing else "ok", reasons[found.missing] if found.missing else "", now, found)
+    return _Reading("partial" if found.missing else "ok", reasons[found.missing] if found.missing else "", now, found, agent_projects=scope)
 
 
 def _place(link: str) -> str:
@@ -147,10 +151,31 @@ def _place(link: str) -> str:
 
 class _Work:
     def __init__(self, config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, readings: Mapping[str, _Reading]) -> None:
+        agents = readings["agents"]
+        scope = config.work["agent_projects"]
+        if agents.value is not None and agents.agent_projects != scope:
+            # Never project an older host-wide (or differently scoped) cache into this wiki.
+            readings = {**readings, "agents": _Reading("unread", strings["reasons"]["on_its_way"], now)}
+        elif scope is not None and agents.state == "partial" and agents.value and not agents.value.missing:
+            # A completed reading marked partial by the service is a stale fallback.
+            readings = {**readings, "agents": _Reading("unread", agents.reason, now)}
         self.config, self.now, self.readings = config, now, readings
         found = readings["agents"].value
         self.tree = Tree(deepcopy(found.threads) if found else [], now, strings)
         self.today = readings["wiki"].value
+        # Match every live private field before grouping anything for display.
+        # A public question winning a code tie must not mask a private text match.
+        self._protected = set()
+        for thread in self.tree.threads.values():
+            for question in thread.questions:
+                if question.owner_only:
+                    self._protected.update(question.owner_refs)
+                    self._protected.update(subject_refs(question.text, question.short, codes=question.codes))
+        if self.today and self._protected:
+            self.today = {**self.today, **{
+                group: [self._protect(row) for row in self.today[group]]
+                for group in ("items", "work") if group in self.today
+            }}
         self.rules = config.work["projects"]
         self.fields = ({name: self.today[name] for name in ("project_catalog", "areas")}
                        if self.today and "project_catalog" in self.today else project_fields(config, {}))
@@ -162,6 +187,12 @@ class _Work:
         self.titles = {thread.id: thread.title for thread in self.tree.projects if titles[normalized(thread.title)] == 1}
         self._assigned: dict[tuple, str | None] = {}
         self.proposals: list[Proposal] = readings["proposals"].value or []
+
+    def _protect(self, row: dict) -> dict:
+        codes = (row.get("code"), row.get("page_id"), (row.get("action") or {}).get("page_id"))
+        if self._protected.intersection(subject_refs(row.get("title"), row.get("question"), codes=codes)):
+            return {**row, "owner_only": True}
+        return row
 
     def iso(self, moment: dt.datetime | None) -> str | None:
         return moment.astimezone(self.now.tzinfo).isoformat(timespec="seconds") if moment else None
@@ -321,6 +352,7 @@ class _Work:
         rows = [
             {
                 "project_id": self.assignment(thread, codes=question.codes),
+                **({"owner_only": True} if question.owner_only else {}),
                 "earlier": [{"question": old.text, "since": self.iso(old.since), "link": thread.link,
                              "project_id": self.assignment(thread, codes=old.codes)} for old in question.earlier],
                 "maybe_answered": self.reply(thread, question.since),
@@ -334,14 +366,20 @@ class _Work:
         grouped = []
         for row, (question, _, _) in zip(rows, asked):
             codes = set(question.codes)
+            if self._protected and self._protected.intersection(subject_refs(question.text, codes=codes)):
+                row["owner_only"] = True
             if len(codes) == 1:
                 code = question.codes[0]
                 first = by_code.setdefault(code, row)
+                if row.get("owner_only"):
+                    first["owner_only"] = True
                 first.setdefault("origins", []).append({k: row[k] for k in ("link", "project", "since", "question", "earlier")})
                 if first is not row:
                     continue
             elif not codes:
-                by_text.setdefault(normalized(question.text).rstrip(" ."), row)
+                first = by_text.setdefault(normalized(question.text).rstrip(" ."), row)
+                if row.get("owner_only"):
+                    first["owner_only"] = True
             else:
                 for code in codes:
                     by_code.setdefault(code, row)
@@ -354,6 +392,8 @@ class _Work:
             # The agent already asked what the list asks: one question, with the code to answer it there too. Only the same words or the
             # code between backticks say so, and one question takes the place of one item. In doubt there are two, because none may be lost.
             same = by_code.get(item["code"]) or by_text.get(normalized(item["question"]).rstrip(" ."))
+            if item.get("owner_only"):
+                due["owner_only"] = True
             if same and same["code"] is None:
                 same.update(due, list_link=item["page"]["url"], list_question=item["question"],
                             project_id=item.get("project_id") or same["project_id"],

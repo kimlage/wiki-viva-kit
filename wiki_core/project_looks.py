@@ -14,7 +14,7 @@ from typing import Any
 from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.today_dates import normalized
 
-SELECTORS = ("contexts", "paths", "conversations", "repositories", "items", "sources")
+SELECTORS = ("contexts", "paths", "conversations", "repositories", "items", "sources", "guide_contexts")
 FIELDS = ("id", "area", "conversation", "name", "short", "color", "figure", *SELECTORS)
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,120}")
 # The figures that are ready in apps/wiki-desk/figures.js.
@@ -63,8 +63,9 @@ def _wrong(row: Any) -> str:
     from wiki_core.work_proposals import REPOSITORY_RE
     from wiki_core.source_lifecycle import valid_source_id
 
-    if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) for name in row.get("contexts", ())):
-        return "use context slugs such as garden-tools in contexts"
+    for field in ("contexts", "guide_contexts"):
+        if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) for name in row.get(field, ())):
+            return f"use context slugs such as garden-tools in {field}"
     if "id" in row and not _ID.fullmatch(str(row["id"])):
         return "use a lowercase id such as garden-tools"
     if any(not REPOSITORY_RE.fullmatch(name) for name in row.get("repositories", ())):

@@ -388,3 +388,145 @@ def test_today_answers_with_its_own_pages_when_the_day_turned_meanwhile(place):
 
     place.reader.today, place.reader._pages.put = lambda: payload, put
     assert place.reader.list_of_the_day()["resolved"] == payload["resolved"]
+
+
+def test_changed_signal_returns_the_completed_read_in_this_request(place, monkeypatch):
+    # No host database. A change in the synthetic WAL is enough to bypass the display cache.
+    signal = [1]
+    monkeypatch.setattr(service, "_agent_signal", lambda _: tuple(signal))
+    place.reader._agents.keep = 2
+    assert place.read()["projects"][0]["title"] == "Garden"
+    place.settle()
+    place.agents.value = Agents([Thread("garden", "New name", status="working", last_sign_at=NOW)])
+    assert place.read()["projects"][0]["title"] == "Garden"
+    assert place.agents.asked == 1
+    signal[0] += 1
+    start = time.monotonic()
+    assert place.read()["projects"][0]["title"] == "New name"
+    assert time.monotonic() - start < 1
+    assert place.agents.asked == 2
+    place.reader._agents._at -= service.UNCHANGED + 1
+    place.read()
+    assert place.agents.asked == 3
+
+
+def test_failed_attempt_does_not_move_the_last_success_or_enable_replies(place):
+    place.reader.config.work["agent_replies"] = True
+    place.reader.config.today["answers"] = True
+    place.pages.value.update(project_catalog=[], areas=[])
+    place.read()
+    place.settle()
+    place.agents.value = Agents([Thread("garden", "Garden")], "agents_words")
+    partial = place.read(3)
+    row = next(x for x in partial["readers"] if x["id"] == "agents")
+    assert row["state"] == "partial" and row["success_at"] == NOW.isoformat()
+    assert row["attempt_at"] == (NOW + dt.timedelta(minutes=3)).isoformat()
+    assert not place.reader.desk_day(fresh=True)[1]
+    place.agents.value = Unread("agents_slow")
+    failed = place.read(4)
+    row = next(x for x in failed["readers"] if x["id"] == "agents")
+    assert row["success_at"] == NOW.isoformat()
+    assert row["attempt_at"] == (NOW + dt.timedelta(minutes=4)).isoformat()
+    place.agents.value = Agents([])
+    assert place.read(5)["projects"] == []
+
+
+def test_reply_signal_changes_for_a_receipt_or_eligibility_only(place, tmp_path):
+    place.reader.config.work["agent_replies"] = True
+    place.reader.config.today["answers"] = True
+    place.reader.reply_paths = (tmp_path / "receipts",)
+    place.pages.value.update(project_catalog=[], areas=[])
+    thread = place.agents.value.threads[0]
+    thread.questions = [Question("Which plants?", "", NOW)]
+    signal = place.read()["reply_version"]
+    assert place.read(1)["reply_version"] == signal
+    thread.status = "idle"
+    eligible = place.read(2)["reply_version"]
+    assert eligible != signal
+    place.reader.reply_paths[0].mkdir()
+    assert place.read(3)["reply_version"] != eligible
+
+
+def test_live_work_sees_a_write_in_the_synthetic_wal_before_cache_expiry(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+    from test_work import today
+    from test_work_t3_code import T3
+
+    monkeypatch.setenv("T3CODE_HOME", str(tmp_path))
+    host = T3(tmp_path)
+    host.thread("orchard")
+    config = replace(WikiConfig(), work={**WikiConfig().work, "agents": "t3-code", "proposals": "off"})
+    reader = service.WorkService(tmp_path, lambda: today(now=NOW.isoformat(), project_catalog=[], areas=[]), config)
+    with closing(sqlite3.connect(host.file)) as writer:
+        writer.execute("PRAGMA journal_mode=WAL")
+        assert [p["id"] for p in reader.read(NOW)["projects"]] == ["orchard"]
+        host.thread("pond")
+        before = time.monotonic()
+        assert {p["id"] for p in reader.read(NOW)["projects"]} == {"orchard", "pond"}
+        assert time.monotonic() - before < service.PATIENCE
+
+
+def test_scoped_day_and_work_forget_moved_conversations_even_during_refresh(tmp_path, monkeypatch):
+    from test_work_scope import T3, move, wiki
+
+    monkeypatch.setenv("T3CODE_HOME", str(tmp_path))
+    host = T3(tmp_path)
+    host.thread("garden")
+    host.message("garden", "I need you to: Choose seeds?", 10)
+    reader = wiki(host, ["p"])
+    before = reader.read(NOW)
+    assert [p["id"] for p in before["projects"]] == ["garden"]
+    assert reader.list_of_the_day()["agent_scope"] == before["agent_scope"]
+    started, release = threading.Event(), threading.Event()
+    read = reader._read_agents
+
+    def delayed(*args):
+        started.set()
+        assert release.wait(5)
+        return read(*args)
+
+    monkeypatch.setattr(reader, "_read_agents", delayed)
+    move(host, "garden", "q")
+    try:
+        during = reader.list_of_the_day()
+        assert started.wait(1)
+        assert during["agents"]["state"] == "unread" and "Choose seeds?" not in str(during)
+        assert during["agent_scope"] != before["agent_scope"]
+    finally:
+        release.set()
+    reader._agents.get(5, fresh=True)
+    after = reader.read(NOW)
+    assert not after["projects"] and "Choose seeds?" not in str(after)
+    assert after["agent_scope"] == reader.list_of_the_day()["agent_scope"] != before["agent_scope"]
+    move(host, "garden", "p")
+    assert [p["id"] for p in reader.read(NOW)["projects"]] == ["garden"]
+    move(host, "garden", "q")
+    assert not reader.read(NOW)["projects"]
+
+
+def test_conversation_started_from_a_project_returns_to_that_project(place):
+    import hashlib
+
+    link = "t3code://threads/local/garden"
+    place.agents.value = Agents([Thread("garden", "Garden", link, status="working", last_sign_at=NOW)])
+    reader = place.reader
+    reader.config = replace(reader.config, work={**reader.config.work, "projects": ({"id": "clay"},),
+                                                 "executors": ("t3-code",)})
+    assert place.read()["projects"][0]["project_id"] is None
+    reader.routes = {hashlib.sha256(link.encode()).hexdigest(): {"host": "studio", "provider": "t3-code", "project": "clay"}}
+    assert place.read()["projects"][0]["project_id"] == "clay"
+    place.agents.value = Agents([Thread("garden", "Garden", "t3code://threads/another/garden", status="working", last_sign_at=NOW)])
+    assert place.read()["projects"][0]["project_id"] is None
+
+
+def test_explicit_dispatch_keeps_the_project_for_a_context_only_catalogue(place):
+    import hashlib
+
+    link = "t3code://threads/local/seedling"
+    place.agents.value = Agents([Thread("seedling", "Seedling", link, status="working", last_sign_at=NOW)])
+    reader = place.reader
+    reader.config = replace(reader.config, work={**reader.config.work, "projects": (), "executors": ("t3-code",)})
+    place.pages.value.update(project_catalog=[{"id": "garden", "name": "Garden"}], areas=[])
+    reader.routes = {hashlib.sha256(link.encode()).hexdigest(): {"host": "studio", "provider": "t3-code", "project": "garden"}}
+    assert place.read()["projects"][0]["project_id"] == "garden"

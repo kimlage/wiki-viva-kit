@@ -10,8 +10,14 @@ the sources, changes and reasons behind each decision. The tools check structure
 links and privacy. An agent can read the sources and prepare a proposal without
 an embedded model client.
 
-Release and migration notes: [Wiki Viva v11.2.0](docs/references/releases/wiki-viva-v11.2.0.md);
-previous releases: [v11.1.0](docs/references/releases/wiki-viva-v11.1.0.md),
+Choose English, Spanish or Portuguese on the live Desk. Open a project to review
+its guides and [resolve a request](docs/references/guides/desk.md#resolve) with a
+reviewed handoff. The [local reader](docs/references/guides/work.md#limit-the-local-reader)
+can be limited to selected host projects.
+
+Release and migration notes: [Wiki Viva v11.3.0](docs/references/releases/wiki-viva-v11.3.0.md);
+previous releases: [v11.2.0](docs/references/releases/wiki-viva-v11.2.0.md),
+[v11.1.0](docs/references/releases/wiki-viva-v11.1.0.md),
 [v11.0.0](docs/references/releases/wiki-viva-v11.0.0.md),
 [v10.0.0](docs/references/releases/wiki-viva-v10.0.0.md),
 [v9.6.0](docs/references/releases/wiki-viva-v9.6.0.md),
@@ -19,7 +25,7 @@ previous releases: [v11.1.0](docs/references/releases/wiki-viva-v11.1.0.md),
 [v9.4.0](docs/references/releases/wiki-viva-v9.4.0.md),
 [v9.3.0](docs/references/releases/wiki-viva-v9.3.0.md) and
 [v9.2.4](docs/references/releases/wiki-viva-v9.2.4.md). For new adoption, use the
-reviewed v11.2.0 tag after publication and follow its migration notes. The
+reviewed v11.3.0 tag after publication and follow its migration notes. The
 preserved v9.0.0 tag predates the reader/catalog secret-output correction.
 
 ```mermaid
@@ -67,12 +73,12 @@ needs. It also needs Git, and `pdftotext` of poppler to read a PDF:
 
 ```sh
 uv tool install --managed-python --compile-bytecode \
-  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v11.2.0.tar.gz"
+  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v11.3.0.tar.gz"
 ```
 
 The command is the same since v9.3.0, the first version that has it, so nobody has to install
 it again. If the [published versions](https://github.com/kimlage/wiki-viva-kit/tags) do not
-have v11.2.0 yet, put v11.1.0 in its place. Always write the whole address: the kit is not in
+have v11.3.0 yet, put v11.2.0 in its place. Always write the whole address: the kit is not in
 PyPI, where anybody can take the name `wiki-viva`.
 
 ```sh

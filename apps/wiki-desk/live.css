@@ -1,0 +1,30 @@
+/* A list date is context. Only a failed read deserves a warning. */
+#date #content-date.old{background:transparent;color:var(--t2);padding:0;font-weight:400}
+#desk-sync{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 18px;max-width:1420px;margin:0 auto;padding:4px clamp(16px,4vw,62px);font-size:13px;color:var(--t2)}
+#desk-sync summary,#desk-sync button{min-height:42px;cursor:pointer;gap:8px}
+#desk-sync details{min-width:0;overflow-wrap:anywhere}
+#desk-sync summary{display:flex;align-items:center;list-style:none}
+#desk-sync summary::-webkit-details-marker{display:none}
+#desk-sync summary:before{content:"";display:inline-block;flex:none;width:8px;height:8px;border:none;border-radius:50%;background:currentColor;transform:none}
+#desk-sync.sync-live summary:before{background:var(--ok)}
+#desk-sync summary:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#desk-sync details[open] summary:after{transform:rotate(-135deg)}
+#sync-times{padding-block:4px 12px;line-height:1.65}
+#desk-language{margin-left:auto;min-height:40px;border:1px solid transparent;border-radius:10px;background:var(--bg);color:var(--t2);padding:4px 6px;font:inherit;cursor:pointer}
+#desk-language:is(:hover,:focus-visible){border-color:var(--line2);color:var(--tx)}
+@media(max-width:640px){
+  #desk-sync{order:2;gap:0 10px;width:100%;padding-block:0}
+  #desk-sync details[open]{order:1;flex-basis:100%}
+  #desk-sync summary{gap:5px}
+  [data-view=work] #desk-sync{order:0}
+  .past #date .lock:has(.old){position:fixed;inset:auto 0 0;z-index:31;background:var(--bg);justify-content:center;padding:5px}
+  .past body:has(#date .lock .old) #pin{display:none}
+  #desk-sync summary,#desk-language,#desk-sync button{min-height:44px}
+  .p-desk .brand>div,.brand #date{max-width:calc(100% - 42px);min-width:0}
+  #date #content-date{display:block;white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:12px}
+  #date,.top .brand{min-width:0}
+}
+
+.top>#desk-sync{grid-area:2/2;padding:0;gap:10px}
+.top:has(>#desk-sync) #w-box{grid-area:2/1;align-self:start}
+@media(max-width:410px){#desk-sync{gap:0 6px}#desk-language{max-width:93px}#desk-sync button{padding-inline:8px}}

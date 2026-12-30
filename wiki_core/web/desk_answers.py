@@ -43,7 +43,7 @@ except ImportError:  # pragma: no cover - Windows
 SCHEMA = "wiki_desk_answers.v1"
 SUBJECT = "Update the answers given on the desk"
 QUIET_SECONDS, LONGEST_SECONDS = 20, 60  # after the last answer, and after the first one
-DOWNLOAD_SECONDS = 60  # the page may ask for the approved branch once in this time
+DOWNLOAD_SECONDS = 25  # with the visible page checking every 30 s, leave headroom for the download
 READ_WAIT_SECONDS = 2  # and waits this long for it
 LONGEST_PAUSE_SECONDS = 900
 AWAKE_SECONDS = 5  # a computer that slept does not count the time, so the clock is looked at again
@@ -437,6 +437,8 @@ class Answers:
         self._config = WikiConfig()
         self.problem: GitProblem | None = None
         self._failures, self._not_before = 0, 0.0
+        self._download_success: str | None = None
+        self._downloading = False
         self._asked, self._again, self._downloaded, self._looks = True, False, 0.0, 0
         self._closing, self._thread = False, threading.Thread(target=self._work, name="desk-answers", daemon=True)
         self._person: Any = pages
@@ -566,7 +568,9 @@ class Answers:
                 path: text.encode("utf-8", "surrogateescape").decode("utf-8", "replace").replace("\r\n", "\n")
                 for path, text in pages.items()
             }
-            return self._build(self._own_lines() | {entry.line for entry in waiting}, texts)
+            day = self._build(self._own_lines() | {entry.line for entry in waiting}, texts)
+            day["content"]["downloaded_at"] = self._download_success
+            return day
 
     def look(self, read: Callable[[RevisionFolder, RepositoryFacts], dict[str, Any]]) -> dict[str, Any]:
         """Read something else from the same pages as the list, without asking for another download."""
@@ -681,6 +685,10 @@ class Answers:
     def status(self) -> dict[str, Any]:
         """Each answer that is not in the wiki yet, and each one there that can still be taken back, or could not be."""
         with self._reading:
+            # Sample before reading the revision. A download ending during
+            # this call can cause one extra poll, never a missed completion.
+            with self._bell:
+                checking = self._downloading or self._asked and self._thread.is_alive()
             self._refresh()
             index = self._index()
             commit, state = self._pages.short_commit()[0], None
@@ -702,18 +710,25 @@ class Answers:
                 "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
             }
         waiting = sum(row["state"] in ("saved", "undoing") for row in rows)
-        return {"commit": commit, "list": state, "waiting": waiting, "problem": problem, "answers": rows}
+        status = {"commit": commit, "list": state, "waiting": waiting, "problem": problem, "answers": rows}
+        if checking:
+            status["checking"] = True
+        return status
 
     # -- the way to the approved branch ----------------------------------------
 
     def _download(self) -> str:
-        self._downloaded = time.time()
+        with self._bell:
+            self._downloading = True
+            self._downloaded = time.time()
         try:
             commit = self.clone.download()
             self._own_pages()
+            self._download_success = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
             return commit
         finally:
             with self._bell:
+                self._downloading = False
                 self._looks += 1
                 self._bell.notify_all()
 
