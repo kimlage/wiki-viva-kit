@@ -840,6 +840,7 @@ class _Today:
             _PRIORITY.get(action.priority, _PRIORITY["normal"]), action.title.casefold(),
         ))
         return [{
+            **({"path": action.path} if self.config.work["executors"] else {}),
             "page_id": action.page_id,
             "title": action.title,
             "state": action.state,

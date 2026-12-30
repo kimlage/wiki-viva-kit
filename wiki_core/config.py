@@ -313,6 +313,19 @@ def _validated_work(raw_value: Any) -> dict[str, Any]:
         if not isinstance(enabled, bool) or enabled and work["agents"] != "t3-code":
             raise ValueError("config: work.agent_replies expects true or false and needs work.agents: t3-code when on")
         work["agent_replies"] = enabled
+    if "agent_projects" in raw_value:
+        scope = raw_value["agent_projects"]
+        if not isinstance(scope, (tuple, list)) or any(
+            not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", key)
+            for key in scope
+        ):
+            raise ValueError("config: work.agent_projects expects a list of host project IDs")
+        work["agent_projects"] = tuple(dict.fromkeys(scope))
+    if "executors" in raw_value:
+        names = raw_value["executors"]
+        if not isinstance(names, (tuple, list)) or any(name not in ("t3-code",) for name in names):
+            raise ValueError("config: work.executors expects a list of installed adapters (t3-code)")
+        work["executors"] = tuple(dict.fromkeys(names))
     repositories = raw_value.get("repositories")
     if repositories is not None and not isinstance(repositories, (list, tuple)):
         raise ValueError(f"config: invalid work.repositories: {repositories!r} (use a YAML list)")
@@ -468,6 +481,10 @@ class WikiConfig:
             # The program that keeps the conversations of the agents on this computer.
             "agents": "off",
             "agent_replies": False,
+            # A missing filter keeps the whole host. An explicit empty list allows nothing.
+            "agent_projects": None,
+            # Starting new work is a separate, explicit opt-in, independent of the reader.
+            "executors": (),
             "proposals": "github",
             # ``owner/name`` of the repositories besides the one of the wiki.
             "repositories": (),

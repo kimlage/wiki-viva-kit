@@ -46,6 +46,7 @@ class _Reading:
     at: dt.datetime
     value: Any = None
     places: tuple[str, ...] = ()  # the repositories that answered, also the ones with nothing to show
+    agent_projects: tuple[str, ...] | None = None
 
 
 def _strings(config: WikiConfig) -> dict[str, Any]:
@@ -132,12 +133,15 @@ def _agents(config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, da
         return _Reading("off", reasons["agents_off"], now)
     try:
         reader = AGENT_READERS[config.work["agents"]]
-        found = reader(strings, day, **t3_options) if reader is read_t3_code else reader(strings, day)
+        scope = config.work["agent_projects"]
+        if scope is not None and reader is not read_t3_code:
+            raise Unread("agents_version")
+        found = reader(strings, day, agent_projects=scope, **t3_options) if reader is read_t3_code else reader(strings, day)
     except Unread as why:
         return _Reading("unread", reasons[str(why)], now)
     except Exception as error:  # noqa: BLE001 - only the name of the error, because its text may be of a conversation
         return _Reading("unread", reasons["failed"].format(error=type(error).__name__), now)
-    return _Reading("partial" if found.missing else "ok", reasons[found.missing] if found.missing else "", now, found)
+    return _Reading("partial" if found.missing else "ok", reasons[found.missing] if found.missing else "", now, found, agent_projects=scope)
 
 
 def _place(link: str) -> str:
@@ -147,6 +151,14 @@ def _place(link: str) -> str:
 
 class _Work:
     def __init__(self, config: WikiConfig, strings: Mapping[str, Any], now: dt.datetime, readings: Mapping[str, _Reading]) -> None:
+        agents = readings["agents"]
+        scope = config.work["agent_projects"]
+        if agents.value is not None and agents.agent_projects != scope:
+            # Never project an older host-wide (or differently scoped) cache into this wiki.
+            readings = {**readings, "agents": _Reading("unread", strings["reasons"]["on_its_way"], now)}
+        elif scope is not None and agents.state == "partial" and agents.value and not agents.value.missing:
+            # A completed reading marked partial by the service is a stale fallback.
+            readings = {**readings, "agents": _Reading("unread", agents.reason, now)}
         self.config, self.now, self.readings = config, now, readings
         found = readings["agents"].value
         self.tree = Tree(deepcopy(found.threads) if found else [], now, strings)
