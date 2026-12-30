@@ -267,6 +267,19 @@ OLD_COMMANDS = {
 }
 
 
+def test_only_configured_request_pages_warn_about_unread_rows(wiki):
+    table = "\n| Request | Owner | Due | Status |\n| --- | --- | --- | --- |\n| Inspect | Dana | 2026-03-10 | Open |\n"
+    wiki.add("memories/garden/paths.md", table)
+    wiki.add("memories/garden/beds.md", table)
+    wiki.add("wiki.config.yaml", "\ntoday:\n  lists: [memories/garden/paths.md]\n")
+    report = wiki.check()
+    warning, = report["warnings"]
+    assert warning["path"] == "memories/garden/paths.md" and warning["rows"] == 1
+    assert f"{warning['path']}:{warning['line']} · 1 table row" in wiki.text
+    assert "Warnings to review · 1" in wiki.text and "No problem found" not in wiki.text
+    assert "Inspect" not in wiki.text and all(x["code"] != "unread_table" for x in report["errors"])
+
+
 def test_a_clean_wiki_has_no_problem_for_any_command(wiki, capsys):
     answers = {name: (wiki.old(*command), capsys.readouterr()) for name, command in OLD_COMMANDS.items()}
     assert {name: printed for name, (code, printed) in answers.items() if code} == {}

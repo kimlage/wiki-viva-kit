@@ -187,6 +187,7 @@ class RequestList:
     items: list[ListItem] = field(default_factory=list)
     closed: list[ClosedItem] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+    unread_tables: dict[int, int] = field(default_factory=dict)  # header line -> nonempty rows
 
 
 # --- inline Markdown ----------------------------------------------------------
@@ -765,7 +766,7 @@ class _Reader:
 
     def closed_row(self, line: int, columns: dict[str, int], cells: list[str]) -> None:
         if not columns:
-            # Any other table is ignored, unless a request was written inside it.
+            # Keep the stronger, line-specific error for malformed requests.
             self.loose_row(line, cells)
             return
 
@@ -830,6 +831,7 @@ def read_request_list(
     in_list = False  # a bullet is open, so an indented bullet is below it
     after_blank = True
     columns: dict[str, int] | None = None  # None outside a table
+    header = 0
     previous = ""
     unclosed: list[int] = []
 
@@ -850,9 +852,13 @@ def read_request_list(
             after_blank, columns, previous = True, None, ""
             continue
         if columns is not None and "|" in line:
-            reader.closed_row(number, columns, _cells(line))
+            cells = _cells(line)
+            if not columns and any(cells):
+                result.unread_tables[header] = result.unread_tables.get(header, 0) + 1
+            reader.closed_row(number, columns, cells)
             continue
         if _TABLE_RULE_RE.match(line) and "|" in previous:
+            header = number - 1
             columns = _closed_columns(_cells(previous))
             continue
         columns = None

@@ -21,6 +21,9 @@ PREPARE_WITHIN_DAYS = 10
 TODAY_STRINGS: dict[str, dict[str, Any]] = {
     "en": {
         "open_none": "Nothing is waiting for you.",
+        "incomplete_list": "Some requests may be missing.",
+        "unread_table_one": "1 table row not read. Write requests as list items.",
+        "unread_table_many": "{count} table rows not read. Write requests as list items.",
         "open_one": "1 open item",
         "open_many": "{count} open items",
         "overdue_one": "1 overdue",
@@ -151,6 +154,9 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
     },
     "es": {
         "open_none": "Nada te espera.",
+        "incomplete_list": "Pueden faltar pedidos.",
+        "unread_table_one": "No se leyó 1 fila de la tabla. Escribe los pedidos como elementos de una lista.",
+        "unread_table_many": "No se leyeron {count} filas de la tabla. Escribe los pedidos como elementos de una lista.",
         "open_one": "1 asunto abierto",
         "open_many": "{count} asuntos abiertos",
         "overdue_one": "1 venció",
@@ -282,6 +288,9 @@ TODAY_STRINGS: dict[str, dict[str, Any]] = {
     },
     "pt": {
         "open_none": "Nada espera você.",
+        "incomplete_list": "Pode haver pedidos fora da lista.",
+        "unread_table_one": "1 linha da tabela não foi lida. Escreva os pedidos como itens de lista.",
+        "unread_table_many": "{count} linhas da tabela não foram lidas. Escreva os pedidos como itens de lista.",
         "open_one": "1 item aberto",
         "open_many": "{count} itens abertos",
         "overdue_one": "1 venceu",
@@ -436,6 +445,12 @@ def _counted(strings: dict[str, Any], key: str, count: int, **values: str) -> st
     return strings[f"{key}_one" if count == 1 else f"{key}_many"].format(count=count, **values)
 
 
+def table_warnings(language: str, path: str, tables: dict[int, int]) -> list[dict[str, Any]]:
+    return [{"code": "unread_table", "path": path, "line": line, "severity": "warning", "rows": count,
+             "message": _counted(today_strings(language), "unread_table", count)}
+            for line, count in tables.items()]
+
+
 def _codes(codes: list[str]) -> str:
     return ", ".join(f"`{code}`" for code in codes)
 
@@ -500,11 +515,15 @@ class _Writer:
             parts.append(_link(self.strings["page"], item["page"]["url"]))
         return " · ".join([*parts, f"`{item['code']}`"])
 
+    def tables(self) -> list[str]:
+        return [f"{_md(row['path'])}:{row['line']} · {row['message']}" for row in self.payload["warnings"]
+                if row["code"] == "unread_table"]
+
     def headline(self) -> str:
         counts = self.payload["counts"]
         day = f"**{self.payload['today_label']}.**"
         if not counts["open"]:
-            return f"{day} {self.strings['open_none']}"
+            return f"{day} {self.strings['incomplete_list' if self.tables() else 'open_none']}"
         parts = [
             _counted(self.strings, key, counts[name])
             for key, name in (
@@ -512,7 +531,7 @@ class _Writer:
             )
             if counts[name]
         ]
-        soon = ", ".join(parts) or self.strings["nothing_soon"]
+        soon = ", ".join(parts) or self.strings["incomplete_list" if self.tables() else "nothing_soon"].rstrip(".")
         return f"{day} {_counted(self.strings, 'open', counts['open'])}: {soon}."
 
     def left_out(self) -> str:
@@ -576,7 +595,7 @@ class _Writer:
             for codes in (("unparsed_item", "unparsed_answer", "missing_list"), ("unclosed_code", "unreadable_list"))
         )
         said = [_counted(self.strings, "unread", len(lines))] if lines else []
-        return " ".join([*said, *([self.strings["unread_rest"]] if rest else [])]), lines + rest
+        return " ".join([*said, *self.tables(), *([self.strings["unread_rest"]] if rest else [])]), lines + rest
 
     def notes(self, item: dict[str, Any]) -> list[str]:
         """Who has to act, until when it was put aside and whether an answer was handled."""
