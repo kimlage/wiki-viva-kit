@@ -99,6 +99,11 @@ def _item(day: dict, ref: Any, project: str) -> dict:
         raise _bad()
     if len(rows) != 1 or (rows[0].get("project_id") or "~") != project:
         raise _changed()
+    if kind == "item":
+        related = (*day.get("needs_you", ()), *day.get("set_aside", ()))
+        if (day.get("agents", {}).get("state") in ("partial", "unread")
+                or any(r.get("code") == ref["id"] and r.get("owner_only") for r in related)):
+            return {**rows[0], "owner_only": True}
     return rows[0]
 
 
@@ -179,8 +184,10 @@ def _brief(language: str, repo: str, commit: str, project: str, name: str, ref: 
     policy = context["policy"]
     if not ref and not note:
         raise _bad()
-    sensitive = ref and (row.get("owner_only") or any(
-        asks_for_secret(str(row.get(k) or "")) or looks_secret(str(row.get(k) or "")) for k in ("question", "title")))
+    def protected(value: str) -> bool:
+        return asks_for_secret(value) or looks_secret(value) or looks_like_access_code(value.rsplit(":", 1)[-1])
+
+    sensitive = ref and (row.get("owner_only") or any(protected(str(row.get(k) or "")) for k in ("question", "title")))
     if sensitive:
         # An owner-only step can be prepared, never answered by a new thread.
         # Exclude the original text, even when details were enabled.
@@ -307,7 +314,9 @@ class Operations:
             return {**_defaults(), "needs_review": True}
 
     def _snapshot(self, project: str, ref: Any) -> tuple[dict, dict, str, str, dict[str, Target]]:
-        if isinstance(ref, dict) and ref.get("kind") == "agent":
+        # A host approval or private form may be grouped into a regular
+        # list item. Recheck this association even at confirmation time.
+        if isinstance(ref, dict) and ref.get("kind") in ("agent", "item"):
             day = self.service.desk_day(fresh=True)[0]
         else:
             day = self.answers.read()
@@ -463,4 +472,4 @@ class Operations:
 
     def _current(self, commit: str) -> bool:
         status = self.answers.status()
-        return status.get("commit") == commit and not status.get("list") and not status.get("problem")
+        return status.get("commit") == commit and not any(status.get(k) for k in ("checking", "list", "problem"))

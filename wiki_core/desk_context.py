@@ -195,7 +195,10 @@ def project_context(root: Path, config: WikiConfig, project_id: str, day: dict) 
     root = root.resolve()
     projects = config.work["projects"]
     project = next((row for row in projects if key_of(row) == project_id), None)
-    valid = _clean(project_id) and "/" not in project_id
+    # Older catalogues use the conversation identifier as the project key.
+    # A namespace in an approved identifier is never a file path.
+    legacy = project and "id" not in project and project_id.startswith("mcp:")
+    valid = _clean(project_id.replace(":", "-") if legacy else project_id) and "/" not in project_id
     result = {"project_id": project_id if valid or project_id == "~" else "", "name": "", "contexts": []}
     if project_id == "~":
         result["name"] = _LABELS.get(config.language, _LABELS["en"])[0]
@@ -351,6 +354,8 @@ def _references(root: Path, folder: Path, config: WikiConfig, slug: str, info: d
             return
         for text in labels or [title]:
             key = normalized(text) if labels or group == "tools" else rel
+            if group == "rules":
+                key = (rel, key)
             if len(entries[group]) < 50:
                 entries[group].setdefault(key, {"title": text, "path": rel})
 

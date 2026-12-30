@@ -248,3 +248,27 @@ def test_minimal_agent_request_omits_the_question_and_private_fields():
     assert "Private step" in brief() and "flowers" not in brief() and "Private notes" not in brief()
     data.update(owner_only=False, why="password: 123456")
     assert "123456" not in brief() and "[…]" in brief()
+    for text in ("132495", "I need you to: 132495", "132-495"):
+        data.update(question=text)
+        assert "Private step" in brief() and "132" not in brief()
+
+
+def test_private_host_step_matching_a_list_item_invalidates_a_previous_review(desk, monkeypatch, tmp_path):
+    from test_work_t3_code import T3
+
+    host = T3(tmp_path / "host")
+    monkeypatch.setenv("T3CODE_HOME", str(tmp_path / "host"))
+    host.thread("garden")
+    config = CONFIG.replace("  proposals: off", "  agents: t3-code\n  proposals: off").replace("[studio, spare]", "[p, studio]")
+    desk.place.push({"wiki.config.yaml": desk.place.config() + config})
+    desk.answers._download()
+    first, request = prepare(desk, details=True)
+    assert "Work on this item" in first["prompt"]
+    host.item("garden", "secret_request", "waiting", 1, run=host.run("garden"), label="Check `paid-plan`")
+    with pytest.raises(Refused) as err:
+        desk.ops.request(request)
+    assert err.value.code == "changed" and not desk.dest.calls
+    latest = inspect(desk)
+    assert latest["version"] != request["version"]
+    preview = desk.ops.request(dict(desk.req, op="preview", version=latest["version"], context_id="home", note=""))
+    assert "Private step" in preview["prompt"] and "Work on this item" not in preview["prompt"]

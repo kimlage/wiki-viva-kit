@@ -343,10 +343,12 @@ class _Work:
             }
             for question, thread, project in asked
         ]
-        by_code, by_text = {}, {}
+        by_code, by_text, private = {}, {}, set()
         grouped = []
         for row, (question, _, _) in zip(rows, asked):
             codes = set(question.codes)
+            if question.owner_only:
+                private.update(codes)
             if len(codes) == 1:
                 code = question.codes[0]
                 first = by_code.setdefault(code, row)
@@ -356,7 +358,9 @@ class _Work:
                 if first is not row:
                     continue
             elif not codes:
-                by_text.setdefault(normalized(question.text).rstrip(" ."), row)
+                first = by_text.setdefault(normalized(question.text).rstrip(" ."), row)
+                if question.owner_only:
+                    first["owner_only"] = True
             else:
                 for code in codes:
                     by_code.setdefault(code, row)
@@ -369,6 +373,8 @@ class _Work:
             # The agent already asked what the list asks: one question, with the code to answer it there too. Only the same words or the
             # code between backticks say so, and one question takes the place of one item. In doubt there are two, because none may be lost.
             same = by_code.get(item["code"]) or by_text.get(normalized(item["question"]).rstrip(" ."))
+            if same and same.get("owner_only"):
+                private.add(item["code"])
             if same and same["code"] is None:
                 same.update(due, list_link=item["page"]["url"], list_question=item["question"],
                             project_id=item.get("project_id") or same["project_id"],
@@ -385,6 +391,11 @@ class _Work:
                 "link": item["page"]["url"], "since": item["since"], "project": None, "blocks": ", ".join(item["blocks"]) or None,
                 "blocking": bool(item["blocks"]), **due,
             })
+        # A grouped question may name several items and only be displayed
+        # once. No linked item loses its owner-only constraint.
+        for row in (*rows, *self.set_aside):
+            if row["code"] in private:
+                row["owner_only"] = True
         # The list of the day already has its order among the ones of the same day.
         return sorted(rows, key=lambda row: (not row["blocking"], row["project"] is None, row["due_date"] or "9999"))
 

@@ -181,7 +181,8 @@ class _Reader:
             key = row["thread_id"]
             self.updated[key] = row["updated_at"]
             if row["relation"] and not (row["relation"] == "fork" and not row["side"]):
-                thread = Thread(key, row["title"], self.link(key), row["parent"] or row["root"] or "", status="working")
+                thread = self.conversation(key, row["title"], row["parent"] or row["root"] or "")
+                thread.status = "working"
                 if key in self.runs:
                     self.threads[key] = thread
                 elif row["side"]:

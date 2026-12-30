@@ -223,3 +223,19 @@ def test_child_leaving_an_allowed_project_changes_the_scope_version(host):
     second = service.read(NOW)
     assert "Garden login" not in str(second)
     assert first["agent_scope"] != second["agent_scope"]
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_side_chat_leaving_an_allowed_project_changes_the_scope_version(host, active):
+    host.thread("aside", parent="garden", relation="fork", lineage={"sideChat": True})
+    if active:
+        host.item("aside", "secret_request", "waiting", 1, run=host.run("aside"), label="Garden login")
+    else:
+        host.message("aside", "I need you to: Garden login", 1)
+    service = wiki(host, ["p"])
+    first = service.read(NOW)
+    assert "Garden login" in str(first)
+    move(host, "aside", "q")
+    second = service.read(NOW)
+    assert "Garden login" not in str(second)
+    assert first["agent_scope"] != second["agent_scope"]

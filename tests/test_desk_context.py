@@ -47,6 +47,18 @@ def test_child_inherits_only_guidance_without_selecting_parent_or_sibling(tmp_pa
     assert "Never copy" not in str(row)
 
 
+def test_legacy_host_identifier_and_inherited_rules_with_the_same_heading(tmp_path):
+    hub(tmp_path, "memories/garden", "garden")
+    hub(tmp_path, "memories/garden/beds", "beds")
+    for folder in ("garden", "garden/beds"):
+        write(tmp_path, "memories/" + folder + "/rules.md", "## Safety\n" + folder + "\n")
+    project = "mcp:1234abcd-4321-4444-bbbb-df572facb8dd"
+    cfg = config({"conversation": project, "name": "Beds", "contexts": ["beds"]})
+    row, = project_context(tmp_path, cfg, project, {})["contexts"]
+    assert {r["path"] for r in row["rules"] if r["title"] == "Safety"} == {
+        "memories/garden/rules.md", "memories/garden/beds/rules.md"}
+
+
 def test_localized_catalog_entries_are_distinct_and_verifiable(tmp_path):
     base = "memória/produção/horta"
     hub(tmp_path, base, "horta")
