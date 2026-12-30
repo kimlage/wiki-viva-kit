@@ -25,7 +25,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from wiki_core.work_agents import (
-    LAST_LINES, OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person, visible,
+    LAST_LINES, OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person,
+    subject_refs, visible,
 )
 from wiki_core.work_proposals import proposal
 from wiki_core.work_text import WORK_STRINGS
@@ -343,15 +344,19 @@ class _Reader:
 
     def _question(self, kind: str, request: dict[str, Any], updated_at: str) -> Question:
         hidden, why = self.strings["hidden"], str(request.get("reason") or request.get("prompt") or "")
+        subjects = [str(request.get(k) or "") for k in ("label", "title", "reason", "prompt", "question")]
         text, short = str(request.get("label") or request.get("title") or "") if kind in ("secret_request", "link_request") else "", ""
         if kind == "user_input_request":
             questions = [row for row in request.get("questions") or [] if isinstance(row, dict)]
+            # Only the first question is displayed. Every question can
+            # require the owner, regardless of its position in the form.
+            subjects.extend(str(q.get(k) or "") for q in questions for k in ("header", "question"))
             text, short = (str(questions[0].get(name) or "") for name in ("question", "header")) if questions else ("", "")
             more = len(questions) - 1
             why = self.strings["more_questions_one" if more == 1 else "more_questions_many"].format(count=more) if more > 0 else ""
         asks = brief(text, hidden) or self.strings["asks_permission" if kind == "approval_request" else "asks_something"]
         return Question(asks, brief(why, hidden), moment(request.get("startedAt") or updated_at), visible(short, hidden),
-                        codes_in(text), owner_only=True)
+                        codes_in(text), owner_only=True, owner_refs=subject_refs(*subjects))
 
     # -- what was said, asked and spent --------------------------------------------
 

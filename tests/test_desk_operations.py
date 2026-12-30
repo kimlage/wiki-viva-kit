@@ -253,18 +253,28 @@ def test_minimal_agent_request_omits_the_question_and_private_fields():
         assert "Private step" in brief() and "132" not in brief()
 
 
-def test_private_host_step_matching_a_list_item_invalidates_a_previous_review(desk, monkeypatch, tmp_path):
+@pytest.mark.parametrize("kind, form", [
+    ("secret_request", {"label": "Check `paid-plan`"}),
+    ("secret_request", {"label": "Keep the paid plan?"}),
+    ("approval_request", {"reason": "Changes to `paid-plan`"}),
+    ("user_input_request", {"questions": [{"question": "Which colour?"}, {"question": "Confirm `paid-plan`?"}]}),
+    ("user_input_request", {"questions": [{"question": "Which colour?"}, {"question": "Keep the **paid plan**?"}]}),
+    ("user_input_request", {"questions": [{"question": "Keep the paid plan?"}, {"question": "Which colour?"}]}),
+])
+def test_private_host_step_matching_a_list_item_invalidates_a_previous_review(desk, monkeypatch, tmp_path, kind, form):
     from test_work_t3_code import T3
 
     host = T3(tmp_path / "host")
     monkeypatch.setenv("T3CODE_HOME", str(tmp_path / "host"))
     host.thread("garden")
+    host.thread("ordinary")
+    host.message("ordinary", "I need you to: Please check `paid-plan`", 3)
     config = CONFIG.replace("  proposals: off", "  agents: t3-code\n  proposals: off").replace("[studio, spare]", "[p, studio]")
     desk.place.push({"wiki.config.yaml": desk.place.config() + config})
     desk.answers._download()
     first, request = prepare(desk, details=True)
     assert "Work on this item" in first["prompt"]
-    host.item("garden", "secret_request", "waiting", 1, run=host.run("garden"), label="Check `paid-plan`")
+    host.item("garden", kind, "waiting", 1, run=host.run("garden"), **form)
     with pytest.raises(Refused) as err:
         desk.ops.request(request)
     assert err.value.code == "changed" and not desk.dest.calls
@@ -272,3 +282,32 @@ def test_private_host_step_matching_a_list_item_invalidates_a_previous_review(de
     assert latest["version"] != request["version"]
     preview = desk.ops.request(dict(desk.req, op="preview", version=latest["version"], context_id="home", note=""))
     assert "Private step" in preview["prompt"] and "Work on this item" not in preview["prompt"]
+    assert "Keep the paid plan" not in preview["prompt"]
+    day, _ = desk.ops.service.desk_day(fresh=True)
+    assert "owner_refs" not in str(day) and "Keep the **paid plan**?" not in str(day)
+    assert next(i for i in day["items"] if i["code"] == "paid-plan")["owner_only"]
+    assert not next(i for i in day["items"] if i["code"] == "kitchen-colour").get("owner_only")
+
+
+def test_an_action_in_a_later_form_field_is_also_protected(desk, monkeypatch, tmp_path):
+    from test_desk_answers import ACTION
+    from test_work_t3_code import T3
+
+    host = T3(tmp_path / "host")
+    monkeypatch.setenv("T3CODE_HOME", str(tmp_path / "host"))
+    host.thread("garden")
+    config = CONFIG.replace("  proposals: off", "  agents: t3-code\n  proposals: off").replace("[studio, spare]", "[p, studio]")
+    desk.place.push({
+        "wiki.config.yaml": desk.place.config() + config,
+        "memories/home/actions/permit.md": ACTION.replace("waiting_human", "in_progress").replace("owner_kind: human", "owner_kind: agent"),
+    })
+    desk.answers._download()
+    desk.req["ref"] = {"kind": "action", "id": "action-permit"}
+    _, request = prepare(desk, details=True)
+    host.item("garden", "user_input_request", "waiting", 1, run=host.run("garden"),
+              questions=[{"question": "Colour?"}, {"question": "Confirm `action-permit`?"}])
+    with pytest.raises(Refused) as err:
+        desk.ops.request(request)
+    assert err.value.code == "changed" and not desk.dest.calls
+    day, _ = desk.ops.service.desk_day(fresh=True)
+    assert next(row for row in day["work"] if row["page_id"] == "action-permit")["owner_only"]

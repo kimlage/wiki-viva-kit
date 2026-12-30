@@ -60,7 +60,7 @@ class Replies:
             return day, targets
         for row in day.get("needs_you", []):
             thread = threads.get(row["project"])
-            if not thread or thread.parent or row["code"] or row.get("origins") or row.get("maybe_answered"):
+            if not thread or thread.parent or row["code"] or row.get("origins") or row.get("maybe_answered") or row.get("owner_only"):
                 continue
             # A single closing line from the main conversation, never an interactive
             # question, approval, link, credential request or a link from Markdown.

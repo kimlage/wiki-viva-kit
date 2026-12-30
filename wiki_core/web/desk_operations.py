@@ -99,11 +99,8 @@ def _item(day: dict, ref: Any, project: str) -> dict:
         raise _bad()
     if len(rows) != 1 or (rows[0].get("project_id") or "~") != project:
         raise _changed()
-    if kind == "item":
-        related = (*day.get("needs_you", ()), *day.get("set_aside", ()))
-        if (day.get("agents", {}).get("state") in ("partial", "unread")
-                or any(r.get("code") == ref["id"] and r.get("owner_only") for r in related)):
-            return {**rows[0], "owner_only": True}
+    if kind in ("item", "action") and day.get("agents", {}).get("state") in ("partial", "unread"):
+        return {**rows[0], "owner_only": True}
     return rows[0]
 
 
@@ -316,7 +313,7 @@ class Operations:
     def _snapshot(self, project: str, ref: Any) -> tuple[dict, dict, str, str, dict[str, Target]]:
         # A host approval or private form may be grouped into a regular
         # list item. Recheck this association even at confirmation time.
-        if isinstance(ref, dict) and ref.get("kind") in ("agent", "item"):
+        if isinstance(ref, dict) and ref.get("kind") in ("agent", "item", "action"):
             day = self.service.desk_day(fresh=True)[0]
         else:
             day = self.answers.read()
