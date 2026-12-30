@@ -84,6 +84,13 @@ lines remain in `earlier` in chronological order. Pending interactive cards keep
 identity. A closing line that cites a list code in backticks joins the item. Its `link`
 opens the conversation and `list_link` opens the page with the original `list_question`.
 
+The local Desk also checks [direct reply receipts](desk.md#reply-to-a-conversation).
+A confirmed or queued delivery removes only the closing question for that
+conversation and message. The Desk lists it in `sent_replies` with its
+delivery time until completion, failure or a new question. It leaves pending
+forms and wiki actions alone. An uncertain delivery remains in `needs_you`.
+The receipt cannot stand in for owner approval.
+
 The line is one of the last five of the answer, because a program of agents may ask for a last
 line of its own. «Nothing» or «nothing for now» does not count. An agent that needs nothing leaves the
 line out: with a remark after it, as in «nothing; the tests are running», the line is shown, because

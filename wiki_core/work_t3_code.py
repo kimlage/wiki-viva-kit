@@ -11,6 +11,7 @@ few rows and stops at a deadline.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -370,7 +371,7 @@ class _Reader:
         """The last thing that an agent said."""
         rows = self.rows(
             f"SELECT created_at, {_field('text')} AS text FROM {_P}messages WHERE thread_id = ? AND role = 'assistant'"
-            " AND streaming = 0 ORDER BY created_at DESC, message_id DESC LIMIT ?", (thread.id, SAID_ROWS))
+            " AND streaming = 0 ORDER BY created_at DESC, rowid DESC LIMIT ?", (thread.id, SAID_ROWS))
         rows = [row for row in rows if (row["text"] or "").strip()]
         hidden, start = self.strings["hidden"], self.strings["ready_line"]
         row = next((row for row in rows if len(row["text"]) >= LONG_MESSAGE or line_for_person(row["text"], start, hidden)[0]), rows[0] if rows else None)
@@ -379,8 +380,10 @@ class _Reader:
 
     def words_key(self, thread: Thread) -> tuple:
         """Use both message indexes. An agent can speak after the last reply or finish streaming."""
-        latest = self.rows(f"SELECT message_id, updated_at FROM {_P}messages WHERE thread_id = ? AND streaming = 0"
-                           " ORDER BY created_at DESC, message_id DESC LIMIT 1", (thread.id,))
+        # UUID order is unrelated to arrival order. Break timestamp ties by
+        # local insertion order, but use only the stable message ID for receipts.
+        latest = self.rows(f"SELECT message_id, updated_at FROM {_P}messages WHERE thread_id = ? AND role = 'assistant' AND streaming = 0"
+                           " ORDER BY created_at DESC, rowid DESC LIMIT 1", (thread.id,))
         user = self.rows(f"SELECT message_id, updated_at FROM {_P}messages WHERE thread_id = ? AND role = 'user'"
                          " ORDER BY updated_at DESC, message_id DESC LIMIT 1", (thread.id,))
         scope = (self.agent_projects, self.environment, tuple(self.scope[thread.id])) if self.agent_projects is not None else None
@@ -391,19 +394,26 @@ class _Reader:
         """Keep interactive cards independent. Closing lines supersede earlier closing lines only."""
         starts = tuple(dict.fromkeys([self.strings["needs_line"], *(words["needs_line"] for words in WORK_STRINGS.values())]))
         prefixes = [(start.rstrip(": ").casefold(), start) for start in starts]
+        ready = {self.strings["ready_line"], *(words["ready_line"] for words in WORK_STRINGS.values())}
+        finishes = [(start.rstrip(": ").casefold(), start) for start in ready]
         people = [row["created_at"] for row in reversed(requests)]
         since = people[-1] if people else ""
         thread.last_person = moment(since)
         # Search the decoded text within the same window as the human messages.
         start_at = people[0] if len(people) == (ASKED if thread.parent else COMMENT_ROWS) else ""
-        needs = []
+        needs, last_request = [], None
         for row in self.connection.execute(
-                f"SELECT created_at, json_extract(payload_json, '$.text') AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ?"
+                f"SELECT message_id, created_at, json_extract(payload_json, '$.text') AS text FROM {_P}messages WHERE thread_id = ? AND created_at > ?"
                 " AND role = 'assistant' AND streaming = 0"
-                " ORDER BY created_at, message_id", (thread.id, start_at)):
+                " ORDER BY created_at, rowid", (thread.id, start_at)):
             at = row["created_at"]
-            for line in (row["text"] or "").rstrip().splitlines()[-LAST_LINES:]:
+            for index, line in enumerate((row["text"] or "").rstrip().splitlines()[-LAST_LINES:]):
                 folded = line.casefold()
+                # The summary chosen by read_words can change long after the ready line.
+                if needs and row["message_id"] != last_request and not needs[-1].completed and any(
+                        prefix in folded and line_for_person(line, start, self.strings["hidden"])[0]
+                        for prefix, start in finishes):
+                    needs[-1].completed = True
                 for prefix, start in prefixes:
                     if prefix not in folded:
                         continue
@@ -411,6 +421,9 @@ class _Reader:
                     if not need:
                         continue
                     if at > since:
+                        last_request = row["message_id"]
+                        identity = (last_request, index, line)
+                        need.event = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
                         needs.append(need)
                     elif reply := next((t for t in people if t > at), None):
                         if len(set(need.codes)) == 1:
@@ -482,10 +495,19 @@ class _Reader:
                 asked.answer, asked.answered_at = line or brief(rest, self.strings["hidden"]), moment(answer["created_at"])
 
     def read_failure(self, thread: Thread) -> None:
-        """Whether the last turn of a main conversation failed, which leaves it stopped without a word."""
-        row = next(iter(self.rows(f"SELECT status FROM {_P}runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread.id,))), None)
-        if row is not None and row["status"] == "failed":
-            thread.status = "failed"
+        """Only the last turn can stall a project. A later turn cannot revive an old reply."""
+        if thread.status == "idle":
+            row = next(iter(self.rows(f"SELECT status FROM {_P}runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1", (thread.id,))), None)
+            if row is not None and row["status"] == "failed":
+                thread.status = "failed"
+        # Runs change even when the cached messages do not.
+        question = thread.closing
+        if question and question.since and not question.completed:
+            failures = self.rows(
+                f"SELECT coalesce(completed_at, requested_at) AS ended FROM {_P}runs"
+                " WHERE thread_id = ? AND status = 'failed' ORDER BY ordinal DESC LIMIT 1", (thread.id,))
+            if failures and (ended := moment(failures[0]["ended"])):
+                thread.closing_failed = ended >= question.since
 
     def read_proposals(self, keys: list[str]) -> None:
         for row in self.rows(
@@ -622,8 +644,7 @@ def _read_words(reader: _Reader, known: Mapping[str, Thread]) -> None:
             reader.add_parents(thread)
     reader.read_proposals([thread.id for thread in threads])
     for thread in projects:
-        if thread.status == "idle":
-            reader.read_failure(thread)
+        reader.read_failure(thread)
         if thread.id in requests:
             reader.read_asked(thread, requests[thread.id])
     for key, thread in reader.threads.items():

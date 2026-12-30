@@ -37,7 +37,7 @@ from wiki_core.today_items import (
     CARD_HEADINGS, Card, Link, ListItem, Masked, Record, first_sentences, own_label, plain_text, read_card_section,
     read_request_list, rewrite_links,
 )
-from wiki_core.today_text import today_strings
+from wiki_core.today_text import table_warnings, today_strings
 from wiki_core.traversal import wiki_markdown_files
 
 TODAY_SCHEMA_VERSION = "wiki_today.v1"
@@ -516,6 +516,7 @@ class _Today:
             )
             for problem in found.problems:
                 self.warn(problem.code, rel, problem.line, text=problem.excerpt)
+            self.warnings.extend(table_warnings(self.language, rel, found.unread_tables))
             entries.extend(_Entry(item.code, rel, item.line, item.title, item) for item in found.items)
             resolved.extend(
                 {

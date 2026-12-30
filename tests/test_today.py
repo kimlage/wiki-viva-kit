@@ -495,6 +495,27 @@ def test_the_contract_has_every_documented_key(wiki: Wiki) -> None:
     assert json.loads(json.dumps(payload)) == payload
 
 
+@pytest.mark.parametrize(("language", "one", "many", "clear"), [
+    ("en", "1 table row", "2 table rows", "Nothing is waiting"),
+    ("es", "1 fila", "2 filas", "Nada te espera"),
+    ("pt", "1 linha", "2 linhas", "Nada espera"),
+])
+def test_unread_tables_warn_without_exposing_rows_or_inventing_items(tmp_path, language, one, many, clear):
+    wiki = Wiki(tmp_path, language)
+    table = ["| Request | Owner | Due | Status |", "| --- | --- | --- | --- |", "| Private choice | Dana | 2026-03-01 | Open |"]
+    wiki.requests(*table, "| | | | |", "", *table, table[-1], "", "~~~", *table, "~~~", "",
+                  "| Item | Closed |", "|---|---|", "| Water | 2026-03-17 |")
+    day = wiki.today()
+    assert not day["items"] and len(day["resolved"]) == 1
+    assert [(w["code"], w["line"], w["rows"]) for w in day["warnings"]] == [
+        ("unread_table", 7, 1), ("unread_table", 12, 2)]
+    status, passed = render_check(day)
+    assert passed
+    for text in (status, render_list(day), render_all(day)):
+        assert clear not in text and "Private choice" not in text
+        assert "home/requests.md:7" in text and one in text and many in text
+
+
 def test_closed_rows_of_the_last_seven_days(wiki: Wiki) -> None:
     wiki.requests(
         "| Code | Item | Closed | Evidence |", "|---|---|---|---|",

@@ -313,6 +313,12 @@ date is to be checked. A title about a past day, such as `Bill of March 2`, is
 only a title. When a title has to name a day and there is no deadline yet, start
 it with `Deadline to be confirmed ·`.
 
+On a page in `today.lists`, a table outside the closed-item format can
+hide requests. `wiki today`, `wiki today --check`, `wiki check` and the
+Desk report the page, header line and number of unread rows. The
+`unread_table` warning does not create requests or block a check. To make
+the rows actionable, write [one list item per request](#one-line-per-request).
+
 ## The payload
 
 `wiki_core.today.build_today` returns what `--json` prints. A few things are not

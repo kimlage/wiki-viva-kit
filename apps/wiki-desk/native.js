@@ -47,7 +47,7 @@
           title: document.title, error: error || (S.offline ? "offline" : null),
           canAnswer: !error && verb({kind: "question"}) === "record",
           readOnly: !S.login && verb({kind: "question"}) === "copy",
-          badge: error ? null : S.mine.filter(urgent).length
+          badge: error ? null : S.mine.filter(urgent).length + (S.board?.blocking() || 0)
         };
         const key = JSON.stringify(state);
         if (key !== previous) { send(state); previous = key; }

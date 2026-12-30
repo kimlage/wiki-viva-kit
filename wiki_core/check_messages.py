@@ -889,6 +889,7 @@ NOTES: dict[str, dict[str, str]] = {
         "answered_by": "Wiki: {root}, branch {branch}, kit {version}, answered by {command}.",
         "kit": "Kit: {kit}.",
         "clean": "No problem found.",
+        "warnings": "Warnings to review · {count}",
         "problems": "{problems} problem(s) in {files} file(s).",
         "incomplete": "The check did not reach the end, so there may be more problems.",
         "old_entries": "{count} citation(s) in old entries of the log or of the ingestion events no longer match the "
@@ -916,6 +917,7 @@ NOTES: dict[str, dict[str, str]] = {
         "answered_by": "Wiki: {root}, rama {branch}, kit {version}, respuesta de {command}.",
         "kit": "Kit: {kit}.",
         "clean": "Ningún problema encontrado.",
+        "warnings": "Avisos para revisar · {count}",
         "problems": "{problems} problema(s) en {files} archivo(s).",
         "incomplete": "La verificación no llegó al final, así que puede haber más problemas.",
         "old_entries": "{count} cita(s) en entradas antiguas del log o de los eventos de ingestión ya no coinciden "
@@ -943,6 +945,7 @@ NOTES: dict[str, dict[str, str]] = {
         "answered_by": "Wiki: {root}, branch {branch}, kit {version}, resposta de {command}.",
         "kit": "Kit: {kit}.",
         "clean": "Nenhum problema encontrado.",
+        "warnings": "Avisos para conferir · {count}",
         "problems": "{problems} problema(s) em {files} arquivo(s).",
         "incomplete": "A verificação não chegou ao fim, então pode haver mais problemas.",
         "old_entries": "{count} citação(ões) em entradas antigas do log ou dos eventos de ingestão não batem mais "

@@ -31,7 +31,8 @@ class Executor(Protocol):
 
     def projects(self) -> list[dict[str, str]]: ...
     def receipt(self, key: str) -> dict | None: ...
-    def start(self, *, key: str, project_id: str, prompt: str, expected_binding: str) -> dict: ...
+    def workspace(self, project_id: str, binding: str) -> tuple[str, str]: ...
+    def start(self, *, key: str, project_id: str, prompt: str, expected_binding: str, expected_workspace: tuple[str, str]) -> dict: ...
 
 
 @dataclass(frozen=True)
@@ -86,12 +87,15 @@ def _item(day: dict, ref: Any, project: str) -> dict:
         raise _bad()
     kind = ref.get("kind")
     if kind == "agent":
-        if set(ref) != {"kind", "id", "since", "question"} or not isinstance(ref["question"], str):
+        if set(ref) - {"event"} != {"kind", "id", "since", "question"} or not isinstance(ref["question"], str):
+            raise _bad()
+        if "event" in ref and (not isinstance(ref["event"], str) or not re.fullmatch("[0-9a-f]{64}", ref["event"])):
             raise _bad()
         if day.get("agents", {}).get("state") != "ok":
             raise _unavailable()
         rows = [row for row in day.get("needs_you", []) if not row.get("code") and row.get("project") == ref["id"]
-                and row.get("since") == ref["since"] and row.get("question") == ref["question"]]
+                and row.get("since") == ref["since"] and row.get("question") == ref["question"]
+                and row.get("event") == ref.get("event")]
     elif kind in ("item", "action") and set(ref) == {"kind", "id"}:
         group, identity = ("items", "code") if kind == "item" else ("work", "page_id")
         rows = [row for row in day[group] if row[identity] == ref["id"]]
@@ -168,6 +172,20 @@ _PRIVATE_STEP = {
     "es": "Paso privado. Prepara lo posible sin credenciales. Deja la aprobación o el acceso a la persona responsable.",
 }
 _AGENT_REQUEST = {"en": "Agent request", "pt": "Pedido de agente", "es": "Solicitud del agente"}
+_WORKSPACE = {
+    "en": {"origin": "Work in a separate copy of the project's default branch.",
+           "local": "Work in a separate copy of the current local commit.",
+           "folder": "This project has no Git repository. Work directly in the project folder. Changes will affect the original files.",
+           "return": "Propose an update to the original wiki page with the outcome. Leave approval to the owner."},
+    "pt": {"origin": "Trabalhe em uma cópia separada da versão principal do projeto.",
+           "local": "Trabalhe em uma cópia separada da versão salva no Git local.",
+           "folder": "Este projeto não tem Git. Trabalhe na própria pasta do projeto. As mudanças afetam os arquivos originais.",
+           "return": "Proponha uma atualização da página de origem na wiki com o resultado. Deixe a aprovação para o responsável."},
+    "es": {"origin": "Trabaja en una copia separada de la versión principal del proyecto.",
+           "local": "Trabaja en una copia separada de la versión guardada en Git local.",
+           "folder": "Este proyecto no tiene Git. Trabaja en la propia carpeta del proyecto. Los cambios afectan a los archivos originales.",
+           "return": "Propón una actualización de la página de origen de la wiki con el resultado. Deja la aprobación al responsable."},
+}
 
 
 def _plain(value: Any, limit: int = 1200) -> str:
@@ -177,7 +195,7 @@ def _plain(value: Any, limit: int = 1200) -> str:
 
 
 def _brief(language: str, repo: str, commit: str, project: str, name: str, ref: dict | None,
-           row: dict, context: dict, note: str) -> str:
+           row: dict, context: dict, note: str, workspace: str = "") -> str:
     policy = context["policy"]
     if not ref and not note:
         raise _bad()
@@ -197,8 +215,13 @@ def _brief(language: str, repo: str, commit: str, project: str, name: str, ref: 
     if ref and ref["kind"] == "agent" and not policy["details"] and not sensitive:
         heading = _AGENT_REQUEST.get(language, _AGENT_REQUEST["en"])
     lines = [f"{_plain(name)} · {heading}"]
+    instructions = _WORKSPACE.get(language, _WORKSPACE["en"])
+    if workspace:
+        lines.append(instructions[workspace])
     if not sensitive:
         lines.append(solve if ref else propose)
+        if ref and ref["kind"] in ("item", "action"):
+            lines.append(instructions["return"])
     lines.append(f"{names['project']} · {_plain(name)} / {_plain(context['name'])}")
     if note:
         lines.append(f"\n{names['note']}\n{note}")
@@ -410,8 +433,14 @@ class Operations:
         view, row, commit, language, targets = self._snapshot(project, ref)
         # Editing a draft or switching destination must not dispatch the same
         # item twice. A new rule proposal has its own scope and note.
-        key = _digest(self.repo_id, ref, row.get("mark") or row.get("updated_at"))
+        revision = row.get("mark") or row.get("updated_at")
+        key = _digest(self.repo_id, ref, revision)
         view["receipt"] = self._receipt(key) if ref else None
+        if ref and "event" in ref and not view["receipt"]:
+            # Older Resolve receipts predate message identity. Only fall back
+            # for lookup, never for validation or starting a new operation.
+            legacy = {field: value for field, value in ref.items() if field != "event"}
+            view["receipt"] = self._receipt(_digest(self.repo_id, legacy, revision))
         if view["receipt"] and view["receipt"].get("link"):
             link = hashlib.sha256(view["receipt"]["link"].encode()).hexdigest()
             route = self.service.routes.get(link, {})
@@ -441,10 +470,12 @@ class Operations:
         note = _note(request["note"], 1000)
         if not ref:
             key = _digest(self.repo_id, "proposal", project, context["id"], commit, note)
-        if self._receipt(key):
+        if view["receipt"] or self._receipt(key):
             raise Refused(409, "uncertain", "Check the existing operation before starting another.")
-        prompt = _brief(language, self.repo_id, commit, project, view["name"], ref, row, context, note)
-        proof = _digest(view["version"], context["id"], target.key, prompt)
+        adapter = self.adapters[target.provider][1]
+        workspace = adapter.workspace(target.project, target.binding)
+        prompt = _brief(language, self.repo_id, commit, project, view["name"], ref, row, context, note, workspace[0])
+        proof = _digest(view["version"], context["id"], target.key, workspace, prompt)
         now = time.monotonic()
         if op == "preview":
             self._reviews = {k: v for k, v in self._reviews.items() if v[0] > now}
@@ -461,8 +492,8 @@ class Operations:
         review = self._reviews.pop(request["ticket"], None)
         if not review or review[0] <= now or review[1] != proof:
             raise _changed()
-        result = self.adapters[target.provider][1].start(
-            key=key, project_id=target.project, expected_binding=target.binding, prompt=prompt,
+        result = adapter.start(
+            key=key, project_id=target.project, expected_binding=target.binding, expected_workspace=workspace, prompt=prompt,
         )
         self._remember(result, project, target)
         return {"repo_id": self.repo_id, "receipt": result}

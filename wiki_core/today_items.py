@@ -34,6 +34,7 @@ _HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 # A code block may open right after a bullet, and "```x```" is code in a line and opens nothing.
 _FENCE_RE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?=[^`]*$)|~{3,})")
 _TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
+_QUOTE_RE = re.compile(r"^(?:>[ \t]*)+")
 
 # Everything below is what an author writes; every language is always accepted.
 _RESOLVE = r"(?:Resolve|Resolver)"
@@ -187,6 +188,7 @@ class RequestList:
     items: list[ListItem] = field(default_factory=list)
     closed: list[ClosedItem] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+    unread_tables: dict[int, int] = field(default_factory=dict)  # header line -> nonempty rows
 
 
 # --- inline Markdown ----------------------------------------------------------
@@ -765,7 +767,7 @@ class _Reader:
 
     def closed_row(self, line: int, columns: dict[str, int], cells: list[str]) -> None:
         if not columns:
-            # Any other table is ignored, unless a request was written inside it.
+            # Keep the stronger, line-specific error for malformed requests.
             self.loose_row(line, cells)
             return
 
@@ -830,6 +832,9 @@ def read_request_list(
     in_list = False  # a bullet is open, so an indented bullet is below it
     after_blank = True
     columns: dict[str, int] | None = None  # None outside a table
+    header = 0
+    quoted = False
+    quote_depth, quote_fence = 0, ""
     previous = ""
     unclosed: list[int] = []
 
@@ -843,20 +848,45 @@ def read_request_list(
         current = None
 
     for number, line, code in _lines(body, first_line, unclosed):
-        if code or not line.strip():
+        text = line.strip()
+        quote = _QUOTE_RE.match(text)
+        table_line = text[quote.end():] if quote else text
+        depth = quote[0].count(">") if quote else 0
+        # A quoted fence is code only inside its own block quote.
+        if code or depth < quote_depth:
+            quote_depth = 0
+        if quote_depth:
+            code = True
+            if depth == quote_depth and _closes(table_line, quote_fence):
+                quote_depth = 0
+        elif depth and not code and (opening := _FENCE_RE.match(table_line)):
+            quote_depth, quote_fence = depth, opening.group(1)
+            code = True
+        if code or not text:
             if current is not None:
                 current[2].append((number, ""))
                 end = number + 1 if code else end
             after_blank, columns, previous = True, None, ""
             continue
-        if columns is not None and "|" in line:
-            reader.closed_row(number, columns, _cells(line))
+        in_quote = bool(quote)
+        # Markdown permits short rows with no pipes. A new block starts
+        # ordinary list parsing again, even without an intervening blank.
+        if (columns is not None and quoted == in_quote and table_line
+                and not _BULLET_RE.match(table_line) and not _HEADING_RE.match(table_line)
+                and ("|" in table_line or not columns)):
+            cells = _cells(table_line)
+            if not columns and any(cells):
+                result.unread_tables[header] = result.unread_tables.get(header, 0) + 1
+            reader.closed_row(number, columns, cells)
             continue
-        if _TABLE_RULE_RE.match(line) and "|" in previous:
-            columns = _closed_columns(_cells(previous))
+        if (_TABLE_RULE_RE.match(table_line) and "|" in previous
+                and in_quote == previous.lstrip().startswith(">")):
+            header = number - 1
+            quoted = in_quote
+            # A quoted example is never evidence that a wiki item was closed.
+            columns = {} if quoted else _closed_columns(_cells(previous))
             continue
         columns = None
-        text = line.strip()
         indent = _indent(line)
         heading, bullet = _HEADING_RE.match(line), _BULLET_RE.match(line)
         if heading:
@@ -886,7 +916,7 @@ def read_request_list(
         else:
             close()
             in_list = in_list and (indent >= 2 or not after_blank)
-            text = re.sub(r"^(?:>[ \t]*)+", "", text)
+            text = table_line
             bullet = _BULLET_RE.match(text)
             if text.startswith("|"):
                 reader.loose_row(number, _cells(text))

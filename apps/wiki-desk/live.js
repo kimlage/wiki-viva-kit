@@ -2,6 +2,7 @@
 "use strict";
 Object.assign(DESK_STRINGS, {
 "syncShort":["Reads","Lecturas","Leituras"],
+"syncIssue":["Partial","Parcial","Parcial"],
 "syncNow":["Sync now","Sincronizar ahora","Sincronizar agora"],
 "syncing":["Syncing…","Sincronizando…","Sincronizando…"],
 "syncSuccess":["Last successful reads","Últimas lecturas correctas","Últimas leituras bem-sucedidas"],
@@ -47,14 +48,15 @@ function syncStatus() {
   };
   const rows = arr(w?.data?.readers).filter(r => r.state !== "off").map(r => {
     const name = { agents: t("syncReaders"), wiki: "Wiki", proposals: "GitHub" }[r.id] || r.id;
-    return line(name, w.success[r.id], w.off || r.state !== "ok", w.off ? new Date(w.at).toISOString() : r.attempt_at || r.read_at);
+    return line(name, w.success[r.id], w.off || r.state !== "ok", w.off ? new Date(w.at).toISOString() : r.attempt_at || r.read_at)
+      + (r.state !== "ok" && r.reason ? `<p>${esc(r.reason)}</p>` : "");
   });
   const warning = S.offline || S.downloadFailed || ["partial","unread"].includes(S.data.agents?.state) || status?.off || w?.off || arr(w?.data?.readers).some(r => ["partial","unread"].includes(r.state));
   paint("#desk-sync button", icon("turn") + h(S.syncing || S.checking ? "syncing" : "syncNow"));
   $("#desk-sync").classList.toggle("sync-warning", !!warning);
   $("#desk-sync").classList.toggle("sync-live", !warning && !!content?.downloaded_at);
-  const label = dots(t("syncSuccess"), warning && t("syncPartial"));
-  paint("#desk-sync summary", esc(compact || phone() ? t("syncShort") : label));
+  const label = t(warning ? "partialDesk" : "syncSuccess");
+  paint("#desk-sync summary", esc(compact || phone() ? t(warning ? "syncIssue" : "syncShort") : label));
   $("#desk-sync summary").setAttribute("aria-label", label);
   $("#desk-sync summary").classList.toggle("amber", !!warning);
   paint("#sync-times", line(t("syncDay"), S.data.now, S.offline, new Date(S.readAt).toISOString())
@@ -118,7 +120,7 @@ function watchRequests(draftId) {
   return () => {
     if (scope !== S.data.agent_scope) { kept = []; scope = S.data.agent_scope; }
     if (S.activity?.data && S.activity?.data.agent_scope !== scope) return [];
-    const rows = arr(S.data.needs_you);
+    const rows = arr(S.data.needs_you).concat(arr(S.data.sent_replies));
     if (scope) return S.activity?.off || ["partial","unread"].includes(S.data.agents?.state) ? [] : rows;
     if (!["partial","unread"].includes(S.data.agents?.state)) {
       kept = rows.filter(r => !r.code);

@@ -74,6 +74,8 @@ class Question:
     owner_only: bool = field(default=False, kw_only=True)  # a live host form, permission or private step
     owner_refs: frozenset[bytes] = field(default_factory=frozenset, kw_only=True, repr=False)
     codes: tuple[str, ...] = ()  # what it has between backticks, such as the code of an item of the list of the day
+    event: str = field(default="", kw_only=True)  # opaque identity, including when timestamps coincide
+    completed: bool = field(default=False, kw_only=True)
 
 
 @dataclass
@@ -112,6 +114,7 @@ class Thread:
     text_replies: dict[str, dt.datetime] = field(default_factory=dict)
     replies: dict[str, dt.datetime] = field(default_factory=dict)
     closing: Question | None = None  # separate from live interactive cards
+    closing_failed: bool = field(default=False, kw_only=True)  # a failed turn since this question
     words_key: tuple = ()  # version of the conversation and its last messages
     proposals: list[Proposal] = field(default_factory=list)
     spent: tuple[float, bool] | None = None  # today, in any unit, to compare the projects, and whether it has everything

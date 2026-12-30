@@ -23,6 +23,7 @@ KEEP_PAGES = 120
 KEEP_FAILURE = 10
 SHARED = 2  # fallback when file metadata is unavailable
 UNCHANGED = 20  # recheck even when the signal is unchanged
+MAX_AGENT_AGE = UNCHANGED + 10  # allow one normal replacement before calling a reading stale
 PATIENCE = 1.5
 _order = count(1)
 
@@ -114,7 +115,8 @@ class _Part:
     def get(self, patience: float, *, fresh: bool = False, updating: str = "") -> _Reading | None:
         with self._change:
             self._change.wait_for(lambda: self._last and (not fresh or not self._busy), timeout=max(0.0, patience))
-            if self._busy and updating and self._last and self._last.value is not None:
+            if (updating and self._last and self._last.state == "ok"
+                    and time.monotonic() - self._at > MAX_AGENT_AGE):
                 return replace(self._last, state="partial", reason=updating)
             return self._last
 
@@ -123,6 +125,7 @@ class WorkService(WorkReader):
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
         self.reply_paths: tuple[Path, ...] = ()
+        self.confirmed_reply: Callable[[Thread], tuple[str, dt.datetime] | None] | None = None
         self.routes: dict[str, dict[str, str]] = {}
         self._pages, self._agents, self._pulls = _Part(KEEP_PAGES), _Part(SHARED), _Part(KEEP_PROPOSALS)
 
@@ -158,6 +161,33 @@ class WorkService(WorkReader):
                 self._agents, self._pulls = _Part(SHARED), _Part(KEEP_PROPOSALS)
             return pages, config, self.strings, self._agents, self._pulls
 
+    def _project(self, view: _Work, *, day: bool = False) -> dict[str, Any]:
+        self._locate(view)
+        sent = []
+        if self.confirmed_reply and view.config.work["agent_replies"] and view.config.today["answers"]:
+            # The view owns a copy. Retire only the exact closing question before
+            # grouping or counting. Never manufacture a human message or touch
+            # interactive cards, wiki items, or the shared agent reading.
+            for thread in view.tree.projects:
+                question = thread.closing
+                if not question or not any(q is question for q in thread.questions):
+                    continue
+                receipt = self.confirmed_reply(thread)
+                if not receipt:
+                    continue
+                thread.questions = [q for q in thread.questions if q is not question]
+                if thread.status in ("failed", "done") or question.completed or thread.closing_failed:
+                    continue
+                state, at = receipt
+                sent.append({"project": thread.id, "project_id": view.assignment(thread), "link": thread.link,
+                             **({"event": question.event} if question.event else {}),
+                             "question": question.text, "since": view.iso(question.since), "reply_to": thread.title,
+                             "delivery": state, "delivered_at": view.iso(at)})
+        payload = dict(view.day_payload()) if day else view.payload()
+        if sent:
+            payload["sent_replies"] = sent
+        return payload
+
     def read(self, now: dt.datetime | None = None) -> dict[str, Any]:
         until = time.monotonic() + PATIENCE
         zone = owner_zone(self.config.today["timezone"])
@@ -165,8 +195,7 @@ class WorkService(WorkReader):
         self._pages.begin(lambda: self._wiki(self.strings, now, self.today), now.date())
         self._pages.get(until - time.monotonic())
         view = self._view(now, until)
-        self._locate(view)
-        payload = view.payload()
+        payload = self._project(view)
         payload["repo_id"] = view.config.repo_id
         for row in payload["readers"]:
             part = {"wiki": self._pages, "agents": self._agents, "proposals": self._pulls}[row["id"]]
@@ -174,6 +203,8 @@ class WorkService(WorkReader):
                 reading = view.readings[row["id"]]
                 if reading.state == "ok":
                     row["success_at"] = row["attempt_at"] = row["read_at"]
+                    if part._busy:
+                        row["refreshing"] = True
                 elif reading.state != "off":
                     row["success_at"] = view.iso(part.success) if part.success and part.success <= reading.at else None
                     row["attempt_at"] = view.iso(now if part._busy else part.attempt or now)
@@ -197,11 +228,11 @@ class WorkService(WorkReader):
         for row in payload.get("needs_you", []):
             thread = view.tree.threads.get(row["project"])
             if thread and not row["code"]:
-                flags.append((thread.id, thread.title, thread.status, thread.parent,
+                flags.append((thread.id, thread.title, thread.status, thread.parent, row.get("event", ""),
                               len(thread.questions), any(q is thread.closing for q in thread.questions),
                               getattr(thread, "host_project", None), getattr(thread, "host_parent", None),
                               getattr(thread, "host_relation", None)))
-        version = sorted(flags), [_stamp(path) for path in self.reply_paths]
+        version = sorted(flags), [_stamp(path) for path in self.reply_paths], payload.get("sent_replies")
         payload["reply_version"] = hashlib.sha256(repr(version).encode()).hexdigest()[:24]
 
     def list_of_the_day(self) -> dict[str, Any]:
@@ -224,8 +255,9 @@ class WorkService(WorkReader):
             view = _Work(config, strings, now, {"wiki": own, "agents": agents, "proposals": _Reading("off", "", now)})
         else:
             view = self._view(now, own=own)
-        self._locate(view)
-        day_payload = dict(view.day_payload())
+        day_payload = self._project(view, day=True)
+        if self._agents._busy and day_payload.get("agents", {}).get("state") == "ok":
+            day_payload["agents"]["refreshing"] = True
         day_payload["work_identity"] = True
         self._versions(day_payload, view)
         if (view.config.work["agent_replies"] and view.config.today["answers"]
@@ -278,5 +310,7 @@ class WorkService(WorkReader):
                 for name in ("asked", "line", "said", "said_at"):
                     setattr(thread, name, getattr(old, name))
                 if thread.last_sign_at == old.last_sign_at or not thread.parent and thread.seen_at == old.seen_at:
-                    thread.questions = thread.questions or old.questions
+                    if not thread.questions:
+                        thread.questions, thread.closing = old.questions, old.closing
+                        thread.closing_failed = old.closing_failed
         return reading

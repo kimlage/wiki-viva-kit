@@ -432,6 +432,7 @@ class Report:
     language: str = "en"
     changed_only: bool = False
     found: list[Found] = field(default_factory=list)
+    warnings: list[dict[str, Any]] = field(default_factory=list)
     outcomes: list[Outcome] = field(default_factory=list)
     old_entries: list[Citation] = field(default_factory=list)
     not_checked: list[str] = field(default_factory=list)
@@ -488,6 +489,26 @@ def _branch(audit: ModuleType) -> str:
         return "-"
 
 
+def _list_warnings(audit: ModuleType, config: WikiConfig) -> list[dict[str, Any]]:
+    """Use the list parser and the audit's guarded page cache. Never consult Git or a live reader here."""
+    from wiki_core.frontmatter import FRONTMATTER_RE
+    from wiki_core.today_items import read_request_list
+    from wiki_core.today_text import table_warnings
+
+    warnings = []
+    for rel in config.today["lists"]:
+        try:
+            text = audit._audit_read_text(audit.ROOT / rel, errors="replace").removeprefix("\ufeff")
+        except FileNotFoundError:
+            continue  # missing pages have no rows
+        header = FRONTMATTER_RE.match(text)
+        offset = header.end() if header else 0
+        found = read_request_list(text[offset:], language=config.language, page_date=dt.date.today(),
+                                  first_line=text.count("\n", 0, offset) + 1)
+        warnings.extend(table_warnings(config.language, rel, found.unread_tables))
+    return warnings
+
+
 def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[str]:
     """Fill the report, and answer with the pages that only a copy of this process read."""
     root = audit.ROOT
@@ -539,6 +560,11 @@ def _run(audit: ModuleType, report: Report, public_export: bool) -> frozenset[st
         return frozenset()
     tell("configuration", [f"config: unknown check `{name}` in check.run" for name in unknown])
 
+    try:
+        report.warnings = _list_warnings(audit, config)
+    except Exception as exc:  # keep running the mandatory audits even if list coverage fails
+        report.outcomes.append(outcome := Outcome("today"))
+        outcome.stop(*_why_it_stopped(audit, exc, report.language))
     done, read_apart = _perform_all(run, chosen, report)
     for check in chosen:
         report.outcomes.append(outcome := Outcome(check.name))
@@ -783,7 +809,11 @@ def render_text(report: Report) -> str:
         previous = problem.path
         place = problem.path if problem.line is None else f"{problem.path}:{problem.line}"
         lines.append(f"{place} \u00b7 {problem.what} \u00b7 {problem.how}")
-    if report.found:
+    if report.warnings:
+        lines.append(notes["warnings"].format(count=len(report.warnings)))
+    for warning in report.warnings:
+        lines.append(f"{warning['path']}:{warning['line']} · {warning['message']}")
+    if report.found or report.warnings:
         lines.append("")
     together: dict[tuple[str, str], list[str]] = {}
     for outcome in report.outcomes:
@@ -797,7 +827,7 @@ def render_text(report: Report) -> str:
     files = len({found.problem.path for found in report.found})
     if report.found:
         lines.append(notes["problems"].format(problems=len(report.found), files=files))
-    elif report.complete:
+    elif report.complete and not report.warnings:
         lines.append(notes["clean"])
     if not report.complete:
         lines.append(notes["incomplete"])
@@ -839,6 +869,7 @@ def report_to_dict(report: Report) -> dict[str, Any]:
         "complete": report.complete,
         "changed_only": report.changed_only,
         "pages_read": report.pages,
+        "warnings": report.warnings,
         "seconds": round(report.seconds, 2),
         "errors": [{"path": found.problem.path, "line": found.problem.line, "check": found.check,
                     "code": found.problem.code, "what": found.problem.what, "how": found.problem.how,

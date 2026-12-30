@@ -26,7 +26,7 @@ function withReplies(current, draftId, drafts) {
   // The dialog deliberately keeps the old request while the person writes.
   // Recheck it against the current day, including just before confirmation.
   function state(r) {
-    const id = draftId(r), row = arr(S.data.needs_you).find(n => !n.code && draftId(n) === id);
+    const id = draftId(r), row = arr(S.data.needs_you).concat(arr(S.data.sent_replies)).find(n => !n.code && draftId(n) === id);
     const local = attempts.get(id);
     // A concurrent reading may have caught the service reserving this send.
     const result = local === "sending" || received.includes(local) ? local : row?.delivery || r.delivery || local;
@@ -96,5 +96,5 @@ function withReplies(current, draftId, drafts) {
     if (current() === request) { say(t(`reply_${result}`)); focusOn($("#p-recipient")); }
     if (received.includes(result) || result === "no_session") refresh();
   });
-  return { body, sync, state };
+  return { body, sync, state, sent: r => received.includes(r.delivery) || received.includes(attempts.get(draftId(r))) };
 }

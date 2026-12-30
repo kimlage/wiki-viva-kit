@@ -49,7 +49,7 @@ def host(tmp_path, monkeypatch):
         calls.append((argv, options))
         return SimpleNamespace(stdout=json.dumps(response).encode())
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(dispatch, "subprocess", SimpleNamespace(run=run, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL))
     return SimpleNamespace(client=client, data=data, db=db, calls=calls, response=response, home=tmp_path)
 
 
@@ -93,6 +93,50 @@ def test_binding_survives_restart_rename_and_equivalent_path(host):
     restarted = dispatch.Dispatch("example")
     assert restarted.projects() == [{"id": PROJECT, "name": "Beds", "binding": binding}]
     assert restarted.start(**REQUEST, expected_binding=binding) == STARTED
+
+
+def git(host, *args):
+    return subprocess.check_output(["git", "-C", str(host.home), "-c", "user.name=Tests", "-c",
+                                    "user.email=tests@example.org", *args], text=True).strip()
+
+
+@pytest.mark.parametrize("source", ["origin", "local", "folder"])
+def test_launch_from_reviewed_workspace(host, source):
+    base = ""
+    if source != "folder":
+        git(host, "init", "-q")
+        git(host, "commit", "-qm", "initial", "--allow-empty")
+        base = git(host, "rev-parse", "HEAD")
+        if source == "origin":
+            git(host, "remote", "add", "origin", "https://example.org/test.git")
+            git(host, "update-ref", "refs/remotes/origin/release", base)
+            git(host, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release")
+            git(host, "commit", "-qm", "local only", "--allow-empty")
+    binding = host.client.projects()[0]["binding"]
+    plan = host.client.workspace(PROJECT, binding)
+    assert plan == (source, base)
+    assert host.client.start(**REQUEST, expected_binding=binding, expected_workspace=plan) == STARTED
+    (argv, options), = host.calls
+    assert argv[5:argv.index("--json")] == (["--worktree", base] if base else [])
+    assert options["input"] == REQUEST["prompt"].encode()
+
+
+@pytest.mark.parametrize("change", ["no commit", "missing origin head", "broken metadata", "new checkout"])
+def test_unclear_or_changed_workspace_never_falls_back_to_the_project_folder(host, change):
+    binding = host.client.projects()[0]["binding"]
+    reviewed = host.client.workspace(PROJECT, binding)
+    if change == "broken metadata":
+        (host.home / ".git").write_text("invalid")
+    else:
+        git(host, "init", "-q")
+        if change != "no commit":
+            git(host, "commit", "-qm", "initial", "--allow-empty")
+        if change == "missing origin head":
+            git(host, "remote", "add", "origin", "https://example.org/test.git")
+    with pytest.raises(Refused) as caught:
+        host.client.start(**REQUEST, expected_binding=binding, expected_workspace=reviewed)
+    assert caught.value.code == ("changed" if change == "new checkout" else "unavailable")
+    assert not host.calls and host.client.receipt(KEY) is None
 
 
 def test_launch_stdin_and_restart(host):
@@ -176,7 +220,7 @@ def test_racing_windows_and_timeout(host, monkeypatch):
         host.calls.append(host.client.receipt(KEY))
         raise subprocess.TimeoutExpired("t3", 12, output=b"private output")
 
-    monkeypatch.setattr(subprocess, "run", timeout)
+    monkeypatch.setattr(dispatch.subprocess, "run", timeout)
 
     def start(_):
         with pytest.raises(Refused) as caught:
@@ -210,7 +254,7 @@ def test_environment_changes_during_launch(host, monkeypatch):
         (host.data / "environment-id").write_text("another")
         return SimpleNamespace(stdout=json.dumps(host.response))
 
-    monkeypatch.setattr(subprocess, "run", changed)
+    monkeypatch.setattr(dispatch.subprocess, "run", changed)
     with pytest.raises(Refused) as caught:
         host.client.start(**REQUEST)
     assert caught.value.code == "uncertain" and host.client.receipt(KEY) == UNCERTAIN

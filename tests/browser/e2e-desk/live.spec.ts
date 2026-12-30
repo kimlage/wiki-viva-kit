@@ -8,7 +8,7 @@ const start = "2026-03-18T23:59:45-03:00";
 
 async function live(page: Page, language = "en") {
   const day = sample("today"), work = sample("work"), round = sample("refresh");
-  const question = { project: "garden", project_id: "plants", link: "t3code://threads/local/garden", question: "Which seeds?", since: start };
+  const question = { project: "garden", project_id: "plants", link: "t3code://threads/local/garden", question: "Which seeds?", since: start, blocking:true };
   const requests = { work: 0, day: 0, round: 0, posts: 0, down: false, checking: false };
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -89,13 +89,137 @@ for (const [language, button, list, missing] of [
   await expect(conversations).toHaveCount(4);
   await expect(page.locator("#content-date")).toHaveText(list);
   await expect(page.locator("#map")).toContainText("Approved change");
-  await expect(page.locator("#rf")).toContainText("Round started elsewhere");
+  await expect(page.locator("#rf")).toHaveCount(0);
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await expect(page.locator("#p-refresh #rf")).toContainText("Round started elsewhere");
   await page.locator("#desk-sync summary").click();
   await expect(page.locator("#sync-times")).toContainText("abc1234");
   const before = {...requests};
   await sync.click();
   await expect.poll(() => requests.day).toBe(before.day+1);
   await expect.poll(() => requests.round).toBe(before.round+1);
+  expect(requests.posts).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("healthy rereads keep Reply stable for two minutes, then one persistent warning clears on recovery", async ({page}) => {
+  const {work, requests, errors} = await live(page);
+  await page.locator('#nav [data-do="board:projects"]').click();
+  const intent = page.locator(".p-inbox .p-intent").first();
+  const warning = page.locator("#desk-sync.sync-warning");
+  await expect(page.locator("#p-refresh #rf")).toContainText("Finished");
+  await expect(intent).toHaveText("Reply");
+  const top = () => page.locator("#map h1").evaluate(e => e.getBoundingClientRect().top);
+  const replyTop = () => intent.evaluate(e => e.getBoundingClientRect().top);
+  const before = await top();
+  const replyBefore = await replyTop();
+  for (let n = 0; n < 40; n++) {
+    work.readers[0].refreshing = n % 2 === 0;
+    work.projects[0].said = "Water level " + n;
+    await page.clock.fastForward(3000);
+    await expect(intent).toHaveText("Reply");
+    await expect(warning).toHaveCount(0);
+    expect(await top()).toBe(before);
+    expect(await replyTop()).toBe(replyBefore);
+  }
+  Object.assign(work.readers[0], {state:"partial", reason:"Conversations unavailable"});
+  for (let n = 0; n < 3; n++) {
+    await page.clock.fastForward(3000);
+    await expect(warning).toHaveCount(1);
+    await expect(warning.locator("#sync-times")).toContainText("Conversations unavailable");
+    expect(await top()).toBe(before);
+  }
+  work.readers[0].state = "ok";
+  await page.clock.fastForward(3000);
+  await expect(warning).toHaveCount(0);
+  await expect(intent).toHaveText("Reply");
+  expect(await top()).toBe(before);
+  expect(await replyTop()).toBe(replyBefore);
+  expect(requests.work).toBeGreaterThan(30);
+  expect(errors).toEqual([]);
+});
+
+for (const outcome of ["started","queued","ready","next","failed","uncertain"]) {
+  test(`project and deadline counts use exact reply receipts: ${outcome}`, async ({page}) => {
+    await page.addInitScript(() => {
+      Object.assign(window, {webkit: {messageHandlers: {desk: {postMessage: (data: {badge: number}) => {
+        if ("badge" in data) document.documentElement.dataset.badge = String(data.badge);
+      }}}}});
+    });
+    const {day,work,requests,errors} = await live(page);
+    await page.addScriptTag({url:"/native.js"});
+    await page.evaluate("render()");
+    const badge = () => page.locator("html").getAttribute("data-badge");
+    const initial = Number(await badge());
+    expect(initial).toBeGreaterThan(0);
+    const question = day.needs_you[0];
+    const total = () => page.evaluate("S.board.total()");
+    const before = Number(await total());
+    const pending = ["next","uncertain"].includes(outcome);
+    const entry = {...question, reply_id:undefined, delivery:outcome, delivered_at:"2026-03-18T23:58:00-03:00"};
+    const sent = ["started","queued"].includes(outcome);
+    day.needs_you = pending ? [outcome === "next" ? {...question, question:"Which pots?", since:entry.delivered_at} : entry] : [];
+    work.needs_you = day.needs_you;
+    if (sent) day.sent_replies = work.sent_replies = [entry];
+    if (outcome === "failed") work.projects[0].state = "stuck";
+    work.reply_version = day.reply_version = "new";
+    await page.clock.fastForward(3000);
+    await expect.poll(total).toBe(before - (pending ? 0 : 1));
+    await expect.poll(badge).toBe(String(initial - (pending ? 0 : 1)));
+    if (outcome === "failed") await expect(page.locator(".p-project")).toContainText("stalled");
+    await page.locator('#nav [data-do="board:projects"]').click();
+    const inbox = page.locator(".p-inbox");
+    if (sent) {
+      await expect(inbox).toContainText("Sent");
+      await expect(inbox).toContainText("23:58");
+      await inbox.locator(".p-request").first().click();
+      await expect(page.locator("#p-result")).toBeVisible();
+      await expect(page.locator("#p-send,[data-do=replyReview],.p-agent .op-trigger")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    } else if (outcome === "uncertain") await expect(inbox).toContainText("Check delivery");
+    else if (outcome === "next") await expect(inbox).toContainText("Which pots?");
+    else await expect(inbox).toHaveCount(0);
+    await page.locator('#nav [data-do="board:dates"]').click();
+    await expect(page.locator(".p-deadlines [data-do^='pItem:@']")).toHaveCount(pending ? 1 : 0);
+    expect(requests.posts).toBe(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("an identical question in a later message never inherits a draft or a delivery", async ({page}) => {
+  const {day,work,requests,errors} = await live(page);
+  const original = day.needs_you[0];
+  const open = page.locator('#map [data-do^="pItem:@"]').first();
+  const oldKey = await open.getAttribute("data-do");
+  await open.click();
+  await page.locator("#p-text").fill("Private draft");
+  await page.locator('[data-do="replyReview"]').click();
+  await expect(page.locator("#p-send")).toBeVisible();
+  // Activity can cancel a review before the new list has reached the page.
+  // Hold the second response so both sides of that transition are exercised.
+  let release!: () => void;
+  const pending = new Promise<void>(done => { release = done; });
+  await page.route("**/today.json", async route => { await pending; await route.fallback(); });
+  day.needs_you = [{...original, event:"b".repeat(64), reply_id:"c".repeat(64)}];
+  work.needs_you = [{...work.needs_you[0], event:day.needs_you[0].event}];
+  work.reply_version = day.reply_version = "next-message";
+  try {
+    await page.clock.fastForward(3000);
+    await expect(page.locator("#p-send")).toHaveCount(0);
+    await expect(page.locator("#p-text")).toHaveValue("Private draft");
+    await page.keyboard.press("Escape");
+    await expect(open).toHaveAttribute("data-do", oldKey!);
+    await open.click();
+    await expect(page.locator("#p-text")).toHaveValue("Private draft");
+    await expect(page.locator("#p-send,[data-do=replyReview]")).toHaveCount(0);
+  } finally { release(); }
+  await expect.poll(() => page.evaluate("S.data.reply_version")).toBe("next-message");
+  await expect(page.locator("#p-send,[data-do=replyReview]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(open).not.toHaveAttribute("data-do", oldKey!);
+  await open.click();
+  await expect(page.locator("#p-text")).toHaveValue("");
+  await expect(page.locator('[data-do="replyReview"]')).toBeVisible();
   expect(requests.posts).toBe(0);
   expect(errors).toEqual([]);
 });

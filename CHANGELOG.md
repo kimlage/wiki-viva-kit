@@ -1,5 +1,14 @@
 # Changelog
 
+## 11.3.1
+
+- Keep conversations and reply controls stable while refreshing the Desk.
+- Review the workspace before starting **Resolve**. Git projects use separate worktrees.
+- Retire a confirmed agent request from pending counts and show the delivery time.
+- Keep source refresh on the project home and Sources, and keep Work usable with the agent reader off.
+- Warn about unread rows on configured request pages.
+- See [Upgrading](docs/references/releases/wiki-viva-v11.3.1.md#upgrading) for the workspace requirements.
+
 ## 11.3.0
 
 - Follow wiki changes and agent activity across views, including while editing.

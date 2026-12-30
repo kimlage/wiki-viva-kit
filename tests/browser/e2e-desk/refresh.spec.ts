@@ -657,10 +657,30 @@ test("the keyboard reaches the button, and the moving dot rests when asked for l
   expect(await copied(page)).toBe(ROUND.request.all.text);
 });
 
-test("project catalogues without agents keep the update action across sources and deadlines", async ({ service }) => {
+for (const projects of [true,false]) test(`an unread table prevents an all-clear (project view: ${projects})`, async ({service}) => {
+  const page = await service.open(quiet, projects ? "#/projects" : "", day => {
+    Object.assign(day, {items:[], front:[], work:[], needs_you:[], warnings:[{
+      path:"garden/requests.md", line:7, code:"unread_table", severity:"warning", rows:1, message:"1 table row not read."
+    }]});
+    if (projects) day.project_catalog = [{id:"studio", name:"Studio"}];
+  });
+  const view = page.locator(projects ? "#map" : "#receipt");
+  await expect(view).toContainText("garden/requests.md:7");
+  await expect(view).toContainText("1 table row not read.");
+  await expect(view).not.toContainText(/Nothing is waiting|No requests in this list/);
+  if (projects) {
+    await page.locator('#nav [data-do="board:dates"]').click();
+    await expect(view).toContainText("1 table row not read.");
+    await expect(view).not.toContainText("No requests in this list");
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test("project catalogues without agents show refresh only on home and sources and keep Work wide", async ({ service }) => {
   const page = await service.open(quiet, "#/projects", (day) => {
     day.language = "pt";
-    day.project_catalog = [{id:"studio", name:"Ateliê", figure:"camera"}];
+    day.areas = [{id:"art",name:"Arte"}];
+    day.project_catalog = [{id:"studio", name:"Ateliê", figure:"camera", area:"art"}];
     day.items.forEach((i: any) => { i.project_id = "studio"; });
   });
   await expect(page.locator("#map h1")).toHaveText("Central");
@@ -669,13 +689,23 @@ test("project catalogues without agents keep the update action across sources an
   expect(width).toBeGreaterThan(110);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await expect(page.locator("#p-refresh #rf")).toHaveCount(1);
+  await expect(page.locator("#p-refresh .rf-head button")).toHaveClass(/\bsec\b/);
   await page.locator('#nav [data-do="view:sources"]').click();
+  await expect(page.locator("#center .rf-head button")).toHaveClass(/\bcta\b/);
   await expect(button(page)).toBeVisible();
   await page.locator('#nav [data-do="board:dates"]').click();
   await expect(page.locator("#map h1")).toHaveText("Prazos");
+  await expect(page.locator("#rf")).toHaveCount(0);
+  await page.locator('#map [data-do^="pItem:"]').first().click();
+  await expect(page.locator("#p-dialog")).toBeVisible();
+  await expect(page.locator("#rf")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.locator('#nav [data-do="board:projects"]').click();
   await expect(page.locator("#p-refresh #rf")).toHaveCount(1);
   await page.locator('#nav [data-do="view:work"]').click();
+  await expect(page.locator('#center a[href$="work.md#where-it-looks"]')).toBeVisible();
+  expect(await page.locator("#center").evaluate(el => el.clientWidth / innerWidth)).toBeGreaterThan(0.7);
+  await expect(page.locator("#rf")).toHaveCount(0);
   await page.keyboard.press("/");
   await expect(page.locator("#p-find")).toBeFocused();
   await page.keyboard.press("Escape");

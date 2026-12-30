@@ -49,6 +49,31 @@ class Replies:
         self.folder = private_folder(state_folder(repo_id).parent / ".t3-replies")
         self.home = data_file().parent.parent.absolute()
         self.cli = Path.home() / ".t3" / "bin" / "t3"
+        service.reply_paths = (self.folder, self.cli)
+        service.confirmed_reply = self._confirmed
+
+    def _receipt(self, thread: Thread) -> Path | None:
+        question = thread.closing
+        link = _LINK.fullmatch(thread.link or "")
+        if (not link or link[2] != thread.id or thread.parent or not question or question.owner_only
+                or question.codes or not question.since or question.since.tzinfo is None):
+            return None
+        # Reuse the old timestamp slot as a directory. Older clients see an
+        # existing marker and cannot repeat a send. Each message has its own file.
+        slot = _digest(thread.link, question.since.astimezone(dt.timezone.utc).isoformat())
+        return self.folder / slot / _digest(slot, question.event, question.text)
+
+    def _confirmed(self, thread: Thread) -> tuple[str, dt.datetime] | None:
+        receipt = self._receipt(thread)
+        if receipt is not None:
+            try:
+                with receipt.open(encoding="ascii") as file:
+                    state = file.read(8)
+                    if state in _DELIVERIES:
+                        return state, dt.datetime.fromtimestamp(os.fstat(file.fileno()).st_mtime, dt.timezone.utc)
+            except (OSError, UnicodeError, ValueError, OverflowError):
+                pass
+        return None
 
     def read(self) -> dict[str, Any]:
         return self._requests(fresh=False)[0]
@@ -65,28 +90,22 @@ class Replies:
             # A single closing line from the main conversation, never an interactive
             # question, approval, link, credential request or a link from Markdown.
             question = thread.closing
-            link = _LINK.fullmatch(thread.link or "")
-            if (not link or link[2] != thread.id or row["link"] != thread.link or not question or not question.since
+            receipt = self._receipt(thread)
+            if (not receipt or row["link"] != thread.link or not question
                     or question.text != row["question"] or not thread.title or not row.get("project_id")
                     or len(thread.questions) != 1 or thread.questions[0] is not question
                     or question.text.endswith("…") or asks_for_secret(question.text)
                     or self.service.strings["hidden"] in (thread.title, question.text)):
                 continue
-            if question.since.tzinfo is None:
-                continue
-            identity = _digest(thread.link, question.since.astimezone(dt.timezone.utc).isoformat())
-            receipt = self.folder / identity
             row["reply_to"] = thread.title
-            if receipt.exists():
-                try:
-                    state = receipt.read_text(encoding="ascii")
-                except (OSError, UnicodeError):
-                    state = ""
-                row["delivery"] = state if state in _DELIVERIES else "uncertain"
+            if receipt.exists() or receipt.parent.is_file():
+                # A legacy marker has no message identity. Keep the question
+                # visible and block retries until the owner checks the conversation.
+                row["delivery"] = "uncertain"
             elif thread.status == "idle":
                 # The wiki catalogue can keep the same label after a move on the host.
                 source = (thread.host_project, thread.host_parent, thread.host_relation) if isinstance(thread, ScopedThread) else ()
-                key = _digest(self.repo_id, identity, question.text, thread.title, row["project_id"], *source)
+                key = _digest(self.repo_id, receipt.name, question.text, thread.title, row["project_id"], *source)
                 row["reply_id"] = key
                 targets[key] = thread, receipt
         return day, targets
@@ -135,10 +154,12 @@ class Replies:
                 raise _changed()
             # Reserve before the irreversible step. Even a crash or a second
             # window must leave this request unable to dispatch twice.
+            private_folder(receipt.parent)
             with receipt.open("x", encoding="ascii") as file:
                 file.write("uncertain")
                 file.flush()
                 os.fsync(file.fileno())
+            os.utime(self.folder, None)  # invalidate other desks even within a shared timestamp
         except Refused:
             raise
         except FileExistsError:

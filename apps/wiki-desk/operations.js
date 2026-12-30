@@ -71,7 +71,7 @@
     project: p => trigger(p.id, null),
     item: i => trigger(i.project_id, { kind: "item", id: i.code }),
     action: a => trigger(a.project_id, { kind: "action", id: a.page_id }),
-    agent: r => trigger(r.project_id, { kind: "agent", id: r.project, since: r.since ?? null, question: r.question })
+    agent: r => trigger(r.project_id, { kind: "agent", id: r.project, since: r.since ?? null, question: r.question, event:r.event })
   });
 
   addEventListener("keydown", e => {
