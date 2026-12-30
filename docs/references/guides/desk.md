@@ -77,7 +77,10 @@ work:
 
 1. Start the authenticated Desk. Open **Projects**, choose a project and open
    **Context and access**. Choose a context if several match. Review its
-   inherited rules, tools, processes and sources. A catalogue-only project
+   inherited rules, tools, processes and sources. Rules include applicable
+   guides from the wiki root and intermediate folders, even when they have
+   no context of their own. Ancestor tools and sources stay separate.
+   A catalogue-only project
    uses the root guide and a separate local policy.
 2. Choose the exact execution destination. Enable requests from this context
    and select which tools to reference, whether to include task details,

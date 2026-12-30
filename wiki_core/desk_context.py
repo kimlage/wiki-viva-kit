@@ -142,6 +142,13 @@ def _discover(root: Path, config: WikiConfig, sources: set[str]) -> tuple[dict, 
     except (OSError, ValueError):
         return {}, {}, set()
     candidates, allowed = set(), set()
+    # The memory tree can itself be nested. Only check the known guide
+    # filenames on its way to the wiki root, never traverse sibling trees.
+    for ancestor in Path(memory).parents:
+        for name in ("AGENTS.md", *(f"{key}.md" for key in _GROUPS["rules"])):
+            path = _file(root, (ancestor / name).as_posix())
+            if path:
+                allowed.add(path)
     declared = set(config.contexts)
     for row in config.work["projects"]:
         declared.update(row.get("contexts", ()))
@@ -250,18 +257,25 @@ def project_context(root: Path, config: WikiConfig, project_id: str, day: dict) 
         elif slug in contexts or owner == project_id:
             selected.add(folder)
 
-    # Inherit only from the actual ancestors. Their other children and sources stay out.
+    # Walk the actual path, including ancestors with no context metadata.
+    # A foreign project boundary excludes its own branch, not global rules.
+    path_owners = {root / path: key_of(row) for row in projects for path in row.get("paths", ())}
     for folder, (slug, info) in hubs.items():
         # A guide-only declaration never authorizes source references, even
         # when no other catalogue entry happens to claim this folder.
         guide_only = slug in shared and unique[slug] == 1
         if folder not in selected and not guide_only:
             continue
-        parents = []
-        for parent in folder.parents:
+        parents, inherit = [], True
+        for relative in reversed(folder.relative_to(root).parents):
+            parent = root / relative
             if parent in excluded:
-                break
-            if parent in hubs:
+                inherit = False
+            elif parent in hubs:
+                inherit = True
+            elif parent in path_owners:
+                inherit = path_owners[parent] == project_id
+            if inherit:
                 parents.append(parent)
         entry = _references(root, folder, config, slug, info, linked[slug], allowed, parents)
         if guide_only:
@@ -359,9 +373,11 @@ def _references(root: Path, folder: Path, config: WikiConfig, slug: str, info: d
             if len(entries[group]) < 50:
                 entries[group].setdefault(key, {"title": text, "path": rel})
 
-    for current in (folder, *parents):
-        owner = name if current == folder else _name(current.name)
+    directories = [(folder, name)] + [(p, general if p == root else _name(p.name)) for p in parents]
+    # Reserve the governing guides before a long catalogue can fill the limit.
+    for current, owner in directories:
         add("rules", current / "AGENTS.md", f"{guide} · {owner}")
+    for current, owner in directories:
         for group, label in (("rules", rules), ("tools", tools), ("processes", processes)):
             if current != folder and group != "rules":
                 continue

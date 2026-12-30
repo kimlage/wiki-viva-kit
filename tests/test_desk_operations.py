@@ -96,6 +96,20 @@ def test_read_only_by_default_and_local_scope(desk):
         desk.ops.request(dict(desk.req, op="preview", version=view["version"], context_id="home", note=""))
 
 
+def test_inspect_and_preview_include_ancestor_guides_without_their_contents(desk):
+    desk.place.push({"memories/AGENTS.md": "Private operating instructions",
+                     "memories/rules.md": "## Opening hours\n",
+                     "memories/processes.md": "## Unrelated process\n"})
+    desk.answers._download()
+    view = inspect(desk)
+    paths = {r["path"] for r in view["contexts"][0]["rules"]}
+    assert {"AGENTS.md", "memories/AGENTS.md", "memories/rules.md", "memories/home/rules.md"} <= paths
+    prompt = prepare(desk)[0]["prompt"]
+    assert "(AGENTS.md)" in prompt and "(memories/AGENTS.md)" in prompt and "Opening hours" in prompt
+    assert "House rules" not in prompt and "Private operating instructions" not in prompt and "Unrelated process" not in prompt
+    assert not desk.dest.calls
+
+
 def test_an_inspect_is_not_an_execution_and_only_one_review_can_start(desk):
     tool = next(r["id"] for r in inspect(desk)["contexts"][0]["tools"] if r["title"] == "Forecast")
     preview, start = prepare(desk, details=True, tools=[tool], guidance="Keep the original folder")

@@ -126,6 +126,40 @@ def test_only_the_root_for_unassigned_and_no_guess_from_project_name(tmp_path):
     assert "Arbitrary" not in str(row)
 
 
+def test_ancestor_guides_do_not_need_a_hub_and_survive_a_full_rule_list(tmp_path):
+    root = tmp_path / "temporary-checkout"
+    hub(root, "vault/memories/food/garden", "garden")
+    for directory in ("", "vault/", "vault/memories/", "vault/memories/food/"):
+        write(root, directory + "AGENTS.md", "Never copy ancestor text")
+        write(root, directory + "skills.md", "- Outside tool\n")
+    write(root, "vault/memories/food/sibling/AGENTS.md")
+    write(root, "vault/memories/food/garden/rules.md", "".join(f"## Rule {n}\n" for n in range(60)))
+    cfg = config({"id": "food", "contexts": ["garden"]}, memory_root="vault/memories")
+    row, = project_context(root, cfg, "food", {})["contexts"]
+    assert {x["path"] for x in row["rules"] if x["path"].endswith("AGENTS.md")} == {
+        "AGENTS.md", "vault/AGENTS.md", "vault/memories/AGENTS.md", "vault/memories/food/AGENTS.md",
+        "vault/memories/food/garden/AGENTS.md"}
+    assert len(row["rules"]) == 50 and not row["tools"]
+    assert "Never copy" not in str(row) and "temporary-checkout" not in str(row)
+
+
+def test_ancestor_guides_respect_project_boundaries_and_do_not_follow_links(tmp_path):
+    root = tmp_path / "wiki"
+    hub(root, "memories/separate/nested/garden", "garden")
+    write(root, "AGENTS.md")
+    write(root, "memories/separate/AGENTS.md")
+    write(root, "memories/separate/nested/rules.md", "## Unrelated rule\n")
+    outside = write(tmp_path, "outside.md", "## Outside\n")
+    try:
+        (root / "memories/AGENTS.md").symlink_to(outside)
+        (root / "rules.md").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    cfg = config({"id": "bed", "contexts": ["garden"]}, {"id": "studio", "paths": ["memories/separate"]})
+    row, = project_context(root, cfg, "bed", {})["contexts"]
+    assert {x["path"] for x in row["rules"]} == {"AGENTS.md", "memories/separate/nested/garden/AGENTS.md"}
+
+
 def test_manifest_only_and_portable_skill_references(tmp_path):
     write(tmp_path, "vault/farm/context.yaml", """id: planting
 ferramentas:
