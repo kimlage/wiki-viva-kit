@@ -326,6 +326,7 @@ function center() {
   paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
   // Keep the field, cursor and partial dates.
   if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
+  if (!asked && S.panel?.draft && $("#asked")) $("#asked").value = S.panel.draft;
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
@@ -538,6 +539,7 @@ on("submit", e => {
 });
 on("input", ({ target: { id, value } }) => {
   if (id === "free") S.drafts[S.key] = value;
+  if (id === "asked" && S.panel) S.panel.draft = value;
   if (id === "sq") { S.sq = value; center(); }
   if (id !== "find") return;
   S.q = value;

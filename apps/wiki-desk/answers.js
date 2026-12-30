@@ -110,9 +110,10 @@ function withAnswers() {
   function take(status) {
     S.login = app?.signIn && status && !status.read_only && !status.session;
     S.downloadFailed = status?.problem || status?.list;
+    S.checking = !!status?.checking;
     A.status = status; A.how = status?.how_to_read || A.how; clearTimeout(timer);
     keepStuck(a => find(a.key) === a);
-    if (rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
+    if (S.checking || rows().some(waits) || status?.list || status?.commit && status.commit !== S.data?.content?.commit) timer = setTimeout(poll, status.problem || S.offline ? 1e4 : 3e3);
   }
   read = async () => {
     for (;;) {
@@ -129,7 +130,7 @@ function withAnswers() {
     try {
       const status = await ask("answers.json");
       if (turn !== A.turn || S.busy) return;
-      const moved = S.offline || status.commit && status.commit !== S.data.content?.commit
+      const moved = S.offline || S.checking && !status.checking || status.commit && status.commit !== S.data.content?.commit
         || status.list !== A.status?.list || JSON.stringify(status.answers) !== JSON.stringify(A.status?.answers);
       take(status); render(); if (moved) refresh();
     } catch { S.offline = true; take(A.status); render(); }

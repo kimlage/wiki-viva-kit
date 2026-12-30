@@ -9,7 +9,7 @@ const start = "2026-03-18T23:59:45-03:00";
 async function live(page: Page, language = "en") {
   const day = sample("today"), work = sample("work"), round = sample("refresh");
   const question = { project: "garden", project_id: "plants", link: "t3code://threads/local/garden", question: "Which seeds?", since: start };
-  const requests = { work: 0, day: 0, round: 0, posts: 0, down: false };
+  const requests = { work: 0, day: 0, round: 0, posts: 0, down: false, checking: false };
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
   Object.assign(day, {
@@ -46,7 +46,7 @@ async function live(page: Page, language = "en") {
     }
     if (url.pathname === "/refresh.json") { requests.round++; return route.fulfill({ json:round }); }
     if (url.pathname === "/answers.json")
-      return route.fulfill({json:{repo_id:day.repo_id, answers:[], session:true, commit:day.content.commit}});
+      return route.fulfill({json:{repo_id:day.repo_id, answers:[], session:true, commit:day.content.commit, checking:requests.checking}});
     return route.continue();
   });
   await page.clock.install({time:new Date(start)});
@@ -159,6 +159,26 @@ test("sources keep the search and resume from sleep or a failed day read", async
   await expect(page.locator("#sq")).toBeFocused();
   await expect(page.locator("#sq")).toHaveValue("mail");
   expect(requests.work).toBeGreaterThan(before.work);
+  expect(requests.posts).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("a late download updates the visible day without a second daily read interval", async ({page}) => {
+  const {day, requests, errors} = await live(page);
+  requests.checking = true;
+  await page.getByRole("button", {name:"Sync now"}).click();
+  await expect.poll(() => page.evaluate("S.checking && !S.syncing")).toBe(true);
+  const reads = requests.day;
+  await page.clock.fastForward(3500);
+  await expect(page.getByRole("button", {name:"Syncing…"})).toBeVisible();
+  expect(requests.day).toBe(reads);
+  requests.checking = false;
+  day.content.commit = "abc1234";
+  day.work[0].title = "The late revision";
+  await page.clock.fastForward(3500);
+  await expect(page.locator("#map")).toContainText("The late revision");
+  await expect(page.getByRole("button", {name:"Sync now"})).toBeVisible();
+  expect(requests.day).toBe(reads+1);
   expect(requests.posts).toBe(0);
   expect(errors).toEqual([]);
 });

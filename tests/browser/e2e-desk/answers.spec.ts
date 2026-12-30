@@ -1474,6 +1474,15 @@ test("a changed item keeps the dismissal reason for editing and requires a new r
   await page.locator('[data-do="general:drop"]').click();
   const field = page.locator("#asked");
   await field.fill("Already replaced");
+  await page.route("**/answers.json", async route => {
+    const reply = await route.fetch();
+    await route.fulfill({json:{...await reply.json(), session:false}});
+  });
+  await page.evaluate("refresh.again()");
+  await expect(field).toHaveCount(0);
+  await page.unroute("**/answers.json");
+  await page.evaluate("refresh.again()");
+  await expect(field).toHaveValue("Already replaced");
   await page.locator('form[data-form="text"] button[type="submit"],form[data-form="text"] button.cta').first().click();
   await expect(page.locator('[data-do="pSave"]')).toBeVisible();
   changed=true;

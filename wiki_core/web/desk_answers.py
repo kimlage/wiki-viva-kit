@@ -438,6 +438,7 @@ class Answers:
         self.problem: GitProblem | None = None
         self._failures, self._not_before = 0, 0.0
         self._download_success: str | None = None
+        self._downloading = False
         self._asked, self._again, self._downloaded, self._looks = True, False, 0.0, 0
         self._closing, self._thread = False, threading.Thread(target=self._work, name="desk-answers", daemon=True)
         self._person: Any = pages
@@ -684,6 +685,10 @@ class Answers:
     def status(self) -> dict[str, Any]:
         """Each answer that is not in the wiki yet, and each one there that can still be taken back, or could not be."""
         with self._reading:
+            # Sample before reading the revision. A download ending during
+            # this call can cause one extra poll, never a missed completion.
+            with self._bell:
+                checking = self._downloading or self._asked and self._thread.is_alive()
             self._refresh()
             index = self._index()
             commit, state = self._pages.short_commit()[0], None
@@ -705,12 +710,17 @@ class Answers:
                 "code": self.problem.code, "message": str(self.problem), "stopped": self.problem.code in STOPS,
             }
         waiting = sum(row["state"] in ("saved", "undoing") for row in rows)
-        return {"commit": commit, "list": state, "waiting": waiting, "problem": problem, "answers": rows}
+        status = {"commit": commit, "list": state, "waiting": waiting, "problem": problem, "answers": rows}
+        if checking:
+            status["checking"] = True
+        return status
 
     # -- the way to the approved branch ----------------------------------------
 
     def _download(self) -> str:
-        self._downloaded = time.time()
+        with self._bell:
+            self._downloading = True
+            self._downloaded = time.time()
         try:
             commit = self.clone.download()
             self._own_pages()
@@ -718,6 +728,7 @@ class Answers:
             return commit
         finally:
             with self._bell:
+                self._downloading = False
                 self._looks += 1
                 self._bell.notify_all()
 

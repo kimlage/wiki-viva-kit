@@ -50,7 +50,7 @@ function syncStatus() {
     return line(name, w.success[r.id], w.off || r.state !== "ok", w.off ? new Date(w.at).toISOString() : r.attempt_at || r.read_at);
   });
   const warning = S.offline || S.downloadFailed || ["partial","unread"].includes(S.data.agents?.state) || status?.off || w?.off || arr(w?.data?.readers).some(r => ["partial","unread"].includes(r.state));
-  paint("#desk-sync button", icon("turn") + h(S.syncing ? "syncing" : "syncNow"));
+  paint("#desk-sync button", icon("turn") + h(S.syncing || S.checking ? "syncing" : "syncNow"));
   $("#desk-sync").classList.toggle("sync-warning", !!warning);
   $("#desk-sync").classList.toggle("sync-live", !warning && !!content?.downloaded_at);
   const label = dots(t("syncSuccess"), warning && t("syncPartial"));
