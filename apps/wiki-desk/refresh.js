@@ -51,6 +51,7 @@ function withRefresh() {
     try {
       const reply = await fetch("refresh.json", { cache: "no-store", signal: AbortSignal.timeout(3 * EVERY) }), body = await reply.json().catch(() => null);
       if (!reply.ok || !/^wiki_refresh\.v1\b/.test(body?.schema_version || "")) throw new Error("service");
+      if (S.wrong || S.data && body.repo_id && body.repo_id !== S.data.repo_id) throw new Error("service");
       const said = body.round?.label, had = R.data;
       // Keep a pending proposal marked until the approved list arrives.
       if (had && body.round?.finished_at && body.round.finished_at !== round()?.finished_at) R.ended = last;

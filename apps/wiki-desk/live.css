@@ -14,9 +14,17 @@
 #desk-language:is(:hover,:focus-visible){border-color:var(--line2);color:var(--tx)}
 @media(max-width:640px){
   #desk-sync{order:2;gap:0 10px;width:100%;padding-block:0}
-  #desk-sync details{order:1;flex-basis:100%}
+  #desk-sync details[open]{order:1;flex-basis:100%}
+  #desk-sync summary{gap:5px}
+  [data-view=work] #desk-sync{order:0}
+  .past #date .lock:has(.old){position:fixed;inset:auto 0 0;z-index:31;background:var(--bg);justify-content:center;padding:5px}
+  .past body:has(#date .lock .old) #pin{display:none}
   #desk-sync summary,#desk-language,#desk-sync button{min-height:44px}
   .p-desk .brand>div,.brand #date{max-width:calc(100% - 42px);min-width:0}
   #date #content-date{display:block;white-space:normal;overflow-wrap:anywhere;max-width:100%;font-size:12px}
   #date,.top .brand{min-width:0}
 }
+
+.top>#desk-sync{grid-area:2/2;padding:0;gap:10px}
+.top:has(>#desk-sync) #w-box{grid-area:2/1;align-self:start}
+@media(max-width:410px){#desk-sync{gap:0 6px}#desk-language{max-width:93px}#desk-sync button{padding-inline:8px}}

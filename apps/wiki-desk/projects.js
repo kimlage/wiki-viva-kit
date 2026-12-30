@@ -505,7 +505,13 @@ function withProjects() {
     restore: key => { const r = model.held.find(x => x.key === key); if (r) hints.delete(hintKey(r)); render(); },
     pEdit: () => {
       const value = review?.args[2]; review = null;
-      if (S.panel?.item?.mark !== S.by.get(S.key)?.mark) S.panel = null;
+      if (S.panel?.item?.mark !== S.by.get(S.key)?.mark) {
+        if (S.panel?.asks === "text" && S.panel.general) S.panel.item = S.by.get(S.key);
+        else {
+          if (S.panel?.asks === "text" && value) S.drafts[S.key] = value;
+          S.panel = null;
+        }
+      }
       render();
       if ($("#asked") && value) $("#asked").value = value;
       focusOn($("#asked") || $("#free"));

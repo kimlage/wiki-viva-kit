@@ -1,6 +1,7 @@
 /* Only the local service loads this module. An exported page has no live connection. */
 "use strict";
 Object.assign(DESK_STRINGS, {
+"syncShort":["Reads","Lecturas","Leituras"],
 "syncNow":["Sync now","Sincronizar ahora","Sincronizar agora"],
 "syncing":["Syncing…","Sincronizando…","Sincronizando…"],
 "syncSuccess":["Last successful reads","Últimas lecturas correctas","Últimas leituras bem-sucedidas"],
@@ -28,12 +29,14 @@ document.addEventListener("change", e => {
   render();
 });
 
-const lastRead = r => r?.success_at || (r?.state === "ok" && r.read_at);
 function syncStatus() {
   if (S.embedded) return;
   globalThis.wikiOperations?.updateStatus();
   if (!$("#desk-sync")) $(".top").insertAdjacentHTML("afterend",
     '<div id="desk-sync"><button class="quiet" data-do="sync"></button><details><summary></summary><div id="sync-times"></div></details><select id="desk-language" dir="ltr"><option value="en">English</option><option value="es">Español</option><option value="pt">Português</option></select></div>');
+  const top = $(".top"), controls = $("#desk-sync"), compact = !S.board && S.view === "work" && !wide() && !phone();
+  if (compact && controls.parentNode !== top) top.append(controls);
+  if (!compact && controls.parentNode === top) top.after(controls);
   const languages = $("#desk-language");
   languages.setAttribute("aria-label", t("interfaceLanguage"));
   if (document.activeElement !== languages) languages.value = lang;
@@ -50,7 +53,9 @@ function syncStatus() {
   paint("#desk-sync button", icon("turn") + h(S.syncing ? "syncing" : "syncNow"));
   $("#desk-sync").classList.toggle("sync-warning", !!warning);
   $("#desk-sync").classList.toggle("sync-live", !warning && !!content?.downloaded_at);
-  paint("#desk-sync summary", esc(dots(t("syncSuccess"), warning && t("syncPartial"))));
+  const label = dots(t("syncSuccess"), warning && t("syncPartial"));
+  paint("#desk-sync summary", esc(compact || phone() ? t("syncShort") : label));
+  $("#desk-sync summary").setAttribute("aria-label", label);
   $("#desk-sync summary").classList.toggle("amber", !!warning);
   paint("#sync-times", line(t("syncDay"), S.data.now, S.offline, new Date(S.readAt).toISOString())
     + (content?.commit ? `<p>${esc(dots("Wiki", stampOf(content.commit_at), content.commit))}</p>` : "")
@@ -70,7 +75,7 @@ function reconcileActivity(W, data) {
   const decorated = arr(data.needs_you).some(n => n.delivery || n.reply_id || n.reply_to);
   const keyOf = d => JSON.stringify([d.agent_scope, data.reply_version != null && d.reply_version,
     arr(d.needs_you).map(n => JSON.stringify([
-      n.code, n.project, n.project_id, n.question, n.link, n.since, n.blocks, n.blocking, n.open,
+        n.code, n.project, n.project_id, n.question, n.link, n.since, n.blocks, n.blocking, n.open, n.owner_only,
       n.maybe_answered?.at, n.maybe_answered?.link, arr(n.origins).map(x => [x.project, x.link, x.since, x.question]),
       decorated && [n.reply_id, n.reply_to, n.delivery]
     ])).sort()]);
@@ -84,6 +89,9 @@ function reconcileActivity(W, data) {
   if (W.requested === request) return;
   W.requested = request;
   refresh().then(() => {
+    if (W.requested === request && (S.offline || ["partial","unread"].includes(S.data.agents?.state))) {
+      W.requested = null; return;
+    }
     if (W.requested === request && W.blocked && !S.offline && !incomplete && key === keyOf(S.data)) {
       W.blocked = false; render();
     }
@@ -111,7 +119,7 @@ function watchRequests(draftId) {
     if (scope !== S.data.agent_scope) { kept = []; scope = S.data.agent_scope; }
     if (S.activity?.data && S.activity?.data.agent_scope !== scope) return [];
     const rows = arr(S.data.needs_you);
-    if (scope) return rows;
+    if (scope) return S.activity?.off || ["partial","unread"].includes(S.data.agents?.state) ? [] : rows;
     if (!["partial","unread"].includes(S.data.agents?.state)) {
       kept = rows.filter(r => !r.code);
       return rows;

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1115,4 +1115,20 @@ test("the exported file opens without the service", async ({ page }) => {
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("an exported catalogue opens projects without live-only code", async ({ page }) => {
+  const folder = mkdtempSync(join(tmpdir(), "desk-projects-"));
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  try {
+    const file = join(folder, "desk.html"), input = join(folder, "day.json");
+    const day = { ...EXAMPLE, areas:[{id:"life",name:"Life"}], project_catalog:[{id:"garden",name:"Garden",area:"life"}] };
+    writeFileSync(input, JSON.stringify(day));
+    execFileSync(process.env.PYTHON ?? "python3", [COMMAND, "--data", input, "--export", file]);
+    await page.goto(pathToFileURL(file).href + "#/projects/garden");
+    await expect(page.locator("#map h1")).toHaveText("Garden");
+    await expect(page.locator("#desk-sync,.op-trigger")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally { rmSync(folder, { recursive:true, force:true }); }
 });

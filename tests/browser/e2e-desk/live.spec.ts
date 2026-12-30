@@ -207,3 +207,44 @@ test("a scoped move clears old conversations and destinations without losing pri
   expect(requests.posts).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test("a healthy Work read catches up after the day returned an incomplete snapshot", async ({page}) => {
+  const {day,work,requests,errors} = await live(page);
+  const moved = {...work.needs_you[0], question:"Where to water?"};
+  work.needs_you = [moved];
+  day.needs_you = [];
+  day.agents = {state:"unread"};
+  await page.clock.fastForward(3000);
+  await expect.poll(() => requests.day).toBe(2);
+  await expect.poll(() => page.evaluate("S.data.agents?.state")).toBe("unread");
+  await expect(page.locator("#map")).not.toContainText("Where to water?");
+  day.agents = {state:"ok"};
+  day.needs_you = [moved];
+  await page.clock.fastForward(3000);
+  await expect(page.locator("#map")).toContainText("Where to water?");
+  expect(requests.day).toBe(3);
+  expect(requests.posts).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("a foreign activity feed cannot populate the current wiki or a draft", async ({page}) => {
+  const {day,work,requests,errors} = await live(page);
+  await page.locator('#map [data-do^="pItem:@"]').first().click();
+  const field = page.locator("#p-text");
+  await field.fill("Private answer");
+  work.repo_id = "different-wiki";
+  work.projects[0].title = "Foreign destination";
+  work.projects[0].id = "foreign";
+  await page.clock.fastForward(3000);
+  await expect.poll(() => requests.work).toBe(2);
+  expect(await page.evaluate("S.activity.projects.some(p => p.id==='foreign')")).toBe(false);
+  await expect(field).toHaveValue("Private answer");
+  day.repo_id = "different-wiki";
+  delete work.repo_id;
+  await page.evaluate("refresh.again()");
+  await page.clock.fastForward(3000);
+  await expect(field).toHaveValue("Private answer");
+  expect(await page.evaluate("S.wrong && S.activity.projects.length===0")).toBe(true);
+  expect(requests.posts).toBe(0);
+  expect(errors).toEqual([]);
+});

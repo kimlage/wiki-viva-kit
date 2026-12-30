@@ -1459,3 +1459,27 @@ test("a late receipt moves focus to See all if the owner has already closed the 
   await expect(row).toBeVisible();
   expect(await wiki.tell("received")).toHaveLength(1);
 });
+
+test("a changed item keeps the dismissal reason for editing and requires a new review", async ({page,wiki}) => {
+  let changed = false;
+  await page.route("**/today.json", async route => {
+    const reply = await route.fetch(), day = await reply.json();
+    day.areas = [{id:"family",name:"Family"}];
+    day.project_catalog = [{id:"home",name:"Home",area:"family",figure:"house"}];
+    day.items.forEach((i: any) => {i.project_id = "home"; if (changed) i.mark = "changed";});
+    await route.fulfill({json: day});
+  });
+  await page.goto(wiki.url + "#" + await wiki.tell("code"));
+  await page.locator(".p-now [data-do='pItem:paid-plan']").click();
+  await page.locator('[data-do="general:drop"]').click();
+  const field = page.locator("#asked");
+  await field.fill("Already replaced");
+  await page.locator('form[data-form="text"] button[type="submit"],form[data-form="text"] button.cta').first().click();
+  await expect(page.locator('[data-do="pSave"]')).toBeVisible();
+  changed=true;
+  await page.evaluate("refresh.again()");
+  await expect(page.locator('[data-do="pSave"]')).toHaveCount(0);
+  await page.locator('[data-do="pEdit"]').click();
+  await expect(field).toHaveValue("Already replaced");
+  expect(await wiki.tell("kept")).not.toContain("**Answered:**");
+});

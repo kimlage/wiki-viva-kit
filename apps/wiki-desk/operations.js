@@ -76,7 +76,6 @@
     agent: r => trigger(r.project_id, { kind: "agent", id: r.project, since: r.since ?? null, question: r.question })
   });
 
-  // Keep Desk shortcuts outside the dialog.
   addEventListener("keydown", e => {
     if (document.querySelector("#op-dialog[open]")) e.stopImmediatePropagation();
   }, true);
@@ -111,11 +110,11 @@
     return `<section><h3>${h(key)}</h3>${note}${contents}</section>`;
   }
 
-  // Closing during a start must not make another click a second start. No browser storage.
-  const pending = new Set(), unconfirmed = new Set();
+  // Pending actions and drafts stay in memory.
+  const pending = new Set(), unconfirmed = new Set(), savedNotes = new Map();
   function open(origin) {
     const request = JSON.parse(origin.dataset.operations), { project_id, ref } = request;
-    const repo = S.data.repo_id, key = JSON.stringify([repo, project_id, ref?.kind, ref?.id, ref?.since]);
+    const repo = S.data.repo_id, key = JSON.stringify([repo, project_id, ref]);
     const dialog = document.createElement("dialog");
     dialog.id = "op-dialog";
     dialog.setAttribute("aria-labelledby", "op-title");
@@ -123,7 +122,7 @@
       <button type="button" class="ico" data-op="close" aria-label="${h("closeItem")}">${icon("cross")}</button></header>
       <div class="op-scroll"></div><div class="op-bottom"><p role="status"></p><div class="op-actions"></div></div>`;
     const find = q => $(q, dialog), body = find(".op-scroll"), status = find('[role="status"]');
-    const title = find("h2"), actions = find(".op-actions"), notes = new Map(), drafts = new Map();
+    const title = find("h2"), actions = find(".op-actions"), notes = savedNotes.get(key) || new Map(), drafts = new Map();
     let info, context, stage, busy = false, stale = false, preview, start;
     dialog.addEventListener("close", () => {
       dialog.remove();
@@ -234,6 +233,7 @@
         const data = await S.operate({ ...request, ...payload });
         if (S.wrong || data.repo_id !== repo || S.data.repo_id !== repo) throw { code: sending ? "uncertain" : "changed" };
         if (sending && data.receipt?.state !== "started") unconfirmed.add(key);
+        else if (sending) savedNotes.delete(key);
         if (!dialog.open) return;
         if (sending) return receipt(data.receipt);
         if (op === "preview") {
@@ -278,7 +278,10 @@
       if (e.target.id === "op-context" || busy) return;
       status.textContent = "";
       status.classList.remove("amber");
-      if (stage === "compose") notes.set(context.id, find("#op-note").value);
+      if (stage === "compose") {
+        notes.set(context.id, find("#op-note").value);
+        savedNotes.set(key, notes);
+      }
       if (stage === "settings") drafts.set(context.id, policy());
       validate();
     });

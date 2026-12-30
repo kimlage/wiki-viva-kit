@@ -148,8 +148,8 @@ function withWork() {
       if (!reply.ok || !body) throw new Error(body?.error?.message || "");
       if (!/^work\.v1\b/.test(body.schema || "") || !arr(body.readers).some(r => r.id === "agents")) throw new Error(t("errorFormat", { version: body.schema || "?" }));
       // The day establishes the time zone before any conversation is displayed.
-      if (S.data) changed = take(body) || changed; else W.early = body;
       W.off = null;
+      if (S.data) changed = take(body) || changed; else W.early = body;
       W.tries = body.readers.some(r => r.id === "agents" && r.state === "unread") ? W.tries + 1 : 0;
     } catch (e) { W.off = e.name === "Error" && e.message || t("errorService"); W.tries++; changed = true; }
     W.at = Date.now();
@@ -160,6 +160,10 @@ function withWork() {
   });
   W.sync = look.again;
   function take(data) {
+    // Older example files may have no identity. A live service must supply one.
+    if (S.wrong || (S.data.work_identity || data.repo_id != null) && data.repo_id !== S.data.repo_id) {
+      W.clear(); W.off = t("otherWiki"); return true;
+    }
     const agents = data.readers.find(r => r.id === "agents");
     const blind = agents?.state === "unread", partial = blind || agents?.state === "partial";
     if (W.data && W.data.agent_scope !== data.agent_scope) W.clear();

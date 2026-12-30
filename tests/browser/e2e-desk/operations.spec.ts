@@ -235,6 +235,11 @@ test("a refused or stale preview keeps the draft and never starts the request", 
     await expect(op(page, "start")).toHaveCount(0);
   }
   await expect(op(page, "preview")).toBeDisabled();
+  await op(page, "close").click();
+  result.error = "";
+  await origin.click();
+  await expect(note).toHaveValue("Use the blue glaze.");
+  await expect(op(page, "start")).toHaveCount(0);
   for (const [code, text] of [["no_session", "Reopen the Desk"], ["forbidden", "not allowed"]]) {
     await op(page, "close").click();
     await expect(d).toHaveCount(0);

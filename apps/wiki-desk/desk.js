@@ -62,6 +62,7 @@ function copiedAt(m) {
 }
 const readAt = () => { const at = wall(S.data.now); return t("readAt", { date: near(at), time: hour(at) }); };
 const contentDay = () => S.data.content?.oldest_list;
+const lastRead = r => r?.success_at || (r?.state === "ok" && r.read_at);
 const dots = (...parts) => parts.filter(Boolean).join(" · ");
 function contentLine() {
   const from = contentDay();
@@ -457,6 +458,7 @@ function sameWiki(data) {
   S.repo ??= data.repo_id;
   if (data.repo_id !== S.repo) {
     S.wrong = S.offline = true;
+    S.activity?.clear();
     throw Object.assign(Error(), {note: t("otherWiki")});
   }
   return data;
