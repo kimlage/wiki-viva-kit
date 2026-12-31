@@ -4,7 +4,7 @@ const root = document.documentElement, $ = (q, from = document) => from.querySel
 const calm = matchMedia("(prefers-reduced-motion)"), light = matchMedia("(prefers-color-scheme: light)");
 const phone = () => innerWidth <= 640, wide = () => innerWidth >= 1100, arr = v => Array.isArray(v) ? v : [];
 const BANDS = ["overdue", "today", "tomorrow", "week", "later", "undated"], PLACES = [...BANDS, "withOthers", "snoozed", "answered"];
-const S = { view: "today", key: null, band: "all", area: "", q: "", sq: "", behind: true, drafts: {}, open: {} };
+const S = { view: "today", key: null, band: "all", area: "", q: "", sq: "", behind: true, open: {} };
 
 function apply(data) {
   const version = data?.schema_version;
@@ -34,11 +34,31 @@ function apply(data) {
   // A new deadline or history reopens the item.
   S.marks = Object.fromEntries(Object.entries(remember()).filter(([k, m]) => by.has(k) && m.due === deadline(by.get(k))));
   if (!by.has(S.key)) S.key = null;
+  drafts.load();
 }
 const store = () => `wiki-desk:${S.data.repo_id || ""}:copied`;
 const remember = () => { try { return JSON.parse(localStorage.getItem(store())) || {}; } catch { return {}; } };
 const keep = () => { try { localStorage.setItem(store(), JSON.stringify(S.marks)); } catch { /* a private window forgets them */ } };
 
+// What is only written stays here, with the mark of the question that was read, until the person gives it or deletes it.
+const drafts = {
+  all: {}, unsafe: new Set(), days: 30,
+  store: () => `wiki-desk:${S.data.repo_id || ""}:drafts`,
+  saved() { try { return JSON.parse(localStorage.getItem(this.store())) || {}; } catch { return {}; } },
+  load() {
+    const old = Date.now() - this.days * 864e5, l = Object.entries(this.saved()).filter(([k, d]) => d?.at > old && typeof d.text === "string" && !this.unsafe.has(k));
+    this.all = { ...this.all, ...Object.fromEntries(l) };
+  },
+  text(k) { return this.all[k]?.text || ""; },
+  // Where a password may be asked for, the text only stays in this window
+  hides(k) { const i = S.by.get(k); return this.unsafe.has(k) || !!(i?.private || i?.owner_only); },
+  set(k, text, mark = S.by.get(k)?.mark) {
+    if (text) this.all[k] = { text, mark: this.all[k]?.mark ?? mark, at: Date.now() }; else delete this.all[k];
+    const l = this.saved();
+    if (text && !this.hides(k)) l[k] = this.all[k]; else delete l[k];
+    try { localStorage.setItem(this.store(), JSON.stringify(l)); return !!l[k]; } catch { return false; }
+  }
+};
 const deadline = i => [i.due.date, i.due.time, i.due.opens, i.snoozed_until, arr(i.history).length].join();
 const tone = i => S.tones.get(i.context) ?? 7, starts = i => i.due.opens > today ? i.due.opens : i.due.date;
 function band(i) {
@@ -145,11 +165,17 @@ function bar() {
     + (at >= 0 && S.front.length > 1 ? `${step(-1, "previous", "left", "←")}<span class="muted">${h("of", { n: at + 1, total: S.front.length })}</span>${step(1, "next", "right", "→")}` : "") + "</div>";
 }
 
-const GENERAL = { did: "check", forMe: "people", later: "calendar", drop: "cross" }, ASKS = { date: "calendar", time: "clock", text: "pen" };
+const GENERAL = { did: "check", ...!globalThis.wikiDelegate && { forMe: "people" }, later: "calendar", drop: "cross" }, ASKS = { date: "calendar", time: "clock", text: "pen" };
 function verb() { return "copy"; }
 const sender = (i, cls = "") => `<button class="${cls}">${icon(verb(i))}${h(verb(i))}</button>`;
 const tile = (n, what, name, note, ic, on, cls) => act(what, two(name, note, cls) + icon(on ? "check" : ic), `answer ${on ? "marked" : ""}`, n < 10 ? `data-n="${n}"` : "");
+// The question that the person read, or wrote about, is no longer this one
+const stale = i => (verb(i) === "record" || globalThis.wikiDelegate?.ready()) && (S.read?.key === i.code && S.read.mark !== i.mark || drafts.text(i.code) && drafts.all[i.code].mark !== i.mark);
+const writing = (i, buttons, words = globalThis.wikiDelegate ? "freeAll" : "free") => `<form class="free" data-form="free"><textarea id="free" rows="2" aria-label="${h(words)}" placeholder="${h(words)}" autocomplete="off"></textarea><div class="free-acts">${buttons}</div></form>`
+  + '<p class="muted" id="draft-note"></p>';
+const anew = i => `<div class="say"><p>${icon("alert", "amber")}<span>${h("askedAnew")}</span></p></div>${writing(i, act("reread", h("readIt"), "cta"))}`;
 function answers(i) {
+  if (stale(i)) return anew(i);
   if (S.panel) return question(i);
   const list = arr(i.answers), n = list.length, text = S.marks[i.code]?.text || "", on = name => text.startsWith(name) && /^(?:[,:] |$)/.test(text.slice(name.length));
   const own = list.map((a, k) => tile(k + 1, `answer:${k}`, plain(a.label), plain(a.effect), ASKS[a.asks] || verb(i), on(plain(a.label)))).join("");
@@ -159,7 +185,7 @@ function answers(i) {
   }).join("");
   return `<p class="label asks" id="asks">${h("answers")} <span>· ${h(`${verb(i)}_hint`)}</span></p>`
     + `<div class="answers ${n ? "" : "quick"} ${n === 3 || n > 4 ? "" : "two"}" role="group" aria-labelledby="asks">${own || any}</div>${n ? `<div class="general">${any}</div>` : ""}`
-    + `<form class="free" data-form="free"><input id="free" aria-label="${h("free")}" placeholder="${h("free")}" autocomplete="off">${sender(i)}</form>`;
+    + writing(i, sender(i, "cta") + (globalThis.wikiDelegate?.item(i, true) || ""));
 }
 function question(i) {
   const { name, asks, general } = S.panel, head = h({ date: "whichDay", time: "whichTime", text: general ? "whyDrop" : "whichText" }[asks]);
@@ -176,7 +202,7 @@ function question(i) {
 
 function main(l, name, cls) {
   const to = address(l?.url), ic = !OPENS.test(to) ? "copy" : /^tel:/i.test(to) ? "phone" : /^file:/i.test(to) ? "page" : "out";
-  return to && anchor(to, `${icon(ic)}<span>${esc(globalThis.wikiOperations?.link(l, name) || plain(l.label) || t(name))}</span>`, `class="link ${ic === "copy" ? "" : cls}" title="O" data-main`);
+  return to && anchor(to, `${icon(ic)}<span>${esc(cap(plain(l.label).replace(/^(?:resolve|resolver)(?:: *|$)/i, "")) || t(name))}</span>`, `class="link ${ic === "copy" ? "" : cls}" title="O" data-main`);
 }
 const banner = (ic, text, buttons = "", cls = "") => `<div class="say"><p>${icon(ic, cls)}<span>${text}</span></p>${buttons}</div>`;
 const unfold = (k, n, cls = "unfold") => act(`unfold:${k}`, h(S.open[k] ? "less" : "more", { n }), cls, `aria-expanded="${!!S.open[k]}"`);
@@ -214,9 +240,8 @@ function card(i) {
     + (next ? `${label("nextStep")}<p class="next">${inline(next)}</p>` : "");
   const line = (k, text) => text ? `<p>${label(k, "b")}${inline(cap(text))}</p>` : "", told = line("iWould", has("recommendation"))
     + line("where", /^(?:answer|reply|respond\w+) (?:here|aqui)\W*$/.test(fold(i.resolve?.text)) ? t(`${verb(i)}_here`) : i.resolve?.text);
-  const resolve = globalThis.wikiOperations?.item(i) || "";
-  const links = resolve + main(i.resolve, "resolve", resolve ? "" : "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
-  const choices = resolve && arr(i.answers).length, reply = answers(i);
+  const links = main(i.resolve, "resolve", verb(i) === "record" ? "" : "first") + (i.verify?.url === i.resolve?.url ? "" : main(i.verify, "verify", ""));
+  const choices = globalThis.wikiDelegate && arr(i.answers).length, reply = answers(i);
   const origin = `<code>${esc(i.code)}</code>${i.since ? `<span>${h("since", { date: brief(i.since) })}${i.days_open > 0 ? `, ${many("days", i.days_open)}` : ""}</span>` : ""}`
     + (address(i.page?.url) ? anchor(i.page.url, h("page")) : "")
     + (ready && plain(i.text).length > plain(i.why).length + 40 ? `<details><summary>${h("fullText")}</summary><div class="md">${markdown(i.text)}</div></details>` : "")
@@ -330,9 +355,15 @@ function center() {
   if (written && !asked.isConnected) $("#asked")?.replaceWith(asked);
   if (!asked && S.panel?.draft && $("#asked")) $("#asked").value = S.panel.draft;
   if (part) { const [count, html] = part(); $("#count").textContent = count; paint("#part", html); }
-  for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", S.drafts[S.key]]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
+  draftNote();
+  for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", drafts.text(S.key)]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
+}
+function draftNote() {
+  const text = S.key && drafts.text(S.key), mode = S.key && verb(S.by.get(S.key));
+  if ($("#draft-note")) $("#draft-note").textContent = text ? t(drafts.hides(S.key) ? "draftHere" : "draftKept") : !globalThis.wikiDelegate?.ready() ? mode === "record" ? t("oneWay") : "" : t($("#card .free .cta") ? "twoWays" : "delegateWay");
 }
 function render() {
+  if (S.view === "today" && S.key && S.read?.key !== S.key) S.read = { key: S.key, mark: S.by.get(S.key)?.mark };
   const el = document.activeElement;
   const selection = el?.selectionStart != null ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
   const open = $$("details[open]").map(d => [d, d.querySelector("summary")?.textContent]);
@@ -407,6 +438,17 @@ async function copy(text) {
   if (!ok) { set("notice", { bad: true, title: text, note: t("copyFailed") }); getSelection().selectAllChildren($("#notice b")); say(t("copyFailed")); }
   return ok;
 }
+// Another program opens its own link. This window only knows whether the focus left it
+const LEFT = 1500;
+async function openApp(link) {
+  let left = false;
+  const gone = () => { left = true; };
+  addEventListener("blur", gone); document.addEventListener("visibilitychange", gone);
+  Object.assign(document.createElement("a"), { href: link }).click();
+  await new Promise(done => { setTimeout(done, LEFT); });
+  removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone);
+  return left || document.hidden || !document.hasFocus();
+}
 // While a card leaves, nothing else is taken from it
 const going = new Set();
 const held = () => S.view === "today" && going.has(S.key);
@@ -425,8 +467,8 @@ async function leave(take) {
   if (held()) return;
   going.add(key); const notice = await take();
   if (!notice) return going.delete(key);
-  delete S.drafts[key];
-  if (S.board) { going.delete(key); return S.board.finish(notice); }
+  drafts.set(key, "");
+  if (S.board) { going.delete(key); return S.board.stay(notice); }
   const moved = (el, frames, duration, easing) => el.animate(frames, { duration, easing, fill: "forwards" }).finished.catch(() => {});
   if (!calm.matches && big.isConnected) {
     fly = big.cloneNode(); fly.className = "fly"; document.body.append(fly);
@@ -452,7 +494,7 @@ async function leave(take) {
 const byTime = () => Object.entries(S.marks).sort((a, b) => a[1].at < b[1].at ? -1 : 1);
 function choose(name, asks, general) {
   if (!asks) return answer(name);
-  S.panel = { name, asks, general, item: S.by.get(S.key) }; render();
+  S.panel = { name, asks, general, item: S.by.get(S.key), draft: asks === "text" && drafts.text(S.key) }; render();
   focusOn($("#asked[type=time],textarea#asked") || $(".panel h3"));
   $(".panel").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
 }
@@ -484,7 +526,7 @@ const refresh = readings(S, async () => {
   try {
     const next = await read(), was = S.key, item = S.by.get(was); S.wrong = S.offline = false;
     // Keep only the editor's item when it disappears. All other requests and clocks advance.
-    const writing = item && S.view === "today" && (S.panel || S.drafts[was] || $("#p-text")?.value || $(".p-review"));
+    const writing = item && S.view === "today" && (S.panel || drafts.text(was) || $("#p-text")?.value);
     apply(next);
     if (writing && !S.by.has(was)) {
       S.key = was; S.by.set(was, { ...item, withdrawn: true });
@@ -510,6 +552,10 @@ const DO = {
   all: b => { if (b !== "keep") Object.assign(S, { band: b, area: "", q: "" }); go("all"); },
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },
   unfold: k => { S.open[k] = !S.open[k]; render(); }, close: () => { set("panel", null); focusOn($("#card .answers button")); },
+  reread: () => {
+    const i = S.by.get(S.key), text = drafts.text(S.key);
+    S.read = { key: S.key, mark: i.mark }; S.panel = null; delete drafts.all[S.key]; drafts.set(S.key, text, i.mark); render(); focusOn($("#free"));
+  },
   answer: k => { const a = arr(S.by.get(S.key).answers)[k]; choose(plain(a.label), ASKS[a.asks] && a.asks); },
   general: k => choose(t(`a_${k}`), { later: "date", drop: "text" }[k], true),
   day: d => answer(S.panel.name, "date", d), again: () => answer(S.marks[S.key].text),
@@ -540,8 +586,9 @@ on("submit", e => {
   if (value || S.panel.general) answer(S.panel.name, kind, value);
 });
 on("input", ({ target: { id, value } }) => {
-  if (id === "free") S.drafts[S.key] = value;
-  if (id === "asked" && S.panel) S.panel.draft = value;
+  if (id === "free") { drafts.set(S.key, value); draftNote(); }
+  // One text for each item, wherever it is written
+  if (id === "asked" && S.panel) { S.panel.draft = value; if (S.panel.asks === "text") drafts.set(S.key, value); }
   if (id === "sq") { S.sq = value; center(); }
   if (id !== "find") return;
   S.q = value;
@@ -549,6 +596,8 @@ on("input", ({ target: { id, value } }) => {
 });
 on("keydown", e => {
   const at = document.activeElement, field = at.matches("input,textarea"), hold = () => e.preventDefault();
+  // Where the text would be recorded, Enter only makes a new line
+  if (at.id === "free" && e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.metaKey || e.ctrlKey || S.data && verb(S.by.get(S.key)) !== "record") && $("#card .free .cta")) { hold(); return at.form.requestSubmit(); }
   if (e.repeat && field && !at.value && !e.key[1]) hold(); // held since it opened the field, it types nothing there
   if (!S.data || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
   const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
@@ -557,7 +606,7 @@ on("keydown", e => {
   } else if (k === "/") { hold(); if (phone() && S.view === "today") go("all"); $(S.view === "sources" ? "#sq" : "#find").focus(); }
   else if (k === "Escape") { if (S.panel) DO.close(); else if (S.view !== "today") DO.view("today"); else if (S.listed) go("all"); }
   else if (k === "z") DO.unmark(); else if (k === "o") $("#card [data-main]")?.click();
-  else if (/^[1-9]$/.test(k)) { hold(); $(`#card [data-n="${k}"]`)?.click(); }
+  else if (/^[1-9]$/.test(k)) { hold(); const el = $(`#card [data-n="${k}"]`); verb(S.by.get(S.key)) === "record" ? el?.focus() : el?.click(); } // it would be recorded
   else if (!/^(Arrow\w+|[jk])$/.test(k)) return;
   else if (S.view === "today") { hold(); step(down ? 1 : -1); }
   else if (rows.length && !/Left|Right/.test(k)) { hold(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }
@@ -568,7 +617,7 @@ light.onchange = again;
 on("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
 on("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
 on("popstate", () => { if (S.data) { route(); render(); settle(); } });
-on("storage", e => { if (S.data && e.key === store()) { apply(S.data); render(); } });
+on("storage", e => { if (S.data && [store(), drafts.store()].includes(e.key)) { if (e.key !== store()) drafts.all = {}; apply(S.data); render(); } });
 // A local day read asks for the approved revision. Keep it independent of Work and source status.
 function due(wake = false) {
   if (document.hidden) return;

@@ -15,7 +15,7 @@ import pytest
 import wiki_core.work as work
 import wiki_core.work_service as service
 from wiki_core.config import WikiConfig
-from wiki_core.work_agents import Agents, Asked, Proposal, Question, Thread, Unread
+from wiki_core.work_agents import Agents, Asked, Delegated, Proposal, Question, Thread, Unread
 
 NOW = dt.datetime(2026, 3, 18, 15, 0, tzinfo=dt.timezone.utc)
 
@@ -525,28 +525,50 @@ def test_scoped_day_and_work_forget_moved_conversations_even_during_refresh(tmp_
     assert not reader.read(NOW)["projects"]
 
 
+def brought(thread: str, project: str, kind: str = "project", key: str = "~", closed: bool = False, repo_id: str = WikiConfig().repo_id) -> Delegated:
+    return Delegated(repo_id=repo_id, project=project, kind=kind, id=key, thread=thread, title=f"About {thread}",
+                     link=f"t3code://threads/local/{thread}", at=NOW, closed=closed)
+
+
+def rules(place, *projects: dict) -> None:
+    place.reader.config = replace(place.reader.config, work={**place.reader.config.work, "projects": projects})
+
+
 def test_conversation_started_from_a_project_returns_to_that_project(place):
-    import hashlib
-
-    link = "t3code://threads/local/garden"
-    place.agents.value = Agents([Thread("garden", "Garden", link, status="working", last_sign_at=NOW)])
-    reader = place.reader
-    reader.config = replace(reader.config, work={**reader.config.work, "projects": ({"id": "clay"},),
-                                                 "executors": ("t3-code",)})
+    thread = Thread("garden", "Garden", "t3code://threads/local/garden", status="working", last_sign_at=NOW)
+    place.agents.value = Agents([thread])
+    rules(place, {"id": "clay"})
     assert place.read()["projects"][0]["project_id"] is None
-    reader.routes = {hashlib.sha256(link.encode()).hexdigest(): {"host": "studio", "provider": "t3-code", "project": "clay"}}
+    place.agents.value = Agents([thread], delegated=[brought("garden", "clay")])
     assert place.read()["projects"][0]["project_id"] == "clay"
-    place.agents.value = Agents([Thread("garden", "Garden", "t3code://threads/another/garden", status="working", last_sign_at=NOW)])
+    # Neither another wiki, nor a project that is not in the catalogue
+    for one in (brought("garden", "clay", repo_id="another-wiki"), brought("garden", "unknown")):
+        place.agents.value = Agents([thread], delegated=[one])
+        read = place.read()
+        assert read["projects"][0]["project_id"] is None and read["delegated"] == []
+
+
+def test_a_draft_keeps_the_project_for_a_context_only_catalogue(place):
+    rules(place)
+    place.pages.value.update(project_catalog=[{"id": "garden", "name": "Garden"}], areas=[])
+    place.agents.value = Agents([Thread("seedling", "Seedling", status="working", last_sign_at=NOW)],
+                                delegated=[brought("seedling", "garden", "item", "seeds")])
+    read = place.read()
+    assert read["projects"][0]["project_id"] == "garden"
+    assert [(d["project_id"], d["kind"], d["id"], d["title"], d["state"]) for d in read["delegated"]] == [
+        ("garden", "item", "seeds", "About seedling", "working")]
+
+
+def test_a_rule_of_the_wiki_comes_before_where_the_draft_was_opened(place):
+    place.agents.value = Agents([Thread("garden", "Garden", status="working", last_sign_at=NOW)], delegated=[brought("garden", "clay")])
+    rules(place, {"id": "clay"}, {"id": "house", "conversations": ("garden",)})
+    assert place.read()["projects"][0]["project_id"] == "house"
+    # Listed twice is a mistake for the person to see. The draft does not decide it.
+    rules(place, {"id": "clay", "conversations": ("garden",)}, {"id": "house", "conversations": ("garden",)})
     assert place.read()["projects"][0]["project_id"] is None
 
 
-def test_explicit_dispatch_keeps_the_project_for_a_context_only_catalogue(place):
-    import hashlib
-
-    link = "t3code://threads/local/seedling"
-    place.agents.value = Agents([Thread("seedling", "Seedling", link, status="working", last_sign_at=NOW)])
-    reader = place.reader
-    reader.config = replace(reader.config, work={**reader.config.work, "projects": (), "executors": ("t3-code",)})
-    place.pages.value.update(project_catalog=[{"id": "garden", "name": "Garden"}], areas=[])
-    reader.routes = {hashlib.sha256(link.encode()).hexdigest(): {"host": "studio", "provider": "t3-code", "project": "garden"}}
-    assert place.read()["projects"][0]["project_id"] == "garden"
+def test_a_conversation_that_ended_is_still_told_as_closed(place):
+    rules(place, {"id": "clay"})
+    place.agents.value = Agents([], delegated=[brought("old", "clay", "item", "kiln", closed=True)])
+    assert [(d["id"], d["state"]) for d in place.read()["delegated"]] == [("kiln", "closed")]

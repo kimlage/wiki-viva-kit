@@ -186,6 +186,8 @@ class _Work:
         titles = Counter(normalized(thread.title) for thread in self.tree.projects)
         self.titles = {thread.id: thread.title for thread in self.tree.projects if titles[normalized(thread.title)] == 1}
         self._assigned: dict[tuple, str | None] = {}
+        places = {"~", *(row["id"] for row in self.fields["project_catalog"])}
+        self.delegated = [one for one in found.delegated if one.repo_id == config.repo_id and one.project in places] if found else []
         self.proposals: list[Proposal] = readings["proposals"].value or []
 
     def _protect(self, row: dict) -> dict:
@@ -223,6 +225,7 @@ class _Work:
             "readers": [{"id": name, "state": reading.state, "read_at": self.iso(reading.at), "reason": reading.reason}
                         for name, reading in self.readings.items()],
             "projects": projects,
+            "delegated": self.brought(),
             **self.fields,
             "counts": counts,
             "needs_you": needs_you, "set_aside": self.set_aside,
@@ -233,6 +236,12 @@ class _Work:
             "under_way": self.under_way(),
             "proposals": [self.proposal(proposal) for proposal in apart],
         }
+
+    def brought(self) -> list[dict[str, Any]]:
+        """The conversations of each task, also the ones that ended, so that nobody asks for the same work again."""
+        return [{"project_id": one.project, "kind": one.kind, "id": one.id, "title": one.title, "link": one.link, "at": self.iso(one.at),
+                 "state": "closed" if one.closed or (thread := self.tree.threads.get(one.thread)) is None else self.tree.project_state(thread)}
+                for one in reversed(self.delegated)]
 
     # -- the projects ------------------------------------------------------------
 
@@ -259,8 +268,18 @@ class _Work:
         key = project_for(self.rules, cited=cited, items=codes, repository=repository,
                           conversation=thread.id if thread else "", title=self.titles.get(thread.id, "") if thread else "",
                           parents=self._above(thread))
+        if key is None and thread:
+            key = self._brought(thread)
         self._assigned[identity] = key
         return key
+
+    def _brought(self, thread: Thread) -> str | None:
+        """Where the Desk opened the conversation from, when no rule of the wiki says where it belongs. A rule always comes first."""
+        line = [(thread.id, self.titles.get(thread.id, "")), *self._above(thread)]
+        listed = {name for rule in self.rules for name in rule.get("conversations", ())}
+        if any(id in listed or title and title in listed for id, title in line):
+            return None
+        return next((one.project for one in self.delegated if one.thread == line[-1][0] and one.project != "~"), None)
 
     def _above(self, thread: Thread | None) -> list[tuple[str, str]]:
         """The conversations that a helper is below, from the nearest. The reader may have left out some of them."""

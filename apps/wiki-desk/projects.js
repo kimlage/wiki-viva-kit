@@ -38,9 +38,6 @@ Object.assign(DESK_STRINGS, {
 "keepOpen":["Still open","Sigue pendiente","Ainda vale"],
 "reviewing":["To check on this device","Para verificar en este dispositivo","Em conferência neste aparelho"],
 "restore":["Put back","Restaurar","Devolver à lista"],
-"reviewChoice":["Review answer","Revisar respuesta","Rever resposta"],
-"reviewHint":["Review before saving to the wiki.","Revisa antes de guardar en la wiki.","Revise antes de gravar na wiki."],
-"saveChoice":["Save to the wiki","Guardar en la wiki","Gravar na wiki"],
 "prepare":["Prepare a reply","Preparar respuesta","Preparar resposta"],
 "chooseChat":["Choose a conversation","Elige una conversación","Escolha a conversa"],
 "unsent":["Still to send","Falta enviar","Falta enviar"],
@@ -48,7 +45,6 @@ Object.assign(DESK_STRINGS, {
 "noChat":["No conversation linked. The text stays here.","Sin conversación vinculada. El texto se queda aquí.","Sem conversa vinculada. O texto fica aqui."],
 "moreOptions":["More options","Más opciones","Mais opções"],
 "copyReply":["Copy the reply text","Copiar el texto de la respuesta","Copiar o texto da resposta"],
-"changedItem":["The item changed. Review it again.","El asunto cambió. Revísalo de nuevo.","O item mudou. Revise de novo."],
 "openChat":["Open conversation","Abrir conversación","Abrir conversa"],
 "closeItem":["Close","Cerrar","Fechar"],
 "pReadHint":["Read only. Open the desk from your shortcut to answer.","Solo lectura. Abre la mesa desde tu acceso directo para responder.","Só leitura. Abra a Central pelo atalho para responder."],
@@ -70,9 +66,9 @@ function withProjects() {
   const was = { route, trace, settle, answer, answers, bar, step, queue, view: DO.view };
   const map = document.createElement("div"), panel = document.createElement("dialog");
   map.id = "map"; panel.id = "p-dialog"; panel.setAttribute("aria-labelledby", "card-title");
-  const board = { show, finish, recover, total: () => requests().filter(r => !checking(r) && !r.sent).length };
+  const board = { show, finish, stay, recover, total: () => requests().filter(r => !checking(r) && !r.sent).length };
   const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
-  let id = "", filter = "", query = "", origin, agent, review, sequence = [], model, lastVisit;
+  let id = "", filter = "", query = "", origin, agent, sequence = [], model, lastVisit;
   // The short key in a link is not a safe identity for a private draft.
   const draftId = r => r?.item ? r.key : r && JSON.stringify([r.project, r.link, r.question, r.since, r.event]);
   const replies = globalThis.withReplies?.(() => agent, draftId, drafts);
@@ -216,9 +212,9 @@ function withProjects() {
   const details = (k, l, row) => l.length ? `<details><summary>${h(k)} · ${l.length}</summary>${l.map(row).join("")}</details>` : "";
   const more = (l, row) => l.slice(0, 4).map(row).join("") + details("seeAll", l.slice(4), row);
   function request(r, showProject = true) {
-    const note = [showProject && tag(r.p), esc(whenAsked(r)), !r.item && incomplete() && h("syncPartial"), r.maybe_answered && !hints.has(hintKey(r)) && h("maybe")].filter(Boolean).join(" · ");
+    const note = [showProject && tag(r.p), esc(whenAsked(r)), !r.item && incomplete() && h("syncPartial"), r.maybe_answered && !hints.has(hintKey(r)) && h("maybe"), r.item && globalThis.wikiDelegate?.told("item", r.code)].filter(Boolean).join(" · ");
     const row = act(`pItem:${r.key}`, line(esc(r.item?.name || r.short || r.question), note, chevron), "p-request");
-    return globalThis.wikiOperations?.request(r, row) || row;
+    return globalThis.wikiDelegate?.beside(row, r.item ? wikiDelegate.item(r.item) : wikiDelegate.agent(r)) || row;
   }
   function messages(rows) {
     if (!replies) return "";
@@ -250,8 +246,9 @@ function withProjects() {
       ${now || `<p class="muted">${h(empty())}</p>`}${links}</section>${src}${held}</div></div>`;
   }
   const row = x => {
-    const source = open(x.link || x.url, line(esc(plain(x.title)), esc(x.next_action || stamp(x.at)), chevron), "p-request");
-    return x.page_id && globalThis.wikiOperations ? `<div class="op-row">${source}${wikiOperations.action(x)}</div>` : source;
+    const told = x.page_id && globalThis.wikiDelegate?.told("action", x.page_id);
+    const source = open(x.link || x.url, line(esc(plain(x.title)), [told, esc(x.next_action || stamp(x.at))].filter(Boolean).join(" · "), chevron), "p-request");
+    return x.page_id && globalThis.wikiDelegate?.beside(source, wikiDelegate.action(x)) || source;
   };
   function project(p) {
     const waiting = p.rows, held = model.held.filter(r => r.p === p);
@@ -263,7 +260,7 @@ function withProjects() {
     const chats = p.chats.map(c => act(`pChat:${c.id}`, line(esc(c.name), esc(dots(c.said || stamp(c.last_sign_at), c.unconfirmed && t("syncPartial"))), chevron), "p-request")).join("");
     const sources = p.sources.map(s => open(s.url, line(esc(source(s)), esc(s.last_read ? near(s.last_read) : t("neverRead")), chevron), "p-request")).join("");
     return `<div class="p-title p-project">${act("board:projects", icon("left")+h("projects"), "back")}${island([p])}
-      <div><h1 tabindex="-1">${esc(p.name)}</h1><p class="p-stats">${status(p)}</p>${globalThis.wikiOperations?.project(p) || ""}</div>${count()}</div>
+      <div><h1 tabindex="-1">${esc(p.name)}</h1><p class="p-stats">${status(p)}</p>${globalThis.wikiDelegate?.project(p) || ""}</div>${count()}</div>
       <div class="p-cols"><div>
       ${cardBox(h("waiting"), waiting.map(r => request(r, false)).join("") || none(empty()), p.rows.length)}
       ${cardBox(h("reviewing"), held.map(recheck).join(""))}
@@ -302,6 +299,11 @@ function withProjects() {
   // to copy it. Never append a reply or a private draft to a URL.
   const current = () => agent || [...model.rows,...model.held].find(r => r.code === S.key) || (S.by.has(S.key) && fromDay(S.by.get(S.key)));
   function draft(r) {
+    if (globalThis.wikiDelegate?.ready()) {
+      const reply = replies?.body(incomplete() ? { ...r, reply_id:null } : r);
+      return `<div class="p-draft">${incomplete() ? `<p class="amber">${h("syncPartial")}</p>` : ""}${reply || ""}${/id="p-text"/.test(reply || "") ? "" : `<textarea id="p-text" rows="3" aria-label="${h("delegateFree")}" placeholder="${h("delegateFree")}"></textarea>`}
+        ${wikiDelegate.asked(r, chat(r.link) && !reply)}</div>`;
+    }
     const chats = arr(S.activity?.projects).filter(p => chat(p.link));
     const direct = [r.link, r.open, r.item?.resolve?.url].map(url => String(url || "").replace(/^t3-thread:\/\/v2\//, "t3code://threads/")).find(chat);
     const select = !direct && chats.length ? `<select id="p-dest" aria-label="${h("chooseChat")}"><option value="">${h("chooseChat")}</option>${chats.map(p =>
@@ -328,23 +330,19 @@ function withProjects() {
         <details><summary>${h("moreOptions")}</summary>${act("copyDraft", h("copyReply"), "sec")}</details></div></article>`;
     }
     return `<article class="p-agent"><h1 id="card-title" tabindex="-1">${esc(r.question)}</h1>
-    <p>${esc(r.why)}</p><p class="muted">${esc(dots(r.blocks, stamp(r.since)))}</p>${proof(r)}${earlier(r)}${!replies?.sent(r) && globalThis.wikiOperations?.agent(r) || ""}${draft(r)}</article>`;
+    <p>${esc(r.why)}</p><p class="muted">${esc(dots(r.blocks, stamp(r.since)))}</p>${proof(r)}${earlier(r)}${draft(r)}</article>`;
   };
+  const talks = i => globalThis.wikiDelegate?.talks("item", i.code) || "";
   function itemAnswers(i) {
     const r = current();
     const agentNote = r?.project ? `<details><summary>${h("agentRequest")}</summary>${(arr(r.origins).length ? r.origins : [r]).map(x =>
       open(x.link, line(esc(x.question), esc(stamp(x.since))), "p-request") + earlier(x)).join("")}</details>` : "";
     const prompt = (r ? proof(r) : "") + agentNote;
-    if (i.kind === "action") return prompt + draft(r);
+    if (i.kind === "action") return prompt + (stale(i) ? anew(i) : globalThis.wikiDelegate?.ready() ? writing(i, wikiDelegate.item(i, true), "delegateFree") : draft(r)) + talks(i);
     const mode = verb(i);
     if (mode !== "record") return prompt + `<div class="p-read">${mode === "login" ? act("pLogin", icon("lock") + h("login"), "cta") : h("pReadHint")}
       ${arr(i.answers).map(x => `<button class="answer" disabled>${two(plain(x.label), plain(x.effect))}</button>`).join("")}</div>`;
-    if (review?.key === i.code) {
-      if (i.withdrawn || review.mark !== i.mark) return banner("alert", h("changedItem"), act("pEdit",h("back"),"sec"));
-      return `<div class="p-review"><h3>${h("reviewChoice")}</h3><p>${esc(review.text)}</p><p class="muted">${h("record_hint")}</p>
-        ${act("pEdit",h("back"),"sec")}${act("pSave",h("saveChoice"),"cta")}<div id="why"></div></div>`;
-    }
-    return prompt + was.answers(i).replace(h("record_hint"), h("reviewHint"));
+    return prompt + was.answers(i) + talks(i);
   }
   function barFor(r) {
     const p = r?.p || model.all.get(r?.project_id) || model.all.get(unplaced), at = sequence.indexOf(r?.key);
@@ -417,16 +415,21 @@ function withProjects() {
       sequence = $$('[data-do^="pItem:"]', map).filter(el => el.offsetParent).map(el => el.dataset.do.slice(6));
       origin = { key, focus:document.activeElement?.dataset.do };
     }
-    review = null; agent = row && !row.item ? row : null;
+    agent = row && !row.item ? row : null;
     Object.assign(S, { key: agent ? null : key, view: agent ? "agent" : "today", panel:null, notice:null });
     render(); trace(); settle();
   }
   function finish(notice) {
     const focus = origin?.focus;
-    agent = review = origin = null; sequence = [];
+    agent = origin = S.read = null; sequence = [];
     Object.assign(S, { view:"projects", key:null, panel:null, notice });
     render(); trace();
     restore(focus);
+  }
+  // What was recorded stays where it was given, with the way to undo it.
+  function stay() {
+    Object.assign(S, { panel:null, notice:null }); render();
+    focusOn($("#done")); $("#done")?.scrollIntoView({block:"nearest"}); say($("#done")?.innerText.replace(/\s+/g, " "));
   }
   // The receipt may arrive after dismissal. Only follow the current focus.
   function recover(el) {
@@ -444,7 +447,7 @@ function withProjects() {
   function navigate(projectId = "", band = "", text = "") {
     id = projectId; filter = band; query = text; board.dates = !!filter;
     try { lastVisit = id && localStorage.getItem(visit(id)); } catch { lastVisit = ""; }
-    agent = review = origin = null;
+    agent = origin = S.read = null;
     Object.assign(S, { board, view:"projects", key:null, panel:null, notice:null });
     render(); trace(); if (!text) settle();
   }
@@ -458,7 +461,7 @@ function withProjects() {
     was.route();
     const [, page, arg] = /^#\/(projects|dates|item|agent)(?:\/(.*))?$/.exec(location.hash) || [];
     if (!available() || !(arr(S.data.areas).length || page === "projects" || page === "dates" || S.board)) return;
-    S.board = board; agent = review = null; query = "";
+    S.board = board; agent = null; query = "";
     if (page === "agent") agent = requests().find(r => !r.item && r.key === arg);
     if (agent) { S.view = "agent"; S.key = null; }
     else if (page !== "item" && !["work","sources","all"].includes(S.view)) {
@@ -487,12 +490,7 @@ function withProjects() {
   answer = (...args) => {
     if (!S.board) return was.answer(...args);
     const i = S.by.get(S.key);
-    if (!i || i.withdrawn || verb(i) !== "record") return;
-    if (review?.saving) return was.answer(...args);
-    const [label, kind, value] = args;
-    if (label === t("a_forMe")) return;
-    review = { key:i.code, mark:S.panel?.item?.mark ?? i.mark, args, text: dots(label, kind === "date" ? exact(value) : value) };
-    render(); $(".p-review")?.scrollIntoView({block:"nearest"}); focusOn($('[data-do="pSave"]'));
+    if (i && !i.withdrawn && verb(i) === "record" && args[0] !== t("a_forMe")) return was.answer(...args);
   };
   Object.assign(DO, {
     skip: () => focusOn($("#map:not([hidden]) h1") || $("#center h1")),
@@ -503,25 +501,6 @@ function withProjects() {
     pKeep: () => { hints.set(hintKey(current()), "keep"); render(); },
     pCheck: () => { hints.set(hintKey(current()), "check"); finish(null); },
     restore: key => { const r = model.held.find(x => x.key === key); if (r) hints.delete(hintKey(r)); render(); },
-    pEdit: () => {
-      const value = review?.args[2]; review = null;
-      if (S.panel?.item?.mark !== S.by.get(S.key)?.mark) {
-        if (S.panel?.asks === "text" && S.panel.general) S.panel.item = S.by.get(S.key);
-        else {
-          if (S.panel?.asks === "text" && value) S.drafts[S.key] = value;
-          S.panel = null;
-        }
-      }
-      render();
-      if ($("#asked") && value) $("#asked").value = value;
-      focusOn($("#asked") || $("#free"));
-    },
-    pSave: () => {
-      const i = S.by.get(S.key);
-      if (!review || !i || i.withdrawn || i.code !== review.key || review.mark !== i.mark || verb(i) !== "record" || S.wrong) return;
-      review.saving = true;
-      try { answer(...review.args); } finally { if (review) review.saving = false; }
-    },
     copyDraft: async () => {
       const text = $("#p-text")?.value; if (text && await copy(text)) { say(t("copied")); if ($('[data-do="copyDraft"]')) $('[data-do="copyDraft"]').textContent = t("copied"); }
     },
@@ -530,7 +509,7 @@ function withProjects() {
   panel.addEventListener("cancel", e => { e.preventDefault(); if (!held()) finish(null); });
   on("change", e => { if (e.target.id === "p-dest") destination(); });
   on("input", e => {
-    if (e.target.id === "p-text") { drafts.set(e.target.draft, e.target.value); $(".p-draft details").hidden = !e.target.value; replies?.sync(true); }
+    if (e.target.id === "p-text") { drafts.set(e.target.draft, e.target.value); const more = $(".p-draft details"); if (more) more.hidden = !e.target.value; replies?.sync(true); }
     if (e.target.id === "p-find") navigate("", "", e.target.value);
   });
   on("keydown", e => {

@@ -27,7 +27,7 @@ Object.assign(DESK_STRINGS, {
 });
 
 function withRefresh() {
-  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 15e3, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 15e3, ASKED = 18e5, ARRIVES = 1e5, SHOWN = 5;
   const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
   let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
@@ -81,11 +81,9 @@ function withRefresh() {
     Object.assign(R, { asked: Date.now(), one: id, was }); plan();
     const copied = async key => { if (await copy(r.text) && hours(round()) === was) tell(t(key)); };
     if (!opens(r)) return copied("rfCopiedHere");
-    let left = false;
-    const gone = () => { left = true; }, off = () => { removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone); };
-    addEventListener("blur", gone); document.addEventListener("visibilitychange", gone);
-    Object.assign(document.createElement("a"), { href: r.link }).click();
-    setTimeout(() => { off(); if (hours(round()) !== was) return; if (left) tell(t("rfSend")); else copied("rfCopied"); }, LEFT);
+    const left = await openApp(r.link);
+    if (hours(round()) !== was) return;
+    if (left) tell(t("rfSend")); else copied("rfCopied");
   }
 
   const news = (k, i) => (k === "new" ? i.question : k === "changed" ? i.why : i.evidence) || "";

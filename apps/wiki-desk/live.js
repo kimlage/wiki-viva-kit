@@ -32,7 +32,6 @@ document.addEventListener("change", e => {
 
 function syncStatus() {
   if (S.embedded) return;
-  globalThis.wikiOperations?.updateStatus();
   if (!$("#desk-sync")) $(".top").insertAdjacentHTML("afterend",
     '<div id="desk-sync"><button class="quiet" data-do="sync"></button><details><summary></summary><div id="sync-times"></div></details><select id="desk-language" dir="ltr"><option value="en">English</option><option value="es">Español</option><option value="pt">Português</option></select></div>');
   const top = $(".top"), controls = $("#desk-sync"), compact = !S.board && S.view === "work" && !wide() && !phone();

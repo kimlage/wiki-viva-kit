@@ -246,6 +246,8 @@ are plain and all the moments have the time zone of the wiki.
            "link": "https://example.org/wiki/plots.md", "due": null, "project": null}],
  "under_way": [{"title": "Guide for volunteers", "next_step": "Rewrite the part about the tools",
                 "link": "https://example.org/wiki/guide.md", "updated_at": "2026-03-16", "area": "Garden"}],
+ "delegated": [{"project_id": "garden", "kind": "item", "id": "plant-list", "title": "Plants for the shade",
+                "link": "t3code://threads/7d2e/thread:77c0", "at": "2026-03-18T11:20:00-03:00", "state": "closed"}],
  "proposals": []}
 ```
 
@@ -257,6 +259,9 @@ are plain and all the moments have the time zone of the wiki.
   `open` is where it is resolved. A question that an agent asked and is also in the list comes
   once, with the `code`, when both have the same words or the agent wrote that code between
   backticks. In doubt, both come.
+- `delegated` has the main conversations of the last 30 days that have a message of the person with the line that
+  [Delegate](desk.md#delegate) writes, the newest first, also the ones that ended. `kind` and `id` say which
+  task it was: an `item`, an `action`, the request of an `agent` or the `project`.
 - `desk_due` counts what the list of the day has until tomorrow, also what is overdue. It is
   `null` when the wiki could not be read.
 - `short`, `color` and `figure` are what the wiki says about [the look](#how-each-project-looks) of

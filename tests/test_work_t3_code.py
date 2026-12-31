@@ -42,6 +42,7 @@ CREATE TABLE {P}threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, t
   runtime_mode TEXT NOT NULL, interaction_mode TEXT NOT NULL, active_provider_thread_id TEXT, created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT, payload_json TEXT NOT NULL, provider_instance_id TEXT, fork_run_ids_json TEXT);
 CREATE INDEX {P}threads_root_thread_idx ON {P}threads({_j('lineage.rootThreadId')});
+CREATE INDEX {P}threads_project_updated_idx ON {P}threads(project_id, updated_at);
 CREATE INDEX {P}threads_active_shell_idx ON {P}threads(updated_at, thread_id, project_id, {_j('lineage.relationshipToParent')},
   {_j('lineage.parentThreadId')}, {_j('lineage.rootThreadId')}, {_j('lineage.sideChat')}, {_j('settledAt')})
   WHERE deleted_at IS NULL AND archived_at IS NULL;
@@ -752,3 +753,37 @@ def test_round_two_first_reply_matches_decoded_request(t3, coded, tmp_path, monk
     assert desk.read()["needs_you"][0]["maybe_answered"]["at"] == "2026-03-18T14:30:00+00:00"
     desk.wiki = today(item("pot"), item("other", question="Pay the pot?"))
     assert sum(bool(r["maybe_answered"]) for r in desk.read()["needs_you"]) == int(coded)
+
+
+def test_a_task_that_the_person_brought_is_found_in_any_message(t3: T3) -> None:
+    line = "wiki-viva: wiki-one/clay/item/kiln%20door"
+    def delegated() -> list[tuple]:
+        found = t3_code.read_agents(STRINGS, DAY, file=t3.file, seconds=30).delegated
+        return [(d.thread, d.repo_id, d.project, d.kind, d.id, d.closed) for d in found]
+
+    assert delegated() == []
+    t3.message("garden", "Water the roses", 90, role="user")
+    t3.message("garden", f"Now this one\n\n{line}\n", 9, role="user")
+    t3.message("garden", f"Again\n{line}", 3, role="user")
+    task = ("garden", "wiki-one", "clay", "item", "kiln door", False)
+    assert delegated() == [task]
+    # A closed conversation still counts, and the ones of an agent never do
+    t3.thread("old", f"The key is {SECRET}", archived=at(1))
+    t3.message("old", "wiki-viva: wiki-one/~/project/~", 8, role="user")
+    t3.thread("helper", parent="garden")
+    t3.message("helper", line, 7, role="user")
+    t3.message("garden", "wiki-viva: wiki-one/clay/item/other", 2, role="user", by="agent")
+    t3.message("garden", "wiki-viva: wiki-one/clay/item/other", 2)
+    # Neither do the ones that only talk about the line
+    t3.message("garden", "What is wiki-viva: wiki-one/clay/item/other for?", 1, role="user")
+    assert delegated() == [task, ("old", "wiki-one", "~", "project", "~", True)]
+    found = t3_code.read_agents(STRINGS, DAY, file=t3.file, seconds=30).delegated
+    assert found[1].title == STRINGS["hidden"] and found[0].link == "t3code://threads/env-1/garden"
+
+
+def test_a_task_brought_long_ago_or_to_a_conversation_out_of_the_scope_is_not_read(t3: T3) -> None:
+    t3.message("garden", "wiki-viva: wiki-one/clay/item/kiln", 9, role="user")
+    t3.thread("past", updated=60 * 24 * 31)
+    t3.message("past", "wiki-viva: wiki-one/clay/item/kiln", 60 * 24 * 31, role="user")
+    assert [d.thread for d in t3_code.read_agents(STRINGS, DAY, file=t3.file, seconds=30).delegated] == ["garden"]
+    assert t3_code.read_agents(STRINGS, DAY, file=t3.file, seconds=30, agent_projects=()).delegated == []

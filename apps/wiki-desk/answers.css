@@ -2,3 +2,5 @@
 #why .notice{flex:1}
 #news .notice>div{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 @media(641px<=width<1100px){button.left-out{width:calc(100% + 14px);margin-inline:-7px}}
+.done{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:14px 0;padding:14px 16px;border-radius:16px;border:1px solid var(--mark);background:var(--tile)}
+.done>div{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.done>.i{flex:none;color:var(--mark)}.done b{font-size:17px}.done .label{margin:0}

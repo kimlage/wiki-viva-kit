@@ -120,12 +120,28 @@ class Thread:
     spent: tuple[float, bool] | None = None  # today, in any unit, to compare the projects, and whether it has everything
 
 
+@dataclass(frozen=True)
+class Delegated:
+    """A conversation to which the person brought a task of a wiki, by the line that the Desk writes in the message."""
+
+    repo_id: str
+    project: str
+    kind: str  # item, action, agent or project
+    id: str
+    thread: str
+    title: str
+    link: str | None
+    at: dt.datetime | None
+    closed: bool
+
+
 @dataclass
 class Agents:
     """What a reader found. ``missing`` is the key of the text that says what could not be read."""
 
     threads: list[Thread]
     missing: str = ""
+    delegated: list[Delegated] = field(default_factory=list)  # also of conversations that ended, which are not in ``threads``
 
 
 class Unread(Exception):

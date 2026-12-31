@@ -1,0 +1,12 @@
+/* Delegate: a button beside a row, two beside the text of a card, and the line that says what happened. */
+.dg-row{display:flex;align-items:center;gap:12px;min-width:0}.dg-row>:first-child{flex:1;min-width:0}.dg-row+.dg-row{border-top:1px solid var(--line)}
+.dg{display:inline-flex;align-items:center;gap:7px;min-height:42px;flex:none}
+.dg-both{display:inline-flex}.dg-both .dg{border-radius:12px 0 0 12px}.dg-both .dg-more{border-radius:0 12px 12px 0;border-left:1px solid var(--line2);padding:0 10px;min-width:42px;min-height:42px;justify-content:center}
+.dg-more .i{transform:rotate(90deg);width:15px;height:15px}.dg-more[aria-expanded=true] .i{transform:rotate(-90deg)}
+.dg-places{flex-basis:100%;width:100%;display:grid;gap:2px;margin-top:8px;padding:6px;border:1px solid var(--line2);border-radius:14px;max-height:300px;overflow:auto}
+.dg-place{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border-radius:10px;text-align:left}.dg-place:is(:hover,:focus-visible){background:var(--tile2)}.dg-place .i{flex:none;width:17px;height:17px}
+.dg-talks{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}.dg-talks li{padding:6px 0;overflow-wrap:anywhere}.dg-talks a{font-weight:600}
+.p-project .dg-both{margin-top:10px}.w-next .dg{margin-bottom:10px}
+#dg-told{position:fixed;z-index:60;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:min(680px,calc(100vw - 24px));padding:12px 14px;border-radius:16px;border:1px solid var(--line3);background:var(--tile2);color:var(--tx);box-shadow:0 12px 40px #0006}
+#dg-told p{flex:1;min-width:0;line-height:1.35}#dg-told>.i{flex:none;color:var(--mark)}#dg-told.bad>.i{color:var(--amber)}#dg-told button{flex:none;min-height:42px}#dg-told .ico{width:42px;justify-content:center}
+@media(max-width:640px){#dg-told{flex-wrap:wrap}#dg-told p{flex-basis:70%}.dg-both{width:100%}.dg-both .dg{flex:1;justify-content:center}.p-request+.dg{padding-inline:12px}}

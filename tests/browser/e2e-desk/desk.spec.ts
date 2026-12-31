@@ -1026,7 +1026,7 @@ test("an address that a browser cannot open is copied, and the page says so", as
     verify: { label: "Verify", url: "https://example.org/log", text: null }
   }));
   const main = page.locator("#card .links a").first();
-  await expect(main).toHaveText("Resolve: chat with the shop (Copy)");
+  await expect(main).toHaveText("Chat with the shop (Copy)");
   await expect(main).not.toHaveClass(/first/);
   await expect(page.locator("#card .links a").last()).toHaveText("Verify (opens in a new tab)");
   await main.click();
