@@ -17,6 +17,7 @@ import secrets
 import sqlite3
 import time
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Protocol
@@ -27,6 +28,7 @@ from wiki_core.desk_context import project_context
 from wiki_core.detectors.secrets import scan_secrets
 from wiki_core.project_looks import project_id
 from wiki_core.today_answers import clean_text
+from wiki_core.today_items import ListItem, read_request_list
 from wiki_core.web.desk_answers import Answers, Refused, asks_for_secret, looks_like_access_code, looks_secret
 from wiki_core.web.desk_state import private_folder, state_folder, write_private
 from wiki_core.work_proposals import origin_repository
@@ -75,8 +77,11 @@ class T3Code:
         except (OSError, sqlite3.Error):
             return None
         found: dict[str, dict[str, str]] = {}
-        for key, title, root in rows:
-            if (scope is None or key in scope) and isinstance(root, str) and (name := self._origin(root)):
+        rows = [row for row in rows if (scope is None or row[0] in scope) and isinstance(row[2], str)]
+        with ThreadPoolExecutor(8) as pool:  # each one asks git, and somebody is waiting
+            names = list(pool.map(self._origin, [root for _, _, root in rows]))
+        for (_, title, _), name in zip(rows, names):
+            if name:
                 title = " ".join(str(title or "").split())
                 shown = title if title and len(title) <= 80 and not looks_secret(title) else name.rpartition("/")[2]
                 # T3 Code chooses among the folders of one repository, so the link cannot promise one of them.
@@ -167,9 +172,21 @@ def _plain(value: Any, limit: int = 600) -> str:
 def _without_secrets(text: str, hidden: str) -> str:
     """The list keeps an access secret in its page, and an agent is going to read this file."""
     found = scan_secrets(text)
+    if not found:
+        return text
     if any(one.kind == "pem_private_key" for one in found):
         return hidden  # it takes many lines, and only the first one says so
-    return "\n".join(hidden if scan_secrets(line) else line for line in text.split("\n")) if found else text
+    lines = [hidden if scan_secrets(line) else line for line in text.split("\n")]
+    # The name may be above the value. When it is still there after that, the page does not go.
+    for n in range(len(lines) - 1):
+        if scan_secrets("\n".join(lines[n:n + 2])):
+            lines[n:n + 2] = hidden, hidden
+    return hidden if scan_secrets("\n".join(lines)) else "\n".join(lines)
+
+
+def _units(text: str) -> int:
+    """How long a text is for the programs that open the link: an emoji counts twice there."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 def _row(day: dict, ref: Any, project: str) -> dict:
@@ -206,21 +223,29 @@ def reference(repo_id: str, project: str, ref: Any) -> str:
     return f"wiki-viva: {repo_id}/{quote(project, safe='.:~-_')}/{kind}/{quote(key, safe='.:~-_')}"
 
 
-def _block(page: str, line: int, code: str) -> str:
+def _block(page: str, row: dict, language: str) -> str:
     """An item of a list: its line and everything below it, up to the next one.
 
-    An answer on its way moves the lines, so this is the nearest one that has the code.
+    An answer on its way moves the lines, and the list gives a code to an item that has none or repeats one. So the
+    title and the code find it, and the line only chooses between two that are the same.
     """
-    lines = page.splitlines()
-    starts = [n for n, words in enumerate(lines, 1) if re.match(r"\s*(?:[-*+]|\d+[.)])\s", words)]
-    mine = [max((start for start in starts if start <= n), default=0) for n, words in enumerate(lines, 1) if f"`{code}`" in words]
-    line = min(filter(None, mine), key=lambda n: abs(n - line), default=0)
-    if not line:
+    def same(item: ListItem) -> tuple[bool, bool]:
+        return item.title == row["title"], bool(item.code) and re.fullmatch(re.escape(item.code) + r"(-\d+)?", row["code"]) is not None
+
+    listed = read_request_list(page, language=language, page_date=dt.date.today()).items
+    mine = max(filter(lambda item: any(same(item)), listed),
+               key=lambda item: (sum(same(item)), item.code == row["code"], -abs(item.line - row["page"].get("line", 0))), default=None)
+    if mine is None:
         return ""
-    depth, end = len(lines[line - 1]) - len(lines[line - 1].lstrip()), line
-    while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > depth):
+    lines = page.splitlines()
+    depth, end = len(lines[mine.line - 1]) - len(lines[mine.line - 1].lstrip()), mine.line
+    while end < len(lines):
+        words = lines[end].lstrip()
+        # Without a blank line above it, a line that is not another bullet still belongs to the item
+        if words and len(lines[end]) - len(words) <= depth and (not lines[end - 1].strip() or re.match(r"[-*+]\s|\d+[.)]\s|#", words)):
+            break
         end += 1
-    return "\n".join(lines[line - 1:end]).strip()
+    return "\n".join(lines[mine.line - 1:end]).strip()
 
 
 def _addresses(row: dict) -> Iterable[str]:
@@ -261,7 +286,7 @@ class Delegate:
         if not isinstance(text, str) or not isinstance(to, str):
             raise _bad()
         text = clean_text(text)
-        if len(text) > TEXT_LETTERS:
+        if _units(text) > TEXT_LETTERS:
             raise Refused(422, "too_long", f"Write up to {TEXT_LETTERS} letters.")
         if looks_secret(text, f"{row.get('title') or ''} {row.get('question') or ''}") or looks_like_access_code(text):
             raise Refused(422, "secret", "Do not include passwords or access codes.")
@@ -328,6 +353,8 @@ class Delegate:
         if private and ref["kind"] == "agent":  # a live form of the host may have the secret in its own words
             row = {"owner_only": True}
         title = _plain(row.get("title") or row.get("question") or name, 200)
+        if title == "[…]":
+            title = row.get("code") or title  # it says which task it is, and holds nothing of the text
         mark = reference(self.repo_id, project, ref)
         file = self._write(day, project, name, title, mark, ref, row, words)
         lines = [text or words["default" if ref else "default_project"], "", "---"]
@@ -337,10 +364,10 @@ class Delegate:
         tail = ["", words["read"], str(file), "", words["secrecy"], words["limits"], *([words["private"]] if private else []),
                 words["finish"].format(ready=strings["ready_line"], needs=strings["needs_line"]), "", mark]
         # The words of the person, the limits and the file always go. What the wiki says is also in the file.
-        room = MESSAGE_LETTERS - len("\n".join([*lines[:4], *tail]))
+        room = MESSAGE_LETTERS - _units("\n".join([*lines[:4], *tail]))
         kept = []
         for line in lines[4:]:
-            if (room := room - len(line) - 1) < 0:
+            if (room := room - _units(line) - 1) < 0:
                 break  # it is in the file
             kept.append(line)
         return "\n".join([*lines[:4], *kept, *tail])
@@ -382,7 +409,7 @@ class Delegate:
             listed = dict.fromkeys(doc["path"] for one in guides for key in ("rules", "tools", "processes") for doc in one[key])
             own = row.get("page") or {}
             listed_here = own.get("path") and row.get("code") and row.get("kind") != "action"  # an action is a page, which goes below
-            raw = _block(page(own["path"]) or "", int(own.get("line") or 0), row["code"]) if listed_here else ""
+            raw = _block(page(own["path"]) or "", row, config.language) if listed_here else ""
             texts = [(path, found) for path in dict.fromkeys(filter(None, paths)) if (found := page(path)) is not None]
             return {"raw": raw, "pages": texts, "guides": list(listed), "commit": facts.commit}
 

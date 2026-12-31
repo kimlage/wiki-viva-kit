@@ -60,7 +60,7 @@ Object.assign(DESK_STRINGS, {
     `<li><a href="${esc(x.link)}">${esc(x.title)}</a> <span class="muted">${esc(dots(t(`talk_${x.state}`), stampOf(x.at)))}</span></li>`).join("")}</ul></section>` : "";
   const talksOf = (kind, id) => arr(S.activity?.data?.delegated).filter(x => x.kind === kind && x.id === id && chat(x.link));
   globalThis.wikiDelegate = Object.freeze({
-    ready,
+    ready, on: () => !!S.delegate && verb({ kind: "question" }) === "record",
     item: (i, places) => !ready() ? "" : places ? withPlaces(ofItem(i), i.name, "sec") : button(ofItem(i), i.name || i.ask),
     action: a => ready() ? withPlaces(task(a.project_id, { kind: "action", id: a.page_id }), plain(a.title), "sec") : "",
     agent: r => ready() ? button(ofAgent(r), r.short || r.question) : "",
@@ -91,15 +91,18 @@ Object.assign(DESK_STRINGS, {
     const { ref } = request, k = key(ref), text = words(request);
     // What was written about another question never goes in silence, and is never left out in silence
     if (k && text && stale(S.by.get(k))) { if (S.key !== k) DO.open(k); return tell(t("delegate_changed"), "", true); }
+    const old = ref?.kind === "agent" && !text && S.board?.left(ref);
+    if (old) { if (S.view !== "agent") DO.pItem(old); return tell(t("delegate_changed"), "", true); }
     if (ref?.kind === "agent" && request.to === `in:${ref.id}` && !text.trim()) { tell(t("writeFirst"), "", true); return focusOn($("#p-text")); }
     D.busy = true; tell(t("delegateOpening"));
     try {
       const made = await S.delegate({ op: "draft", ...request, text });
       if (!/^t3code:\/\/(?:new\?|threads\/)/.test(made.url)) throw Error();
-      if (k && text) { drafts.take(k); draftNote(); }
       const left = await openApp(made.url);
+      // Only what is in the draft over there stays out of the next answer
+      if (k && text && left && drafts.text(k) === text) { drafts.take(k); draftNote(); }
       tell(t(!left ? "delegateStays" : made.place ? "delegateOpened" : "delegateAlone", { name: made.place }), made.message, !left);
-      D.places.clear();
+      D.places.clear(); if (D.open) { D.open = ""; render(); }
     } catch (error) {
       const known = DESK_STRINGS[`delegate_${error?.code}`] ? error.code : "other";
       if (known === "secret" && k) S.hideDraft?.(k);
@@ -113,7 +116,7 @@ Object.assign(DESK_STRINGS, {
     try { D.places.set(id, await S.delegate({ op: "places", ...JSON.parse(id) })); } catch (error) {
       D.open = ""; tell(t(DESK_STRINGS[`delegate_${error?.code}`] ? `delegate_${error.code}` : "delegate_other"), "", true);
     }
-    render(); if (D.open === id) focusOn($(".dg-places button"));
+    render(); if (D.open === id && !document.activeElement?.matches("textarea,input")) focusOn($(".dg-places button"));
   }
   addEventListener("click", async e => {
     const el = e.target.closest?.("[data-delegate],[data-places],[data-told]");

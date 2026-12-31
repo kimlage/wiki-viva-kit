@@ -779,6 +779,10 @@ def test_a_task_that_the_person_brought_is_found_in_any_message(t3: T3) -> None:
     assert delegated() == [task, ("old", "wiki-one", "~", "project", "~", True)]
     found = t3_code.read_agents(STRINGS, DAY, file=t3.file, seconds=30).delegated
     assert found[1].title == STRINGS["hidden"] and found[0].link == "t3code://threads/env-1/garden"
+    # A copy of a conversation is a main one, and a side question is not
+    t3.thread("branch", parent="garden", relation="fork")
+    t3.message("branch", line, 1, role="user")
+    assert delegated()[-1] == ("branch", *task[1:])
 
 
 def test_a_task_brought_long_ago_or_to_a_conversation_out_of_the_scope_is_not_read(t3: T3) -> None:

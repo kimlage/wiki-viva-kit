@@ -348,3 +348,57 @@ def test_a_request_of_an_agent_finds_the_conversation_it_went_to(desk, monkeypat
 
 def test_words_pasted_from_a_document_are_accepted(desk):
     assert desk.draft(text="Before\u00a010\u202fh, and\u200b then \U0001F469\u200d\U0001F33E")["message"].startswith("Before")
+
+
+HEAD = "---\npage_type: context_note\ncontext: home\nupdated_at: 2026-03-18\n---\n\n# Requests\n\n"
+BODY = """- **Boiler two.** One. Two. Three. The SERIAL is behind.{code}
+  - The CONTRACT detail.
+  - **Question:** Fix it?
+  - **Already checked:** The GAUGE reads zero. (2026-03-18, 09:10)
+  - **Answers:**
+    - **Yes.** Call HANS.
+"""
+
+
+def request_in_the_file(desk, page, code, **pages):
+    desk.place.push({LIST: HEAD + page, **pages})
+    desk.answers._download()
+    text = material(desk.draft(("item", code), project="~")["message"]).read_text()
+    return text.split("## The request as it is in the wiki")[1].split("## ")[0]
+
+
+@pytest.mark.parametrize(("before", "code", "listed"), [
+    ("- **Old boiler.** x `boiler`, since 2026-03-10\n", " `boiler`, since 2026-03-10", "boiler-2"), ("", "", "boiler-two")])
+def test_an_item_without_a_code_of_its_own_goes_whole(desk, before, code, listed):
+    asked = request_in_the_file(desk, before + BODY.format(code=code), listed)
+    assert all(word in asked for word in ("SERIAL", "CONTRACT", "GAUGE", "HANS")) and "Old boiler" not in asked
+
+
+def test_a_neighbour_that_names_the_code_is_not_the_item(desk):
+    page = ("- **Alpha.** x `alpha`, since 2026-03-10\n- **Boiler.** MINE.\nStill MINE too. `boiler`, since 2026-03-10\n  - DETAIL\n"
+            "- **Pump.** OTHER waits for `boiler` first. `pump`, since 2026-03-10\n")
+    asked = request_in_the_file(desk, page, "boiler")
+    assert "Still MINE too" in asked and "DETAIL" in asked and "OTHER" not in asked
+    item = next(i for i in desk.answers.read()["items"] if i["code"] == "alpha")
+    desk.answers.add({"key": "6f1c2b9e-0a50-4b8e-9d8a-3f1d2c4b5a61", "code": "alpha", "mark": item["mark"], "text": "yes"})
+    text = material(desk.draft(("item", "boiler"), project="~")["message"]).read_text()
+    assert "MINE" in text.split("## The request as it is in the wiki")[1] and "OTHER" not in text
+
+
+@pytest.mark.parametrize("page", ["```yaml\napi_key:\n  {token}\n```", "Authorization: Bearer\n{token}", '{{\n"api_key":\n\n "{token}"\n}}'])
+def test_a_secret_below_its_name_is_not_in_the_file(page):
+    token = "q7Zr9KxW2mLp" + "4TvB8nYc3HdF6"
+    kept = desk_delegate._without_secrets(f"# Plan\n\nBefore.\n\n{page.format(token=token)}\n\nAfter.\n", "(hidden)")
+    assert token not in kept and "(hidden)" in kept
+
+
+def test_a_hidden_title_still_says_which_task_it_is(desk):
+    request_in_the_file(desk, "- **Send the code 2026-31 of the form.** x `form`, since 2026-03-10\n", "form")
+    assert re.search(r"^Task: .*\bform$", desk.draft(("item", "form"), project="~")["message"], re.MULTILINE)
+
+
+def test_an_emoji_counts_twice_as_in_the_program_that_opens_the_link(desk):
+    message = desk.draft(text="\U0001F600" * 1500)["message"]
+    assert len(message.encode("utf-16-le")) // 2 <= 8000
+    with pytest.raises(Refused, match="3000"):
+        desk.draft(text="\U0001F600" * 1501)

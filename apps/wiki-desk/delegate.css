@@ -9,4 +9,6 @@
 .p-project .dg-both{margin-top:10px}.w-next .dg{margin-bottom:10px}
 #dg-told{position:fixed;z-index:60;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:min(680px,calc(100vw - 24px));padding:12px 14px;border-radius:16px;border:1px solid var(--line3);background:var(--tile2);color:var(--tx);box-shadow:0 12px 40px #0006}
 #dg-told p{flex:1;min-width:0;line-height:1.35}#dg-told>.i{flex:none;color:var(--mark)}#dg-told.bad>.i{color:var(--amber)}#dg-told button{flex:none;min-height:42px}#dg-told .ico{width:42px;justify-content:center}
-@media(max-width:640px){#dg-told{flex-wrap:wrap}#dg-told p{flex-basis:70%}.dg-both{width:100%}.dg-row>.dg-both{width:auto}.dg-both .dg{flex:1;justify-content:center}.p-request+.dg{padding-inline:12px}}
+/* What is below the line can always be scrolled above it */
+#p-dialog:has(#dg-told),body:has(>#dg-told){padding-bottom:110px}
+@media(max-width:640px){#p-dialog:has(#dg-told),body:has(>#dg-told){padding-bottom:170px}#dg-told{flex-wrap:wrap}#dg-told p{flex-basis:70%}.dg-both{width:100%}.dg-row>.dg-both{width:auto}.dg-both .dg{flex:1;justify-content:center}.p-request+.dg{padding-inline:12px}}

@@ -288,6 +288,7 @@ class _Reader:
         allowed = " AND in_scope(t.thread_id)" if self.agent_projects is not None else ""
         since = _written((moment(self.day) or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=_DELEGATED_DAYS))
         found: dict[tuple, Delegated] = {}
+        relation = _field("lineage.relationshipToParent", "t.payload_json")
         # By project, because that is the index that also has the conversations that are closed
         homes = [row["project_id"] for row in self.rows(f"SELECT DISTINCT project_id FROM {_P}threads")]
         for row in self.rows(
@@ -296,7 +297,7 @@ class _Reader:
                 " AND m.role = 'user' AND json_valid(m.payload_json) AND json_extract(m.payload_json, '$.createdBy') = 'user'"
                 " AND json_extract(m.payload_json, '$.scheduledTaskId') IS NULL"
                 f" WHERE t.project_id IN ({_marks(homes)}) AND t.updated_at >= ? AND t.deleted_at IS NULL{allowed}"
-                f" AND {_field('lineage.relationshipToParent', 't.payload_json')} IS NULL"
+                f" AND ({relation} IS NULL OR {relation} = 'fork' AND COALESCE({_field('lineage.sideChat', 't.payload_json')}, 0) = 0)"
                 " AND instr(json_extract(m.payload_json, '$.text'), 'wiki-viva: ') ORDER BY m.created_at", (*homes, since)):
             for repo_id, project, kind, key in _DELEGATED_RE.findall(row["text"]):
                 one = Delegated(repo_id, unquote(project), kind, unquote(key), row["thread_id"], visible(row["title"], self.strings["hidden"]),

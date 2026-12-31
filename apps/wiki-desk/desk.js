@@ -48,21 +48,28 @@ const drafts = {
   keep(l) { try { if (Object.keys(l).length) localStorage.setItem(this.store(), JSON.stringify(l)); else localStorage.removeItem(this.store()); } catch { /* a private window forgets them */ } },
   load() {
     const old = Date.now() - this.days * 864e5, disk = this.saved(), n = Object.keys(disk).length;
-    for (const k in disk) if (!(disk[k]?.at > old) || typeof disk[k].text !== "string" || this.hides(k)) delete disk[k];
+    for (const k in disk) if (!(disk[k]?.at > old) || typeof disk[k].text !== "string" || this.secret(k)) delete disk[k];
     if (Object.keys(disk).length < n) this.keep(disk);
-    this.all = { ...this.all, ...disk };
+    for (const k in disk) if (!this.all[k]?.here) this.all[k] = disk[k];
   },
-  // Another window changed them. What is only in this one stays
-  reload() { for (const k in this.all) if (!this.hides(k)) delete this.all[k]; },
+  // Another window changed them. What is only in this one stays, and so does what the person is looking at
+  reload() {
+    const el = $("#free"), k = S.key, mine = el && el === document.activeElement && this.all[k];
+    for (const k in this.all) if (!this.all[k].here) delete this.all[k];
+    this.load();
+    if (mine && this.text(k) !== mine.text) this.all[k] = { ...mine, here: true }; else if (el && !mine) el.value = this.text(k);
+  },
   text(k) { return this.all[k]?.text || ""; },
   // Where a password may be asked for, the text only stays in this window
-  hides(k) { const i = S.by.get(k); return this.unsafe.has(k) || !!(i?.private || i?.owner_only); },
+  secret(k) { const i = S.by.get(k); return !!(i?.private || i?.owner_only); },
+  hides(k) { return this.unsafe.has(k) || this.secret(k); },
   set(k, text, mark = S.by.get(k)?.mark) {
-    if (text) this.all[k] = { text, mark: this.all[k]?.mark ?? mark, at: Date.now() }; else delete this.all[k];
+    if (text) this.all[k] = { text, mark: this.all[k]?.mark ?? mark, at: Date.now() }; else { delete this.all[k]; this.unsafe.delete(k); }
     this.save(k);
   },
   save(k) {
     const l = this.saved();
+    if (this.all[k]) this.all[k].here = this.hides(k) || undefined;
     if (this.all[k] && !this.hides(k)) l[k] = this.all[k]; else delete l[k];
     this.keep(l);
   },
@@ -475,15 +482,15 @@ async function answer(name, kind, value) {
     if (!await copy(line)) return;
     S.marks[key] = { text, due, at: new Date().toISOString() }; keep(); say(`${t("copied")}. ${line}`);
     return { key, title: line, note: t("copiedNote") };
-  });
+  }, kind === "text" ? value : "");
 }
 // The item leaves once its answer is taken, and the next one comes
-async function leave(take) {
+async function leave(take, sent = "") {
   const { key, listed, front } = S, big = $(".big"), from = rect(big); let fly;
   if (held()) return;
   going.add(key); const notice = await take();
   if (!notice) return going.delete(key);
-  drafts.set(key, "");
+  if (sent && drafts.text(key).trim() === sent.trim()) drafts.set(key, ""); // what was written since, or for a conversation, stays
   if (S.board) { going.delete(key); return S.board.stay(notice); }
   const moved = (el, frames, duration, easing) => el.animate(frames, { duration, easing, fill: "forwards" }).finished.catch(() => {});
   if (!calm.matches && big.isConnected) {
@@ -537,16 +544,17 @@ function readings(state, load) {
   start.again = async () => { await state.busy; return start(); };
   return start;
 }
+// Keep only the editor's item when it disappears. All other requests and clocks advance.
+function renew(data) {
+  const was = S.key, item = S.by.get(was), writing = item && S.view === "today" && (S.panel || drafts.text(was) || $("#p-text")?.value);
+  apply(data);
+  if (writing && !S.by.has(was)) { S.key = was; S.by.set(was, { ...item, withdrawn: true }); return true; }
+}
 const refresh = readings(S, async () => {
   S.readAt = Date.now();
   try {
-    const next = await read(), was = S.key, item = S.by.get(was); S.wrong = S.offline = false;
-    // Keep only the editor's item when it disappears. All other requests and clocks advance.
-    const writing = item && S.view === "today" && (S.panel || drafts.text(was) || $("#p-text")?.value);
-    apply(next);
-    if (writing && !S.by.has(was)) {
-      S.key = was; S.by.set(was, { ...item, withdrawn: true });
-    } else if (!S.key && S.view === "today" && (was || !byTime()[0])) S.key = nextOpen();
+    const next = await read(), was = S.key; S.wrong = S.offline = false;
+    if (!renew(next) && !S.key && S.view === "today" && (was || !byTime()[0])) S.key = nextOpen();
   } catch { S.offline = true; }
   render();
 });
@@ -634,7 +642,7 @@ light.onchange = again;
 on("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
 on("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
 on("popstate", () => { if (S.data) { route(); render(); settle(); } });
-on("storage", e => { if (S.data && [store(), drafts.store()].includes(e.key)) { if (e.key !== store()) drafts.reload(); apply(S.data); render(); } });
+on("storage", e => { if (S.data && [store(), drafts.store()].includes(e.key)) { if (e.key !== store()) drafts.reload(); renew(S.data); render(); } });
 // A local day read asks for the approved revision. Keep it independent of Work and source status.
 function due(wake = false) {
   if (document.hidden) return;

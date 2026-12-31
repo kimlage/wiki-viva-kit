@@ -249,7 +249,7 @@ function withAnswers() {
       try { await post("answers", sent); } catch (e) { card.style.opacity = ""; return refuse(e.code, { ...sent, title: i.name || i.title }); } finally { clearTimeout(slow); }
       const a = find(key); keepStuck(a => a.code !== i.code);
       return a && (sooner(a, true), { answer: key, title: line(a) });
-    });
+    }, text);
     if (!A.why) refresh();
   }
   function refuse(code, sent) {
@@ -289,10 +289,10 @@ function withAnswers() {
   }
   Object.assign(DO, {
     undo: async key => {
-      const a = find(key), at = location.hash;
+      const a = find(key), at = location.hash, i = S.by.get(a.code), old = S.read?.key === a.code && stale(i) && S.read;
       try { await post("answers/undo", { key }); } catch (e) { return fail(e, t("notUndone")); }
-      sooner(a, false); S.read = null;
-      if (a.text) { const more = drafts.along(a.code); drafts.set(a.code, more && more !== a.text ? `${a.text}\n${more}` : a.text); }
+      sooner(a, false); S.read = old || null; // a question that changed since then is still to be read
+      if (a.text) { const more = drafts.text(a.code).trim(); drafts.set(a.code, more && more !== a.text ? `${a.text}\n${more}` : a.text, old ? old.mark : undefined); }
       // Not for whoever went on, or when it left the list
       if (at === location.hash && S.by.has(a.code)) DO.open(a.code);
       set("notice", { answer: key, undone: a.code, title: a.title }); refresh();
