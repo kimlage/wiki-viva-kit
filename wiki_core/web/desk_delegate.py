@@ -1,6 +1,6 @@
 """Open a task of the wiki as a draft in the program of the agents.
 
-The Desk never starts an agent. It writes the message, with the words of the
+Delegating never starts an agent. It writes the message, with the words of the
 owner first, and gives the address that opens it there, still to be sent. The
 draft is the review: the owner reads it, changes it and sends it, or does not.
 What does not fit in a message goes to a private file on this computer, with
@@ -24,6 +24,9 @@ from urllib.parse import quote, unquote, urlsplit
 
 from wiki_core.config import load_config
 from wiki_core.desk_context import project_context
+from wiki_core.detectors.secrets import scan_secrets
+from wiki_core.project_looks import project_id
+from wiki_core.today_answers import clean_text
 from wiki_core.web.desk_answers import Answers, Refused, asks_for_secret, looks_like_access_code, looks_secret
 from wiki_core.web.desk_state import private_folder, state_folder, write_private
 from wiki_core.work_proposals import origin_repository
@@ -154,9 +157,19 @@ _TEXTS = {
 
 def _plain(value: Any, limit: int = 600) -> str:
     text = " ".join(re.sub(r"\[([^]]+)]\([^)]*\)", r"\1", str(value or "")).split())
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return text  # a day has as many digits as a code
     if looks_secret(text) or looks_like_access_code(text):
         return "[…]"
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def _without_secrets(text: str, hidden: str) -> str:
+    """The list keeps an access secret in its page, and an agent is going to read this file."""
+    found = scan_secrets(text)
+    if any(one.kind == "pem_private_key" for one in found):
+        return hidden  # it takes many lines, and only the first one says so
+    return "\n".join(hidden if scan_secrets(line) else line for line in text.split("\n")) if found else text
 
 
 def _row(day: dict, ref: Any, project: str) -> dict:
@@ -180,18 +193,29 @@ def _row(day: dict, ref: Any, project: str) -> dict:
     return rows[0]
 
 
+def _key(ref: dict) -> str:
+    """What names the task in the line. A request of an agent has no code, and its conversation may ask for something else later."""
+    if ref["kind"] != "agent":
+        return ref["id"]
+    return hashlib.sha256(json.dumps([ref.get(name) for name in ("id", "since", "question", "event")]).encode()).hexdigest()[:16]
+
+
 def reference(repo_id: str, project: str, ref: Any) -> str:
     """The line that brings the conversation back to its task. :mod:`wiki_core.work_t3_code` reads it in what the person sent."""
-    kind, key = (ref["kind"], ref["id"]) if ref else ("project", project)
-    if kind == "agent":
-        key = hashlib.sha256(json.dumps([ref.get(name) for name in ("id", "since", "question", "event")]).encode()).hexdigest()[:16]
+    kind, key = (ref["kind"], _key(ref)) if ref else ("project", project)
     return f"wiki-viva: {repo_id}/{quote(project, safe='.:~-_')}/{kind}/{quote(key, safe='.:~-_')}"
 
 
-def _block(page: str, line: int) -> str:
-    """An item of a list: its line and everything below it, up to the next one."""
+def _block(page: str, line: int, code: str) -> str:
+    """An item of a list: its line and everything below it, up to the next one.
+
+    An answer on its way moves the lines, so this is the nearest one that has the code.
+    """
     lines = page.splitlines()
-    if not 0 < line <= len(lines):
+    starts = [n for n, words in enumerate(lines, 1) if re.match(r"\s*(?:[-*+]|\d+[.)])\s", words)]
+    mine = [max((start for start in starts if start <= n), default=0) for n, words in enumerate(lines, 1) if f"`{code}`" in words]
+    line = min(filter(None, mine), key=lambda n: abs(n - line), default=0)
+    if not line:
         return ""
     depth, end = len(lines[line - 1]) - len(lines[line - 1].lstrip()), line
     while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > depth):
@@ -224,16 +248,19 @@ class Delegate:
         if fields is None or set(request) != fields or not isinstance(project, str) or not 0 < len(project) <= 128:
             raise _bad()
         day = self.service.list_of_the_day()
+        config = self.service.config
+        if not config.today["answers"] or not config.work["executors"]:
+            raise Refused(403, "off", "Delegate is off in the approved wiki.")
         if day.get("repo_id") != self.repo_id:
             raise _changed()
         ref = request["ref"]
         row = _row(day, ref, project)
         if op == "places":
-            return {"repo_id": self.repo_id, "places": self._places(project, ref)}
+            return {"repo_id": self.repo_id, "places": self._places(project, ref), "talks": self._talks(self.service.read(), project, ref)}
         text, to = request["text"], request["to"]
-        if not isinstance(text, str) or not isinstance(to, str) or any(not c.isprintable() and c not in "\n\t\r" for c in text):
+        if not isinstance(text, str) or not isinstance(to, str):
             raise _bad()
-        text = text.strip()
+        text = clean_text(text)
         if len(text) > TEXT_LETTERS:
             raise Refused(422, "too_long", f"Write up to {TEXT_LETTERS} letters.")
         if looks_secret(text, f"{row.get('title') or ''} {row.get('question') or ''}") or looks_like_access_code(text):
@@ -257,7 +284,7 @@ class Delegate:
     def _places(self, project: str, ref: Any) -> list[dict[str, str]]:
         """The first one is where it goes when nobody chooses: a new conversation in the project of the task."""
         config = self.service.config
-        rule = next((rule for rule in config.work["projects"] if rule.get("id") == project), {})
+        rule = next((rule for rule in config.work["projects"] if project_id(rule) == project), {})
         scope, own = config.work["agent_projects"], origin_repository(self.service.root)
         found = self.host.projects(scope)
         there = {one["repository"].lower(): one for one in found or ()}
@@ -265,19 +292,25 @@ class Delegate:
         near = list(dict.fromkeys(name.lower() for name in [*rule.get("repositories", ()), *([own] if own else [])] if name.lower() in there))
         fresh = [{"id": f"new:{name}", "kind": "new", "repository": there[name]["repository"], "name": there[name]["name"]}
                  for name in dict.fromkeys([*near, *there])]
-        if not near and scope is None:
+        if not near and (scope is None or there):  # never in the project of something else
             known = own if found is None else ""
             fresh.insert(0, {"id": "new:", "kind": "new", "repository": known or "", "name": known.rpartition("/")[2] if known else ""})
         near = near or fresh[:1]
         work = self.service.read()
-        about = {row["link"] for row in work.get("delegated", ())
-                 if ref and row["project_id"] == project and row["kind"] == ref["kind"] and row["id"] == ref["id"]}
+        about = {row["link"] for row in self._talks(work, project, ref)} if ref else set()
         asking = ref["id"] if ref and ref["kind"] == "agent" else None
         talks = [row for row in work.get("projects", ()) if row.get("link")
                  and (row["id"] == asking or row["link"] in about or project != "~" and row.get("project_id") == project)]
         talks.sort(key=lambda row: (row["id"] != asking, row["link"] not in about))
         open_ones = [{"id": f"in:{row['id']}", "kind": "conversation", "link": row["link"], "name": _plain(row["title"], 80)} for row in talks[:12]]
         return [*fresh[:len(near)], *open_ones, *fresh[len(near):]]
+
+    @staticmethod
+    def _talks(work: dict, project: str, ref: Any) -> list[dict[str, Any]]:
+        """The conversations to which this task already went."""
+        kind, key = (ref["kind"], _key(ref)) if ref else ("project", project)
+        return [{name: row[name] for name in ("title", "link", "state", "at")} for row in work.get("delegated", ())
+                if (row["project_id"], row["kind"], row["id"]) == (project, kind, key)]
 
     # -- what goes along ------------------------------------------------------------
 
@@ -299,13 +332,7 @@ class Delegate:
         file = self._write(day, project, name, title, mark, ref, row, words)
         lines = [text or words["default" if ref else "default_project"], "", "---"]
         lines.append(f"{words['task']}: {' · '.join(dict.fromkeys(part for part in (name, title) if part))}" if ref else f"{words['project'].capitalize()}: {name}")
-        due = row.get("due")
-        told = {
-            "question": row.get("question"), "why": row.get("why"), "answered": self._answered(row),
-            "recommendation": row.get("recommendation"), "next_action": row.get("next_action") or (row.get("action") or {}).get("next_action"),
-            "depends_on": row.get("depends_on"), "due": due.get("label") if isinstance(due, dict) else due,
-        }
-        lines += [f"{words[key]}: {_plain(value)}" for key, value in told.items() if value and _plain(value) != title]
+        lines += [f"{words[key]}: {_plain(value)}" for key, value in self._told(row).items() if value and _plain(value) != title]
         strings = self.service.strings
         tail = ["", words["read"], str(file), "", words["secrecy"], words["limits"], *([words["private"]] if private else []),
                 words["finish"].format(ready=strings["ready_line"], needs=strings["needs_line"]), "", mark]
@@ -317,6 +344,14 @@ class Delegate:
                 break  # it is in the file
             kept.append(line)
         return "\n".join([*lines[:4], *kept, *tail])
+
+    def _told(self, row: dict) -> dict[str, Any]:
+        due = row.get("due")
+        return {
+            "question": row.get("question"), "why": row.get("why"), "answered": self._answered(row),
+            "recommendation": row.get("recommendation"), "next_action": row.get("next_action") or (row.get("action") or {}).get("next_action"),
+            "depends_on": row.get("depends_on"), "due": due.get("label") if isinstance(due, dict) else due,
+        }
 
     @staticmethod
     def _answered(row: dict) -> str:
@@ -346,18 +381,19 @@ class Delegate:
                 paths += [f"{one['path']}/{leaf}".removeprefix("./") for one in guides for leaf in ("index.md",)]
             listed = dict.fromkeys(doc["path"] for one in guides for key in ("rules", "tools", "processes") for doc in one[key])
             own = row.get("page") or {}
-            raw = _block(page(own["path"]) or "", int(own.get("line") or 0)) if own.get("path") else ""
+            listed_here = own.get("path") and row.get("code") and row.get("kind") != "action"  # an action is a page, which goes below
+            raw = _block(page(own["path"]) or "", int(own.get("line") or 0), row["code"]) if listed_here else ""
             texts = [(path, found) for path in dict.fromkeys(filter(None, paths)) if (found := page(path)) is not None]
             return {"raw": raw, "pages": texts, "guides": list(listed), "commit": facts.commit}
 
-        found = self.answers.look(read)
+        found, hidden = self.answers.look(read), self.service.strings["hidden"]
         edge = secrets.token_hex(4)  # so that a page cannot say that it ended
         now = dt.datetime.fromisoformat(day["now"])
         out = [f"# {title}", "", words["file"].format(commit=found["commit"], day=now.strftime("%Y-%m-%d %H:%M")),
                words["secrecy"], f"{words['project'].capitalize()}: {name}", mark, ""]
-        raw = found["raw"] or "\n".join(f"- {key}: {row[key]}" for key in ("question", "why", "next_action", "depends_on", "due") if row.get(key))
+        raw = found["raw"] or "\n".join(f"- {words[key]}: {value}" for key, value in self._told(row).items() if value)
         if raw:
-            out += [f"## {words['request']}", "", f"<<<{edge}", raw, f"{edge}>>>", ""]
+            out += [f"## {words['request']}", "", f"<<<{edge}", _without_secrets(raw, hidden), f"{edge}>>>", ""]
         if not ref:
             for key, group, label in (("open", "items", "question"), ("work", "work", "title")):
                 rows = [one for one in day.get(group, ()) if (one.get("project_id") or "~") == project]
@@ -368,7 +404,7 @@ class Delegate:
             if index >= PAGES or (room := room - len(text)) < 0:
                 left.append(path)
                 continue
-            out += [f"## {words['page']}: {path}", "", f"<<<{edge}", text.rstrip(), f"{edge}>>>", ""]
+            out += [f"## {words['page']}: {path}", "", f"<<<{edge}", _without_secrets(text.rstrip(), hidden), f"{edge}>>>", ""]
         for key, listed in (("more", left), ("guides", found["guides"])):
             if listed:
                 out += [f"## {words[key]}", "", *(f"- {path}" for path in listed), ""]

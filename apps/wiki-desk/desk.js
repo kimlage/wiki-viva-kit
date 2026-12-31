@@ -45,19 +45,30 @@ const drafts = {
   all: {}, unsafe: new Set(), days: 30,
   store: () => `wiki-desk:${S.data.repo_id || ""}:drafts`,
   saved() { try { return JSON.parse(localStorage.getItem(this.store())) || {}; } catch { return {}; } },
+  keep(l) { try { if (Object.keys(l).length) localStorage.setItem(this.store(), JSON.stringify(l)); else localStorage.removeItem(this.store()); } catch { /* a private window forgets them */ } },
   load() {
-    const old = Date.now() - this.days * 864e5, l = Object.entries(this.saved()).filter(([k, d]) => d?.at > old && typeof d.text === "string" && !this.unsafe.has(k));
-    this.all = { ...this.all, ...Object.fromEntries(l) };
+    const old = Date.now() - this.days * 864e5, disk = this.saved(), n = Object.keys(disk).length;
+    for (const k in disk) if (!(disk[k]?.at > old) || typeof disk[k].text !== "string" || this.hides(k)) delete disk[k];
+    if (Object.keys(disk).length < n) this.keep(disk);
+    this.all = { ...this.all, ...disk };
   },
+  // Another window changed them. What is only in this one stays
+  reload() { for (const k in this.all) if (!this.hides(k)) delete this.all[k]; },
   text(k) { return this.all[k]?.text || ""; },
   // Where a password may be asked for, the text only stays in this window
   hides(k) { const i = S.by.get(k); return this.unsafe.has(k) || !!(i?.private || i?.owner_only); },
   set(k, text, mark = S.by.get(k)?.mark) {
     if (text) this.all[k] = { text, mark: this.all[k]?.mark ?? mark, at: Date.now() }; else delete this.all[k];
+    this.save(k);
+  },
+  save(k) {
     const l = this.saved();
-    if (text && !this.hides(k)) l[k] = this.all[k]; else delete l[k];
-    try { localStorage.setItem(this.store(), JSON.stringify(l)); return !!l[k]; } catch { return false; }
-  }
+    if (this.all[k] && !this.hides(k)) l[k] = this.all[k]; else delete l[k];
+    this.keep(l);
+  },
+  // It went to a conversation. It is not a part of the next answer, unless the person changes it or sends it as one
+  take(k) { if (this.all[k]) { this.all[k].taken = true; this.save(k); } },
+  along(k) { return this.all[k]?.taken ? "" : this.text(k).trim(); }
 };
 const deadline = i => [i.due.date, i.due.time, i.due.opens, i.snoozed_until, arr(i.history).length].join();
 const tone = i => S.tones.get(i.context) ?? 7, starts = i => i.due.opens > today ? i.due.opens : i.due.date;
@@ -188,6 +199,7 @@ function answers(i) {
     + writing(i, sender(i, "cta") + (globalThis.wikiDelegate?.item(i, true) || ""));
 }
 function question(i) {
+  const along = S.panel.asks !== "text" && verb(i) === "record" && drafts.along(i.code);
   const { name, asks, general } = S.panel, head = h({ date: "whichDay", time: "whichTime", text: general ? "whyDrop" : "whichText" }[asks]);
   const send = sender(i, "cta"), monday = 3 + (12 - day(today).getUTCDay()) % 7;
   const days = [1, 2, monday, monday + 7].map((n, k) => {
@@ -197,7 +209,7 @@ function question(i) {
   return `<div class="panel"><div class="panel-head"><h3 tabindex="-1">${esc(name)}: ${head}</h3>${act("close", icon("back") + h("otherAnswers"), "back")}</div>`
     + (asks === "date" ? `<div class="answers days">${days}</div>` : "")
     + (asks === "text" ? `<form data-form="text"><textarea id="asked" rows="3" aria-label="${head}" ${general ? "" : "required"}></textarea><div class="foot">${send}<span class="muted">${general ? h("whyDropNote") : ""}</span></div></form>`
-      : `<form class="foot" data-form="${asks}"><label class="other">${h(asks === "date" ? "otherDay" : "whichTime")}<input type="${asks}" id="asked" ${asks === "date" ? `min="${today}"` : ""} required></label>${send}</form>`) + "</div>";
+      : `<form class="foot" data-form="${asks}"><label class="other">${h(asks === "date" ? "otherDay" : "whichTime")}<input type="${asks}" id="asked" ${asks === "date" ? `min="${today}"` : ""} required></label>${send}</form>`) + `${along ? `<p>${h("goesAlong")} «${esc(along)}»</p>` : ""}<p class="muted" id="draft-note"></p></div>`;
 }
 
 function main(l, name, cls) {
@@ -304,7 +316,7 @@ const VIEWS = {
     const [ic, cls] = STATE[w.state] || ["clock", ""], n = tone(w), name = plain(w.title);
     const fine = dots(w.owner && t("withWho", { who: plain(w.owner) }), w.due && t("due", { date: near(w.due) }), w.updated_at && t("updated", { date: near(w.updated_at) }));
     return `<article data-tone="${n}">${figure(subject(name, w.next_action, w.page_id), n, 2.9, "", { base: 1 })}<div><p class="state ${cls}">${icon(ic)}${h(`state_${w.state}`)}</p><h2>${esc(name)}</h2>`
-      + `${label("nextStep")}<p>${w.next_action ? inline(w.next_action) : h("noNextStep")}</p><p class="muted">${esc(fine)}<br>${address(w.url) ? anchor(w.url, h("page")) : ""}</p>${globalThis.wikiOperations?.action(w) || ""}</div></article>`;
+      + `${label("nextStep")}<p>${w.next_action ? inline(w.next_action) : h("noNextStep")}</p><p class="muted">${esc(fine)}<br>${address(w.url) ? anchor(w.url, h("page")) : ""}</p>${globalThis.wikiDelegate?.action(w) || ""}</div></article>`;
   }).join("") || none("noWork"))]],
   sources: () => [view("sources", `<label class="search">${input("sq", "findSource")}</label>`), () => {
     const all = arr(S.data.sources), off = all.filter(s => !fresh(s)).length, l = all.filter(s => S.sq ? matches(S.sq, s.title, s.group, s.needs) : !S.behind || !fresh(s));
@@ -359,8 +371,11 @@ function center() {
   for (const [id, value] of [["find", S.q], ["sq", S.sq], ["free", drafts.text(S.key)]]) { const el = $(`#${id}`); if (el && el !== document.activeElement) el.value = value || ""; }
 }
 function draftNote() {
-  const text = S.key && drafts.text(S.key), mode = S.key && verb(S.by.get(S.key));
-  if ($("#draft-note")) $("#draft-note").textContent = text ? t(drafts.hides(S.key) ? "draftHere" : "draftKept") : !globalThis.wikiDelegate?.ready() ? mode === "record" ? t("oneWay") : "" : t($("#card .free .cta") ? "twoWays" : "delegateWay");
+  const box = $("#draft-note"), i = S.by.get(S.key), text = i && drafts.text(S.key);
+  if (!box || !i) return;
+  const buttons = stale(i) ? "" : globalThis.wikiDelegate?.ready() && !S.panel ? $("#card .free .cta") ? "twoWays" : "delegateWay" : verb(i) === "record" ? "oneWay" : "";
+  const words = !text ? buttons : drafts.all[S.key].taken ? "draftTaken" : drafts.hides(S.key) ? "draftHere" : "draftKept";
+  box.textContent = words && t(words);
 }
 function render() {
   if (S.view === "today" && S.key && S.read?.key !== S.key) S.read = { key: S.key, mark: S.by.get(S.key)?.mark };
@@ -375,7 +390,8 @@ function render() {
   }
   globalThis.wikiVivaDesk?.update();
   if (!el || el === document.activeElement || S.board?.recover?.(el)) return;
-  const again = el.id ? $(`#${el.id}`) : el.dataset.do && $$(`[data-do="${CSS.escape(el.dataset.do)}"]`).find(x => x.offsetParent);
+  const by = ["do", "places", "delegate"].find(k => el.dataset[k]);
+  const again = el.id ? $(`#${el.id}`) : by && $$(`[data-${by}="${CSS.escape(el.dataset[by])}"]`).find(x => x.offsetParent);
   focusOn(again || $("#center h1"));
   if (again && selection && again.value === el.value && again.selectionStart != null) again.setSelectionRange(...selection);
 }
@@ -553,8 +569,9 @@ const DO = {
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },
   unfold: k => { S.open[k] = !S.open[k]; render(); }, close: () => { set("panel", null); focusOn($("#card .answers button")); },
   reread: () => {
-    const i = S.by.get(S.key), text = drafts.text(S.key);
-    S.read = { key: S.key, mark: i.mark }; S.panel = null; delete drafts.all[S.key]; drafts.set(S.key, text, i.mark); render(); focusOn($("#free"));
+    const i = S.by.get(S.key), text = drafts.text(S.key), taken = drafts.all[S.key]?.taken;
+    S.read = { key: S.key, mark: i.mark }; S.panel = null; delete drafts.all[S.key]; drafts.set(S.key, text, i.mark); if (taken) drafts.take(S.key);
+    render(); focusOn($("#free"));
   },
   answer: k => { const a = arr(S.by.get(S.key).answers)[k]; choose(plain(a.label), ASKS[a.asks] && a.asks); },
   general: k => choose(t(`a_${k}`), { later: "date", drop: "text" }[k], true),
@@ -577,18 +594,18 @@ on("click", e => {
   const b = e.target.closest("[data-do]"), [, name, arg] = /^(\w+):?(.*)$/s.exec(b?.dataset.do) || [];
   if (b?.href) e.preventDefault();
   // Ignore a double answer.
-  if (b && !held() && !(e.detail > 1 && /^(?:answer|general|day)$/.test(name))) DO[name](arg);
+  if (b && !held() && !(e.detail > 1 && /^(?:answer|general|day|undo|reread)$/.test(name))) DO[name](arg);
 });
 on("submit", e => {
   e.preventDefault(); const kind = e.target.dataset.form, field = $("input,textarea", e.target), value = field.value.trim();
   if (!kind) return $(S.board ? "#map button" : "#rows .row")?.focus();
-  if (kind === "free") return value ? answer("", "text", value) : field.focus();
+  if (kind === "free") return value && !stale(S.by.get(S.key)) ? answer("", "text", value) : field.focus();
   if (value || S.panel.general) answer(S.panel.name, kind, value);
 });
 on("input", ({ target: { id, value } }) => {
   if (id === "free") { drafts.set(S.key, value); draftNote(); }
   // One text for each item, wherever it is written
-  if (id === "asked" && S.panel) { S.panel.draft = value; if (S.panel.asks === "text") drafts.set(S.key, value); }
+  if (id === "asked" && S.panel) { S.panel.draft = value; if (S.panel.asks === "text") { drafts.set(S.key, value); draftNote(); } }
   if (id === "sq") { S.sq = value; center(); }
   if (id !== "find") return;
   S.q = value;
@@ -606,7 +623,7 @@ on("keydown", e => {
   } else if (k === "/") { hold(); if (phone() && S.view === "today") go("all"); $(S.view === "sources" ? "#sq" : "#find").focus(); }
   else if (k === "Escape") { if (S.panel) DO.close(); else if (S.view !== "today") DO.view("today"); else if (S.listed) go("all"); }
   else if (k === "z") DO.unmark(); else if (k === "o") $("#card [data-main]")?.click();
-  else if (/^[1-9]$/.test(k)) { hold(); const el = $(`#card [data-n="${k}"]`); verb(S.by.get(S.key)) === "record" ? el?.focus() : el?.click(); } // it would be recorded
+  else if (/^[1-9]$/.test(k)) { hold(); const el = $(`#card [data-n="${k}"]`); if (el) verb(S.by.get(S.key)) === "record" ? el.focus() : el.click(); } // it would be recorded
   else if (!/^(Arrow\w+|[jk])$/.test(k)) return;
   else if (S.view === "today") { hold(); step(down ? 1 : -1); }
   else if (rows.length && !/Left|Right/.test(k)) { hold(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }
@@ -617,7 +634,7 @@ light.onchange = again;
 on("resize", () => { if (innerWidth !== width) { width = innerWidth; again(); } });
 on("scroll", () => root.classList.toggle("past", scrollY > 50), { passive: true });
 on("popstate", () => { if (S.data) { route(); render(); settle(); } });
-on("storage", e => { if (S.data && [store(), drafts.store()].includes(e.key)) { if (e.key !== store()) drafts.all = {}; apply(S.data); render(); } });
+on("storage", e => { if (S.data && [store(), drafts.store()].includes(e.key)) { if (e.key !== store()) drafts.reload(); apply(S.data); render(); } });
 // A local day read asks for the approved revision. Keep it independent of Work and source status.
 function due(wake = false) {
   if (document.hidden) return;

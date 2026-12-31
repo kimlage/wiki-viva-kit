@@ -3,9 +3,9 @@
 ## 12.0.0
 
 - **Delegate** opens any task as a draft in T3 Code, in the right project, with its context
-  and what you wrote. You send it there. The conversations of each task stay listed on it.
-- An answer is recorded with one tap, and **Undo** takes it back. Everything else that you write is a
-  draft, kept in the browser, and the card says so.
+  and what you wrote. You send it there. The conversations of each task are listed with it.
+- An answer is recorded with one tap, and **Undo** takes it back. What you only typed is a draft, and
+  the card says so. The draft of a list item stays in the browser, unless the item is private.
 - **Resolve** and **Context and access** are removed, with their settings on each computer.
 - See [Upgrading](docs/references/releases/wiki-viva-v12.0.0.md#upgrading).
 

@@ -40,12 +40,12 @@ async function desk(page: Page, { language = "en", at = `/#/item/${code}`, sessi
     const url = new URL(route.request().url()), js = { contentType: "text/javascript" };
     if (url.hostname !== "127.0.0.1") { problems.push(url.hostname); return route.abort(); }
     if (url.pathname === "/today.json") return route.fulfill({ json: list });
-    if (url.pathname === "/work.json") return route.fulfill({ json: { ...feed, repo_id } });
+    if (url.pathname === "/work.json") return route.fulfill({ json: { ...feed, needs_you: list.needs_you, repo_id } });
     if (url.pathname === "/answers.json") return route.fulfill({ json: { repo_id, answers: [], session } });
     if (url.pathname === "/delegate") {
       const call = route.request().postDataJSON(); calls.push(call);
       if (result.error) return route.fulfill({ status: 409, json: { error: { code: result.error } } });
-      return route.fulfill({ json: call.op === "places" ? { repo_id, places } : { repo_id, url: "t3code://new?prompt=" + encodeURIComponent(call.text), message: "whole message", place: result.place, kind: "new" } });
+      return route.fulfill({ json: call.op === "places" ? { repo_id, places, talks: feed.delegated.filter((d: any) => d.kind === call.ref?.kind && d.id === call.ref?.id) } : { repo_id, url: "t3code://new?prompt=" + encodeURIComponent(call.text), message: "whole message", place: result.place, kind: "new" } });
     }
     for (const name of ["answers.js", "delegate.js", "work.js"]) if (url.pathname === "/" + name) return route.fulfill({ body: asset(name), ...js });
     for (const name of ["answers.css", "delegate.css"]) if (url.pathname === "/" + name) return route.fulfill({ body: asset(name), contentType: "text/css" });
@@ -130,14 +130,14 @@ for (const [error, words] of [["changed", "The task changed."], ["secret", "Take
     await expect(page.locator("#free")).toHaveValue("half written");
     expect(await opened()).toEqual([]);
     const kept = await page.evaluate(id => localStorage.getItem(`wiki-desk:${id}:drafts`), repo_id);
-    expect(kept?.includes("half written")).toBe(error !== "secret");
+    expect(!!kept?.includes("half written")).toBe(error !== "secret");
   });
 
 test("when the program does not open, the message can still be copied", async ({ page }) => {
   await desk(page);
   await page.evaluate(() => { (window as any).leaves = false; });
   await card(page).locator(".dg-both .dg").click();
-  await expect(told(page)).toContainText("T3 did not open. Copy the message");
+  await expect(told(page)).toContainText("If T3 did not open, copy the message and paste it in a conversation.");
   await expect(told(page).getByRole("button", { name: "Copy the message" })).toBeVisible();
 });
 
@@ -153,6 +153,12 @@ test("a draft survives closing and reopening, and never answers another question
   await expect(card(page)).toContainText("The question changed after you read it.");
   await expect(page.locator("#card .answer, #card .free .dg")).toHaveCount(0);
   await expect(page.locator("#free")).toHaveValue("yes, but later");
+  await page.locator("#free").press("Control+Enter");
+  // Neither the shortcut nor the row of the list takes these words to the new question
+  await page.evaluate(ref => document.body.insertAdjacentHTML("beforeend", `<button id="row" data-delegate='${ref}'></button>`), JSON.stringify({ project_id: "studio", ref: { ...item, mark: "two" }, to: "" }));
+  await page.evaluate(() => document.querySelector<HTMLElement>("#row")!.click());
+  await expect(told(page)).toContainText("The task changed.");
+  expect(calls).toEqual([]);
   await page.getByRole("button", { name: "I read it" }).click();
   await expect(page.locator("#free")).toHaveValue("yes, but later");
   await card(page).locator(".dg-both .dg").click();
@@ -187,3 +193,86 @@ for (const language of ["en", "es", "pt-BR"])
     const box = (await told(page).boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
   });
+
+test("what went to a draft is not a part of the next answer, unless it is written again", async ({ page }) => {
+  const posts: any[] = [];
+  await desk(page, { at: `/#/item/${day.items[1].code}` });
+  await page.route("**/answers", route => { posts.push(route.request().postDataJSON()); return route.abort(); });
+  await page.locator("#free").fill("How much would that cost?");
+  await page.locator('[data-do="general:later"]').click();
+  await expect(card(page)).toContainText("It goes along with the answer: «How much would that cost?»");
+  await page.locator('[data-do="close"]').click();
+  await card(page).locator(".dg-both .dg").click();
+  await expect(told(page)).toContainText("Nothing starts");
+  await expect(page.locator("#draft-note")).toHaveText("It went to the draft in T3. It is not in the wiki.");
+  await expect(page.locator("#free")).toHaveValue("How much would that cost?");
+  await page.locator('[data-do="general:later"]').click();
+  await expect(card(page)).not.toContainText("It goes along");
+  await page.locator(".days button").first().click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].text).toBeUndefined();
+});
+
+test("a request of an agent says that its text is only in this window, and asks for words before a reply", async ({ page }) => {
+  const { calls } = await desk(page, { at: "/#/projects/studio" });
+  await page.locator('#map [data-do^="pItem:@"]').first().click();
+  await expect(page.locator("#p-note")).toHaveText("Delegate opens a conversation in T3 with all of this, for you to send.");
+  await page.getByRole("button", { name: "Reply in T3" }).click();
+  await expect(told(page)).toContainText("Write the reply first.");
+  await expect(page.locator("#p-text")).toBeFocused();
+  expect(calls).toEqual([]);
+  await page.locator("#p-text").fill("The blue one");
+  await expect(page.locator("#p-note")).toHaveText("Draft only in this window. Never write a password here.");
+  // The row of the request takes the same words
+  await page.locator('[data-do="dismiss"]').click();
+  await page.locator('#map .dg-row:has([data-do^="pItem:@"]) .dg').click();
+  await expect.poll(() => calls.at(-1)).toMatchObject({ op: "draft", to: "", text: "The blue one" });
+});
+
+test("a request that the agent no longer makes keeps the words and cannot be sent", async ({ page }) => {
+  const { list } = await desk(page, { at: "/#/projects/studio" });
+  await page.locator('#map [data-do^="pItem:@"]').first().click();
+  await page.locator("#p-text").fill("The blue one");
+  list.needs_you = [{ ...agent, question: "Which kiln?" }];
+  await page.evaluate("syncNow()");
+  await expect(card(page)).toContainText("The agent no longer waits for this, or asked something else.");
+  await expect(page.locator("#p-text")).toHaveValue("The blue one");
+  await expect(card(page).locator(".dg")).toHaveCount(0);
+});
+
+test("an action shows its other places and its conversations", async ({ page }) => {
+  const { calls } = await desk(page, { at: "/#/projects/studio" });
+  const row = page.locator("#map .dg-row", { hasText: day.work[0].title });
+  await row.locator(".dg-more").click();
+  await expect(row.locator(".dg-place")).toHaveCount(3);
+  await expect(row.locator(".dg-talks li")).toContainText("At work");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await row.locator(".dg-place").nth(1).click();
+  await expect.poll(() => calls.at(-1)).toMatchObject({ op: "draft", to: "in:kiln", ref: { kind: "action", id: page_id } });
+  // Closing the places gives the focus back to the arrow
+  await row.locator(".dg-more").click(); await expect(row.locator(".dg-places")).toHaveCount(0);
+  await expect(row.locator(".dg-more")).toBeFocused();
+});
+
+test("a failed reading leaves the field where it is, and an old draft leaves the disk", async ({ page }) => {
+  await page.addInitScript(id => {
+    if (!sessionStorage.getItem("once")) localStorage.setItem(`wiki-desk:${id}:drafts`, JSON.stringify({ old: { text: "forgotten", mark: "x", at: Date.now() - 31 * 864e5 } }));
+    sessionStorage.setItem("once", "1");
+  }, repo_id);
+  await desk(page);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(localStorage))).not.toContain("forgotten");
+  await page.locator("#free").fill("half ");
+  await page.route("**/today.json", route => route.abort());
+  await page.evaluate("refresh.again()");
+  await expect(page.locator("#p-dialog #top .notice")).toBeVisible();
+  await expect(page.locator("#free")).toHaveValue("half ");
+});
+
+test("another window does not take away what is only in this one", async ({ page }) => {
+  await desk(page, { change: list => { list.items[0].private = true; } });
+  await page.locator("#free").fill("something of mine");
+  await page.evaluate(id => dispatchEvent(new StorageEvent("storage", { key: `wiki-desk:${id}:drafts` })), repo_id);
+  await page.locator('[data-do="dismiss"]').click();
+  await page.locator(`#map [data-do="pItem:${code}"]`).first().click();
+  await expect(page.locator("#free")).toHaveValue("something of mine");
+});

@@ -66,7 +66,7 @@ function withProjects() {
   const was = { route, trace, settle, answer, answers, bar, step, queue, view: DO.view };
   const map = document.createElement("div"), panel = document.createElement("dialog");
   map.id = "map"; panel.id = "p-dialog"; panel.setAttribute("aria-labelledby", "card-title");
-  const board = { show, finish, stay, recover, total: () => requests().filter(r => !checking(r) && !r.sent).length };
+  const board = { show, finish, stay, recover, said, total: () => requests().filter(r => !checking(r) && !r.sent).length };
   const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
   let id = "", filter = "", query = "", origin, agent, sequence = [], model, lastVisit;
   // The short key in a link is not a safe identity for a private draft.
@@ -298,11 +298,20 @@ function withProjects() {
   // A link only opens the place. Keep the draft here until the person chooses
   // to copy it. Never append a reply or a private draft to a URL.
   const current = () => agent || [...model.rows,...model.held].find(r => r.code === S.key) || (S.by.has(S.key) && fromDay(S.by.get(S.key)));
+  // What was written for the request of an agent
+  function said({ id, since = null, question, event }) {
+    const [, text] = [...drafts].find(([k]) => { const [who, , asked, at, what] = k[0] === "[" ? JSON.parse(k) : []; return who === id && asked === question && at === since && (what ?? null) === (event ?? null); }) || [];
+    return text || "";
+  }
+  function agentNote() { if ($("#p-note")) $("#p-note").textContent = t($("#p-text")?.value ? "draftHere" : "delegateWay"); }
   function draft(r) {
     if (globalThis.wikiDelegate?.ready()) {
-      const reply = replies?.body(incomplete() ? { ...r, reply_id:null } : r);
+      const reply = replies?.body(incomplete() ? { ...r, reply_id:null } : r), id = draftId(r);
+      if (!incomplete() && !incoming().concat(arr(S.data.sent_replies)).some(n => draftId(n) === id))
+        return `<div class="p-draft"><p class="amber">${h("requestGone")}</p><textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
+          ${act("copyDraft", icon("copy") + h("copyReply"), "sec")}</div>`;
       return `<div class="p-draft">${incomplete() ? `<p class="amber">${h("syncPartial")}</p>` : ""}${reply || ""}${/id="p-text"/.test(reply || "") ? "" : `<textarea id="p-text" rows="3" aria-label="${h("delegateFree")}" placeholder="${h("delegateFree")}"></textarea>`}
-        ${wikiDelegate.asked(r, chat(r.link) && !reply)}</div>`;
+        ${wikiDelegate.asked(r, chat(r.link) && !reply)}<p class="muted" id="p-note"></p></div>`;
     }
     const chats = arr(S.activity?.projects).filter(p => chat(p.link));
     const direct = [r.link, r.open, r.item?.resolve?.url].map(url => String(url || "").replace(/^t3-thread:\/\/v2\//, "t3code://threads/")).find(chat);
@@ -338,7 +347,7 @@ function withProjects() {
     const agentNote = r?.project ? `<details><summary>${h("agentRequest")}</summary>${(arr(r.origins).length ? r.origins : [r]).map(x =>
       open(x.link, line(esc(x.question), esc(stamp(x.since))), "p-request") + earlier(x)).join("")}</details>` : "";
     const prompt = (r ? proof(r) : "") + agentNote;
-    if (i.kind === "action") return prompt + (stale(i) ? anew(i) : globalThis.wikiDelegate?.ready() ? writing(i, wikiDelegate.item(i, true), "delegateFree") : draft(r)) + talks(i);
+    if (i.kind === "action") return prompt + (stale(i) ? anew(i) : S.delegate && globalThis.wikiDelegate ? writing(i, wikiDelegate.item(i, true), "delegateFree") : draft(r)) + talks(i);
     const mode = verb(i);
     if (mode !== "record") return prompt + `<div class="p-read">${mode === "login" ? act("pLogin", icon("lock") + h("login"), "cta") : h("pReadHint")}
       ${arr(i.answers).map(x => `<button class="answer" disabled>${two(plain(x.label), plain(x.effect))}</button>`).join("")}</div>`;
@@ -398,7 +407,7 @@ function withProjects() {
     }
     const more = $(".p-draft details");
     if (more) more.hidden = !text?.value;
-    replies?.sync();
+    agentNote(); replies?.sync();
     if (active) {
       if (!$(".p-bar")) $("#top").insertAdjacentHTML("beforebegin", barFor(current()));
     }
@@ -509,7 +518,7 @@ function withProjects() {
   panel.addEventListener("cancel", e => { e.preventDefault(); if (!held()) finish(null); });
   on("change", e => { if (e.target.id === "p-dest") destination(); });
   on("input", e => {
-    if (e.target.id === "p-text") { drafts.set(e.target.draft, e.target.value); const more = $(".p-draft details"); if (more) more.hidden = !e.target.value; replies?.sync(true); }
+    if (e.target.id === "p-text") { drafts.set(e.target.draft, e.target.value); const more = $(".p-draft details"); if (more) more.hidden = !e.target.value; agentNote(); replies?.sync(true); }
     if (e.target.id === "p-find") navigate("", "", e.target.value);
   });
   on("keydown", e => {

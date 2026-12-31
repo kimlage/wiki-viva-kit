@@ -305,8 +305,7 @@ If the host format changes, leave the reader off until it can verify scope.
 
 A project can also declare **guide_contexts** to reference guides from a
 different context. This shares rule, tool and process references only. It
-does not reassign the other project's requests or sources. Each pairing
-keeps its own [local settings](desk.md#resolve).
+does not reassign the other project's requests or sources.
 
 ## T3 Code
 

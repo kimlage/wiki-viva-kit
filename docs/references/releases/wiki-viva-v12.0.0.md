@@ -3,16 +3,19 @@
 Every task on the Desk can now be delegated. **Delegate** opens a conversation in T3 Code,
 in the project of the task, with the context and what you wrote already in the message.
 Nothing starts until you send it there. The arrow beside the button shows other projects and the
-conversations that already exist, and each task lists the conversations that came from it.
+conversations that already exist, with the ones that came from the task.
 
 What is permanent is also simpler. **Answer** records your choice in the wiki with one tap,
-and **Undo** takes it back. Everything else that you write is a draft, and the card says that it is
-not in the wiki. A draft survives closing the page, and never answers a question that changed.
+and **Undo** takes it back. What you only typed is a draft, and the card says that it is not in
+the wiki. The draft of a list item survives closing the page, unless the item is private. A draft that
+went to T3 Code does not go along with the next answer. Nothing answers a question that changed until you
+read it.
 
 ## Upgrading
 
-This version removes **Resolve**, **Context and access** and the address `/operations`. The Desk no longer
-starts an agent by itself, so the review before starting is now the draft in T3 Code.
+This version removes **Resolve**, **Context and access** and the address `/operations`. **Delegate** never starts
+an agent, so the review before starting is now the draft in T3 Code. Direct replies to a conversation
+(`work.agent_replies: true`) stay as they were: you review them on the Desk, and **Send to T3** delivers them.
 
 - `work.executors: [t3-code]` stays the same and turns on **Delegate**. It still needs `today.answers: true`.
 - Local settings saved in **Context and access** are no longer read. Guidance that you want to

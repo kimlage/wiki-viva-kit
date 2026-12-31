@@ -135,7 +135,7 @@ def test_what_changed_is_refused(desk, change):
 
 
 @pytest.mark.parametrize("change", [
-    {"op": "start"}, {"extra": 1}, {"text": 3}, {"text": "a\x00b"}, {"to": None}, {"project_id": ""}, {"ref": {"kind": "page", "id": "x"}},
+    {"op": "start"}, {"extra": 1}, {"text": 3}, {"to": None}, {"project_id": ""}, {"ref": {"kind": "page", "id": "x"}},
     {"ref": {"kind": "item"}}, {"ref": "paid-plan"},
 ])
 def test_a_malformed_request_is_refused(desk, change):
@@ -197,7 +197,7 @@ def test_a_conversation_of_the_project_can_receive_the_task(desk, monkeypatch):
 
 def test_only_the_words_go_back_to_who_asked_and_a_private_step_keeps_its_words(desk, monkeypatch):
     row = dict(project_id="house", project="garden", question="Which seeds?", why="Spring is near", since="2026-03-18T12:00:00Z", event="b" * 64, code=None)
-    day = dict(desk.answers.read(), needs_you=[row])
+    day = dict(desk.delegate.service.list_of_the_day(), needs_you=[row])
     monkeypatch.setattr(desk.delegate.service, "list_of_the_day", lambda: day)
     monkeypatch.setattr(desk.delegate.service, "read", lambda: {"projects": [
         {"id": "garden", "title": "Garden", "link": "t3code://threads/env-1/garden", "project_id": None}]})
@@ -270,3 +270,81 @@ def test_the_route_needs_the_owner_and_the_same_origin(desk):
     with _serving(dict, delegate=desk.delegate) as server:
         assert b"delegate.js" not in send(server.server_port, "/").body
         assert send(server.server_port, "/delegate", {}).status == 405
+
+
+def test_an_answer_on_its_way_does_not_bring_the_text_of_another_item(desk):
+    item = next(i for i in desk.answers.read()["items"] if i["code"] == "paid-plan")
+    desk.answers.add({"key": "6f1c2b9e-0a50-4b8e-9d8a-3f1d2c4b5a61", "code": "paid-plan", "mark": item["mark"], "label": "Cancel"})
+    text = material(desk.draft(("item", "kitchen-colour"))["message"]).read_text()
+    asked = text.split("## The request as it is in the wiki")[1].split("## ")[0]
+    assert "Two samples are on the wall" in asked and "Old lamp" not in asked
+
+
+def test_a_secret_that_the_list_hides_is_not_in_the_file(desk):
+    token = "ghp_" + "a1B2" * 9
+    key = "-----BEGIN " + "PRIVATE KEY-----\n" + "\n".join(["MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"] * 3) + "\n-----END " + "PRIVATE KEY-----"
+    desk.place.push({LIST: PAGE.replace("A detail of the text.", f"The door opens with {token}").replace("(https://example.org/plan)", "(plan.md)"),
+                     "memories/home/plan.md": f"---\npage_type: context_note\ncontext: home\n---\n# Plan\n\n{key}\n"})
+    desk.answers._download()
+    text = material(desk.draft()["message"]).read_text()
+    assert token not in text and "MIIEvQ" not in text and "Keep the paid plan?" in text and "## Page: memories/home/plan.md" in text
+
+
+def test_with_a_scope_a_task_never_goes_to_the_project_of_something_else(desk):
+    desk.place.push({"wiki.config.yaml": desk.place.config() + CONFIG.replace("proposals: off", "proposals: off\n  agent_projects: [p]")})
+    desk.answers._download()
+    places = desk.delegate.request({"op": "places", "project_id": "art", "ref": None})["places"]
+    assert places[0] == {"id": "new:", "kind": "new", "repository": "", "name": ""}
+    assert "&repo=" not in desk.draft(ref=None, project="art")["url"]
+    desk.host.here = []
+    with pytest.raises(Refused) as caught:
+        desk.draft(ref=None, project="art")
+    assert caught.value.code == "nowhere"
+
+
+def test_a_project_named_by_its_conversation_keeps_its_repositories(desk):
+    desk.place.push({"wiki.config.yaml": desk.place.config() + "work:\n  proposals: off\n  executors: [t3-code]\n  projects:\n"
+                     "    - {conversation: garden, name: Garden, repositories: [example/garden]}\n"})
+    desk.answers._download()
+    assert desk.delegate.request({"op": "places", "project_id": "garden", "ref": None})["places"][0]["id"] == "new:example/garden"
+
+
+def test_the_day_of_an_action_is_no_code(desk):
+    desk.place.push({"memories/home/actions/permit.md": ACTION.replace("waiting_human", "in_progress").replace("owner_kind: human", "owner_kind: agent")
+                     .replace("context: home", "context: home\ndue_at: 2026-04-02")})
+    desk.answers._download()
+    row = next(row for row in desk.answers.read()["work"] if row["page_id"] == "action-permit")
+    assert "Due: 2026-04-02" in desk.draft(("action", "action-permit"), project=row.get("project_id") or "~")["message"]
+
+
+def test_an_item_that_is_only_an_action_says_what_it_asks(desk):
+    desk.place.push({"memories/home/actions/permit.md": ACTION})
+    desk.answers._download()
+    row = next(row for row in desk.answers.read()["items"] if row["code"] == "action-permit" or row["title"] == "Ask for the permit")
+    text = material(desk.draft(("item", row["code"]), project=row.get("project_id") or "~")["message"]).read_text()
+    assert not re.search(r"<<<\w+\n---\n\w+>>>", text) and "## Page: memories/home/actions/permit.md" in text
+
+
+def test_it_stops_when_the_wiki_turns_it_off(desk):
+    desk.place.push({"wiki.config.yaml": desk.place.config() + CONFIG.replace("executors: [t3-code]", "executors: []")})
+    desk.answers._download()
+    with pytest.raises(Refused) as caught:
+        desk.draft()
+    assert caught.value.code == "off" and not desk.delegate.folder.exists()
+
+
+def test_a_request_of_an_agent_finds_the_conversation_it_went_to(desk, monkeypatch):
+    ref = {"kind": "agent", "id": "kiln", "since": None, "question": "Which glaze?"}
+    row = {"project": "kiln", "since": None, "question": "Which glaze?", "event": None, "code": None, "project_id": "art"}
+    day, read = desk.delegate.service.list_of_the_day(), desk.delegate.service.read
+    monkeypatch.setattr(desk.delegate.service, "list_of_the_day", lambda: {**day, "needs_you": [row]})
+    link = "t3code://threads/env/new"
+    went = {"project_id": "art", "kind": "agent", "id": desk_delegate._key(ref), "title": "Glaze", "link": link, "state": "working", "at": None}
+    monkeypatch.setattr(desk.delegate.service, "read", lambda: {**read(), "delegated": [went], "projects": [{"id": "new", "title": "Glaze", "link": link, "project_id": None}]})
+    found = desk.delegate.request({"op": "places", "project_id": "art", "ref": ref})
+    assert "in:new" in [place["id"] for place in found["places"]]
+    assert found["talks"] == [{"title": "Glaze", "link": link, "state": "working", "at": None}]
+
+
+def test_words_pasted_from_a_document_are_accepted(desk):
+    assert desk.draft(text="Before\u00a010\u202fh, and\u200b then \U0001F469\u200d\U0001F33E")["message"].startswith("Before")

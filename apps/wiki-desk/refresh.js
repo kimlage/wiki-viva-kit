@@ -124,7 +124,12 @@ function withRefresh() {
     const k = kind(i.code), html = was.card(i), says = k && plain(news(k, R.data.proposal[k].find(x => x.code === i.code)));
     return k && k !== "new" ? html.replace('<div class="body">', `<div class="body">${banner(k === "closed" ? "check" : "alert", h(k === "closed" ? "rfClosedCard" : "rfChangedCard") + (says ? ` <b>${esc(says)}</b>` : ""), "", "amber")}`) : html;
   };
-  answers = i => kind(i.code) !== "changed" ? was.answers(i) : `<p class="label asks rf-later">${h("rfLater")}</p>${S.panel ? was.answers(i) : ""}`;
+  answers = i => {
+    const html = was.answers(i), delegate = globalThis.wikiDelegate?.item(i, true);
+    // An answer that was already given stays, with its way back
+    if (kind(i.code) !== "changed" || html.includes('id="done"')) return html;
+    return `<p class="label asks rf-later">${h("rfLater")}</p>${S.panel || stale(i) ? html : delegate ? writing(i, delegate, "delegateFree") : ""}`;
+  };
   answer = (...words) => kind(S.key) === "changed" ? say(t("rfLater")) : was.answer(...words);
 
   /* A source without anything new has no other day on its page, and it was read today all the same */

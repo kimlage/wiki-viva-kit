@@ -6,7 +6,6 @@ Object.assign(DESK_STRINGS, {
 "askedAnew":["The question changed after you read it. See it above before you answer.","La pregunta cambió después de que la leíste. Mírala arriba antes de responder.","A pergunta mudou depois que você leu. Veja acima antes de responder."],
 "readIt":["I read it","Ya la leí","Já li"],
 "youAnswered":["You answered","Respondiste","Você respondeu"],
-"pending":["It waits for the next round of the agents","Espera la próxima ronda de los agentes","Fica para a próxima rodada dos agentes"],
 "record_here":["Here: tap an answer.","Aquí mismo: toca una respuesta.","Aqui mesmo: toque numa resposta."],
 "a_did_note":["In their next round, the agents look for the proof and close it","En la próxima ronda, los agentes buscan la prueba y lo cierran","Na próxima rodada, os agentes conferem e fecham"],
 "a_forMe_note":["Copies the request for an agent","Copia el pedido para un agente","Copia o pedido para um agente"],
@@ -178,8 +177,8 @@ function withAnswers() {
     return a ? banner("pen", `<b>${h("record_answered")}:</b> ${esc(words(r))}<br><span class="muted" id="a-${a.key}"></span>`, undoes(a, "sec")) : was.record(r);
   };
   const same = (r, a) => ["at", "label", "text", "day", "time"].every(k => r[k] === a[k]), row = (r, code = S.key) => rows().find(a => a.code === code && same(r, a));
-  // One answer at a time: while it can be undone, the item does not take another one
-  const given = i => { const r = arr(i?.history).at(-1), a = r?.kind === "answered" && row(r, i.code); return a && a.undo && !a.problem && a.state !== "undoing" ? a : null; };
+  // One answer at a time: while it can be undone, the item does not take another one, unless its day came
+  const given = i => { const r = arr(i?.history).at(-1), a = r?.kind === "answered" && row(r, i.code); return a && a.undo && !a.problem && a.state !== "undoing" && !(a.day <= today) ? a : null; };
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
@@ -217,7 +216,7 @@ function withAnswers() {
     const a = given(i), delegate = globalThis.wikiDelegate?.item(i, true);
     if (!a) return `${was.answers(i)}<div id="why"></div>`;
     return `<div class="done" id="done" tabindex="-1">${icon("check")}<div><p class="label">${h("youAnswered")}</p><b>${esc(words(a))}</b><p class="muted" id="a-${a.key}"></p></div>${undoes(a, "sec", 'title="Z" aria-keyshortcuts="Z"')}</div>`
-      + (delegate ? `<p class="label asks">${h("beginNow")}</p>${writing(i, delegate, "delegateFree")}` : "") + '<div id="why"></div>';
+      + (stale(i) ? anew(i) : delegate ? `<p class="label asks">${h("beginNow")}</p>${writing(i, delegate, "delegateFree")}` : "") + '<div id="why"></div>';
   };
   side = () => {
     was.side();
@@ -236,7 +235,7 @@ function withAnswers() {
     if (mode === "login") return app.signIn();
     if (mode === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
     // What is written goes with the answer that is tapped
-    const text = kind === "text" ? "" : drafts.text(S.key).trim();
+    const text = kind === "text" ? "" : drafts.along(S.key);
     give({ label, ...text && { text }, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read
@@ -292,7 +291,8 @@ function withAnswers() {
     undo: async key => {
       const a = find(key), at = location.hash;
       try { await post("answers/undo", { key }); } catch (e) { return fail(e, t("notUndone")); }
-      sooner(a, false); S.read = null; if (a.text && !drafts.text(a.code)) drafts.set(a.code, a.text);
+      sooner(a, false); S.read = null;
+      if (a.text) { const more = drafts.along(a.code); drafts.set(a.code, more && more !== a.text ? `${a.text}\n${more}` : a.text); }
       // Not for whoever went on, or when it left the list
       if (at === location.hash && S.by.has(a.code)) DO.open(a.code);
       set("notice", { answer: key, undone: a.code, title: a.title }); refresh();

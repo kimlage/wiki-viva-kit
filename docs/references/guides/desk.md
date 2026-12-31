@@ -87,19 +87,21 @@ the other places: another project, or a conversation that already exists.
 
 - **Where it opens.** In the T3 Code project of the repository of the task, by the
   `repositories` of its [project](work.md#projects-across-the-desk). Without one, in the project of the wiki. When
-  T3 Code has neither, the draft opens without a project. A [reader
-  scope](work.md#limit-the-local-reader) also limits these places.
+  T3 Code has neither, or a [reader scope](work.md#limit-the-local-reader) leaves both out, the
+  draft opens without a project.
 - **What does not fit.** A link of T3 Code 0.1.18 takes 8,000 characters. The whole pages
   of the task go to a file that only this user can read, in
   `~/.local/state/wiki-desk/<repo_id>/delegate/`, and the message says where it is. Files older
   than 30 days are removed at the next draft.
-- **What never goes.** Text that looks like a password or a code is refused, and the
-  field keeps it. A task that may ask for one tells the agent to leave signing in to the owner.
+- **What never goes.** Text of yours that looks like a password or a code is refused, and the
+  field keeps it. The same kind of text in a page is hidden in the file. A task that may ask for one tells the
+  agent to leave signing in to the owner.
 - **If the task changed** after the page was read, the draft is refused and the page is read again.
 - **If the program does not open**, **Copy the message** has the same text.
 
 The last line of the message, `wiki-viva: …`, says which task it is. While that line is in the
-message, **Conversations of this task** lists the conversation, also after it is closed, for 30 days.
+message, **Conversations of this task** lists the conversation, also after it is closed, for 30 days. A list
+item shows them in its card. Other tasks show them with the places of the arrow.
 It also puts the conversation in the project of the task, unless the
 [configuration](work.md#projects-across-the-desk) says another one. Each new doubt can be delegated again,
 to the same conversation or to a new one.
@@ -109,7 +111,7 @@ propose changes to the source page, and not to pay, publish or decide for the ow
 instruction and not a sandbox. Use the controls of the program of the agents for permissions.
 
 The local service accepts **POST /delegate** with the same origin, session and JSON requirements
-as answers. `{"op": "places", "project_id": …, "ref": …}` lists the places, and `{"op": "draft", …, "to": …, "text": …}`
+as answers. `{"op": "places", "project_id": …, "ref": …}` lists the `places` and the `talks` that came from the task, and `{"op": "draft", …, "to": …, "text": …}`
 returns the address and the message. It starts nothing. Exported files do not have it.
 Another program takes the same small interface: which projects it has, and how to open a draft.
 
@@ -303,7 +305,8 @@ With `today.answers: true` in the approved branch the page also
 | Key | What it does |
 |---|---|
 | `←` `→` or `J` `K` | Previous and next item |
-| `1` to `9` | Choose that answer |
+| `1` to `9` | Go to that answer, and `Enter` records it. Where answers are only copied, choose it |
+| `⌘` or `Ctrl` with `Enter` | Record what you wrote |
 | `O` | Open the main link, or copy an address that a browser cannot open |
 | `/` | Search |
 | `Z` | Undo the answer just given, or remove the last mark |
@@ -414,7 +417,7 @@ The folder, the branch and the index of whoever works in the wiki are never touc
 |---|---|
 | Something is written, and not sent | «Draft kept in this browser. It is not in the wiki.» It stays there for 30 days, or only in the window when the item may ask for a password |
 | The answer is given | The card says **You answered**, with the answer and «Recording in the wiki…», and **Undo** |
-| It is in the approved branch | «Recorded in the wiki at 07:12.» and that it waits for the next round of the agents, with **Undo** until an agent handles it |
+| It is in the approved branch | «Recorded in the wiki at 07:12. For the next round of the agents.», with **Undo** until an agent handles it |
 | The question changed after it was read | «The question changed after you read it.» The draft stays, and can only be sent after **I read it** |
 | It could not be sent | The reason, with the text kept, **Try again** and **Copy** |
 | The service does not answer | «Your answer was not saved.» Each one stays in the open page until you send it again or discard it, and the browser asks before that page closes |
