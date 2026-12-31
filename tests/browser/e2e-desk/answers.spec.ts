@@ -867,6 +867,7 @@ const slowly = (page: Page, duration: number) => page.evaluate((duration) => {
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (frames, options) {
     if (this.id !== "card") return animate.call(this, frames, options);
+    (window as any).cardLeft = true;
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
     return animate.call(this, frames, { ...(options as KeyframeAnimationOptions), duration });
   };
@@ -886,18 +887,37 @@ test("each answer is heard whole, also when the list is read while the card leav
 test("a second tap does not change the answer when the list is read while the card leaves", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
-  await slowly(page, 5000);
-  const card = await page.locator(".big").elementHandle();
+  await slowly(page, 8000);
   await first(page).click();
-  // The reading painted the item again
-  await expect.poll(() => card!.evaluate((el) => el.isConnected)).toBe(false);
-  await page.locator('[data-do="general:did"]').dispatchEvent("click");
+  await expect(page.locator("#done")).toBeVisible();
+  // The reading painted the item again, and it is still leaving. Whatever is under the finger takes nothing
+  const leaving = await page.evaluate(`refresh.again().then(() => {
+    const still = held();
+    for (const what of ["answer:0", "general:did"]) document.querySelector('[data-do="' + what + '"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    for (const key of ["1", "4", "z"]) document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    return still;
+  })`);
+  expect(leaving).toBe(true);
   await expect(notice(page)).toContainText("Paid plan: Cancel.");
   await expect(page.locator("#card-title")).toHaveText("Kitchen colour");
   const kept = await wiki.tell("kept");
   expect(kept).toContain("**Answered:** **Cancel.** (");
   expect(times(kept, "**Answered:**")).toBe(1);
   expect(kept).not.toContain("I already did it");
+});
+
+test("the next question does not jump under the finger when the list is read before the answer is saved", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await slowly(page, 3000);
+  await page.route("**/answers", async (route) => {
+    const response = await route.fetch();
+    await page.evaluate("refresh.again()");
+    await route.fulfill({ response });
+  });
+  await first(page).click();
+  await expect(page.locator("#card-title")).toHaveText("Kitchen colour");
+  expect(await page.evaluate("cardLeft")).toBe(true);
 });
 
 // Each answer that the page sends waits on its way, until the test lets it go on or loses it
