@@ -169,15 +169,16 @@ test("a password refused in one window does not take the words of another", asyn
   expect(w.posts.at(-1).text).toBe("words of the second window");
 });
 
-test("with two windows, what is recorded is what is on the screen", async ({ page, context }) => {
+test("two windows with the cursor in the same field show, record and clear the same text", async ({ page, context }) => {
   const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
-  await free(page).fill("send it to Ana"); await expect(free(b)).toHaveValue("send it to Ana");
-  await free(b).fill("never send it to Ana");
-  await expect.poll(() => b.evaluate(() => JSON.stringify(localStorage))).toContain("never send");
-  await page.waitForTimeout(300);
-  const shown = await free(page).inputValue();
+  await free(b).click(); await free(page).click();
+  await page.keyboard.type("Ask Ana for the invoice", { delay: 15 });
+  await expect(free(b)).toHaveValue("Ask Ana for the invoice");
+  await b.bringToFront(); await free(b).press("End"); await b.keyboard.type(" of March", { delay: 15 });
+  await expect(free(page)).toHaveValue("Ask Ana for the invoice of March");
   await tile(page).click(); await expect(done(page)).toBeVisible();
-  expect(w.posts.at(-1).text).toBe(shown);
+  expect(w.posts.at(-1).text).toBe("Ask Ana for the invoice of March");
+  await expect(free(b)).toHaveValue(""); expect((await draftOf(b))[code]).toBeUndefined();
 });
 
 test("confirming an old answer does not delete the new words", async ({ page }) => {
@@ -208,4 +209,16 @@ test("words for a question that the agent changed are shown, and go only after t
   await page.locator(".p-agent .dg:not(.dg-more)").last().click();
   await expect.poll(() => w.calls.length).toBe(1);
   expect(w.calls[0]).toMatchObject({ ref: { question: "Which glaze for the big pot?" }, text: "The blue one" });
+});
+
+test("words that already went to the agent do not come back at its next question", async ({ page }) => {
+  const w = world(); await mount(page, w, "/#/projects/studio");
+  await page.locator('#map [data-do^="pItem:@"]').first().click(); await page.locator("#p-text").fill("The blue one");
+  await page.getByRole("button", { name: "Reply in T3" }).click(); await expect(told(page)).toContainText("Nothing starts");
+  await page.locator('[data-do="dismiss"]').click();
+  w.list.needs_you = [{ ...agent, question: "Which size for the pot?" }]; await again(page);
+  await page.locator('#map [data-do^="pItem:@"]').first().click();
+  await expect(page.locator(".p-agent")).toContainText("Which size"); await expect(page.locator(".p-agent")).not.toContainText("The blue one");
+  await page.locator(".p-agent .dg:not(.dg-more)").last().click();
+  await expect.poll(() => w.calls.length).toBe(2); expect(w.calls[1]).toMatchObject({ ref: { question: "Which size for the pot?" }, text: "" });
 });

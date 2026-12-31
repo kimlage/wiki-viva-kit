@@ -52,12 +52,11 @@ const drafts = {
     if (Object.keys(disk).length < n) this.keep(disk);
     for (const k in disk) if (!this.all[k]?.here) this.all[k] = disk[k];
   },
-  // Another window changed them. What is only in this one stays, and so does what the person is looking at
+  // Another window changed them. What is only in this one stays, and the field always shows what would be sent
   reload() {
-    const el = $("#free"), k = S.key, mine = el && el === document.activeElement && this.all[k];
     for (const k in this.all) if (!this.all[k].here) delete this.all[k];
     this.load();
-    if (mine && this.text(k) !== mine.text) this.all[k] = { ...mine, here: true }; else if (el && !mine) el.value = this.text(k);
+    const el = $("#free"); if (el && el.value !== this.text(S.key)) el.value = this.text(S.key);
   },
   text(k) { return this.all[k]?.text || ""; },
   // Where a password may be asked for, the text only stays in this window
@@ -486,14 +485,15 @@ async function answer(name, kind, value) {
 }
 // The item leaves once its answer is taken, and the next one comes
 async function leave(take, sent = "") {
-  const { key, listed, front } = S, big = $(".big"), from = rect(big); let fly;
+  const { key, listed, front } = S, from = rect($(".big")); let fly;
   if (held()) return;
   going.add(key); const notice = await take();
   if (!notice) return going.delete(key);
   if (sent && drafts.text(key).trim() === sent.trim()) drafts.set(key, ""); // what was written since, or for a conversation, stays
   if (S.board) { going.delete(key); return S.board.stay(notice); }
   const moved = (el, frames, duration, easing) => el.animate(frames, { duration, easing, fill: "forwards" }).finished.catch(() => {});
-  if (!calm.matches && big.isConnected) {
+  const big = S.view === "today" && S.key === key && $(".big"); // a reading may have painted it again meanwhile
+  if (!calm.matches && big) {
     fly = big.cloneNode(); fly.className = "fly"; document.body.append(fly);
     Object.assign(fly.style, { left: `${from.left + scrollX}px`, top: `${from.top + scrollY}px`, width: `${from.width}px`, height: `${from.height}px` });
     await moved($("#card"), [{}, { transform: "scale(.97)", opacity: 0 }], 150, "ease-in");

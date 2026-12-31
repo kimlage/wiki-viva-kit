@@ -101,6 +101,7 @@ Object.assign(DESK_STRINGS, {
       const left = await openApp(made.url);
       // Only what is in the draft over there stays out of the next answer
       if (k && text && left && drafts.text(k) === text) { drafts.take(k); draftNote(); }
+      if (ref?.kind === "agent" && left) S.board?.went(ref, text);
       tell(t(!left ? "delegateStays" : made.place ? "delegateOpened" : "delegateAlone", { name: made.place }), made.message, !left);
       D.places.clear(); if (D.open) { D.open = ""; render(); }
     } catch (error) {

@@ -1,5 +1,5 @@
 /* Delegate: a button beside a row, two beside the text of a card, and the line that says what happened. */
-.dg-row{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;min-width:0}.dg-row>:first-child{flex:1 1 0;min-width:0}.dg-row>.dg-places{margin:0 0 10px}.dg-row+.dg-row{border-top:1px solid var(--line)}
+.dg-row>.p-request{border-bottom:0}.dg-row{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;min-width:0}.dg-row>:first-child{flex:1 1 0;min-width:0}.dg-row>.dg-places{margin:0 0 10px}.dg-row+.dg-row{border-top:1px solid var(--line)}
 .dg{display:inline-flex;align-items:center;gap:7px;min-height:42px;flex:none}
 .dg-both{display:inline-flex}.dg-both .dg{border-radius:12px 0 0 12px}.dg-both .dg-more{border-radius:0 12px 12px 0;border-left:1px solid var(--line2);padding:0 10px;min-width:42px;min-height:42px;justify-content:center}
 .dg-more .i{transform:rotate(90deg);width:15px;height:15px}.dg-more[aria-expanded=true] .i{transform:rotate(-90deg)}

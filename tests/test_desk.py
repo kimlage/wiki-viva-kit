@@ -436,7 +436,7 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     assert sum((desk.APP / name).stat().st_size for name in projects) < 48_500
     assert sum((desk.APP / name).stat().st_size for name in names) < 111_500
     assert sum((desk.APP / name).stat().st_size for name in live) < 10_000
-    assert sum((desk.APP / name).stat().st_size for name in delegate) < 14_000
+    assert sum((desk.APP / name).stat().st_size for name in delegate) < 14_500
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)

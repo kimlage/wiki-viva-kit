@@ -66,8 +66,9 @@ function withProjects() {
   const was = { route, trace, settle, answer, answers, bar, step, queue, view: DO.view };
   const map = document.createElement("div"), panel = document.createElement("dialog");
   map.id = "map"; panel.id = "p-dialog"; panel.setAttribute("aria-labelledby", "card-title");
-  const board = { show, finish, stay, recover, said, left: ref => forgotten(ref) && [...model.rows, ...model.held].find(r => !r.item && r.project === ref.id && r.question === ref.question)?.key, total: () => requests().filter(r => !checking(r) && !r.sent).length };
+  const board = { show, finish, stay, recover, said, went: (ref, text) => { const k = keyFor(ref); if (k) drafts.went.set(k, text); }, left: ref => forgotten(ref) && [...model.rows, ...model.held].find(r => !r.item && r.project === ref.id && r.question === ref.question)?.key, total: () => requests().filter(r => !checking(r) && !r.sent).length };
   const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
+  drafts.went = new Map(); // what is already in a conversation
   let id = "", filter = "", query = "", origin, agent, sequence = [], model, lastVisit;
   // The short key in a link is not a safe identity for a private draft.
   const draftId = r => r?.item ? r.key : r && JSON.stringify([r.project, r.link, r.question, r.since, r.event]);
@@ -299,14 +300,15 @@ function withProjects() {
   // to copy it. Never append a reply or a private draft to a URL.
   const current = () => agent || [...model.rows,...model.held].find(r => r.code === S.key) || (S.by.has(S.key) && fromDay(S.by.get(S.key)));
   // What was written for the request of an agent
-  function said({ id, since = null, question, event }) {
-    const [, text] = [...drafts].find(([k]) => { const [who, , asked, at, what] = k[0] === "[" ? JSON.parse(k) : []; return who === id && asked === question && at === since && (what ?? null) === (event ?? null); }) || [];
-    return text || "";
-  }
+  const keyFor = ({ id, since = null, question, event }) => [...drafts.keys()].find(k => {
+    const [who, , asked, at, what] = k[0] === "[" ? JSON.parse(k) : [];
+    return who === id && asked === question && at === since && (what ?? null) === (event ?? null);
+  });
+  function said(ref) { return drafts.get(keyFor(ref)) || ""; }
   // What was written for another question of the same conversation, which nobody can reach anymore
   function forgotten({ id }) {
     const live = new Set(incoming().concat(arr(S.data.sent_replies)).map(draftId));
-    return !incomplete() && [...drafts].find(([k, text]) => text && k[0] === "[" && JSON.parse(k)[0] === id && !live.has(k));
+    return !incomplete() && [...drafts].find(([k, text]) => text && text !== drafts.went.get(k) && k[0] === "[" && JSON.parse(k)[0] === id && !live.has(k));
   }
   function agentNote() { if ($("#p-note")) $("#p-note").textContent = t($("#p-text")?.value ? "draftHere" : "delegateWay"); }
   function draft(r) {

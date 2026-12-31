@@ -92,6 +92,7 @@ function withReplies(current, draftId, drafts) {
         code === "read_only" ? "no_session" : "uncertain";
     }
     attempts.set(id, result);
+    if (received.includes(result)) drafts.went.set(id, text);
     render();
     if (current() === request) { say(t(`reply_${result}`)); focusOn($("#p-recipient")); }
     if (received.includes(result) || result === "no_session") refresh();
