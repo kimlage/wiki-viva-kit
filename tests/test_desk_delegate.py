@@ -296,10 +296,11 @@ def test_with_a_scope_a_task_never_goes_to_the_project_of_something_else(desk):
     places = desk.delegate.request({"op": "places", "project_id": "art", "ref": None})["places"]
     assert places[0] == {"id": "new:", "kind": "new", "repository": "", "name": ""}
     assert "&repo=" not in desk.draft(ref=None, project="art")["url"]
-    desk.host.here = []
-    with pytest.raises(Refused) as caught:
-        desk.draft(ref=None, project="art")
-    assert caught.value.code == "nowhere"
+    for here in ([], None):  # an allowed folder may not come from GitHub, and nobody may know what is there
+        desk.host.here = here
+        assert desk.delegate.request({"op": "places", "project_id": "art", "ref": None})["places"][0] == places[0]
+        draft = desk.draft(ref=None, project="art")
+        assert draft["message"] and "&repo=" not in draft["url"]
 
 
 def test_a_project_named_by_its_conversation_keeps_its_repositories(desk):

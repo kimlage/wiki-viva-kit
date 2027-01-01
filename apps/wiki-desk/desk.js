@@ -45,15 +45,19 @@ const drafts = {
   all: {}, unsafe: new Set(), days: 30,
   store: () => `wiki-desk:${S.data.repo_id || ""}:drafts`,
   saved() { try { return JSON.parse(localStorage.getItem(this.store())) || {}; } catch { return {}; } },
-  keep(l) { try { if (Object.keys(l).length) localStorage.setItem(this.store(), JSON.stringify(l)); else localStorage.removeItem(this.store()); } catch { /* a private window forgets them */ } },
+  keep(l) { try { if (Object.keys(l).length) localStorage.setItem(this.store(), JSON.stringify(l)); else localStorage.removeItem(this.store()); return true; } catch { return false; } },
   load() {
-    const old = Date.now() - this.days * 864e5, disk = this.saved(), n = Object.keys(disk).length;
-    for (const k in disk) if (!(disk[k]?.at > old) || typeof disk[k].text !== "string" || this.secret(k)) delete disk[k];
-    if (Object.keys(disk).length < n) this.keep(disk);
-    for (const k in disk) if (!this.all[k]?.here) this.all[k] = disk[k];
+    const old = Date.now() - this.days * 864e5, disk = this.saved(), was = JSON.stringify(disk);
+    for (const k in disk) {
+      if (!(disk[k]?.at > old) || typeof disk[k].text !== "string" && !disk[k].hid) delete disk[k];
+      else if (this.secret(k)) disk[k] = { at: disk[k].at, hid: true }; // the item became private. A window that still has the text keeps it
+    }
+    if (JSON.stringify(disk) !== was) this.keep(disk);
+    for (const k in disk) if (!this.all[k]?.here && !disk[k].hid) this.all[k] = disk[k];
   },
   // Another window changed them. What is only in this one stays, and the field always shows what would be sent
   reload() {
+    for (const [k, d] of Object.entries(this.saved())) if (d?.hid && this.all[k]) this.all[k].here ||= "hidden";
     for (const k in this.all) if (!this.all[k].here) delete this.all[k];
     this.load();
     const el = $("#free"); if (el && el.value !== this.text(S.key)) el.value = this.text(S.key);
@@ -63,14 +67,17 @@ const drafts = {
   secret(k) { const i = S.by.get(k); return !!(i?.private || i?.owner_only); },
   hides(k) { return this.unsafe.has(k) || this.secret(k); },
   set(k, text, mark = S.by.get(k)?.mark) {
-    if (text) this.all[k] = { text, mark: this.all[k]?.mark ?? mark, at: Date.now() }; else { delete this.all[k]; this.unsafe.delete(k); }
-    this.save(k);
+    const was = this.all[k], here = was?.here;
+    if (text) this.all[k] = { text, mark: was?.mark ?? mark, at: Date.now(), here }; else { delete this.all[k]; this.unsafe.delete(k); }
+    this.save(k, here);
   },
-  save(k) {
-    const l = this.saved();
-    if (this.all[k]) this.all[k].here = this.hides(k) || undefined;
-    if (this.all[k] && !this.hides(k)) l[k] = this.all[k]; else delete l[k];
-    this.keep(l);
+  // "here" is why the text is only in this window: it is "hidden", or the browser did not keep it ("lost")
+  save(k, was = this.all[k]?.here) {
+    const l = this.saved(), d = this.all[k], hidden = d && this.hides(k);
+    if (d) d.here = hidden ? "hidden" : undefined;
+    if (d && !hidden) l[k] = d; else if (was === "hidden") return; // what is there now is of another window
+    else delete l[k];
+    if (!this.keep(l) && d && !hidden) d.here = "lost";
   },
   // It went to a conversation. It is not a part of the next answer, unless the person changes it or sends it as one
   take(k) { if (this.all[k]) { this.all[k].taken = true; this.save(k); } },
@@ -380,7 +387,7 @@ function draftNote() {
   const box = $("#draft-note"), i = S.by.get(S.key), text = i && drafts.text(S.key);
   if (!box || !i) return;
   const buttons = stale(i) ? "" : globalThis.wikiDelegate?.ready() && !S.panel ? $("#card .free .cta") ? "twoWays" : "delegateWay" : verb(i) === "record" ? "oneWay" : "";
-  const words = !text ? buttons : drafts.all[S.key].taken ? "draftTaken" : drafts.hides(S.key) ? "draftHere" : "draftKept";
+  const words = !text ? buttons : drafts.all[S.key].taken ? "draftTaken" : drafts.hides(S.key) || drafts.all[S.key].here ? "draftHere" : "draftKept";
   box.textContent = words && t(words);
 }
 function render() {
@@ -577,8 +584,8 @@ const DO = {
   band: b => set("band", b), area: a => set("area", S.area === a ? "" : a), tab: k => set("tab", k), behind: v => { S.sq = ""; set("behind", !!v); },
   unfold: k => { S.open[k] = !S.open[k]; render(); }, close: () => { set("panel", null); focusOn($("#card .answers button")); },
   reread: () => {
-    const i = S.by.get(S.key), text = drafts.text(S.key), taken = drafts.all[S.key]?.taken;
-    S.read = { key: S.key, mark: i.mark }; S.panel = null; delete drafts.all[S.key]; drafts.set(S.key, text, i.mark); if (taken) drafts.take(S.key);
+    const i = S.by.get(S.key), d = drafts.all[S.key];
+    S.read = { key: S.key, mark: i.mark }; S.panel = null; if (d) { d.mark = i.mark; drafts.save(S.key); }
     render(); focusOn($("#free"));
   },
   answer: k => { const a = arr(S.by.get(S.key).answers)[k]; choose(plain(a.label), ASKS[a.asks] && a.asks); },

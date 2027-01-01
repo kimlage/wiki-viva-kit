@@ -169,6 +169,39 @@ test("a password refused in one window does not take the words of another", asyn
   expect(w.posts.at(-1).text).toBe("words of the second window");
 });
 
+test("correcting a refused password does not take the words of the other window", async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
+  w.refuse = "secret"; await free(page).fill("password: hunter2hunter2"); await free(page).press("Control+Enter");
+  await expect(page.locator("#why")).toContainText("password");
+  await free(b).fill("words of the second window"); const kept = async () => (await page.evaluate("drafts.saved()") as any)[code]?.text;
+  await free(page).fill("password: hunter"); await free(page).fill("");
+  await free(b).press("End"); expect(await kept()).toBe("words of the second window");
+  await expect(free(b)).toHaveValue("words of the second window");
+});
+
+test("an item that becomes private keeps what is being written, and only in the window", async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w, `/#/item/${day.items[1].code}`);
+  await free(page).fill("long words of mine"); await expect.poll(async () => (await draftOf(b))[code]?.text).toBe("long words of mine");
+  w.list.items[0].private = true; await again(b);
+  await expect.poll(async () => (await draftOf(page))[code]?.here).toBe("hidden");
+  await expect(free(page)).toHaveValue("long words of mine"); await expect(note(page)).toContainText("only in this window");
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("long words");
+});
+
+test("a text that the browser did not keep stays in its window", async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w, `/#/item/${day.items[1].code}`);
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem, x = window as any; x.full = true;
+    Storage.prototype.setItem = function (k, v) { if (x.full && k.endsWith(":drafts")) throw new DOMException("full", "QuotaExceededError"); return set.call(this, k, v); };
+  });
+  await free(page).fill("long words of mine"); await expect(note(page)).toContainText("only in this window");
+  await free(b).fill("x"); await expect.poll(async () => (await draftOf(page))[day.items[1].code]?.text).toBe("x");
+  await expect(free(page)).toHaveValue("long words of mine");
+  await page.evaluate(() => { (window as any).full = false; }); await free(page).fill("long words of mine, kept");
+  await expect(note(page)).toHaveText("Draft kept in this browser. It is not in the wiki.");
+  await expect.poll(async () => (await draftOf(b))[code]?.text).toBe("long words of mine, kept");
+});
+
 test("two windows with the cursor in the same field show, record and clear the same text", async ({ page, context }) => {
   const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
   await free(b).click(); await free(page).click();

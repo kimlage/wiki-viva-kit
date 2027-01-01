@@ -291,8 +291,6 @@ class Delegate:
         if looks_secret(text, f"{row.get('title') or ''} {row.get('question') or ''}") or looks_like_access_code(text):
             raise Refused(422, "secret", "Do not include passwords or access codes.")
         places = self._places(project, ref)
-        if not places:
-            raise Refused(409, "nowhere", "This wiki does not allow any of the projects that are open there.")
         place = next((one for one in places if one["id"] == to), None) if to else places[0]
         if place is None:
             raise _changed()
@@ -317,8 +315,8 @@ class Delegate:
         near = list(dict.fromkeys(name.lower() for name in [*rule.get("repositories", ()), *([own] if own else [])] if name.lower() in there))
         fresh = [{"id": f"new:{name}", "kind": "new", "repository": there[name]["repository"], "name": there[name]["name"]}
                  for name in dict.fromkeys([*near, *there])]
-        if not near and (scope is None or there):  # never in the project of something else
-            known = own if found is None else ""
+        if not near:  # never in the project of something else
+            known = own if found is None and scope is None else ""
             fresh.insert(0, {"id": "new:", "kind": "new", "repository": known or "", "name": known.rpartition("/")[2] if known else ""})
         near = near or fresh[:1]
         work = self.service.read()

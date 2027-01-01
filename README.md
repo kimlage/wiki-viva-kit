@@ -76,12 +76,12 @@ needs. It also needs Git, and `pdftotext` of poppler to read a PDF:
 
 ```sh
 uv tool install --managed-python --compile-bytecode \
-  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v11.3.2.tar.gz"
+  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v12.0.0.tar.gz"
 ```
 
 The command is the same since v9.3.0, the first version that has it, so nobody has to install
 it again. If the [published versions](https://github.com/kimlage/wiki-viva-kit/tags) do not
-have v11.3.2 yet, put v11.3.1 in its place. Always write the whole address: the kit is not in
+have v12.0.0 yet, put v11.3.2 in its place. Always write the whole address: the kit is not in
 PyPI, where anybody can take the name `wiki-viva`.
 
 ```sh

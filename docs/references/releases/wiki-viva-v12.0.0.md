@@ -20,6 +20,8 @@ an agent, so the review before starting is now the draft in T3 Code. Direct repl
 - `work.executors: [t3-code]` stays the same and turns on **Delegate**. It still needs `today.answers: true`.
 - Local settings saved in **Context and access** are no longer read. Guidance that you want to
   keep belongs in the wiki pages of the project. The old files on the computer are not removed.
+- A conversation started with **Resolve** may lose its project in **Work**. To keep it there, add it to the
+  `conversations` of the project, in `work.projects`.
 - A list answer has no review step. Use **Undo** if you tap by mistake.
 - The links of an item say **Open link** when the wiki gives them no other name. The word
   `Resolve` in the pages of the wiki is still read in the same way.

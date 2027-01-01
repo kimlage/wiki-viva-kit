@@ -35,7 +35,6 @@ Object.assign(DESK_STRINGS, {
 "delegate_too_long":["Write up to 3,000 characters.","Escribe hasta 3.000 caracteres.","Escreva até 3.000 caracteres."],
 "delegate_no_session":["The session ended. Open the desk again.","La sesión terminó. Abre la mesa de nuevo.","A sessão terminou. Abra a Central de novo."],
 "delegate_off":["Delegate was turned off in the wiki.","Delegar se desactivó en la wiki.","O Delegar foi desligado na wiki."],
-"delegate_nowhere":["This wiki allows none of the projects that are in T3.","Esta wiki no permite ninguno de los proyectos de T3.","Esta wiki não libera nenhum dos projetos do T3."],
 "delegate_other":["The draft could not be prepared. Try again.","No se pudo preparar el borrador. Inténtalo de nuevo.","Não deu para preparar o rascunho. Tente de novo."]
 });
 
