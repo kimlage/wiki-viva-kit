@@ -643,3 +643,21 @@ test("clearing the search of the desk leaves the keyboard in its field", async (
   await page.keyboard.press("Escape");
   await expect(page.locator("#map h1")).toBeFocused();
 });
+test("what the wiki closed on the day of the last visit is new, and what it closed on an earlier day is not", async ({ service }) => {
+  const garden = (work: Work) => { active(work); work.done_today.forEach((x: any) => { x.project_id = "p1"; }); };
+  const page = await service.open(garden, "#/projects/p1", catalogue), changes = page.locator("#map .p-box", { hasText: "What changed" });
+  await expect(changes).toBeVisible();
+  await page.goto(page.url().replace(/#.*/, "#/projects"));
+  service.now((work) => {
+    garden(work); later(work, "18:30");
+    work.done_today.push({ title: "Plot fence repaired", at: "2026-03-18", kind: "wiki", project: null, project_id: "p1" },
+      { title: "Shed roof closed", at: "2026-03-17", kind: "wiki", project: null, project_id: "p1" });
+  });
+  await page.clock.runFor(2_600);
+  await expect.poll(service.reads).toBeGreaterThan(1);
+  await page.goto(page.url().replace(/#.*/, "#/projects/p1"));
+  const before = changes.locator("details", { hasText: "Before your visit" });
+  await expect(before).toContainText("Shed roof closed");
+  await expect(changes).toContainText("Plot fence repaired");
+  await expect(before).not.toContainText("Plot fence repaired");
+});

@@ -258,7 +258,8 @@ function withProjects() {
     const task = x => act(`pTask:${x.id}`, line(esc(x.title), esc(dots(t(`st_${x.state}`), stamp(x.last_sign_at), x.chat.title, (x.unconfirmed || x.chat.unconfirmed) && t("syncPartial"))), icon(/failed|stuck/.test(x.state) ? "alert" : "right")), "p-request");
     const actions = p.actions.filter(a => a.state === "in_progress");
     const steps = p.news.filter(x => x.kind === "task"), changes = p.news.filter(x => x.kind !== "task");
-    const earlier = x => lastVisit && x.at && x.at <= lastVisit;
+    // The wiki gives only the day: what it closed on the day of the visit may be newer than the visit
+    const earlier = x => lastVisit && x.at && (/T/.test(x.at) ? x.at <= lastVisit : x.at < lastVisit.slice(0, 10));
     const connections = [...p.links.values()].map(x => act(`pj:${x.p.id}`, line(tag(x.p), esc(x.title), chevron), "p-request")).join("");
     const chats = p.chats.map(c => act(`pChat:${c.id}`, line(esc(c.name), esc(dots(c.said || stamp(c.last_sign_at), c.unconfirmed && t("syncPartial"))), chevron), "p-request")).join("");
     const sources = p.sources.map(s => open(s.url, line(esc(source(s)), esc(s.last_read ? near(s.last_read) : t("neverRead")), chevron), "p-request")).join("");
