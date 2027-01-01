@@ -1448,12 +1448,34 @@ def test_words_a_date_or_a_price_may_answer_a_question_about_a_code(text: str) -
 
 
 @pytest.mark.parametrize(("text", "asked"), [
+    (f"{CARD}1 no teclado", "Código do portão?"), (f"{NUMBER} acabou de aparecer", "Passe o código do SMS"),
+    (f"{NUMBER} just now", "Can you share the SMS code?"), (f"{NUMBER} agora", "Código do SMS Qual é?"),
+    (f"{NUMBER}, toque forte", "Gate code What is it?"), (f"{NUMBER} apareceu agora", "Preciso do código que apareceu no celular"),
+    (f"É #{CARD}1 no teclado", "Qual é o código do portão?"), ("20" + "15, na porta da frente", "Qual é o PIN?"),
+    (f"{WORD}, anotei aqui", "Renovar o token. Qual é o novo?"), (f"{NUMBER} na tela", "Qual é o código do app?"),
+])
+def test_a_secret_among_other_words_is_refused_however_it_was_asked_for(text: str, asked: str) -> None:
+    assert not looks_secret(text, "How did it go?") and looks_secret(text, asked)
+
+
+@pytest.mark.parametrize(("text", "asked"), [
     ("Veja a PR 1234 antes", "Revisar o código do jogo"), ("Compare with the 1500 lines of the old one", "Review the code of the app"),
     ("Apague os 1500 arquivos", "Limpar o código antigo"), ("A de 2019, que custou 1200 reais", "Qual chave do carro levar?"),
     ("Troco em 2027, veja a issue #1234", "Trocar a senha do portal?"), ("Sí, hasta 1200 pesos", "¿Compro la llave nueva?"),
+    ("Sim, até 1º/04", "Renovar o token do GitHub?"), ("Sim, até 20-03-2026", "Renovar o token do GitHub?"),
+    ("Yes, see https://github.com/example/app/pull/12", "Renew the token of the service?"), ("Sim, até 03/2027", "Trocar a senha?"),
+    ("Sim, às 14:30h", "Trocar a senha?"), ("Entre 9h e 18h30min", "Trocar a senha?"), ("Yes, before 5:30pm", "Reset the password?"),
+    ("Yes, March 20th", "Reset the password?"), ("Sí, el 20.03.2026", "¿Cambio la contraseña?"), ("Custa 1200,00", "Trocar a senha do portal?"),
+    ("Até 20000 tokens", "Posso gastar mais tokens nesta tarefa?"), ("Use o GPT-5 para isso", "Os tokens acabaram. Qual modelo uso?"),
+    ("Chega às 14:30h de 20-03-2026, ou em março de 2027", "Quando chega a senha nova?"),
 ])
 def test_a_number_that_says_what_it_is_does_not_answer_a_question_about_a_code(text: str, asked: str) -> None:
     assert not looks_secret(text, asked)
+
+
+def test_what_only_goes_to_a_conversation_is_refused_when_it_is_the_code_itself() -> None:
+    asked = "Which code did you get?"
+    assert looks_secret(NUMBER, asked, kept=False) and not looks_secret(f"See the {NUMBER} lines", asked, kept=False)
 
 
 @pytest.mark.parametrize("asked", ["What is the CVC?", "Qual é o CVC?", "¿Cuál es el CVC?", "Paid plan: CVC", "CVC (3 digits)?", "Qual é o valor do CVC?"])

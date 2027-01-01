@@ -394,6 +394,7 @@ def read_deadline(
     approximate = bool(guesses)
     note = ", ".join(note for note in notes if note not in guesses)
     plain = normalized(re.sub(r"\([^()]*\)", " ", raw))
+    plain = re.sub(r"\b(?:de|por|en|a) la manana\b", " ", plain)  # in the morning, and not tomorrow
 
     dates: list[_Written] = []
     gaps: list[set[str]] = [set()]  # words before each date, and after the last one
@@ -476,6 +477,8 @@ def read_deadline(
     if record:
         slack = dt.timedelta(days=RECORD_SLACK_DAYS)
         days = [date.since(opened - slack) if opened else date.until(page_date + slack) for date in dates]
+        if opened:  # A proof may be from some weeks before it, and not from almost a year after
+            days = [date.until(opened) if day - opened > dt.timedelta(days=300) else day for date, day in zip(dates, days)]
     elif ranged:
         if first.year:
             end = last.since(first.until(page_date))

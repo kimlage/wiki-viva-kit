@@ -288,7 +288,7 @@ class Delegate:
         text = clean_text(text)
         if _units(text) > TEXT_LETTERS:
             raise Refused(422, "too_long", f"Write up to {TEXT_LETTERS} letters.")
-        if looks_secret(text, f"{row.get('title') or ''} {row.get('question') or ''}") or looks_like_access_code(text):
+        if looks_secret(text, f"{row.get('title') or ''} {row.get('question') or ''}", kept=False) or looks_like_access_code(text):
             raise Refused(422, "secret", "Do not include passwords or access codes.")
         places = self._places(project, ref)
         place = next((one for one in places if one["id"] == to), None) if to else places[0]

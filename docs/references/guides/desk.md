@@ -412,9 +412,10 @@ The folder, the branch and the index of whoever works in the wiki are never touc
   lock or the wifi in it. In doubt the service refuses, because what goes into the history
   does not come out: another ordinary sentence with one of these words and a number may be
   refused, and can be written in another way. When the question itself asks for one, any
-  word with a digit and four or more letters is refused, unless it is a date, a year, a price
-  or the number of a pull request or an issue. A password
-  made only of ordinary words may look like any other answer, so never write one there.
+  word with a digit and four or more letters is refused, unless it is a date, an hour, a price,
+  an address or the number of a pull request or an issue. A question about the work, such as
+  "Renew the token?", does not ask for it. A password made only of ordinary words may look like
+  any other answer, so never write one there.
 - An answer can be taken back until an agent handles it, with one more commit. When it
   is too late, the page says so. That commit takes the line out of the page, but the
   text stays in the history of the repository, so never write there what nobody may see.

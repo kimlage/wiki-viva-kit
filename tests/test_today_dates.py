@@ -43,6 +43,9 @@ def read(text: str, language: str, page_date: dt.date = WEDNESDAY, **extra):
         # The name of the month leaves no doubt, whatever is before it.
         ("pt", "18/mar", ["2026-03-18"]), ("en", "20-Mar-2026, 9:20", ["2026-03-20T09:20"]),
         ("es", "18 de setiembre", ["2026-09-18"]),
+        # In the morning, and not tomorrow
+        ("es", "Hoy, 9:00 de la mañana", ["2026-03-18T09:00"]), ("es", "Mañana a las 9:00 de la mañana", ["2026-03-19T09:00"]),
+        ("es", "Hoy por la mañana", ["2026-03-18"]), ("es", "20 de marzo, 10 h de la mañana", ["2026-03-20T10:00"]),
         ("en", "miércoles, 2026-03-18", ["2026-03-18"]),
     ],
 )
