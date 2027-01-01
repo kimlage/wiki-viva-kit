@@ -850,6 +850,14 @@ def test_before_publishing_personal_data_is_a_problem_in_any_page(wiki):
 
 # Only what changed -----------------------------------------------------------
 
+@pytest.mark.parametrize("visibility", ["public_candidate # approved by Ana", '"public" # approved by Ana'])
+def test_a_comment_after_the_visibility_does_not_hide_a_page_to_publish(wiki, visibility):
+    wiki.swap("memories/garden/water.md", "visibility: private_self", f"visibility: {visibility}")
+    wiki.add("memories/garden/water.md", f"\n## Checklist\n\nOf Ana, {SYNTHETIC_CPF}.\n")
+    assert {(problem["check"], problem["code"]) for problem in wiki.check()["errors"]} >= {
+        ("personal_data", "personal_data")}
+
+
 def test_only_the_change_is_judged_and_what_it_breaks_elsewhere_too(wiki):
     wiki.swap("memories/garden/water.md", "title: Water\n", "")
     wiki.commit("An old problem")

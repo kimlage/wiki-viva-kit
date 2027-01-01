@@ -458,6 +458,25 @@ def _flat_header(text: str) -> _FlatHeader:
     return values, list(errors), complete
 
 
+_QUOTED_BEFORE_COMMENT_RE = re.compile(r'''("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]+#.*''')
+
+
+def _flat_scalar(value: str) -> str:
+    """The text of a value without the YAML comment after it, and without its quotes.
+
+    As with the quotes, ``visibility: public_candidate # why`` has to read as
+    ``public_candidate``, or a public page escapes the PII block.
+    """
+    value = value.strip()
+    if quoted := _QUOTED_BEFORE_COMMENT_RE.fullmatch(value):
+        value = quoted[1]
+    elif re.fullmatch(r"\[\][ \t]+#.*", value):
+        value = "[]"
+    elif value[:1] not in tuple("\"'[{&!"):  # There a number sign may be inside quotes.
+        value = re.split(r"(?:^|[ \t])#", value, maxsplit=1)[0].rstrip()
+    return unquote(value)
+
+
 def _parse_flat_header(text: str) -> _FlatHeader:
     """The values, the structural errors, and whether the header has its two fences."""
     lines = text.splitlines()
@@ -490,7 +509,7 @@ def _parse_flat_header(text: str) -> _FlatHeader:
         if stripped.startswith("- ") and current_key:
             current = values.setdefault(current_key, [])
             if isinstance(current, list):
-                current.append(unquote(stripped[2:].strip()))
+                current.append(_flat_scalar(stripped[2:]))
             continue
         if ":" not in raw:
             errors.append(f"invalid frontmatter line: {raw}")
@@ -498,12 +517,7 @@ def _parse_flat_header(text: str) -> _FlatHeader:
             continue
         key, value = raw.split(":", 1)
         current_key = key.strip()
-        value = value.strip()
-        # Recognize the template's empty sequence followed by a YAML comment
-        # before unquoting, so a quoted "[] # literal" stays scalar text.
-        if re.fullmatch(r"\[\][ \t]+#.*", value):
-            value = "[]"
-        value = unquote(value)
+        value = _flat_scalar(value)
         if value == "[]":
             values[current_key] = []
         elif value:

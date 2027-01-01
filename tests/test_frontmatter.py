@@ -186,6 +186,44 @@ def test_flat_parser_comment_support_preserves_scalar_strings(value, expected):
     assert values == {"title": expected}
 
 
+@pytest.mark.parametrize("value", [
+    "public_candidate # approved by Ana",
+    '"public_candidate" # approved by "Ana"',
+    "'public_candidate' # Ana's choice",
+    "plot#7 # the last one",
+    "Ana's plot # the last one",
+    '"Plot # 7" # the last one',
+    "'Ana''s # 7' # the last one",
+    '"Say \\"#\\"" # the last one',
+    "[a, 'b # c']",
+])
+def test_flat_parser_reads_no_comment_as_part_of_a_value(value):
+    """A comment after `visibility: public_candidate` hid the page from the check of personal data."""
+    block = f"visibility: {value}\nplots:\n  - {value}\nowner: example"
+    values, errors = parse_frontmatter_flat_with_errors(_doc(block))
+    read = yaml.safe_load(block)["visibility"]
+    expected = read if isinstance(read, str) else value
+    assert errors == []
+    assert values == {"visibility": expected, "plots": [expected], "owner": "example"}
+
+
+def test_flat_parser_reads_a_comment_after_a_tab_as_a_comment():
+    assert parse_frontmatter_flat(_doc("visibility: public\t# approved by Ana")) == {"visibility": "public"}
+
+
+def test_flat_parser_reads_a_key_with_only_a_comment_as_empty():
+    values, errors = parse_frontmatter_flat_with_errors(_doc("owner: # nobody yet\nplots: # two\n  - a\n  - b"))
+    assert errors == []
+    assert values == {"owner": [], "plots": ["a", "b"]}
+
+
+def test_flat_parser_keeps_a_number_sign_inside_a_block_of_text():
+    values, errors = parse_frontmatter_flat_with_errors(
+        _doc("summary: | # kept as it is\n  visibility: private_self # text\nvisibility: public # ours"))
+    assert errors == []
+    assert values == {"summary": "|", "visibility": "public"}
+
+
 def test_flat_parser_accepts_yaml_indentless_sequence_entries():
     values, errors = parse_frontmatter_flat_with_errors(
         _doc(
