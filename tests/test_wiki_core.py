@@ -713,6 +713,8 @@ def test_persisted_bound_request_cannot_downgrade_or_change_text(tmp_path, chang
     ("day,value\n2026-01-03,1;2\n", "day | value", "2026-01-03 | 1;2"),
     ('2026-01-03,"rice; beans; oil"\n2026-01-04,"soap; salt; tea"\n', "2026-01-03 | rice; beans; oil", "2026-01-04 | soap; salt; tea"),
     ("2026-01-03,rice; beans; oil\n2026-01-04,soap; salt; tea\n", "2026-01-03 | rice; beans; oil", "2026-01-04 | soap; salt; tea"),
+    ('id,name,price\n1,"Monitor 24""",100.50\n2,TV; black,200.00\n3,Cable,3.00\n', "id | name | price", "3 | Cable | 3.00"),
+    ('1;"Monitor 24""";100,50\n2;Cable;3,00\n', '1 | Monitor 24" | 100,50', "2 | Cable | 3,00"),
     ("03/01;12,50\n04/01;3,00\n", "03/01 | 12,50", "04/01 | 3,00"),
     ('id,note\n1,"first; second;"\n' + "2,plain text\n" * 12_000, "id | note", "2 | plain text"),
 ])
@@ -728,4 +730,4 @@ def test_a_damaged_byte_does_not_change_the_other_letters_of_a_text(tmp_path):
     path.write_bytes("José,São Paulo\n".encode() * 20 + "Ana,Maceió\n".encode("cp1252"))
     doc = extract_source(str(path), "table")
     assert doc.text.splitlines()[0] == "José | São Paulo" and doc.text.splitlines()[-1] == "Ana | Macei\ufffd"
-    assert doc.warnings == ["damaged_utf8"]
+    assert doc.warnings == ["decoded_as:utf-8:damaged_bytes"]

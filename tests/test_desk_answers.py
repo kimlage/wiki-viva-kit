@@ -1452,7 +1452,8 @@ def test_words_a_date_or_a_price_may_answer_a_question_about_a_code(text: str) -
     (f"{NUMBER} just now", "Can you share the SMS code?"), (f"{NUMBER} agora", "Código do SMS Qual é?"),
     (f"{NUMBER}, toque forte", "Gate code What is it?"), (f"{NUMBER} apareceu agora", "Preciso do código que apareceu no celular"),
     (f"É #{CARD}1 no teclado", "Qual é o código do portão?"), ("20" + "15, na porta da frente", "Qual é o PIN?"),
-    (f"{WORD}, anotei aqui", "Renovar o token. Qual é o novo?"), (f"{NUMBER} na tela", "Qual é o código do app?"),
+    ("Feito, ficou " + WORD, "Trocar a senha do wifi?"), ("Done, now it is " + WORD, "Change the wifi password?"),
+    ("Listo, quedó " + WORD, "¿Cambiar la contraseña del wifi?"), (f"{WORD}, anotei aqui", "Renovar o token. Qual é o novo?"), (f"{NUMBER} na tela", "Qual é o código do app?"),
 ])
 def test_a_secret_among_other_words_is_refused_however_it_was_asked_for(text: str, asked: str) -> None:
     assert not looks_secret(text, "How did it go?") and looks_secret(text, asked)
@@ -1467,6 +1468,9 @@ def test_a_secret_among_other_words_is_refused_however_it_was_asked_for(text: st
     ("Sim, às 14:30h", "Trocar a senha?"), ("Entre 9h e 18h30min", "Trocar a senha?"), ("Yes, before 5:30pm", "Reset the password?"),
     ("Yes, March 20th", "Reset the password?"), ("Sí, el 20.03.2026", "¿Cambio la contraseña?"), ("Custa 1200,00", "Trocar a senha do portal?"),
     ("Até 20000 tokens", "Posso gastar mais tokens nesta tarefa?"), ("Use o GPT-5 para isso", "Os tokens acabaram. Qual modelo uso?"),
+    ("Está no 1Password", "Onde está a senha do portal?"), ("O João, 11 98888-7777", "Quem tem a chave do apartamento?"),
+    ("Entre 10h-12h", "Quando chega a chave nova?"), ("Between 10:00-12:00", "When does the new key arrive?"), ("Foi 1200€", "Quanto custou a chave nova?"),
+    ("Publique a 12.0.1 hoje", "Qual versão do código publicar?"), ("Feito, ficou pronta em 20/03", "Trocar a senha do wifi?"),
     ("Chega às 14:30h de 20-03-2026, ou em março de 2027", "Quando chega a senha nova?"),
 ])
 def test_a_number_that_says_what_it_is_does_not_answer_a_question_about_a_code(text: str, asked: str) -> None:

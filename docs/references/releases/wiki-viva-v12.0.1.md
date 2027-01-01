@@ -8,7 +8,7 @@ be learned or configured.
   and **Next** pass items that are gone. Dates and **Leave until** read the same in the three languages.
 - **Answers.** A password or a code among other words is refused when the question asks for one. Answers go to
   the address where `git push` goes. `wiki desk --open` says when no browser signed in, and whose desk is at the port.
-- **Mac app.** Installing a new version also renews the shortcut on the desktop, so its icon is the current one.
+- **Mac app.** Installing with `--shortcut` also renews the shortcut on the desktop, so its icon is the current one.
   The name of the app can change only in upper or lower case.
 - **List of the day and Work.** Every request of the agents appears, also when two name the same file. Dates such as
   `1º/04` and "today and tomorrow" are read whole. A source read in the evening counts as read today.
@@ -29,4 +29,6 @@ icon, install it once with `wiki desk --install --shortcut`.
   an IBAN in groups of four, an encrypted private key, and the newer keys of OpenAI.
 - The file of a new ingestion proposal ends with eight letters or digits of its source address. A new
   one also takes the place of a pending proposal of the same source that has the former name.
-- `wiki ingest` stops with exit code 2 when the source is not there, is a folder, or has an access secret in its address.
+- `wiki ingest` stops with exit code 2 when the source is not there, is a folder, or has a recognized access secret in its address.
+- With `--folder`, a CSV or a text in an older encoding that a former version captured may stop with
+  `source_capture_differs`, because it is read better now. The blocker says how to take the new reading.

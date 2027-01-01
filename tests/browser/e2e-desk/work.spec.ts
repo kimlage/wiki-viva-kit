@@ -684,6 +684,16 @@ test("an item opened from a filtered list goes back to that list", async ({ serv
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/#\/projects$/);
 });
+test("closing an item that left the list goes back to the whole list without a notice", async ({ service }) => {
+  const page = await service.open(active, "#/all", catalogue);
+  await page.locator("#rows .row").nth(1).click();
+  await expect(page.locator("#p-dialog")).toBeVisible();
+  await page.evaluate(() => { const item = eval("S").by.get(eval("S").key); item.withdrawn = true; eval("render")(); });
+  await expect(page.locator("#p-dialog")).toContainText("no longer on the list");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#\/all$/);
+  await expect(page.locator("#top")).not.toContainText("no longer on the list");
+});
 test("the arrow keys go past the requests of the agents, as the buttons do", async ({ service }) => {
   const page = await service.open(active, "#/dates/all", (day) => { catalogue(day); day.needs_you.push({ ...day.needs_you[0], question: "Pick a gate" }); });
   const items = page.locator(".p-deadlines [data-do^='pItem:']"), total = await items.count(), bar = page.locator(".p-bar");

@@ -178,6 +178,12 @@ def reusable_capture(paths, manifest: dict, extracted, chunks: list[dict], warni
     """Reuse only a complete matching capture, preserving divergent or partial work."""
     from wiki_core.validation import strict_json_loads
     from wiki_core.traversal import require_wiki_path
+    from wiki_core.llm.context_pass import ContextRequestBlocked
+
+    def differs(what: str) -> ValueError:
+        return ContextRequestBlocked('source_capture_differs', f'{what}: this source was captured before and was read in another way, '
+                                     'maybe by another version. Nothing was changed.')
+
     source_id = manifest['source_id']
     files = [paths.source_manifests / f'{source_id}.json', paths.source_text / f'{source_id}.json',
              paths.chunks / f'{source_id}.json']
@@ -187,7 +193,7 @@ def reusable_capture(paths, manifest: dict, extracted, chunks: list[dict], warni
     if not any(present):
         return False
     if not all(present) or extracted is None or not extraction_complete(warnings):
-        raise ValueError('existing source capture is incomplete')
+        raise differs('existing source capture is incomplete')
     values = []
     for path in files:
         if not path.is_file() or path.stat().st_size > max_bytes:
@@ -208,7 +214,7 @@ def reusable_capture(paths, manifest: dict, extracted, chunks: list[dict], warni
             or old_text.get('source_id') != source_id or old_text.get('source_type') != manifest.get('source_type')
             or old_text.get('warnings') != warnings or old_text.get('units') != extracted.units
             or old_text.get('text_characters') != len(extracted.text)):
-        raise ValueError('existing source capture differs')
+        raise differs('existing source capture differs')
     return True
 
 

@@ -381,7 +381,7 @@ function side() {
 /* Keep keyboard focus when repainting. */
 function center() {
   const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? card(i) : receipt()]))();
-  const offline = i?.withdrawn ? box({ bad: true, title: t("gone") }) : S.offline ? box({ bad: true, title: t(S.wrong ? "otherWiki" : "errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
+  const offline = i?.withdrawn && S.view === "today" ? box({ bad: true, title: t("gone") }) : S.offline ? box({ bad: true, title: t(S.wrong ? "otherWiki" : "errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
   const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
   paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
   // Keep the field, cursor and partial dates.

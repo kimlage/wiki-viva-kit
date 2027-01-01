@@ -3,7 +3,7 @@ page_id: system-memories-log
 page_type: system_log
 context: system
 visibility: private_self
-updated_at: 2026-10-15
+updated_at: 2027-01-01
 stale_after_days: 180
 sources_policy: append_only_memory_changes
 gate: github_pr
@@ -13,6 +13,13 @@ sensitive_data_policy: private_sensitive_allowed
 # Memory log
 
 Append-only record of changes in the [memories/](../index.md) layer.
+
+## [2027-01-01] The name of an ingestion proposal
+
+The [ingestion flow](wiki/ingestion-flow.md) says that the name of a proposal ends
+with a short hash of its source address, so two sources with the same name keep a
+proposal each. The [notes of version 12.0.1](../../docs/references/releases/wiki-viva-v12.0.1.md)
+list the corrections of this version.
 
 ## [2026-12-29] The Desk and the retired city
 

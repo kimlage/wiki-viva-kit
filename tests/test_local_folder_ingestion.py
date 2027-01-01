@@ -190,6 +190,27 @@ def test_second_folder_preserves_existing_source_capture_and_request(approved):
     assert [path.read_bytes() for path in retained] == before
 
 
+def test_a_capture_that_was_read_in_another_way_says_how_to_take_the_new_one(approved):
+    root, _, _, _ = approved
+    (root / 'area').mkdir(exist_ok=True)
+    (root / 'area' / 'AGENTS.md').write_text('Local guidance')
+    (root / 'area' / 'index.md').write_text('Index')
+    source = root / 'table.csv'
+    source.write_text('Data;Valor\n03/01;12,50\n')
+    config = load_config(root)
+    ingest = lambda: run(str(source), 'system', root, config, entry_folder='area', record_score=False)
+    first = ingest()
+    chunks, kept = root / first.chunks_path, [root / path for path in (first.manifest_path, first.text_path, first.chunks_path, first.request_path)]
+    chunks.write_text(chunks.read_text().replace('12,50', '12 | 50'))
+    before = chunks.read_bytes()
+    second = ingest()
+    assert second.blocked and second.context_error_code == 'source_capture_differs' and chunks.read_bytes() == before
+    assert 'move the files of this source id' in json.dumps(second.blockers)
+    for path in kept:
+        path.unlink()
+    assert not ingest().blocked
+
+
 def test_changed_instruction_blocks_before_any_artifact_write(approved, monkeypatch):
     from wiki_core.ingest import pipeline
     root, source, _, _ = approved

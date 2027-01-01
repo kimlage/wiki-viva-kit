@@ -178,7 +178,10 @@ def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
                 "prepare_context_request", "source:" + source_id, reason, owner,
                 "Isolate restricted data before removing the legacy rule.",
                 "Restricted data is isolated and the old rule is removed.", status="denied")}
-        required = ("Inspect possible partial local artifacts and resolve them before retrying."
+        required = ("Compare the two readings. To take the new one, move the files of this source id out of the folders of "
+                    "manifests, text and chunks of the derived data, and prepare it again."
+                    if code == "source_capture_differs" else
+                    "Inspect possible partial local artifacts and resolve them before retrying."
                     if code == "local_persistence_partial" else
                     "Check the selected folder and index; for an auxiliary folder explicitly select its indexed ancestor."
                     if code == "local_folder_unavailable" else

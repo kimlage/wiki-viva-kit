@@ -205,11 +205,18 @@ _ASKS_VALUE_RE = re.compile(
 _SAYS_WHAT_IT_IS_RE = re.compile(
     r"https?://[^\s<>]+"
     r"|(?<![\w/.,-])(?:\d{1,2}(?:\.?[ºo°])?/\d{1,2}(?:/\d{2,4})?|\d{4}-\d{2}-\d{2}|(?:0?[1-9]|[12]\d|3[01])([.-])(?:0?[1-9]|1[0-2])\1(?:20)?\d\d"
-    r"|(?:0?[1-9]|1[0-2])/20\d\d|\d{1,2}:\d{2}(?::\d{2})?\s?(?:hs?|[ap]\.?m\.?)?|\d{1,2}\s?h(?:\d{2})?(?:min)?|\d{1,2}(?:st|nd|rd|th)"
+    r"|(?:0?[1-9]|1[0-2])/20\d\d|(?:\d{1,2}\s?h(?:\d{2})?-|\d{1,2}:\d{2}-)?(?:\d{1,2}:\d{2}(?::\d{2})?\s?(?:hs?|[ap]\.?m\.?)?|\d{1,2}\s?h(?:\d{2})?(?:min)?)|\d{1,2}(?:st|nd|rd|th)"
+    r"|\d+\.\d+\.\d+|\(?\d\d\)?\s?9?\d{4}-\d{4}|1Password"
     r"|\d{1,3}(?:[.,]\d{3})*[.,]\d\d|\d[\d.,]*\s+(?:mil\s+)?(?:reais|euros?|d[óo]lares|dollars|pesos|tokens))(?!\w|[/-]\d)"
+    r"|(?<![\w.,])\d[\d.,]*\s?[€£$](?!\w)"
     rf"|(?<!\w)(?:{'|'.join(sorted(_MONTHS, key=len, reverse=True))})\.?,?\s+(?:\d{{1,2}},?\s+)?(?:(?:de|del|of)\s+)?20\d\d(?!\w)"
     r"|(?<!\w)(?:em|en|in|at[ée]|hasta|until|by|since|desde)\s+20[0-4]\d(?!\w|[/-]\d)"
     r"|(?<!\w)(?:PRs?|pull\s+requests?|issues?)\s+(?:n[º°]\s*)?#?\d+(?!\w)", re.IGNORECASE,
+)
+# The new password, in the answer to a request to change it
+_NOW_IS_RE = re.compile(
+    r"(?<!\w)(?:ficou|fica|agora\s+é|nova\s+é|(?:mudei|troquei)\s+(?:para|pra|por)|qued[óo]|ahora\s+es|cambi[ée]\s+(?:a|por)|now(?:\s+it)?\s+is"
+    r"|now\s+it['’]s|(?:it\s+)?is\s+now|(?:changed|set)\s+(?:it\s+)?to)\s*:?\s+(?=\S*\d)(?=\S*[^\W\d_])\S{4,}", re.IGNORECASE,
 )
 # These may also be the code of a door
 _YEAR_OR_REQUEST_RE = re.compile(r"(?<![\w-])(?:#\d+|20[0-4]\d)(?![\w-])")
@@ -325,6 +332,8 @@ def looks_secret(text: str, asked: str = "", *, kept: bool = True) -> bool:
     if kept:  # Also among other words, which may say that a number is something else
         others = re.sub(r"\S+", lambda part: "·" if _DATE_OR_PRICE_RE.fullmatch(part[0]) else part[0], _SAYS_WHAT_IT_IS_RE.sub("·", text))
         if asks_card and re.search(_CARD_NUMBER, others, re.IGNORECASE):
+            return True
+        if re.search(_STRONG, asked, re.IGNORECASE) and _NOW_IS_RE.search(others):
             return True
         value = asked if _ASKS_VALUE_RE.search(asked) else _WORK_WITH_RE.sub("·", asked)
         if not (re.search(_STRONG, value, re.IGNORECASE) or _OPENS_RE.search(value)):

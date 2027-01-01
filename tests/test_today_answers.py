@@ -220,11 +220,11 @@ def test_what_was_done_about_an_answer_is_dated_from_the_answer(tmp_path: Path) 
     """Neither line changes the day of the page, which may be far behind them."""
     wiki = Wiki(tmp_path, "pt")
     given = said(label="Cancelar", at=dt.datetime(2027, 1, 5, 9, 10), language="pt")
-    done = [f"  - **Tratado:** Feito. ({day})" for day in ("06/01, 9h40", "04/01", "03/03", "20/12/2026", "10/12")]
+    done = [f"  - **Tratado:** Feito. ({day})" for day in ("06/01, 9h40", "04/01", "03/03", "20/12/2026", "10/12", "10/10")]
     wiki.requests("- **Aula.** `aula`, desde 2026-12-01", done[0], given, *done, updated_at="2026-12-20")
     [item] = wiki.today(dt.datetime(2027, 3, 7, 9))["items"]
     assert [row["at"] for row in item["history"]] == [
-        "2026-01-06T09:40", "2027-01-05T09:10", "2027-01-06T09:40", "2027-01-04", "2027-03-03", "2026-12-20", "2026-12-10"]
+        "2026-01-06T09:40", "2027-01-05T09:10", "2027-01-06T09:40", "2027-01-04", "2027-03-03", "2026-12-20", "2026-12-10", "2026-10-10"]
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

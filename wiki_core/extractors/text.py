@@ -50,7 +50,7 @@ def _decode_text(raw: bytes, suffix: str) -> tuple[str, list[str]]:
     try:
         text, warnings = raw.decode("utf-16" if raw.startswith(_UTF16_MARKS) else "utf-8-sig"), []
     except UnicodeDecodeError:
-        text, warnings = raw.decode("utf-8-sig", errors="replace"), ["damaged_utf8"]
+        text, warnings = raw.decode("utf-8-sig", errors="replace"), [f"{DECODED_AS}utf-8:damaged_bytes"]
         lost = text.count("\ufffd")
         if sum(char > "\x7f" for char in text) <= 2 * lost:  # Few letters of it are UTF-8, so it was never that.
             text, warnings = raw.decode("cp1252", errors="replace"), [f"{DECODED_AS}cp1252"]
@@ -99,6 +99,7 @@ def _has_semicolons(text: str) -> bool:
 
     if ";" not in text:
         return False
+    text = text.replace('""', "")  # a mark of inches, as in "24""", and not the end of a cell
     (semicolons, _), (commas, _) = table(";"), table(",")
     # When the rows are as even in the two ways, a comma that is not inside a number is between columns.
     return semicolons > commas or semicolons == commas > 0 and not re.search(r"(?<!\d),|,(?!\d)", "\n".join(text.splitlines()[:100]))
