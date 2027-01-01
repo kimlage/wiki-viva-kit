@@ -1086,6 +1086,7 @@ test("answers with the keyboard, and nothing takes the field away while it write
   await expect(field).toHaveValue("the lighter one");
   await expect(field).toHaveAttribute("data-same", "yes");
   await give(page);
+  await expect(page.locator("#card-title")).toHaveText("Bike brakes"); // while a card leaves, nothing takes a key
   await expect(news(page)).toContainText("The wiki did not answer.");
   await wiki.tell("network", true);
   // Tab reaches the way out of the problem, and Enter uses it
