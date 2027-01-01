@@ -74,8 +74,8 @@ function withAnswers() {
   const kept = () => rows().filter(a => a.state === "saved");
   const keepStuck = test => { A.stuck = A.stuck.filter(test); };
   const waits = a => /saved|undoing/.test(a.state), line = a => `${a.title}: ${words(a)}`;
-  // "Leave until" asks nothing of an agent
-  const asks = a => a.label !== t("a_later");
+  // "Leave until" asks nothing of an agent, in whatever language it was given
+  const asks = a => !DESK_STRINGS.a_later.includes(a.label);
   const words = a => a.day || a.time ? said(a).replace(`${a.label}. `, `${a.label}${asks(a) ? ", " : " "}`) : said(a);
   const here = () => t(/Mac/.test(navigator.userAgent) ? "thisMac" : "thisComputer");
 

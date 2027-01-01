@@ -283,6 +283,15 @@ test("an open day is not touched by the words of the other window", async ({ pag
   await page.evaluate("DO.close()"); await expect(free(page)).toHaveValue("Ask Ana");
 });
 
+for (const [from, to, label, asks] of [["en", "pt", "Leave until", "agentes"], ["pt", "en", "Deixar para", "agents"]]) test(`an item left until a day asks nothing of the agents in another language: ${from} to ${to}`, async ({ page }) => {
+  const w = world({ language: from }); await mount(page, w);
+  await page.locator('[data-do="general:later"]').click(); await page.locator(".days button").first().click();
+  await expect(done(page)).toContainText(`${label} `);
+  await page.locator("#desk-language").evaluate((el, to) => { (el as HTMLSelectElement).value = to; el.dispatchEvent(new Event("change", { bubbles: true })); }, to);
+  await expect(page.locator("html")).toHaveAttribute("lang", new RegExp(`^${to}`));
+  await expect(done(page)).toContainText(`${label} `); await expect(done(page)).not.toContainText(asks);
+});
+
 test("confirming an old answer does not delete the new words", async ({ page }) => {
   const w = world(); await mount(page, w); w.refuse = "changed"; Object.assign(w.list.items[0], { mark: "two", question: "Other question?" });
   await free(page).fill("old words"); await free(page).press("Control+Enter");
