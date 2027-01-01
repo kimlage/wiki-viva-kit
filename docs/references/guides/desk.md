@@ -325,8 +325,9 @@ the last `git fetch` of this computer. With answers on, the service downloads th
 branch into its own copy and reads that.
 
 The visible page asks for the day every 30 seconds, on return and when the
-local date changes. It retries a failed read sooner. A question in progress
-keeps its draft if its item is withdrawn. The rest of the list advances.
+local date changes. It retries a failed read sooner. An open item that
+leaves the list stays on the screen with its draft, says so and records no answer, until
+you go to another one. The rest of the list advances.
 An outdated draft cannot be silently applied to a different item.
 
 ## What the agents are doing

@@ -58,7 +58,7 @@ async function mount(page: Page, w: W, at = `/#/item/${code}`) {
     }
     return route.continue();
   });
-  await page.goto(at); await expect(page.locator("#p-dialog[open], #map h1").first()).toBeVisible();
+  await page.goto(at); await expect(page.locator("#p-dialog[open], #map h1, #card").first()).toBeVisible();
 }
 const draftOf = (p: Page) => p.evaluate("drafts.all") as Promise<any>;
 const note = (p: Page) => p.locator("#draft-note"), free = (p: Page) => p.locator("#free"), done = (p: Page) => p.locator("#done"), told = (p: Page) => p.locator("#dg-told");
@@ -154,6 +154,16 @@ for (const hidden of [false, true]) test(`writing in another window keeps the ca
   await b.locator("#free").fill("x"); await b.locator("#free").fill("xy");
   await expect.poll(async () => (await draftOf(page))[day.items[1].code]?.text).toBe("xy");
   await expect(page.locator("#p-dialog[open]")).toBeVisible(); await expect(free(page)).toHaveValue("long words of mine");
+});
+
+for (const areas of [true, false]) test(`a card that is only being read does not become another item when its own leaves the list${areas ? "" : ", in the day view"}`, async ({ page }) => {
+  const w = world({ change: l => { if (!areas) { delete l.areas; delete l.project_catalog; } } }); await mount(page, w);
+  const title = page.locator("#card-title"), read = await title.innerText();
+  w.list.items = w.list.items.slice(1); w.list.front = w.list.front.filter((c: string) => c !== code); await again(page);
+  await expect(page.locator("#top")).toContainText("no longer on the list"); await expect(title).toHaveText(read);
+  // A tap that was aimed at this question answers no other one
+  await page.locator('#card [data-do^="answer:"]').first().click(); await again(page);
+  expect(w.posts).toEqual([]); await expect(title).toHaveText(read);
 });
 
 test("a password refused in one window does not take the words of another", async ({ page, context }) => {

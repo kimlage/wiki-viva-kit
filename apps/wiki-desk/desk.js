@@ -558,11 +558,11 @@ function readings(state, load) {
   start.again = async () => { await state.busy; return start(); };
   return start;
 }
-// Keep only the editor's item when it disappears. All other requests and clocks advance.
+// The open item stays when it leaves the list: another question under the finger would take its answer. All the rest advances.
 function renew(data) {
-  const was = S.key, item = S.by.get(was), writing = item && S.view === "today" && (S.panel || drafts.text(was) || $("#p-text")?.value);
+  const was = S.key, item = S.view === "today" && S.by.get(was);
   apply(data);
-  if (writing && !S.by.has(was)) { S.key = was; S.by.set(was, { ...item, withdrawn: true }); return true; }
+  if (item && !S.by.has(was)) { S.key = was; S.by.set(was, { ...item, withdrawn: true }); return true; }
 }
 const refresh = readings(S, async () => {
   S.readAt = Date.now();
