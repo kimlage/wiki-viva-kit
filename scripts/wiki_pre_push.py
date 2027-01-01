@@ -328,7 +328,17 @@ def check(root: Path, updates: str, deadline: float, push_url: str | None, insta
         if set(local) == {'0'}:
             continue
         new = oid(root, deadline, local)
-        old = None if set(remote) == {'0'} else oid(root, deadline, remote)
+        try:
+            old = None if set(remote) == {'0'} else oid(root, deadline, remote)
+        except Blocked:
+            try:
+                git(root, deadline, 'cat-file', '-e', remote)
+            except Blocked as error:
+                if str(error) == 'check failed':
+                    # Git would say this, and it stops here before it does.
+                    raise Blocked('the server has commits that this clone does not have: run `git fetch` or `git pull` '
+                                  'first, and push again') from None
+            raise
         changes.append((local, new, old))
     # A remote-tracking ref may be stale. For a newly created ref, only an
     # observed live server main can bound the historical inventory.
@@ -373,8 +383,12 @@ def check(root: Path, updates: str, deadline: float, push_url: str | None, insta
                 raise Blocked('consumer checks require the pushed HEAD to be checked out')
             verify_worktree(root, changes[0][1], deadline)
         for command in commands:
-            command = bind_python_command(command, executable=selected_python(root), windows=os.name == 'nt')
-            run(root, bind_wiki_command(command, installed=installed), deadline)
+            bound = bind_python_command(command, executable=selected_python(root), windows=os.name == 'nt')
+            try:
+                run(root, bind_wiki_command(bound, installed=installed), deadline)
+            except Blocked as error:
+                shown = ''.join(char if char.isprintable() else ' ' for char in shlex.join(command))
+                raise Blocked(f'{error}: `{shown}`, of pre_push.quick_commands. Run it to see why') from None
 
 
 def is_ours(hook: Path) -> bool:

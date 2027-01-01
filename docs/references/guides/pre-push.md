@@ -64,6 +64,10 @@ more than 50 MB of candidate objects blocks instead of silently skipping the
 scan. Results do not replace CI, review, server-side protection, or the full
 privacy audit. It does not print matching content.
 
+When the server has commits that the clone does not have, the block says to run `git fetch`
+or `git pull` first, because Git does not reach its own explanation. A quick command that
+fails is named, without what it printed.
+
 A block names the file, the line and the kind of each finding, and never the value. A
 finding that the server already has, in the same file and on the same line, does not
 block: the server's tip of the pushed ref, as Git gives it, and the live `main` above
