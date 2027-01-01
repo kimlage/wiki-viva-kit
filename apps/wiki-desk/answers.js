@@ -233,9 +233,10 @@ function withAnswers() {
     if (S.wrong) return;
     const mode = verb(S.by.get(S.key));
     if (mode === "login") return app.signIn();
-    if (mode === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
+    if (mode === "copy") return was.answer(label, kind, value);
     // What is written goes with the answer that is tapped
     const text = kind === "text" ? "" : drafts.along(S.key);
+    if (label === t("a_forMe")) return text && !kind ? was.answer(label, "text", text) : was.answer(label, kind, value);
     give({ label, ...text && { text }, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read

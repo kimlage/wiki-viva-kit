@@ -1003,6 +1003,12 @@ test("doing it for me, and an item that is only an action, are copied for the co
   await wiki.show("kitchen-colour", "Kitchen colour");
   await page.locator('[data-do="general:forMe"]').click();
   expect(await copied(page)).toBe("kitchen-colour: Do it for me");
+  // What is written goes with it, as with any other answer
+  await wiki.show("bike-brakes", "Bike brakes");
+  await page.locator("#free").fill("Only the front ones");
+  await page.locator('[data-do="general:forMe"]').click();
+  await expect.poll(() => copied(page)).toBe("bike-brakes: Do it for me: Only the front ones");
+  await expect.poll(() => page.evaluate('drafts.text("bike-brakes")')).toBe("");
   await wiki.show("action-permit", "Ask for the permit");
   await expect(page.locator("#card .label.asks")).toContainText("tap to copy, then paste in the conversation");
   await page.locator('[data-do="general:did"]').click();

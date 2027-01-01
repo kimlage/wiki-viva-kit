@@ -432,8 +432,8 @@ The folder, the branch and the index of whoever works in the wiki are never touc
 
 The top of the page counts the answers that are not in the wiki yet. **Answered**
 says how many wait for an agent, and **Copy request** copies them to paste in a
-conversation. «Do it for me» and an item that is only the page of an action are
-copied too, because an agent takes them from the conversation.
+conversation. «Do it for me», with what you wrote, and an item that is only the page of an
+action are copied too, because an agent takes them from the conversation.
 
 An app or browser session lasts 90 days. A plain browser visit without a session only
 reads and copies. On macOS, `--open` respects `BROWSER` first. Otherwise, with a single
