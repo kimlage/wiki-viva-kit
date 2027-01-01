@@ -663,6 +663,20 @@ def test_only_a_recorded_reading_counts_as_one(wiki: Wiki) -> None:
     assert wiki.today(with_sources=False)["sources"] == []
 
 
+def test_a_reading_is_of_the_day_it_was_for_the_owner(wiki: Wiki) -> None:
+    """At 21:30 in Bogota it is already the next day in UTC."""
+    wiki.source("mail", last_ingested_at="2026-03-19T02:10:00Z")
+    wiki.source("photos", source_lifecycle="{last_attempt_state: success, last_sync_success_at: '2026-03-19T02:10:00+00:00'}")
+    wiki.source("bank", last_ingested_at="2026-03-18T02:10:00Z", next_refresh_at="2026-03-19T02:00:00Z")
+    wiki.source("notes", last_ingested_at="2026-03-18T23:10:00")
+    wiki.source("clinic", last_ingested_at="2026-03-19")
+    sources = wiki.today(dt.datetime(2026, 3, 18, 21, 30))["sources"]
+    assert {row["page_id"].removeprefix("source-"): (row["last_read"], row["days"], row["state"]) for row in sources} == {
+        "mail": ("2026-03-18", 0, "read"), "photos": ("2026-03-18", 0, "read"), "bank": ("2026-03-17", 1, "due"),
+        "notes": ("2026-03-18", 0, "read"), "clinic": (None, None, "never"),
+    }
+
+
 def test_sources_come_together_by_group(wiki: Wiki) -> None:
     for name, platform in (("mail", "gmail"), ("clone", "repo"), ("agenda", "calendar"), ("code", "repo")):
         wiki.source(name, platform=platform, last_ingested_at="2026-03-18")
