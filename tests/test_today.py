@@ -335,6 +335,16 @@ def test_due_items_beyond_the_limit_are_never_silent(wiki: Wiki) -> None:
     assert ("snoozed_due", "snoozed-due.md") in problems(payload)
 
 
+def test_who_is_to_be_chased_today_is_in_front_and_not_set_aside(wiki: Wiki) -> None:
+    wiki.action("quote", waiting_on="Lee Moss", due_at="2026-03-18")
+    payload = wiki.today()
+    assert payload["front"] == payload["with_others"] == ["action-quote"]
+    text = render_list(payload)
+    assert "waiting on Lee Moss" in text and "Set aside" not in text
+    wiki.action("others", waiting_on="Lee Moss")
+    assert "Set aside: 1 waiting on someone else." in render_list(wiki.today())
+
+
 # --- time ---------------------------------------------------------------------
 
 
