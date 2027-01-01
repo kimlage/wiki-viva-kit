@@ -579,6 +579,8 @@ def test_every_link_becomes_a_full_address(wiki: Wiki) -> None:
         ("https://example.org/form", {"label": "Resolve", "url": "https://example.org/form", "text": None}),
         ('"[Call the shop](tel:+15550100)"', {"label": "Call the shop", "url": "tel:+15550100", "text": None}),
         ('"+1 (555) 010-0123"', {"label": "Resolve", "url": "tel:+15550100123", "text": "+1 (555) 010-0123"}),
+        ("02071234567", {"label": "Resolve", "url": "tel:02071234567", "text": "02071234567"}),
+        ("+442071234567 # reception", {"label": "Resolve", "url": "tel:+442071234567", "text": "+442071234567"}),
         ("chat-thread://example/12", {"label": "Resolve", "url": "chat-thread://example/12", "text": None}),
         ("../index.md", {"label": "Resolve", "url": f"{WEB}/home/index.md", "text": None}),
         ("memories/home/index.md", {"label": "Resolve", "url": f"{WEB}/home/index.md", "text": None}),

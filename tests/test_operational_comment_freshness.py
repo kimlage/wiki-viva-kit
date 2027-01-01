@@ -46,6 +46,21 @@ def test_native_comment_records_real_time_without_renewing_facts(repo):
     assert new['action_state_history'][-1]['at'] == AT
     assert action_transition_diagnostics(before, after) == ()
 
+
+def test_comment_qualifies_whether_or_not_the_writer_kept_the_numbers_as_written(repo):
+    action = setup(repo)
+    fm, body = _parse_document(action.read_text())
+    before = _render_document(fm, body).replace('\n---\n', '\nresolve_ref: 02071234567\n---\n', 1)
+    action.write_text(before)
+    comment(repo, action)
+    after = action.read_text()
+    assert '\nresolve_ref: 02071234567\n' in after
+    earlier = after.replace('02071234567', '283457911')  # as earlier versions wrote it
+    for text in (after, earlier):
+        assert operational_comment_receipt(before, text)
+    assert operational_comment_receipt(before, after.replace('02071234567', '0o2071234567')) is None
+
+
 @pytest.mark.parametrize('empty_fields', [
     {}, {'blocked_by': []}, {'blocked_by': None}, {'blocker_reason': ''},
     {'completed_at': None}, {'completion_receipt': ''}, {'cancellation_receipt': ''},

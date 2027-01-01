@@ -657,6 +657,8 @@ class _Today:
     def _resolve_ref(self, action: _Action) -> dict[str, Any] | None:
         """``resolve_ref`` is a link, a phone number, a page or a short text."""
         text, label = action.text("resolve_ref"), self.strings["resolve"]
+        if isinstance(action.values.get("resolve_ref"), (int, float)):
+            text = self.pages.value(action.path, "resolve_ref")  # YAML reads a phone number as a number
         if not text:
             return None
         links = _links_in(text)

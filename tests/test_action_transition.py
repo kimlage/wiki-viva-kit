@@ -136,6 +136,37 @@ def test_writer_output_is_compatible_with_structured_and_flat_frontmatter_parser
     assert "\n  Synthetic downstream pressure" not in rendered
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_transition_keeps_the_other_header_values_as_written(tmp_path: Path, newline: str) -> None:
+    path = _write_action(tmp_path)
+    written = (
+        "resolve_ref: 02071234567\nphone: +442071234567\nversion: 1.10\nhour: 12:30\nurgent: yes\n"
+        "contact:\n  extension: 0123\n  0456: desk\ncalls:\n  - 2026-07-20T10:00:00Z\n  - 1_000"
+    )
+    before = path.read_text(encoding="utf-8").replace("\n---\n", f"\n{written}\n---\n", 1)
+    path.write_bytes(before.replace("\n", newline).encode("utf-8"))
+
+    transition_action_page(tmp_path, path, "waiting_human", recorded_at=FIXED_AT)
+
+    after = path.read_bytes().decode("utf-8")
+    assert f"\n{written}\n" in after
+    assert "action_state: waiting_human\n" in after
+    assert "action_state: open\n" not in after
+    assert action_transition_diagnostics(before.replace("\n", newline), after) == ()
+
+
+def test_transition_writes_a_header_with_shared_values(tmp_path: Path) -> None:
+    path = _write_action(tmp_path)
+    before = path.read_text(encoding="utf-8").replace("updated_at: ", "updated_at: &day ", 1)
+    path.write_text(before.replace("\n---\n", "\nseen_at: *day\n---\n", 1), encoding="utf-8")
+
+    transition_action_page(tmp_path, path, "waiting_human", recorded_at=FIXED_AT)
+
+    values, _ = parse_frontmatter(path)
+    assert (values["action_state"], str(values["updated_at"]), str(values["seen_at"])) == (
+        "waiting_human", "2026-07-11", "2026-07-10")
+
+
 def test_valid_transition_is_atomic_receipted_and_auditable(tmp_path: Path) -> None:
     path = _write_action(tmp_path)
     before = path.read_text(encoding="utf-8")
