@@ -989,6 +989,19 @@ for (const [language, nav, readOnly, hint] of [
   });
 }
 
+test("another language of the interface words the dates too, and keeps the note of their author", async ({ desk }) => {
+  const page = await desk("/", (day) => { find(day, "van-insurance").due.label = "tomorrow (Lisbon time)"; });
+  const due = async (code: string) => { await page.evaluate(`go("today", "${code}")`); return page.locator("#card .meta span").filter({ has: page.locator("svg") }).first(); };
+  await expect(await due("kiln-inspection")).toHaveText("Was due on Monday, March 16");
+  await page.locator("#desk-language").selectOption("pt");
+  for (const [code, words] of [
+    ["kiln-inspection", "Venceu segunda-feira, 16/03"], ["storage-key", "Hoje, 17h40"], ["van-insurance", "Amanhã (Lisbon time)"],
+    ["course-choice", "Abre segunda-feira, 30/03, vence sexta-feira, 10/04"], ["boiler-noise", "Sem prazo"], ["speaker-bio", "Date to be confirmed"]
+  ]) await expect(await due(code), code).toHaveText(words);
+  await page.locator("#desk-language").selectOption("en");
+  await expect(await due("course-choice")).toHaveText("Opens on Monday, March 30, until Friday, April 10");
+});
+
 test("text of the wiki stays text", async ({ desk }) => {
   const attack = '<img src=x onerror="document.title=\'broken\'"><script>document.title="broken"</script>';
   const page = await desk("/", (day) => {

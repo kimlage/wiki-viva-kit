@@ -100,11 +100,13 @@ function band(i) {
 const place = i => i.mine ? band(i) : i.aside, urgent = i => i.late || ["overdue", "today"].includes(band(i));
 const ahead = k => S.front.includes(k), nextOpen = () => S.front.find(k => !S.marks[k]) || null;
 function when(i, short) {
-  const d = i.due, start = starts(i), date = start && (short ? brief : near)(start);
-  if (!start) return short ? t("undated") : cap(plain(d.label) || t("undated"));
-  if (!short && d.label && S.fresh) return cap(plain(d.label));
-  if (start === d.opens) return t("opens", { date });
-  return gap(start) < 0 ? t("wasDue", { date }) : cap(gap(start) < 2 ? near(start) : date) + (d.time ? `, ${hour(d.time)}` : "");
+  const d = i.due, start = starts(i), date = start && (short ? brief : near)(start), words = !short && plain(d.label), own = S.data.language?.startsWith(lang);
+  if (!start) return words && (own || d.raw) ? cap(words) : t("undated");
+  if (words && S.fresh && own) return cap(words);
+  // Worded here when the label is in another language or of another day. What its author added in parentheses stays
+  const note = / \([^()]*\)$/.exec(words || "")?.[0] || "", until = !short && d.date > start ? `, ${low(t("due", { date: near(d.date) }))}` : "";
+  if (start === d.opens) return t("opens", { date }) + until + note;
+  return (gap(start) < 0 ? t("wasDue", { date }) : cap(gap(start) < 2 ? near(start) : date) + (d.time ? `, ${hour(d.time)}` : "")) + note;
 }
 // Until its hour, lead with the title.
 const lead = i => i.due.time && `${i.due.date}T${i.due.time}` > now() ? i.name : i.ask;
