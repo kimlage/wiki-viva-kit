@@ -683,3 +683,15 @@ test("an item opened from a filtered list goes back to that list", async ({ serv
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/#\/projects$/);
 });
+test("the arrow keys go past the requests of the agents, as the buttons do", async ({ service }) => {
+  const page = await service.open(active, "#/dates/all", (day) => { catalogue(day); day.needs_you.push({ ...day.needs_you[0], question: "Pick a gate" }); });
+  const items = page.locator(".p-deadlines [data-do^='pItem:']"), total = await items.count(), bar = page.locator(".p-bar");
+  const first = await items.evaluateAll((all) => all.findIndex((each) => (each as HTMLElement).dataset.do!.startsWith("pItem:@")));
+  expect(first).toBeGreaterThan(0);
+  await items.nth(first - 1).click();
+  for (const n of [first + 1, first + 2]) { await page.keyboard.press("ArrowRight"); await expect(bar).toContainText(`${n} of ${total}`); }
+  await page.keyboard.press("k");
+  await expect(bar).toContainText(`${first + 1} of ${total}`);
+  await page.keyboard.press("ArrowLeft");
+  await expect(bar).toContainText(`${first} of ${total}`);
+});

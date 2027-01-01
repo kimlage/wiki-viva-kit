@@ -650,7 +650,7 @@ on("keydown", e => {
   else if (k === "z") DO.unmark(); else if (k === "o") $("#card [data-main]")?.click();
   else if (/^[1-9]$/.test(k)) { hold(); const el = $(`#card [data-n="${k}"]`); if (el) verb(S.by.get(S.key)) === "record" ? el.focus() : el.click(); } // it would be recorded
   else if (!/^(Arrow\w+|[jk])$/.test(k)) return;
-  else if (S.view === "today") { hold(); step(down ? 1 : -1); }
+  else if (S.view === "today" || S.view === "agent") { hold(); step(down ? 1 : -1); }
   else if (rows.length && !/Left|Right/.test(k)) { hold(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }
 });
 let width = innerWidth;
