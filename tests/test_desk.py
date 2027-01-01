@@ -430,27 +430,27 @@ def _answer_strings(name: str = desk.ANSWERS_SCRIPT) -> dict[str, list[str]]:
 def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     names = ("index.html", "desk.css", *[name for name in SCRIPTS if name != "projects.js"])
     projects = ("projects.css", "projects.js")
-    # Limit optional features separately. Exported files need neither the live service nor a runner.
+    # Limit optional features separately. Exported files need neither the live service nor the drafts.
     live = ("live.js", "live.css")
-    operations = (desk.OPERATIONS_SCRIPT, "operations.css")
-    assert sum((desk.APP / name).stat().st_size for name in projects) < 47_000
-    assert sum((desk.APP / name).stat().st_size for name in names) < 104_000
+    delegate = (desk.DELEGATE_SCRIPT, "delegate.css")
+    assert sum((desk.APP / name).stat().st_size for name in projects) < 48_500
+    assert sum((desk.APP / name).stat().st_size for name in names) < 111_500
     assert sum((desk.APP / name).stat().st_size for name in live) < 10_000
-    assert sum((desk.APP / name).stat().st_size for name in operations) < 25_000
+    assert sum((desk.APP / name).stat().st_size for name in delegate) < 14_500
     index = (desk.APP / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'<script src="([^"]+)" defer></script>', index) == list(SCRIPTS)
     assert not re.search(r"<style|<script(?! src=)|\son\w+=|\sstyle=", index)
-    assert all(name not in index for name in (*live, *operations))
+    assert all(name not in index for name in (*live, *delegate))
     # The answers have a limit of their own, and the page does not know the file: the service adds it.
     answers = (desk.ANSWERS_SCRIPT, "answers.css")
-    assert sum((desk.APP / name).stat().st_size for name in answers) <= 22_000
+    assert sum((desk.APP / name).stat().st_size for name in answers) <= 25_000
     assert all(name not in index for name in answers)
     assert (desk.APP / desk.REPLIES_SCRIPT).stat().st_size <= 7_000 and desk.REPLIES_SCRIPT not in index
     work = ("work.js", "work.css")
     assert sum((desk.APP / name).stat().st_size for name in work) < 73_000 and "work" not in index
     button = ("refresh.js", "refresh.css")
     assert (desk.APP / "refresh.js").stat().st_size <= 14_000 and "refresh" not in index
-    for name in (*names, *projects, *live, *operations, *answers, desk.REPLIES_SCRIPT, *work, *button):
+    for name in (*names, *projects, *live, *delegate, *answers, desk.REPLIES_SCRIPT, *work, *button):
         text = (desk.APP / name).read_text(encoding="utf-8")
         if name == "desk.js":
             # A user-activated documentation link, never loaded by the page.
@@ -514,7 +514,7 @@ def test_every_text_exists_in_the_three_languages_and_is_used(answers: bool) -> 
 
 def test_live_and_operation_labels_in_all_languages():
     known = set(_strings()) | set(_answer_strings()) | set(_answer_strings("work.js")) | set(_answer_strings("refresh.js"))
-    for script in ("live.js", desk.OPERATIONS_SCRIPT):
+    for script in ("live.js", desk.DELEGATE_SCRIPT):
         entries = _answer_strings(script)
         assert entries and not entries.keys() & known
         for key, translations in entries.items():
@@ -534,8 +534,8 @@ def test_every_reason_of_the_service_has_words() -> None:
 def test_only_the_lines_of_the_wiki_are_called_answered() -> None:
     claims = re.compile(r"\b(?:answered|recorded|saved|sent|done|respond[ie]d\w+|contestad\w+|gravad\w+|grabad\w+|guardad\w+|salv[ao]\w*"
                         r"|enviad\w+|registrad\w+|feit[ao]s?|hech[ao]s?)\b", re.IGNORECASE)
-    # These name what the wiki has. A copied answer is only copied.
-    assert {key for key, texts in _strings().items() for text in texts if claims.search(text)} == {"answered", "record_answered"}
+    # These name what the wiki has. A copied answer is only copied, and a draft says that the wiki does not have it.
+    assert {key for key, texts in _strings().items() for text in texts if claims.search(text)} == {"answered", "record_answered", "draftKept"}
 
 
 def test_the_example_of_the_work_is_what_a_reading_gives() -> None:

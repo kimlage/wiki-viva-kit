@@ -48,8 +48,7 @@ from wiki_core.today import TodayPayload, build_today, owner_zone, repository_fa
 from wiki_core.today_dates import in_zone
 from wiki_core.web.desk_answers import SCHEMA as ANSWERS_SCHEMA, Answers, Refused
 from wiki_core.web.desk_clone import GitProblem
-from wiki_core.web.desk_dispatch import Dispatch
-from wiki_core.web.desk_operations import Operations
+from wiki_core.web.desk_delegate import HOSTS, Delegate
 from wiki_core.web.desk_replies import Replies
 from wiki_core.web.desk_state import Sessions, private_folder, state_folder, write_private
 from wiki_core.work import WORK_SCHEMA_VERSION, wiki_work
@@ -79,7 +78,7 @@ REFRESH_CHECK_SECONDS = 300  # how long the page keeps knowing that some source 
 ANSWERS = "/answers.json"
 ANSWERS_SCRIPT = "answers.js"
 REPLIES_SCRIPT = "replies.js"
-OPERATIONS_SCRIPT = "operations.js"
+DELEGATE_SCRIPT = "delegate.js"
 SESSION_HEADER = "X-Desk-Session"
 OPEN_SECONDS = 20  # how long the page with the code stays on the disk, when no browser takes it
 BODY_LIMIT = 8192
@@ -300,8 +299,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"session": key}
         if not answers.sessions.valid(self.headers.get(SESSION_HEADER, "")):
             raise Refused(401, "no_session", runs_here("open the desk with `wiki desk --open` to answer"))
-        if address == "/operations" and self.server.operations is not None:
-            return self.server.operations.request(request)
+        if address == "/delegate" and self.server.delegate is not None:
+            return self.server.delegate.request(request)
         if address == "/reply" and self.server.replies is not None:
             delivery = self.server.replies.send(request)
             return {"repo_id": self.server.repo_id, "delivery": delivery}
@@ -360,7 +359,7 @@ class DeskServer(ThreadingHTTPServer):
     def __init__(self, read: Reader, port: int = DEFAULT_PORT, app: Path = APP,
                  answers: Answers | GitProblem | None = None, repo_id: str = "", refresh: Reader | None = None,
                  work: Reader | None = None, work_page: bool = False, mark: bytes = b"", replies: Replies | None = None,
-                 operations: Operations | None = None) -> None:
+                 delegate: Delegate | None = None) -> None:
         """``answers`` is ``None`` when the wiki has them off, and the reason when they are on and cannot work.
 
         ``refresh`` reads what is known of the sources, ``work`` what is happening, and ``work_page`` shows the latter in
@@ -369,7 +368,7 @@ class DeskServer(ThreadingHTTPServer):
         self.read, self.app, self.answers, self.repo_id = read, app, answers, repo_id
         self.refresh, self.work = refresh, work
         self.replies = replies if isinstance(answers, Answers) else None
-        self.operations = operations if isinstance(answers, Answers) else None
+        self.delegate = delegate if isinstance(answers, Answers) else None
         self._refreshes: tuple[bool, float] | None = None
         self._closed = False
         self._looking, self._look_again = threading.Lock(), threading.Thread()
@@ -384,9 +383,9 @@ class DeskServer(ThreadingHTTPServer):
         if self.replies is not None:
             self.read = self.replies.read
             self.pages[f"/{REPLIES_SCRIPT}"] = (REPLIES_SCRIPT, "text/javascript")
-        if self.operations is not None:
-            self.pages[f"/{OPERATIONS_SCRIPT}"] = (OPERATIONS_SCRIPT, "text/javascript")
-            self.pages["/operations.css"] = ("operations.css", "text/css")
+        if self.delegate is not None:
+            self.pages[f"/{DELEGATE_SCRIPT}"] = (DELEGATE_SCRIPT, "text/javascript")
+            self.pages["/delegate.css"] = ("delegate.css", "text/css")
         if work is not None and work_page:
             self.pages.update(WORK_PAGES)
         try:
@@ -445,10 +444,10 @@ class DeskServer(ThreadingHTTPServer):
             if native and (self.app / "native.js").is_file():
                 adapter = f'<script src="native.js" data-kit="{__version__}" defer></script>\n'
                 text = text.replace(last, adapter.encode() + last)
-            for script in ("live.js", ANSWERS_SCRIPT, REPLIES_SCRIPT, "work.js", OPERATIONS_SCRIPT):
+            for script in ("live.js", ANSWERS_SCRIPT, REPLIES_SCRIPT, "work.js", DELEGATE_SCRIPT):
                 if f"/{script}" in self.pages:
                     text = text.replace(last, last.replace(b"desk.js", script.encode()) + b"\n" + last)
-            styles = [name for name in ("live", "answers", "work", "refresh", "operations")
+            styles = [name for name in ("live", "answers", "work", "refresh", "delegate")
                       if f"/{name}.css" in self.pages or name == "refresh" and self.refreshes()]
             text = text.replace(style, style + b"".join(style.replace(b"desk", name.encode()) for name in styles))
             if "refresh" in styles:  # after desk.js, because it changes some of its functions once they exist
@@ -602,17 +601,16 @@ def main(argv: list[str] | None = None, *, root: Path | None = None) -> int:
                 mark = desk_mark(root, local.desk_app["mark"]) if local else b""
                 work, work_page = file_reader(args.work, WORK_SCHEMA_VERSION) if args.work else None, bool(args.work)
                 replies = None
-                operations = None
+                delegate = None
                 if not args.data:
                     service = wiki_work(root, revision, read, WorkService)
                     read, work, work_page = service.list_of_the_day, service.read, service.config.work["agents"] != "off"
                     if isinstance(answers, Answers) and local.work["agent_replies"] and local.today["answers"]:
                         replies = Replies(service, repo_id)
                     if isinstance(answers, Answers) and local.work["executors"] and local.today["answers"]:
-                        adapters = {"t3-code": ("T3 Code", Dispatch(repo_id))}
-                        operations = Operations(service, answers, repo_id, {k: adapters[k] for k in local.work["executors"]})
+                        delegate = Delegate(service, answers, repo_id, HOSTS[local.work["executors"][0]]())
                 with DeskServer(read, args.port, answers=answers, replies=replies, repo_id=repo_id, refresh=refresh, work=work,
-                                work_page=work_page, mark=mark, operations=operations) as server:
+                                work_page=work_page, mark=mark, delegate=delegate) as server:
                     address = f"http://127.0.0.1:{server.server_port}/"
                     threading.Thread(target=server.refreshes, daemon=True).start()  # so that the first page does not wait for it
                     if isinstance(answers, Answers):

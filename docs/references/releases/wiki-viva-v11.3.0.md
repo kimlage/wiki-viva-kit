@@ -23,7 +23,7 @@ without rewriting any wiki page.
   [`work.agent_projects`](../guides/work.md#limit-the-local-reader) to the
   host project IDs permitted in this wiki. Omission retains the previous
   host-wide behavior. An empty list permits no projects.
-- To start work from the Desk, follow [Resolve](../guides/desk.md#resolve).
+- To start work from the Desk, follow [Resolve](https://github.com/kimlage/wiki-viva-kit/blob/v11.3.0/docs/references/guides/desk.md#resolve).
   This is a separate opt-in from replies. The first adapter uses the locally
   installed T3 Code CLI. No fork, custom frontend or change to T3 updates is required.
 - Use `guide_contexts` on a catalogue project to share named guides without

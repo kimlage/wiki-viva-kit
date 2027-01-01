@@ -21,7 +21,7 @@ Earlier reply markers lack a message identifier. Check these deliveries
 in the original conversation. The Desk keeps them visible and prevents
 duplicate sends.
 
-For [Resolve](../guides/desk.md#resolve), use a T3 CLI that supports
+For [Resolve](https://github.com/kimlage/wiki-viva-kit/blob/v11.3.1/docs/references/guides/desk.md#resolve), use a T3 CLI that supports
 `thread start --worktree`. Select a Git project at its repository root.
 The base must resolve locally to a commit at `origin/HEAD` or, without
 `origin`, at `HEAD`. The review explains whether the agent will use a

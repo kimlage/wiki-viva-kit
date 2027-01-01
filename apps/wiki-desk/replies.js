@@ -5,7 +5,7 @@ Object.assign(DESK_STRINGS, {
 "replyReview":["Review before sending","Revisar antes de enviar","Revisar antes de enviar"],
 "replySend":["Send to T3","Enviar a T3","Enviar ao T3"],
 "replyEdit":["Edit","Editar","Editar"],
-"replyNotice":["Sending can start work in this conversation.","El envío puede iniciar trabajo en esta conversación.","O envio pode iniciar trabalho nesta conversa."],
+"replyNotice":["The agent receives it right away. It cannot be undone.","El agente lo recibe enseguida. No se puede deshacer.","O agente recebe na hora. Não dá para desfazer."],
 "replyLimit":["Shorten your reply to 4,000 bytes or less.","Acorta la respuesta a un máximo de 4000 bytes.","Encurte a resposta para até 4.000 bytes."],
 "reply_sending":["Sending to T3…","Enviando a T3…","Enviando ao T3…"],
 "reply_started":["T3 received a reply and started a turn.","T3 recibió una respuesta e inició un turno.","O T3 recebeu a resposta e iniciou uma rodada."],
@@ -92,6 +92,7 @@ function withReplies(current, draftId, drafts) {
         code === "read_only" ? "no_session" : "uncertain";
     }
     attempts.set(id, result);
+    if (received.includes(result)) drafts.went.set(id, text);
     render();
     if (current() === request) { say(t(`reply_${result}`)); focusOn($("#p-recipient")); }
     if (received.includes(result) || result === "no_session") refresh();

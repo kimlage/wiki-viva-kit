@@ -27,7 +27,7 @@ Object.assign(DESK_STRINGS, {
 });
 
 function withRefresh() {
-  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 15e3, ASKED = 18e5, ARRIVES = 1e5, LEFT = 1500, SHOWN = 5;
+  const was = { center, card, answer, answers, fresh, sources: VIEWS.sources }, EVERY = 1e4, SLOW = 15e3, ASKED = 18e5, ARRIVES = 1e5, SHOWN = 5;
   const R = { data: null, at: "", off: "", asked: 0, told: "", one: "", was: "", ended: 0, held: false };
   let timer, busy = false, last = 0;
   const has = () => arr(R.data?.lines).length > 0, round = () => R.data?.round, kinds = ["new", "changed", "closed"];
@@ -81,11 +81,9 @@ function withRefresh() {
     Object.assign(R, { asked: Date.now(), one: id, was }); plan();
     const copied = async key => { if (await copy(r.text) && hours(round()) === was) tell(t(key)); };
     if (!opens(r)) return copied("rfCopiedHere");
-    let left = false;
-    const gone = () => { left = true; }, off = () => { removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone); };
-    addEventListener("blur", gone); document.addEventListener("visibilitychange", gone);
-    Object.assign(document.createElement("a"), { href: r.link }).click();
-    setTimeout(() => { off(); if (hours(round()) !== was) return; if (left) tell(t("rfSend")); else copied("rfCopied"); }, LEFT);
+    const left = await openApp(r.link);
+    if (hours(round()) !== was) return;
+    if (left) tell(t("rfSend")); else copied("rfCopied");
   }
 
   const news = (k, i) => (k === "new" ? i.question : k === "changed" ? i.why : i.evidence) || "";
@@ -126,7 +124,12 @@ function withRefresh() {
     const k = kind(i.code), html = was.card(i), says = k && plain(news(k, R.data.proposal[k].find(x => x.code === i.code)));
     return k && k !== "new" ? html.replace('<div class="body">', `<div class="body">${banner(k === "closed" ? "check" : "alert", h(k === "closed" ? "rfClosedCard" : "rfChangedCard") + (says ? ` <b>${esc(says)}</b>` : ""), "", "amber")}`) : html;
   };
-  answers = i => kind(i.code) !== "changed" ? was.answers(i) : `<p class="label asks rf-later">${h("rfLater")}</p>${S.panel ? was.answers(i) : ""}`;
+  answers = i => {
+    const html = was.answers(i), delegate = globalThis.wikiDelegate?.item(i, true);
+    // An answer that was already given stays, with its way back
+    if (kind(i.code) !== "changed" || html.includes('id="done"')) return html;
+    return `<p class="label asks rf-later">${h("rfLater")}</p>${S.panel || stale(i) ? html : delegate ? writing(i, delegate, "delegateFree") : ""}`;
+  };
   answer = (...words) => kind(S.key) === "changed" ? say(t("rfLater")) : was.answer(...words);
 
   /* A source without anything new has no other day on its page, and it was read today all the same */

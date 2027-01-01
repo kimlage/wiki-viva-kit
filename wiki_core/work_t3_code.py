@@ -23,10 +23,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from wiki_core.work_agents import (
-    LAST_LINES, OPEN, Agents, Asked, Comment, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person,
+    LAST_LINES, OPEN, Agents, Asked, Comment, Delegated, Question, Thread, Unread, brief, codes_in, in_plain_words, line_for_person, need_of_person,
     subject_refs, visible,
 )
 from wiki_core.work_proposals import proposal
@@ -54,6 +54,8 @@ COLUMNS = {
 _ACTIVE_RUNS = "('queued', 'preparing', 'starting', 'running', 'waiting')"
 _OPEN_ITEMS = "('pending', 'running', 'waiting')"
 _REQUESTS = ("user_input_request", "approval_request", "secret_request", "link_request")
+_DELEGATED_DAYS = 30  # as long as the file that goes with the message
+_DELEGATED_RE = re.compile(r"^wiki-viva: ([\w.-]+)/([^/\s]+)/(item|action|agent|project)/(\S+)[ \t\r]*$", re.MULTILINE)
 _CITATION_RE = re.compile(r"\[[^\[\]]*\]\((t3-citation://(?:[^\s()]|\([^()\s]*\))*)\)")
 
 
@@ -275,6 +277,33 @@ class _Reader:
         if is_helper:
             self.helpers.append(task)
         return task
+
+    def read_delegated(self) -> list[Delegated]:
+        """The tasks that the person brought to a main conversation, in any message, also after it was closed.
+
+        A task of an agent has a copy of the message, and it was not the person who sent it there.
+        """
+        if self.agent_projects is not None and not self.scope:
+            return []
+        allowed = " AND in_scope(t.thread_id)" if self.agent_projects is not None else ""
+        since = _written((moment(self.day) or dt.datetime.now(dt.timezone.utc)) - dt.timedelta(days=_DELEGATED_DAYS))
+        found: dict[tuple, Delegated] = {}
+        relation = _field("lineage.relationshipToParent", "t.payload_json")
+        # By project, because that is the index that also has the conversations that are closed
+        homes = [row["project_id"] for row in self.rows(f"SELECT DISTINCT project_id FROM {_P}threads")]
+        for row in self.rows(
+                f"SELECT t.thread_id, t.title, t.archived_at, {_field('settledAt', 't.payload_json')} AS settled, m.created_at,"
+                f" json_extract(m.payload_json, '$.text') AS text FROM {_P}threads t CROSS JOIN {_P}messages m ON m.thread_id = t.thread_id"
+                " AND m.role = 'user' AND json_valid(m.payload_json) AND json_extract(m.payload_json, '$.createdBy') = 'user'"
+                " AND json_extract(m.payload_json, '$.scheduledTaskId') IS NULL"
+                f" WHERE t.project_id IN ({_marks(homes)}) AND t.updated_at >= ? AND t.deleted_at IS NULL{allowed}"
+                f" AND ({relation} IS NULL OR {relation} = 'fork' AND COALESCE({_field('lineage.sideChat', 't.payload_json')}, 0) = 0)"
+                " AND instr(json_extract(m.payload_json, '$.text'), 'wiki-viva: ') ORDER BY m.created_at", (*homes, since)):
+            for repo_id, project, kind, key in _DELEGATED_RE.findall(row["text"]):
+                one = Delegated(repo_id, unquote(project), kind, unquote(key), row["thread_id"], visible(row["title"], self.strings["hidden"]),
+                                self.link(row["thread_id"]), moment(row["created_at"]), bool(row["archived_at"] or row["settled"]))
+                found.setdefault((repo_id, one.project, kind, one.id, one.thread), one)
+        return list(found.values())
 
     # -- signs of life, and what is waited for ------------------------------------
 
@@ -603,9 +632,11 @@ def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | No
             reader.read_projects()
             reader.read_tasks()
             reader.read_signs()
+            delegated: list[Delegated] = []
             missing = "agents_words"  # what the answer can go without, when the time ends first
             try:
                 _read_words(reader, known or {})
+                delegated = reader.read_delegated()
                 missing = "agents_spent"
                 rates = file.parent / "usage-model-rates.json"
                 _read_spent(reader, _price_table(rates, rates.stat().st_mtime_ns if rates.is_file() else 0))
@@ -613,7 +644,7 @@ def read_agents(strings: Mapping[str, Any], day: dt.datetime, *, file: Path | No
             except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError) as error:
                 if time.monotonic() >= last or getattr(error, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_INTERRUPT", 9):
                     missing = "agents_partial_timeout"
-            return Agents(list(reader.threads.values()), missing)
+            return Agents(list(reader.threads.values()), missing, delegated)
     except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):  # its message may have a piece of a conversation
         raise Unread("agents_slow" if time.monotonic() > last else "agents_failed") from None
 

@@ -21,11 +21,11 @@ page above the deadlines. An agent's request linked to a list item counts once. 
 reply is a reason to check. **I already answered** sets the item aside for
 review on this page, where you can restore it. It does not close a wiki item.
 
-For a list question, review the answer and choose **Save to the wiki**. When
-reading without a session, sign in to answer if the wiki allows it. For an agent request, a wiki can also
-enable [direct replies](#reply-to-a-conversation). Otherwise, prepare the reply,
-copy it under **More options** and open the conversation. Opening a link never sends
-the draft. Drafts live in the open page, so keep any unfinished text before reloading.
+A card has two ways out. **Answer** records your choice in the wiki, and you can undo it.
+[**Delegate**](#delegate) opens a conversation with the task and your words, for you to send.
+Until you use one of them, what you write is a draft: this browser keeps it for 30 days, and the card
+says that it is not in the wiki. When reading without a session, sign in to answer if the wiki allows it.
+For an agent request, a wiki can also enable [direct replies](#reply-to-a-conversation).
 
 ```bash
 wiki desk --ref origin/main    # the approved pages
@@ -61,90 +61,59 @@ yesterday can still be the latest approved version. Check its date, the last
 successful download and the activity reader separately.
 
 In the project view, **Check sources** is available on the home screen
-and in **Sources**. Item cards put the available answers before **Resolve**.
+and in **Sources**. Item cards put the available answers before **Delegate**.
 When the agent reader is off, **Work** still lists the wiki's active actions
 and links to the [setup guide](work.md#where-it-looks).
 
-## Resolve
+## Delegate
 
-This feature is off by default. On a trusted computer, enable answers in the
-approved wiki and add an executor. For example, merge these keys into your
-existing configuration.
+**Delegate** opens a conversation in the program of the agents with the task already
+written, as a draft. Nothing starts until the person reads it there and sends it.
+It is off by default. On a trusted computer, turn on answers in the approved wiki
+and name the program:
 
 ~~~yaml
 today:
   answers: true
 work:
+  agents: t3-code          # also shows the conversations of each task
   executors: [t3-code]
-  areas:
-    - {id: home, name: Home}
-  projects:
-    - id: garden
-      name: Garden
-      area: home
-      contexts: [garden]
-      guide_contexts: [workshop]
 ~~~
 
-1. Start the authenticated Desk. Open **Projects**, choose a project and open
-   **Context and access**. Choose a context if several match. Review its
-   inherited rules, tools, processes and sources. Rules include applicable
-   guides from the wiki root and intermediate folders, even when they have
-   no context of their own. Ancestor tools and sources stay separate.
-   A catalogue-only project
-   uses the root guide and a separate local policy.
-2. Choose the exact execution destination. Enable requests from this context
-   and select which tools to reference, whether to include task details,
-   and whether to send references to sources. Add local guidance if needed.
-   **Save access settings** stores these choices on this device for this wiki,
-   project and context. A new context starts disabled. If a newer revision
-   interrupts a save, reopen the same context. The open page keeps your
-   local guidance as a draft. Check the current permissions again before saving.
-3. Use **Resolve** on a request or action. Check the item and the destination.
-   Add instructions and choose **Preview message**. The text includes the
-   project, approved revision, item reference, guides and selected material.
-   A potentially sensitive question gets a preparation-only brief that leaves
-   sign-in and personal approvals to its owner. This also applies to a list
-   item linked to a private form and to items whose live requests could not
-   be fully checked. A change after preview requires a new review.
-4. Confirm the destination and message, then choose **Start now**. This may
-   start billable agent work. A new conversation gets the reviewed text.
-   An uncertain start blocks a repeat. Inspect the destination before doing
-   anything else. Opening an external link remains a separate action.
-5. Reopen the item to check its receipt. A started conversation can appear
-   in **Work** when that reader is enabled and the conversation is in scope.
-   Starting a conversation does not answer or close the wiki item.
+Every task has the button: list items, actions, requests of an agent and the project
+itself. What is written in the card goes first in the message, and then the task: its
+question, reason, evidence, project, links and pages. The arrow beside the button shows
+the other places: another project, or a conversation that already exists.
 
-Choose **Propose a rule change** in the project settings to prepare a
-reviewable change. An uncertain proposal does not block a different proposal
-or another context. Your local guidance cannot override the approved rules.
-The Desk controls what it sends and where. Tool selection passes instructions
-and references. It cannot grant credentials, change host privileges or act
-as a sandbox for a running agent. Use the host's own controls to enforce
-tool access. Never include passwords or private codes.
+- **Where it opens.** In the T3 Code project of the repository of the task, by the
+  `repositories` of its [project](work.md#projects-across-the-desk). Without one, in the project of the wiki. When
+  T3 Code has neither, or a [reader scope](work.md#limit-the-local-reader) leaves both out, the
+  draft opens without a project.
+- **What does not fit.** A link of T3 Code 0.1.18 takes 8,000 characters. The whole pages
+  of the task go to a file that only this user can read, in
+  `~/.local/state/wiki-desk/<repo_id>/delegate/`, and the message says where it is. Files older
+  than 30 days are removed at the next draft.
+- **What never goes.** Text of yours that looks like a password or a code is refused, and the
+  field keeps it. The same kind of text in a page is hidden in the file. A task that may ask for one tells the
+  agent to leave signing in to the owner.
+- **If the task changed** after the page was read, the draft is refused and the page is read again.
+- **If the program does not open**, **Copy the message** has the same text.
 
-The optional **T3 Code** adapter uses the installed CLI to start a new
-conversation by project ID. The message goes through standard input. The
-local environment and project folder must still match the saved selection.
-The review names where the agent will work. In a Git project, T3 creates a
-separate worktree at the commit recorded by the local `origin/HEAD`. With
-no `origin`, it uses the local `HEAD`. The Desk does not fetch new commits.
-If the base changes, review again. If the base cannot be verified, no agent
-starts. For a folder without Git, the review warns that the agent works on
-the original files. For wiki requests and actions, the brief asks the agent to
-propose an update to the source page. The owner reviews the result.
+The last line of the message, `wiki-viva: …`, says which task it is. While that line is in the
+message, **Conversations of this task** lists the conversation, also after it is closed, for 30 days. A list
+item shows them in its card. Other tasks show them with the places of the arrow.
+It also puts the conversation in the project of the task, unless the
+[configuration](work.md#projects-across-the-desk) says another one. Each new doubt can be delegated again,
+to the same conversation or to a new one.
 
-An existing direct reply uses a separate flow. Other adapters can implement
-the same destination, start and receipt interface. No change to the desktop
-app or its update channel is needed.
+Delegating records nothing in the wiki and closes nothing. The message asks the agent to
+propose changes to the source page, and not to pay, publish or decide for the owner. This is an
+instruction and not a sandbox. Use the controls of the program of the agents for permissions.
 
-The local service accepts **POST /operations** only with the same origin,
-session and JSON requirements as answers. **inspect** resolves an approved
-item and context. **configure** saves the local policy. **preview** returns
-the exact message and a short-lived review ticket. **start** rechecks the
-revision, item, policy and destination, then consumes the ticket. The client
-cannot submit a command or an arbitrary prompt to run. Saved exports never
-contain the operation module, local policy or tickets.
+The local service accepts **POST /delegate** with the same origin, session and JSON requirements
+as answers. `{"op": "places", "project_id": …, "ref": …}` lists the `places` and the `talks` that came from the task, and `{"op": "draft", …, "to": …, "text": …}`
+returns the address and the message. It starts nothing. Exported files do not have it.
+Another program takes the same small interface: which projects it has, and how to open a draft.
 
 ## Reply to a conversation
 
@@ -336,7 +305,8 @@ With `today.answers: true` in the approved branch the page also
 | Key | What it does |
 |---|---|
 | `←` `→` or `J` `K` | Previous and next item |
-| `1` to `9` | Choose that answer |
+| `1` to `9` | Go to that answer, and `Enter` records it. Where answers are only copied, choose it |
+| `⌘` or `Ctrl` with `Enter` | Record what you wrote |
 | `O` | Open the main link, or copy an address that a browser cannot open |
 | `/` | Search |
 | `Z` | Undo the answer just given, or remove the last mark |
@@ -445,8 +415,10 @@ The folder, the branch and the index of whoever works in the wiki are never touc
 
 | When | What the page says |
 |---|---|
-| The answer is given | The item leaves the front. «Saved on this Mac. It goes to the wiki in a moment.», with **Undo** |
-| It is in the approved branch | «In the wiki at 07:12. Waiting for an agent.», with **Undo** until an agent handles it |
+| Something is written, and not sent | «Draft kept in this browser. It is not in the wiki.» It stays there for 30 days, or only in the window when the item may ask for a password |
+| The answer is given | The card says **You answered**, with the answer and «Recording in the wiki…», and **Undo** |
+| It is in the approved branch | «Recorded in the wiki at 07:12. For the next round of the agents.», with **Undo** until an agent handles it |
+| The question changed after it was read | «The question changed after you read it.» The draft stays, and can only be sent after **I read it** |
 | It could not be sent | The reason, with the text kept, **Try again** and **Copy** |
 | The service does not answer | «Your answer was not saved.» Each one stays in the open page until you send it again or discard it, and the browser asks before that page closes |
 | The item changed | «The item changed. Your answer did not go in.» One tap confirms it for the item as it is now. **Try again** never does that by itself |

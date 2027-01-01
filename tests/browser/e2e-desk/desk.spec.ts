@@ -486,7 +486,7 @@ test("an answer that the wiki has is in its item, which returns on its day", asy
   await expect(page.locator('.stop[data-do="go:photo-rights"]')).toBeVisible();
 
   await show(page, "museum-visit");
-  await expect(said.first()).toHaveText("Answered: Morning. «only if the guide is free» yesterday, 21:40 · waiting for an agent");
+  await expect(said.first()).toHaveText("Answered: Morning. «only if the guide is free» yesterday, 21:40 · for the next round of the agents");
   await expect(said.last()).toHaveText("Comes back Friday, March 27");
   await show(page, "winter-coats");
   await expect(said.first()).toHaveText("Answered: Leave until. Monday, April 6 yesterday, 21:42");
@@ -504,9 +504,9 @@ test("what was answered has its place, with how many wait for an agent", async (
   const tray = page.locator('.tray[data-tab="answered"]');
   if (isWide(page)) await page.locator('.tray:visible [data-do="tab:answered"]').click();
   await expect(tray).toBeVisible();
-  await expect(tray).toContainText("Waiting for an agent: 2");
+  await expect(tray).toContainText("For the next round of the agents: 2");
   await expect(tray.locator("li")).toHaveText([
-    `${item("garden-permit").title}Waiting for an agent · today`, "Book the museum visitWaiting for an agent · comes back Friday, March 27",
+    `${item("garden-permit").title}For the next round of the agents · today`, "Book the museum visitFor the next round of the agents · comes back Friday, March 27",
     "Take the winter coats to the cleanerComes back Monday, April 6 · Monday, March 30"
   ]);
   await expect(page.locator('.stop[data-do="go:garden-permit"]')).toBeVisible();
@@ -1026,7 +1026,7 @@ test("an address that a browser cannot open is copied, and the page says so", as
     verify: { label: "Verify", url: "https://example.org/log", text: null }
   }));
   const main = page.locator("#card .links a").first();
-  await expect(main).toHaveText("Resolve: chat with the shop (Copy)");
+  await expect(main).toHaveText("Chat with the shop (Copy)");
   await expect(main).not.toHaveClass(/first/);
   await expect(page.locator("#card .links a").last()).toHaveText("Verify (opens in a new tab)");
   await main.click();

@@ -340,9 +340,9 @@ function withWork() {
     const isNew = d => !old() && d.project && by(d.project)?.seen_at && Date.parse(d.at) > Date.parse(by(d.project).seen_at), news = ready.filter(isNew).length;
     const mark = id => by(id) ? `<i data-a="${by(id).a}" title="${esc(by(id).name)}"></i>` : "<i></i>", of = id => by(id) ? `<span class="sr">${esc(by(id).name)}: </span>` : "";
     const row = (x, body, cls = "") => {
-      const ops = globalThis.wikiOperations, action = ops && x.link && !x.kind && arr(S.data.work).find(a => a.url === x.link && a.title === x.title);
+      const delegate = globalThis.wikiDelegate, action = delegate && x.link && !x.kind && arr(S.data.work).find(a => a.url === x.link && a.title === x.title);
       const source = link(x.link, `${mark(x.project)}<b>${of(x.project)}${esc(x.title)}</b>${body}`, `class="w-row ${cls}"`);
-      return `<li data-key="${esc(`${x.link || ""} ${x.title}`)}">${source}${action ? ops.action(action) : ""}</li>`;
+      return `<li data-key="${esc(`${x.link || ""} ${x.title}`)}">${source}${action ? delegate.action(action) : ""}</li>`;
     };
     const more = (list, n, shown = W[list]) => n > shown ? act(`reveal:${list}`, h("seeMore", { n: Math.min(20, n - shown) }) + icon("right"), "w-unfold") : "";
     const limit = W.ready + (p ? 14 : 0), why = n => n.depends_on ? t("waitsFor", { what: n.depends_on }) : n.due ? t("startsOn", { date: near(n.due) }) : n.waits_on === "agent" ? t("agentCan") : "";
@@ -417,7 +417,7 @@ function withWork() {
     const picture = p ? isle(p, 270, 215, 8, true) : `<div class="w-isle w-alone" aria-hidden="true">${i ? img(pic(subject(i.name, i.ask, i.code), color(tone(i)), 8, { disc: true })) : ""}</div>`;
     return `${crumb()}<div data-a="${a}" class="w-in"><div class="w-hero">${picture}<div><p class="w-who"><i></i><span class="w-name">${esc(name)}</span>${since(n)}</p><h1 tabindex="-1" class="${n.question.length > 90 ? "w-long" : ""}">${esc(n.question)}</h1></div></div><div class="w-panel">`
       + (n.why ? `<h2>${h("whyYou")}</h2><p>${esc(n.why)}</p>` : "") + (held(n) ? `<h2>${h("frees")}</h2><p class="w-frees">${icon("lock")}${esc(n.blocks)}</p>` : "") + (n.due ? `<p class="muted">${esc(cap(n.due))}</p>` : "")
-      + `<div class="w-acts w-last">${globalThis.wikiOperations ? (i ? wikiOperations.item(i) : wikiOperations.agent(n)) : ""}${opens ? anchor(n.open, icon("out") + h(globalThis.wikiOperations ? "page" : "resolve"), 'class="cta"') : ""}${i ? act(`open:${n.code}`, icon("today") + h("seeInList"), opens ? "sec" : "cta") : ""}${talks(n.link) ? talk(n.link, icon("talk") + h("openTalk"), opens || i ? "sec" : "cta") : ""}</div></div></div>`;
+      + `<div class="w-acts w-last">${opens ? anchor(n.open, icon("out") + h("resolve"), 'class="cta"') : ""}${i ? act(`open:${n.code}`, icon("today") + h("seeInList"), opens ? "sec" : "cta") : ""}${talks(n.link) ? talk(n.link, icon("talk") + h("openTalk"), opens || i ? "sec" : "cta") : ""}${globalThis.wikiDelegate ? (i ? wikiDelegate.item(i) : wikiDelegate.agent(n)) : ""}</div></div></div>`;
   }
   function found() {
     const hits = [], hit = (p, text, note, what) => matches(W.q, p?.name || "", text) && hits.push([p, text, note, what]);

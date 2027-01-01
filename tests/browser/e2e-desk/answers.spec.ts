@@ -10,8 +10,8 @@ import { faintText } from "./faint-text";
 // The answers of the desk, against a real service with an invented wiki and its remote. See answering.py.
 const SERVICE = fileURLToPath(new URL("./answering.py", import.meta.url));
 const HERE = process.platform === "darwin" ? "this Mac" : "this computer";
-const SAVED = `Saved on ${HERE}. It goes to the wiki in a moment.`;
-const IN_WIKI = /^In the wiki at \d\d?:\d\d\.$/, WAITING = /^In the wiki at \d\d?:\d\d\. Waiting for an agent\.$/;
+const SAVED = "Recording in the wiki…";
+const IN_WIKI = /^Recorded in the wiki at \d\d?:\d\d\.$/, WAITING = /^Recorded in the wiki at \d\d?:\d\d\. For the next round of the agents\.$/;
 const READ_ONLY = "Read only. Open it with the shortcut of the Desk.";
 // Each step waits for a service, Git and a remote, and a busy computer may take long
 const expect = every.configure({ timeout: 20_000 });
@@ -74,9 +74,14 @@ test("the answer form opens without writing to a stylesheet", async ({ page, wik
 const notice = (page: Page) => page.locator("#notice"), news = (page: Page) => page.locator("#news .notice"), state = (page: Page) => page.locator("#date .lock");
 const note = (page: Page) => notice(page).locator("p span"), first = (page: Page) => page.locator('[data-do="answer:0"]');
 const stop = (page: Page, code: string) => page.locator(`.stop[data-do="go:${code}"]`);
+const given = (page: Page) => page.locator("#done"), when = (page: Page) => given(page).locator(".muted");
+// The card takes one answer at a time. Another one may still come from somewhere else
+const answerAgain = (page: Page, ...words: string[]) => page.evaluate(`answer(${words.map((word) => JSON.stringify(word)).join(",")})`);
 const undo = (page: Page, where = "#notice") => page.locator(`${where} [data-do^="undo:"]`);
 const copied = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
-const write = async (page: Page, text: string) => { await page.locator("#free").fill(text); await page.locator("#free").press("Enter"); };
+// Enter only makes a new line: what is recorded is asked for with the button, or with Control
+const give = (page: Page) => page.locator("#free").press("Control+Enter");
+const write = async (page: Page, text: string) => { await page.locator("#free").fill(text); await give(page); };
 // The service has what an agent changed
 const arrived = (page: Page, wiki: Wiki, text: string) => expect.poll(async () => (await page.request.get(`${wiki.url}today.json`)).text()).toContain(text);
 // The person comes back to the page
@@ -105,10 +110,10 @@ test("an answer is saved at once, and undone before it goes", async ({ page, wik
   // The code of the shortcut leaves the address
   expect(page.url()).toBe(wiki.url);
   await expect(state(page)).toHaveText("");
-  await expect(page.locator("#card .label.asks")).toHaveText("Answers · It records your choice. It does not pay or send anything.");
+  await expect(page.locator("#card .label.asks")).toHaveText("Answers · a tap records it in the wiki, with what you write");
   // What the agent does, and not something to do for the person
-  await expect(page.locator('[data-do="general:did"] span')).toHaveText("An agent looks for the proof and closes it");
-  await expect(page.locator('[data-do="general:drop"] span')).toHaveText("An agent closes it, with your reason");
+  await expect(page.locator('[data-do="general:did"] span')).toHaveText("In their next round, the agents look for the proof and close it");
+  await expect(page.locator('[data-do="general:drop"] span')).toHaveText("In their next round, the agents close it, with your reason");
   await first(page).click();
   await expect(notice(page).locator("b")).toHaveText("Paid plan: Cancel.");
   await expect(note(page)).toHaveText(SAVED);
@@ -135,10 +140,12 @@ test("an answer reaches the wiki, says when, and is undone there", async ({ page
   // The item says the same, and it survives a new reading of the page
   await wiki.show("paid-plan", "Keep the paid plan or go back to the free one?");
   await page.reload();
-  await expect(page.locator("#card .say").first()).toContainText("Answered: Cancel.");
-  await expect(page.locator("#card .say .muted").first()).toHaveText(WAITING);
+  await expect(given(page)).toContainText("You answeredCancel.");
+  await expect(when(page)).toHaveText(WAITING);
+  await expect(page.locator("#card .answer")).toHaveCount(0);
   await undo(page, "#card").click();
   await expect(note(page)).toHaveText("Undone. The item is back.");
+  await expect(given(page)).toHaveCount(0);
   await expect(page.locator("#card .say")).toHaveCount(0);
   expect(await wiki.tell("page")).toBe(before);
 });
@@ -152,13 +159,15 @@ test("what is left until a day comes back on that day", async ({ page, wiki }) =
   await expect(note(page)).toHaveText(IN_WIKI);
   await expect(stop(page, "garden-tools")).toHaveCount(0);
   await expect(page.locator('.tray[data-tab="answered"]')).toContainText("Garden toolsComes back tomorrow");
-  await expect(page.locator('.tray[data-tab="answered"]')).toContainText("Waiting for an agent: 0");
+  await expect(page.locator('.tray[data-tab="answered"]')).toContainText("For the next round of the agents: 0");
   await expect(page.locator('[data-do="request"]')).toHaveCount(0);
   await wiki.tell("later", 1);
   await page.clock.setFixedTime(new Date(Date.now() + 864e5));
   await comeBack(page, () => expect(stop(page, "garden-tools")).toHaveCount(1, { timeout: 1000 }));
   await stop(page, "garden-tools").click();
+  // Its day came, so it asks again
   await expect(page.locator("#card .say").first()).toContainText("Answered: Leave until ");
+  await expect(first(page).or(page.locator('[data-do="general:did"]')).first()).toBeVisible();
 });
 
 test("without a network the text is kept, copied and sent again", async ({ page, wiki }) => {
@@ -180,7 +189,7 @@ test("without a network the text is kept, copied and sent again", async ({ page,
   await expect(news(page)).toHaveCount(0);
   await expect(state(page)).toHaveText("");
   await wiki.show("kitchen-colour", "Kitchen colour");
-  await expect(page.locator("#card .say .muted").first()).toHaveText(WAITING);
+  await expect(when(page)).toHaveText(WAITING);
   expect(times(await wiki.tell("page"), "«the lighter one»")).toBe(1);
 });
 
@@ -316,7 +325,7 @@ test("a sentence about an item that leaves the list goes on in its field, and th
   expect(reads).toBeLessThan(2);
   await page.keyboard.type("paid it");
   await expect(page.locator("#card-title")).toHaveText("Old lamp");
-  await page.keyboard.press("Enter");
+  await give(page);
   await expect(news(page)).toContainText("The item left the list. Your answer did not go in.");
   await news(page).locator('[data-do^="copyOne:"]').click();
   expect(await copied(page)).toBe("old-lamp: «I already paid it»");
@@ -331,12 +340,16 @@ test("an open question is about the item as it was read, also when the page read
   await wiki.tell("replace", "Sell it or give it away?", "A museum asks for it.");
   await arrived(page, wiki, "A museum asks for it.");
   await comeBack(page, () => expect(page.locator("#card")).toContainText("A museum asks for it.", { timeout: 1000 }));
-  await expect(page.locator("textarea#asked")).toHaveValue("nobody wants it");
-  await page.locator("#card form[data-form=text] button").click();
-  await expect(news(page).locator("b")).toHaveText("The item changed. Your answer did not go in.");
-  // Whoever read the new one may confirm the same words, also before the list is read again
-  await news(page).locator('[data-do^="confirm:"]').click();
+  // The words stay, and nothing records them until the person reads the new one
+  await expect(page.locator("#card")).toContainText("The question changed after you read it.");
+  await expect(page.locator("#free")).toHaveValue("nobody wants it");
+  await give(page);
+  await expect(page.locator("#free")).toBeFocused();
+  expect(await wiki.tell("kept")).not.toContain("nobody wants it");
+  await page.getByRole("button", { name: "I read it" }).click();
+  await give(page);
   await expect(note(page)).toHaveText(SAVED);
+  expect(times(await wiki.tell("kept"), "«nobody wants it»")).toBe(1);
   await expect(news(page)).toHaveCount(0);
 });
 
@@ -552,7 +565,8 @@ for (const what of ["undone", "answered again", "handled"]) {
     } else {
       const other = await context.newPage();
       await other.goto(`${wiki.url}#/item/paid-plan`);
-      await other.locator(what === "undone" ? '#card [data-do^="undo:"]' : '[data-do="answer:1"]').click();
+      await undo(other, "#card").click();
+      if (what !== "undone") await other.locator('[data-do="answer:1"]').click();
       await expect(notice(other)).toContainText(what === "undone" ? "Undone. The item is back." : "Paid plan: Keep.");
     }
     await expect(notice(page)).toHaveCount(0);
@@ -569,9 +583,12 @@ test("of two answers of the same minute that only differ in the hour, each one h
   for (const [hour, before] of [["10:00", 0], ["11:00", 1]] as const) {
     await page.goto(`${wiki.url}#/item/paid-plan`);
     await expect(undos).toHaveCount(before);
-    await page.locator('[data-do="answer:1"]').click();
-    await page.locator("#asked").fill(hour);
-    await page.locator(".panel form button").click();
+    if (before) await answerAgain(page, "Call them", "time", hour);
+    else {
+      await page.locator('[data-do="answer:1"]').click();
+      await page.locator("#asked").fill(hour);
+      await page.locator(".panel form button").click();
+    }
     await expect(notice(page)).toContainText(`Paid plan: Call them, ${hour}`);
     await expect(note(page)).toHaveText(WAITING);
   }
@@ -651,7 +668,7 @@ test("an answer that the service took without saying so is found, and counts onc
   await page.route("**/answers", async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
   await news(page).locator('[data-do^="resend:"]').click();
   // The page asks again after ten seconds, and a busy computer may take longer to answer
-  await expect(page.locator("#card .say .muted").first()).toHaveText(WAITING, { timeout: 60_000 });
+  await expect(when(page)).toHaveText(WAITING, { timeout: 60_000 });
   await expect(news(page)).toHaveCount(0);
   await expect(state(page)).toHaveText("");
   expect(times(await wiki.tell("page"), "- **Answered:**")).toBe(1);
@@ -692,17 +709,17 @@ test("an item that still has an answer does not come back when the last one is u
   await expect(note(page)).toHaveText(WAITING);
   await wiki.tell("quiet", 60);
   await wiki.show("old-lamp", "Old lamp");
-  await write(page, "keep it");
+  await answerAgain(page, "", "text", "keep it");
   await expect(note(page)).toHaveText(SAVED);
   // No other reading helps the page: it knows at once
   await page.route("**/today.json", (route) => route.abort());
   await undo(page).click();
   await expect(note(page)).toHaveText("Undone.");
   await expect(stop(page, "old-lamp")).toHaveCount(0);
-  await expect(page.locator('.tray[data-tab="answered"]')).toContainText("Waiting for an agent: 1");
+  await expect(page.locator('.tray[data-tab="answered"]')).toContainText("For the next round of the agents: 1");
   await readAgain(page);
   await expect(note(page)).toHaveText("Undone.");
-  await expect(page.locator("#card .say").filter({ hasText: "Answered:" })).toHaveText([/^Answered: «sell it»/]);
+  await expect(given(page)).toContainText("You answered«sell it»");
 });
 
 test("the page knows at once how many answers wait for an agent", async ({ page, wiki }) => {
@@ -711,13 +728,13 @@ test("the page knows at once how many answers wait for an agent", async ({ page,
   await page.route("**/today.json", (route) => route.abort());
   await first(page).click();
   const tray = page.locator('.tray[data-tab="answered"]');
-  await expect(tray).toContainText("Waiting for an agent: 1");
-  await expect(tray.locator("li")).toHaveText(/^Paid planWaiting for an agent · /);
+  await expect(tray).toContainText("For the next round of the agents: 1");
+  await expect(tray.locator("li")).toHaveText(/^Paid planFor the next round of the agents · /);
   // To leave an item until a day asks nothing of anyone
   await page.locator('[data-do="general:later"]').click();
   await page.locator(".days button").first().click();
   await expect(tray.locator("li")).toHaveCount(2);
-  await expect(tray).toContainText("Waiting for an agent: 1");
+  await expect(tray).toContainText("For the next round of the agents: 1");
 });
 
 test("the page of the work says how many answers are still on their way", async ({ page, wiki }) => {
@@ -785,7 +802,7 @@ test("to confirm before the page reads the item again does not make two of the s
 });
 
 test("an open question also says that it only records", async ({ page, wiki }) => {
-  const says = page.locator("#card").getByText("It records your choice. It does not pay or send anything.");
+  const says = page.locator("#card").getByText("Answer records it in the wiki. You can undo it. It does not pay or send anything.");
   await wiki.open();
   for (const [what, size] of [["answer:2", ".days"], ["answer:3", "textarea"], ["general:drop", "textarea"]]) {
     await page.locator(`[data-do="${what}"]`).click();
@@ -850,6 +867,7 @@ const slowly = (page: Page, duration: number) => page.evaluate((duration) => {
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (frames, options) {
     if (this.id !== "card") return animate.call(this, frames, options);
+    (window as any).cardLeft = true;
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
     return animate.call(this, frames, { ...(options as KeyframeAnimationOptions), duration });
   };
@@ -869,18 +887,37 @@ test("each answer is heard whole, also when the list is read while the card leav
 test("a second tap does not change the answer when the list is read while the card leaves", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
-  await slowly(page, 5000);
-  const card = await page.locator(".big").elementHandle();
+  await slowly(page, 8000);
   await first(page).click();
-  // The reading painted the item again
-  await expect.poll(() => card!.evaluate((el) => el.isConnected)).toBe(false);
-  await page.locator('[data-do="general:did"]').dispatchEvent("click");
+  await expect(page.locator("#done")).toBeVisible();
+  // The reading painted the item again, and it is still leaving. Whatever is under the finger takes nothing
+  const leaving = await page.evaluate(`refresh.again().then(() => {
+    const still = held();
+    for (const what of ["answer:0", "general:did"]) document.querySelector('[data-do="' + what + '"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    for (const key of ["1", "4", "z"]) document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    return still;
+  })`);
+  expect(leaving).toBe(true);
   await expect(notice(page)).toContainText("Paid plan: Cancel.");
   await expect(page.locator("#card-title")).toHaveText("Kitchen colour");
   const kept = await wiki.tell("kept");
   expect(kept).toContain("**Answered:** **Cancel.** (");
   expect(times(kept, "**Answered:**")).toBe(1);
   expect(kept).not.toContain("I already did it");
+});
+
+test("the next question does not jump under the finger when the list is read before the answer is saved", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  await slowly(page, 3000);
+  await page.route("**/answers", async (route) => {
+    const response = await route.fetch();
+    await page.evaluate("refresh.again()");
+    await route.fulfill({ response });
+  });
+  await first(page).click();
+  await expect(page.locator("#card-title")).toHaveText("Kitchen colour");
+  expect(await page.evaluate("cardLeft")).toBe(true);
 });
 
 // Each answer that the page sends waits on its way, until the test lets it go on or loses it
@@ -914,6 +951,8 @@ for (const [what, text, how] of [["is refused", ["the pass", "word: orchid-4417"
     await expect(page.locator("#card-title")).toHaveText("Old lamp");
     await expect(page.locator(how === "abort" ? "#news .notice" : "#why .notice")).toBeVisible();
     await expect(page.locator("#free")).toHaveValue(text);
+    // What is written goes with the answer that is tapped, so a password has to be taken out
+    if (how === "continue") await page.locator("#free").fill("");
     await page.locator('[data-do="general:did"]').click();
     await expect(notice(page)).toContainText("Old lamp: I already did it");
     await expect(note(page)).toHaveText(SAVED);
@@ -974,7 +1013,7 @@ test("the answered ones say how many wait for an agent, and copy the request", a
   await page.locator(".days button").first().click();
   await expect(notice(page)).toContainText("Bike brakes: Leave until ");
   const tray = page.locator('.tray[data-tab="answered"]');
-  await expect(tray).toContainText("Waiting for an agent: 2");
+  await expect(tray).toContainText("For the next round of the agents: 2");
   await expect(tray.locator("li")).toHaveCount(3);
   await tray.locator('[data-do="request"]').click();
   await expect(tray.locator('[data-do="request"]')).toHaveText("Copied");
@@ -1027,12 +1066,12 @@ test("answers that are turned off while the page is open leave the request that 
 test("answers with the keyboard, and nothing takes the field away while it writes", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await wiki.open();
-  await page.keyboard.press("1");
+  await page.keyboard.press("1"); await page.keyboard.press("Enter");
   await expect(note(page)).toHaveText(SAVED);
   await expect(page.locator("#card-title")).toHaveText("Kitchen colour");
   await page.keyboard.press("z");
   await expect(note(page)).toHaveText("Undone. The item is back.");
-  await page.keyboard.press("1");
+  await page.keyboard.press("1"); await page.keyboard.press("Enter");
   await expect(note(page)).toHaveText(SAVED);
   const field = page.locator("#free");
   await field.focus();
@@ -1046,7 +1085,7 @@ test("answers with the keyboard, and nothing takes the field away while it write
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("the lighter one");
   await expect(field).toHaveAttribute("data-same", "yes");
-  await page.keyboard.press("Enter");
+  await give(page);
   await expect(news(page)).toContainText("The wiki did not answer.");
   await wiki.tell("network", true);
   // Tab reaches the way out of the problem, and Enter uses it
@@ -1068,11 +1107,11 @@ test("a double tap answers one item", async ({ page, wiki }) => {
 });
 
 for (const [language, locale, texts] of [
-  ["es", "es-CO", { hint: "Registra tu elección. No paga ni envía nada.", saved: `Guardado en ${process.platform === "darwin" ? "este Mac" : "este equipo"}. Irá a la wiki en un momento.`,
-    state: "1 respuesta todavía no está en la wiki", wiki: /^En la wiki a las? \d\d?:\d\d\. Falta que un agente lo atienda\.$/, undo: "Deshacer", did: "Un agente busca la prueba y lo cierra", drop: "Un agente lo cierra, con tu motivo", undone: "Deshecho. El asunto volvió.",
+  ["es", "es-CO", { hint: "un toque lo registra en la wiki, con lo que escribas", saved: "Registrando en la wiki…",
+    state: "1 respuesta todavía no está en la wiki", wiki: /^Registrado en la wiki a las? \d\d?:\d\d\. Para la próxima ronda de los agentes\.$/, undo: "Deshacer", did: "En la próxima ronda, los agentes buscan la prueba y lo cierran", drop: "En la próxima ronda, los agentes lo cierran, con tu motivo", undone: "Deshecho. El asunto volvió.",
     secret: "Parece una contraseña o un código. No lo guardé.", changed: "El asunto cambió. Tu respuesta no entró.", closed: "Solo lectura. Ábrela con el atajo de la Mesa." }],
-  ["pt", "pt-BR", { hint: "Registra sua escolha. Não paga nem envia nada.", saved: `Guardado ${process.platform === "darwin" ? "neste Mac" : "neste computador"}. Vai para a wiki em instantes.`,
-    state: "1 resposta ainda não está na wiki", wiki: /^Na wiki (?:às|à) \d\d?h(?:\d\d)?\. Falta um agente tratar\.$/, undo: "Desfazer", did: "Um agente procura a prova e fecha", drop: "Um agente fecha, com o seu motivo", undone: "Desfeito. O item voltou.",
+  ["pt", "pt-BR", { hint: "um toque já registra na wiki, com o que você escrever", saved: "Registrando na wiki…",
+    state: "1 resposta ainda não está na wiki", wiki: /^Registrado na wiki (?:às|à) \d\d?h(?:\d\d)?\. Para a próxima rodada dos agentes\.$/, undo: "Desfazer", did: "Na próxima rodada, os agentes conferem e fecham", drop: "Na próxima rodada, os agentes fecham, com o seu motivo", undone: "Desfeito. O item voltou.",
     secret: "Parece senha ou código. Não guardei.", changed: "O item mudou. Sua resposta não entrou.", closed: "Só leitura. Abra pelo atalho da Central." }]
 ] as const) {
   test.describe(language, () => {
@@ -1142,7 +1181,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(news(page)).toHaveCount(2);
     await look("two reasons");
     await wiki.show("paid-plan", "Keep the paid plan or go back to the free one?");
-    await expect(page.locator("#card .say .muted").first()).toHaveText(WAITING);
+    await expect(when(page)).toHaveText(WAITING);
     await look("answered item");
   });
 }
@@ -1165,7 +1204,7 @@ test("a different wiki on this port cannot take the draft or an answer", async (
     await page.evaluate("refresh.again()");
     await expect(page.locator("#top")).toContainText("Another wiki is responding.");
     if (path === "today.json") expect(sessions).toBe(0);
-    await field.press("Enter");
+    await give(page);
     await expect(field).toHaveValue("half written");
     expect(page.url()).toBe(address);
     await page.unroute("**/" + path);
@@ -1173,7 +1212,7 @@ test("a different wiki on this port cannot take the draft or an answer", async (
   await tryAgain(page);
   expect(posts).toEqual([]);
   await expect(field).toHaveValue("half written");
-  await field.press("Enter");
+  await give(page);
   await expect(notice(page)).toContainText("half written");
   expect(posts).toEqual(["POST"]);
 });
@@ -1186,7 +1225,7 @@ test("a service that fails to name its wiki is not taken for another one, and th
   await page.exposeFunction("seen", (text: string) => { shown.push(text); });
   await page.evaluate(() => new MutationObserver(() => (window as any).seen(document.body.innerText)).observe(document.body, { childList: true, subtree: true, characterData: true }));
   await page.route("**/answers.json?identity", route => route.fulfill({ status: 503, json: { error: { message: "busy" } } }));
-  await field.press("Enter");
+  await give(page);
   await expect(news(page)).toContainText("Your answer was not saved.");
   await expect(page.locator("#top")).toContainText("The local service is not answering.");
   await expect(news(page)).toContainText("half written");
@@ -1198,7 +1237,7 @@ test("a service that fails to name its wiki is not taken for another one, and th
   expect(posts).toHaveLength(1);
 });
 
-test("with project areas an answer is reviewed before it is recorded, then can be undone", async ({ page, wiki }) => {
+test("with project areas an answer is recorded with a tap, stays in its card with what was written, and can be undone", async ({ page, wiki }) => {
   await wiki.tell("quiet", 60);
   await page.route("**/today.json", async route => {
     const reply = await route.fetch(), day = await reply.json();
@@ -1208,19 +1247,33 @@ test("with project areas an answer is reviewed before it is recorded, then can b
     await route.fulfill({json: day});
   });
   await page.goto(wiki.url + "#" + await wiki.tell("code"));
-  const paid = page.locator(".p-now [data-do='pItem:paid-plan']");
+  const paid = page.locator(".p-now [data-do='pItem:paid-plan']"), done = page.locator("#done");
   await paid.click();
+  // A digit only goes to the answer, and Enter in the field only makes a line
+  await page.keyboard.press("1");
+  await expect(first(page)).toBeFocused();
+  await page.locator("#free").fill("but keep a copy");
+  await page.locator("#free").press("Enter");
+  await expect(done).toHaveCount(0);
+  await page.locator("#free").press("Backspace");
   await first(page).click();
-  await expect(page.locator(".p-review p").first()).toHaveText("Cancel");
-  expect(await wiki.tell("kept")).not.toContain("**Answered:**");
-  await page.locator('[data-do="pSave"]').click();
-  await expect(note(page)).toHaveText(SAVED);
+  await expect(done).toContainText("You answered");
+  await expect(done).toContainText("Cancel. «but keep a copy»");
+  await expect(done).toContainText("Recording in the wiki…");
+  await expect(done).toBeFocused();
+  await expect(page.locator("#card .answer")).toHaveCount(0);
+  // The list behind the card is painted when the card closes
+  await page.locator('[data-do="dismiss"]').click();
   await expect(paid).toHaveCount(0);
   // Seven list items and one action. Only the request we answered disappears.
   await expect(page.locator(".p-now h2").first()).toContainText("7 total");
-  await undo(page).click();
+  await page.evaluate(() => { location.hash = "#/item/paid-plan"; });
+  await expect(done).toContainText("Cancel. «but keep a copy»");
+  await page.keyboard.press("z");
+  await expect(done).toHaveCount(0);
+  await expect(page.locator("#free")).toHaveValue("but keep a copy");
   await expect(page.locator("#card-title")).toHaveText("Keep the paid plan or go back to the free one?");
-  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
   await expect(paid).toBeVisible();
   await expect(page.locator(".p-now h2").first()).toContainText("8 total");
 });
@@ -1473,7 +1526,7 @@ replyTest("a late receipt moves focus to See all if the owner has already closed
   expect(await wiki.tell("received")).toHaveLength(1);
 });
 
-test("a changed item keeps the dismissal reason for editing and requires a new review", async ({page,wiki}) => {
+test("a changed item keeps the dismissal reason and asks to be read again", async ({page,wiki}) => {
   let changed = false;
   await page.route("**/today.json", async route => {
     const reply = await route.fetch(), day = await reply.json();
@@ -1496,12 +1549,13 @@ test("a changed item keeps the dismissal reason for editing and requires a new r
   await page.unroute("**/answers.json");
   await page.evaluate("refresh.again()");
   await expect(field).toHaveValue("Already replaced");
-  await page.locator('form[data-form="text"] button[type="submit"],form[data-form="text"] button.cta').first().click();
-  await expect(page.locator('[data-do="pSave"]')).toBeVisible();
-  changed=true;
+changed=true;
   await page.evaluate("refresh.again()");
-  await expect(page.locator('[data-do="pSave"]')).toHaveCount(0);
-  await page.locator('[data-do="pEdit"]').click();
+  await expect(field).toHaveCount(0);
+  await expect(page.locator("#card")).toContainText("The question changed after you read it.");
+  await page.getByRole("button", { name: "I read it" }).click();
+  await expect(page.locator("#free")).toHaveValue("Already replaced");
+  await page.locator('[data-do="general:drop"]').click();
   await expect(field).toHaveValue("Already replaced");
   expect(await wiki.tell("kept")).not.toContain("**Answered:**");
 });

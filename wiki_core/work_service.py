@@ -126,28 +126,7 @@ class WorkService(WorkReader):
         super().__init__(*args)
         self.reply_paths: tuple[Path, ...] = ()
         self.confirmed_reply: Callable[[Thread], tuple[str, dt.datetime] | None] | None = None
-        self.routes: dict[str, dict[str, str]] = {}
         self._pages, self._agents, self._pulls = _Part(KEEP_PAGES), _Part(SHARED), _Part(KEEP_PROPOSALS)
-
-    def _locate(self, view: _Work) -> None:
-        """Attach locally started conversations only after applying the reader scope."""
-        if not self.routes or not view.config.work["executors"]:
-            return
-        linked: dict[str, list[str]] = {}
-        for thread in view.tree.projects:
-            if not thread.link:
-                continue
-            route = self.routes.get(hashlib.sha256(thread.link.encode()).hexdigest())
-            if (route and route["provider"] in view.config.work["executors"]
-                    and route["provider"] == view.config.work["agents"]
-                    and route["host"] == getattr(thread, "host_project", route["host"])):
-                linked.setdefault(route["project"], []).append(thread.id)
-        if linked:
-            from wiki_core.project_looks import project_id
-            rules = view.rules or tuple({"id": item["id"], "contexts": (item["id"],)}
-                                        for item in view.fields["project_catalog"])
-            view.rules = tuple({**row, "conversations": (*row.get("conversations", ()), *linked.get(project_id(row), ()))}
-                               for row in rules)
 
     def _parts(self, own: _Reading | None = None):
         # A new configuration gets new parts. Late workers can only publish to their old ones.
@@ -162,7 +141,6 @@ class WorkService(WorkReader):
             return pages, config, self.strings, self._agents, self._pulls
 
     def _project(self, view: _Work, *, day: bool = False) -> dict[str, Any]:
-        self._locate(view)
         sent = []
         if self.confirmed_reply and view.config.work["agent_replies"] and view.config.today["answers"]:
             # The view owns a copy. Retire only the exact closing question before

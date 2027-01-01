@@ -1,16 +1,20 @@
 "use strict";
 Object.assign(DESK_STRINGS, {
 "record":["Answer","Responder","Responder"],
-"record_hint":["It records your choice. It does not pay or send anything.","Registra tu elección. No paga ni envía nada.","Registra sua escolha. Não paga nem envia nada."],
+"record_hint":["a tap records it in the wiki, with what you write","un toque lo registra en la wiki, con lo que escribas","um toque já registra na wiki, com o que você escrever"],
+"oneWay":["Answer records it in the wiki. You can undo it. It does not pay or send anything.","Responder lo registra en la wiki. Puedes deshacerlo. No paga ni envía nada.","Responder registra na wiki. Dá para desfazer. Não paga nem envia nada."],
+"askedAnew":["The question changed after you read it. See it above before you answer.","La pregunta cambió después de que la leíste. Mírala arriba antes de responder.","A pergunta mudou depois que você leu. Veja acima antes de responder."],
+"readIt":["I read it","Ya la leí","Já li"],
+"youAnswered":["You answered","Respondiste","Você respondeu"],
 "record_here":["Here: tap an answer.","Aquí mismo: toca una respuesta.","Aqui mesmo: toque numa resposta."],
-"a_did_note":["An agent looks for the proof and closes it","Un agente busca la prueba y lo cierra","Um agente procura a prova e fecha"],
+"a_did_note":["In their next round, the agents look for the proof and close it","En la próxima ronda, los agentes buscan la prueba y lo cierran","Na próxima rodada, os agentes conferem e fecham"],
 "a_forMe_note":["Copies the request for an agent","Copia el pedido para un agente","Copia o pedido para um agente"],
-"a_drop_note":["An agent closes it, with your reason","Un agente lo cierra, con tu motivo","Um agente fecha, com o seu motivo"],
+"a_drop_note":["In their next round, the agents close it, with your reason","En la próxima ronda, los agentes lo cierran, con tu motivo","Na próxima rodada, os agentes fecham, com o seu motivo"],
 "thisMac":["this Mac","este Mac","neste Mac"],
 "thisComputer":["this computer","este equipo","neste computador"],
-"saved":["Saved on {here}. It goes to the wiki in a moment.","Guardado en {here}. Irá a la wiki en un momento.","Guardado {here}. Vai para a wiki em instantes."],
+"saved":["Recording in the wiki…","Registrando en la wiki…","Registrando na wiki…"],
 "savedHeld":["Saved on {here}. It is not in the wiki yet.","Guardado en {here}. Todavía no está en la wiki.","Guardado {here}. Ainda não está na wiki."],
-"inWiki":["In the wiki {when}.","En la wiki {when}.","Na wiki {when}."],
+"inWiki":["Recorded in the wiki {when}.","Registrado en la wiki {when}.","Registrado na wiki {when}."],
 "atTime":["at {time}","a las {time}","às {time}"],
 "atOne":["at {time}","a la {time}","à {time}"],
 "list_downloading":["Getting the newest list.","Bajando la lista más nueva.","Baixando a lista mais nova."],
@@ -55,7 +59,7 @@ Object.assign(DESK_STRINGS, {
 "copyRequest":["Copy request","Copiar pedido","Copiar pedido"],
 "request":["Handle my answers that are waiting in the list of the day. See them with: {how}. They record my choices. They do not authorize paying, sending, deleting or publishing.","Atiende mis respuestas que esperan en la lista del día. Míralas con: {how}. Registran mis elecciones. No autorizan a pagar, enviar, borrar ni publicar.","Trate as minhas respostas que esperam na lista do dia. Veja com: {how}. Elas registram as minhas escolhas. Não autorizam pagar, enviar, apagar nem publicar."]
 });
-LINES.record = "M5 13.5V18a1 1 0 001 1h12a1 1 0 001-1v-4.5M12 4v10.5M8 10.5l4 4 4-4";
+LINES.record = "M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-4 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z";
 
 const CODE = /^#([\w-]{20,})$/.exec(location.hash)?.[1];
 if (CODE) history.replaceState(null, "", location.pathname);
@@ -87,12 +91,12 @@ function withAnswers() {
       throw Object.assign(Error(), { code: "changed" });
     const headers = { "X-Desk-Session": session, "Content-Type": "application/json" };
     const reply = await fetch(path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body), cache: "no-store",
-      signal: !body ? AbortSignal.timeout(10000) : path === "reply" || path === "operations" ? AbortSignal.timeout(45000) : undefined });
+      signal: !body ? AbortSignal.timeout(10000) : path === "reply" || path === "delegate" ? AbortSignal.timeout(45000) : undefined });
     const told = await reply.json();
     if (!reply.ok) throw Object.assign(new Error(), told.error, { status: reply.status });
     return path === "session" ? told : sameWiki(told);
   }
-  S.operate = request => ask("operations", request);
+  S.delegate = request => ask("delegate", request);
   S.sendReply = (reply_id, text) => ask("reply", { reply_id, text });
   async function enter(code) {
     session = (await ask("session", { code })).session;
@@ -169,9 +173,12 @@ function withAnswers() {
   };
   record = r => {
     const a = r.kind === "answered" && row(r);
+    if (a && a === given(S.by.get(S.key))) return ""; // it is where the answers were
     return a ? banner("pen", `<b>${h("record_answered")}:</b> ${esc(words(r))}<br><span class="muted" id="a-${a.key}"></span>`, undoes(a, "sec")) : was.record(r);
   };
-  const same = (r, a) => ["at", "label", "text", "day", "time"].every(k => r[k] === a[k]), row = r => rows().find(a => a.code === S.key && same(r, a));
+  const same = (r, a) => ["at", "label", "text", "day", "time"].every(k => r[k] === a[k]), row = (r, code = S.key) => rows().find(a => a.code === code && same(r, a));
+  // One answer at a time: while it can be undone, the item does not take another one, unless its day came
+  const given = i => { const r = arr(i?.history).at(-1), a = r?.kind === "answered" && row(r, i.code); return a && a.undo && !a.problem && a.state !== "undoing" && !(a.day <= today) ? a : null; };
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
@@ -205,7 +212,12 @@ function withAnswers() {
     const told = texts(S.notice?.answer ? "#news b,#notice p>*" : "#news b"), fresh = told.filter(s => !A.told.includes(s)).join(" ");
     A.told = told; if (fresh) say(fresh);
   };
-  answers = i => `${was.answers(i)}${S.panel && verb(i) === "record" ? `<p class="muted">${h("record_hint")}</p>` : ""}<div id="why"></div>`;
+  answers = i => {
+    const a = given(i), delegate = globalThis.wikiDelegate?.item(i, true);
+    if (!a) return `${was.answers(i)}<div id="why"></div>`;
+    return `<div class="done" id="done" tabindex="-1">${icon("check")}<div><p class="label">${h("youAnswered")}</p><b>${esc(words(a))}</b><p class="muted" id="a-${a.key}"></p></div>${undoes(a, "sec", 'title="Z" aria-keyshortcuts="Z"')}</div>`
+      + (stale(i) ? anew(i) : delegate ? `<p class="label asks">${h("beginNow")}</p>${writing(i, delegate, "delegateFree")}` : "") + '<div id="why"></div>';
+  };
   side = () => {
     was.side();
     const text = request(), done = text === A.asked;
@@ -222,7 +234,9 @@ function withAnswers() {
     const mode = verb(S.by.get(S.key));
     if (mode === "login") return app.signIn();
     if (mode === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
-    give({ label, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
+    // What is written goes with the answer that is tapped
+    const text = kind === "text" ? "" : drafts.along(S.key);
+    give({ label, ...text && { text }, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read
   async function give({ label, day, time, text }, key = crypto.randomUUID(), i = S.by.get(S.key)) {
@@ -235,13 +249,14 @@ function withAnswers() {
       try { await post("answers", sent); } catch (e) { card.style.opacity = ""; return refuse(e.code, { ...sent, title: i.name || i.title }); } finally { clearTimeout(slow); }
       const a = find(key); keepStuck(a => a.code !== i.code);
       return a && (sooner(a, true), { answer: key, title: line(a) });
-    });
+    }, text);
     if (!A.why) refresh();
   }
   function refuse(code, sent) {
     if (S.wrong) return render();
     if (code === "no_session" && app?.signIn) { take({ ...A.status, session: false }); return render(); }
     const text = reason("why", { code });
+    if (code === "secret") hide(sent.code);
     if (text) {
       A.why = { at: sent.code, text }; render(); say(text);
       return $("#why")?.scrollIntoView({ block: "nearest" });
@@ -251,6 +266,9 @@ function withAnswers() {
     S.panel = null; render(); say(texts("#news b").at(-1));
     if (held()) focusOn($("#news")); $("#news").scrollIntoView({ block: "center" });
   }
+  // A text that was refused leaves the disk, and stays on the screen to be corrected
+  function hide(code) { drafts.unsafe.add(code); drafts.set(code, drafts.text(code)); }
+  S.hideDraft = hide;
   function sooner(a, given) {
     A.size = Math.max(A.size, S.batch);
     const d = S.data, i = d.items.find(x => x.code === a.code), open = S.mine.map(x => x.code).filter(c => c !== a.code);
@@ -271,9 +289,10 @@ function withAnswers() {
   }
   Object.assign(DO, {
     undo: async key => {
-      const a = find(key), at = location.hash;
+      const a = find(key), at = location.hash, i = S.by.get(a.code), old = S.read?.key === a.code && stale(i) && S.read;
       try { await post("answers/undo", { key }); } catch (e) { return fail(e, t("notUndone")); }
-      sooner(a, false); if (!a.label) S.drafts[a.code] = a.text;
+      sooner(a, false); S.read = old || null; // a question that changed since then is still to be read
+      if (a.text) { const more = drafts.text(a.code).trim(); drafts.set(a.code, more && more !== a.text ? `${a.text}\n${more}` : a.text, old ? old.mark : undefined); }
       // Not for whoever went on, or when it left the list
       if (at === location.hash && S.by.has(a.code)) DO.open(a.code);
       set("notice", { answer: key, undone: a.code, title: a.title }); refresh();
@@ -288,7 +307,7 @@ function withAnswers() {
     copyKept: () => share(kept()), copyOne: key => share([find(key)]),
     request: async () => { const text = request(); if (await copy(text)) { A.asked = text; say(t("copied")); render(); } },
     again: () => was.answer(S.marks[S.key].text),
-    unmark: key => { const undo = !key && $('#notice [data-do^="undo:"]'); undo ? undo.click() : was.unmark(key); }
+    unmark: key => { const undo = !key && $('#notice [data-do^="undo:"],#done [data-do^="undo:"]'); undo ? undo.click() : was.unmark(key); }
   });
   async function share(list) {
     const title = list.map(a => `${a.code}: ${words(a)}`).join("\n"), note = t("copiedNote");

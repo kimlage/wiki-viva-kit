@@ -570,6 +570,9 @@ class Answers:
             }
             day = self._build(self._own_lines() | {entry.line for entry in waiting}, texts)
             day["content"]["downloaded_at"] = self._download_success
+            for item in day["items"]:
+                if asks_for_secret(f"{item['title']} {item['question']}"):
+                    item["private"] = True  # what is typed there is never kept on the disk of the browser
             return day
 
     def look(self, read: Callable[[RevisionFolder, RepositoryFacts], dict[str, Any]]) -> dict[str, Any]:
