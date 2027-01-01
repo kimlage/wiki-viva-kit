@@ -350,6 +350,27 @@ def test_extract_binary_source_warns_and_empty_text(tmp_path):
     assert any(w.startswith("unsupported_binary_source") for w in doc.warnings)
 
 
+@pytest.mark.parametrize("name, source_type", [("ata.txt", "markdown"), ("extrato.csv", "table")])
+@pytest.mark.parametrize("encoding, warnings", [
+    ("utf-8", []), ("utf-8-sig", []), ("utf-16", []), ("cp1252", ["decoded_as:cp1252"])])
+def test_extract_keeps_accented_letters_of_older_encodings(tmp_path, name, source_type, encoding, warnings):
+    path = tmp_path / name
+    path.write_bytes("Descrição\nCompra de Pão\n".encode(encoding))
+    doc = extract_source(str(path), source_type)
+
+    assert doc.text.split() == ["Descrição", "Compra", "de", "Pão"]
+    assert doc.warnings == warnings
+
+
+def test_extract_csv_refuses_utf16_without_a_mark(tmp_path):
+    path = tmp_path / "extrato.csv"
+    path.write_bytes("Data,Valor\n".encode("utf-16-le"))
+    doc = extract_source(str(path), "table")
+
+    assert (doc.text, doc.units) == ("", [])
+    assert doc.warnings == ["unsupported_binary_source:.csv"]
+
+
 # ---------------------------------------------------------------------------
 # context_pass: validate / write+read / build_context_request
 # ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import csv
 import datetime as dt
 import decimal
@@ -15,6 +16,10 @@ import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+
+# Starts the warning of a text that is whole, but was not written in UTF-8.
+DECODED_AS = "decoded_as:"
+_UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 
 @dataclass(frozen=True)
@@ -38,12 +43,23 @@ def _looks_binary(data: bytes) -> bool:
     return (nontext / len(sample)) > 0.30
 
 
+def _decode_text(raw: bytes, suffix: str) -> tuple[str, list[str]]:
+    """Read UTF-8, UTF-16 with its mark, or the encoding of older Windows programs."""
+    try:
+        text, warnings = raw.decode("utf-16" if raw.startswith(_UTF16_MARKS) else "utf-8-sig"), []
+    except UnicodeDecodeError:
+        text, warnings = raw.decode("cp1252", errors="replace"), [f"{DECODED_AS}cp1252"]
+    if "\x00" in text:
+        return "", [f"unsupported_binary_source:{suffix or 'no-ext'}"]
+    return text, warnings
+
+
 def _read_text(path: Path) -> tuple[str, list[str]]:
     """Read text, but refuse to return the raw bytes of a binary file."""
     raw = path.read_bytes()
-    if _looks_binary(raw):
+    if not raw.startswith(_UTF16_MARKS) and _looks_binary(raw):
         return "", [f"unsupported_binary_source:{path.suffix or 'no-ext'}"]
-    return raw.decode("utf-8", errors="replace"), []
+    return _decode_text(raw, path.suffix)
 
 
 def _extract_pdf(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
@@ -64,8 +80,9 @@ def _extract_pdf(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
 
 
 def _extract_csv(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
-    with path.open(newline="", encoding="utf-8", errors="replace") as handle:
-        return _extract_csv_stream(handle, path.suffix)
+    text, warnings = _decode_text(path.read_bytes(), path.suffix)
+    text, units, _ = _extract_csv_stream(io.StringIO(text, newline=""), path.suffix)
+    return text, units, warnings
 
 
 def _tabular_json_line(value):

@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .extractors.text import DECODED_AS
 from .ids import sha256_file, slugify
 from .traversal import reject_nested_git
 
@@ -146,12 +147,17 @@ def write_manifest(manifest: dict[str, object], directory: Path, *, preserve_exi
     return path
 
 
+def extraction_complete(warnings) -> bool:
+    """A text read in another encoding is whole. Any other warning means that some is missing."""
+    return all(str(warning).startswith(DECODED_AS) for warning in warnings)
+
+
 def chunk_document(manifest: dict, chunks: list[dict], *, warnings=()) -> dict:
     """The pipeline and extraction CLI persist the same origin/version evidence."""
     return dict(schema_version="wiki_chunks.v1", source_id=manifest["source_id"],
                 source_hash_sha256=manifest.get("hash_sha256"),
                 source_origin_id=manifest["source_origin"]["id"],
-                observed_at=manifest["captured_at"], extraction_complete=not bool(warnings), chunks=chunks)
+                observed_at=manifest["captured_at"], extraction_complete=extraction_complete(warnings), chunks=chunks)
 
 
 def require_capture_not_regressed(path: Path, payload: dict) -> None:
@@ -180,7 +186,7 @@ def reusable_capture(paths, manifest: dict, extracted, chunks: list[dict], warni
     present = [path.exists() for path in files]
     if not any(present):
         return False
-    if not all(present) or extracted is None or warnings:
+    if not all(present) or extracted is None or not extraction_complete(warnings):
         raise ValueError('existing source capture is incomplete')
     values = []
     for path in files:
