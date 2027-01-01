@@ -630,3 +630,16 @@ for (const copied of [false, true]) test(`without Delegate, words for a question
   await expect(text).toHaveValue("Lavender and sage");
   await expect(card).not.toContainText("«Lavender and sage»");
 });
+test("clearing the search of the desk leaves the keyboard in its field", async ({ service }) => {
+  const page = await service.open(active, "#/projects", catalogue), find = page.locator("#p-find");
+  await find.click();
+  await page.keyboard.type("bowl");
+  for (let n = 0; n < 4; n++) await page.keyboard.press("Backspace");
+  await expect(page.locator("#map h1")).toHaveText("Your desk");
+  await page.keyboard.type("kiln");
+  await expect(find).toHaveValue("kiln");
+  await expect(page.locator("#map h1")).toHaveText("kiln");
+  // Escape leaves the field
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#map h1")).toBeFocused();
+});

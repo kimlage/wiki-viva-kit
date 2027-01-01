@@ -473,12 +473,12 @@ function withProjects() {
       focusOn(target); target.scrollIntoView({block:"nearest"});
     } else focusOn($("#map h1"));
   }
-  function navigate(projectId = "", band = "", text = "") {
+  function navigate(projectId = "", band = "", text = "", typing = false) {
     id = projectId; filter = band; query = text; board.dates = !!filter;
     try { lastVisit = id && localStorage.getItem(visit(id)); } catch { lastVisit = ""; }
     agent = origin = S.read = null;
     Object.assign(S, { board, view:"projects", key:null, panel:null, notice:null });
-    render(); trace(); if (!text) settle();
+    render(); trace(); if (!typing) settle();
   }
   VIEWS.projects = () => [""];
   VIEWS.agent = () => [agentCard(agent)];
@@ -543,7 +543,7 @@ function withProjects() {
   on("change", e => { if (e.target.id === "p-dest") destination(); });
   on("input", e => {
     if (e.target.id === "p-text") { if (S.key) { drafts.set(S.key, e.target.value); draftNote(); } else agentDrafts.set(e.target.draft, e.target.value); const more = $(".p-draft details"); if (more) more.hidden = !e.target.value; agentNote(); replies?.sync(true); }
-    if (e.target.id === "p-find") navigate("", "", e.target.value);
+    if (e.target.id === "p-find") navigate("", "", e.target.value, true);
   });
   on("keydown", e => {
     if (!S.board || (S.view === "work" && S.activity) || e.ctrlKey || e.metaKey || e.altKey) return;
