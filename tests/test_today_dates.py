@@ -65,6 +65,8 @@ def test_reads_days_and_hours_as_people_write_them(language: str, text: str, mom
 def test_relative_words_count_from_the_page_and_not_from_the_run(today, tomorrow, week, language) -> None:
     assert read(today, language).moments == (Moment(WEDNESDAY),)
     assert read(f"{tomorrow}, 9:20", language).moments == (Moment(dt.date(2026, 3, 19), dt.time(9, 20)),)
+    both = read(f"{today} {'and' if language == 'en' else 'y' if language == 'es' else 'e'} {tomorrow.lower()}", language)
+    assert [moment.iso() for moment in both.moments] == ["2026-03-18", "2026-03-19"] and both.opens is None
     this_week = read(week, language)
     assert this_week.moments == (Moment(dt.date(2026, 3, 20)),)
     assert this_week.approximate
@@ -376,6 +378,8 @@ def test_words_that_are_not_a_date_stay_in_the_title(language: str, text: str) -
         ("en", "03/04"),  # March in one country and April in another
         ("en", "Friday"),
         ("en", "18:00"),
+        ("en", "Today and tomorrow, 9:20"),  # of one of them, or of both
+        ("pt", "De hoje a amanhã"),
         ("en", "from March 30"),
         ("en", "February 30"),
         ("en", "2026-13-01"),

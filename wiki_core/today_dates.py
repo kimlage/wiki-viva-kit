@@ -452,10 +452,12 @@ def read_deadline(
         return None
     if not dates and relative:
         # An explicit day next to "today" wins; alone, the word counts from the page.
-        step = relative[0]
-        day = end_of_week(page_date) if step is None else page_date + dt.timedelta(days=step)
-        approximate = approximate or step is None
-        add(day.day, day.month, day.year)
+        if len(relative) > 1 and (weekday_seen or hour is not None or gaps[0] & _RANGE_WORDS):
+            raise UnreadableDate(raw)  # the hour or the weekday may be of either one, and a range needs its days
+        for step in relative:
+            day = end_of_week(page_date) if step is None else page_date + dt.timedelta(days=step)
+            approximate = approximate or step is None
+            add(day.day, day.month, day.year)
     if not dates:
         if to_confirm:
             return Deadline(raw=raw)  # the raw text is its label, with any note in it
