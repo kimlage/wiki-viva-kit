@@ -14,6 +14,7 @@ import selectors
 import subprocess
 import time
 import zipfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -79,9 +80,21 @@ def _extract_pdf(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
     return output, units, warnings
 
 
+def _has_semicolons(text: str) -> bool:
+    """Whether the columns are between semicolons, as where a comma is the one of 12,50."""
+    def table(delimiter: str) -> tuple[int, int]:
+        """How many of the first rows have the usual number of columns, and that number."""
+        rows = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+        widths = Counter(len(row) for row in itertools.islice(rows, 100) if len(row) > 1)
+        return max(((rows, width) for width, rows in widths.items()), default=(0, 0))
+
+    return ";" in text and table(";") > table(",")
+
+
 def _extract_csv(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
     text, warnings = _decode_text(path.read_bytes(), path.suffix)
-    text, units, _ = _extract_csv_stream(io.StringIO(text, newline=""), path.suffix)
+    delimiter = ";" if path.suffix.lower() != ".tsv" and _has_semicolons(text) else None
+    text, units, _ = _extract_csv_stream(io.StringIO(text, newline=""), path.suffix, delimiter=delimiter)
     return text, units, warnings
 
 

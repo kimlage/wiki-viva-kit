@@ -704,3 +704,16 @@ def test_persisted_bound_request_cannot_downgrade_or_change_text(tmp_path, chang
         if change == "binding_and_marker":
             del request["context_binding_version"]
     assert read_matching_result(tmp_path / "cache", request, row) is None
+
+
+@pytest.mark.parametrize(("table", "first", "last"), [
+    ("Data;Valor;Nota\n03/01;12,50;feira\n04/01;3,00;\n", "Data | Valor | Nota", "04/01 | 3,00 | "),
+    ("Extrato\nPeriodo;janeiro\nData;Descricao;Valor\n03/01;Feira;12,50\n04/01;Gas;90,00\n", "Extrato", "04/01 | Gas | 90,00"),
+    ("day,value,note\n2026-01-03,12.50,a;b\n2026-01-04,3.00,c;d\n", "day | value | note", "2026-01-04 | 3.00 | c;d"),
+    ("day,value\n2026-01-03,1;2\n", "day | value", "2026-01-03 | 1;2"),
+])
+def test_a_table_between_semicolons_keeps_its_decimal_commas(tmp_path, table, first, last):
+    path = tmp_path / "statement.csv"
+    path.write_text(table, encoding="utf-8")
+    rows = [unit["text"] for unit in extract_source(str(path), "table").units]
+    assert (rows[0], rows[-1]) == (first, last)

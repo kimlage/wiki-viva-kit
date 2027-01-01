@@ -216,6 +216,12 @@ def _minimal_target() -> dict[str, list[str]]:
     return {"pages": [PATHS.rel(PATHS.memory_root / "index.md")], "entities": []}
 
 
+def _hub_target(context: str) -> dict[str, list[str]] | None:
+    """The hub of a context of wiki.config.yaml that wiki.targets.yaml does not map."""
+    hub = PATHS.memory_root / context / "index.md"
+    return {"pages": [PATHS.rel(hub)], "entities": []} if context in CONFIG.contexts and hub.is_file() else None
+
+
 def _load_targets(root: Path) -> dict[str, dict[str, list[str]]]:
     """Load the context -> pages/entities map from wiki.targets.yaml (the repo's
     local profile). Keeps the script generic: repo-specific entities live outside
@@ -323,9 +329,9 @@ def build_proposal(source: str, context: str, date: dt.date, status: str, langua
     # The page_id prefix follows the configured ingest dirname, so a localized
     # repo (e.g. pt: "ingestao") keeps generating ids in its own vocabulary.
     page_id = f"{CONFIG.paths['ingest_dirname']}-{date.isoformat()}-{key}"
-    # Unknown context must not crash proposal generation: fall back to the
+    # A context without targets must not crash proposal generation: fall back to its own hub, then to the
     # configured default context's target, then to a synthesized minimal one.
-    target = TARGETS.get(context) or TARGETS.get(CONFIG.default_context) or _minimal_target()
+    target = TARGETS.get(context) or _hub_target(context) or TARGETS.get(CONFIG.default_context) or _minimal_target()
     target_pages = target["pages"]
     target_entities = target["entities"]
     risk_rows = risks or [s["risk_none"]]
@@ -445,7 +451,7 @@ def main() -> int:
     parser.add_argument(
         "--context",
         default=CONFIG.default_context,
-        choices=sorted(set(TARGETS) | {CONFIG.default_context}),
+        choices=sorted({*TARGETS, *CONFIG.contexts, CONFIG.default_context}),
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--status", default="draft")

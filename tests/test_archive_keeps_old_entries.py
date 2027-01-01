@@ -136,3 +136,18 @@ def test_only_a_wiki_with_an_open_log_is_told_to_write_in_it(tmp_path):
                               capture_output=True, text=True, cwd=wiki,
                               env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(wiki)})
         assert done.returncode == 0 and ("Add an entry to memories/system/log.md" in done.stderr) == (name == "open"), done.stderr
+
+
+def test_a_proposal_takes_a_context_that_only_the_config_has(tmp_path):
+    synthetic_wiki(tmp_path)
+    done = run_script(tmp_path, "wiki_new_ingest.py", "--source", "https://example.com/seeds", "--context", "example", "--dry-run")
+    assert done.returncode == 0, done.stderr
+    assert "context: example\n" in done.stdout and "example/index.md" in done.stdout
+
+
+def test_ingesting_what_is_not_one_file_says_so_and_writes_nothing(tmp_path):
+    synthetic_wiki(tmp_path)
+    for source, problem in (("none.txt", "is not there"), ("memories", "is a folder")):
+        done = run_script(tmp_path, "wiki_ingest.py", "--root", str(tmp_path), "--source", source, "--context", "system")
+        assert done.returncode == 2 and problem in done.stderr, done.stderr
+    assert not (tmp_path / "data").exists()
