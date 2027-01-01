@@ -268,6 +268,7 @@ def plain_text(markdown: str) -> str:
     text = _INLINE_RE.sub(visible, markdown)
     text = re.sub(r"\[\[(?:[^\[\]|]*\|)?([^\[\]|]+)\]\]", r"\1", text)
     text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|<>~])", lambda match: keep(match.group(1)), text)
+    text = re.sub(r"(?<=\d)\*+(?=\d)", lambda match: keep(match.group()), text)  # "3*12" is a size
     text = re.sub(r"(?<=\S)\*+|\*+(?=\S)|~~", "", text)
     text = re.sub(r"(?<!\w)_+(\S(?:.*?\S)?)_+(?!\w)", r"\1", text)
     text = re.sub("\x00(\\d+)\x00", lambda match: kept[int(match.group(1))], text)

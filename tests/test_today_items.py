@@ -641,6 +641,8 @@ def test_first_sentences_never_cut_a_sentence() -> None:
         ("[[pages/x|the page]] and [[other]]", "the page and other"),
         ("snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"),
         (r"a \*literal\* star", "a *literal* star"),
+        ("Order 3*12 boxes of 5**2 tiles", "Order 3*12 boxes of 5**2 tiles"),
+        ("**Order 3*12.** It is *2*, **3** or 4*", "Order 3*12. It is 2, 3 or 4"),
     ],
 )
 def test_plain_text(markdown: str, expected: str) -> None:
