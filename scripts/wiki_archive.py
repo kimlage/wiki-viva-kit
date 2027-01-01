@@ -218,7 +218,10 @@ def archive_one(path: Path, *, apply: bool) -> dict[str, object]:
         # Stage the rewritten files so the rename in the index matches the content
         # (a partial `git commit` without -a used to ship the OLD body under the
         # new path, with broken relative links).
-        stage = [str(p_.relative_to(ROOT)) for p_ in touched] + sorted(set(inbound))
+        # An event that links to its proposal was rewritten before it moved, so its
+        # old path is in ``inbound`` and is no longer there.
+        stage = [str(p_.relative_to(ROOT)) for p_ in touched] + sorted(
+            rel for rel in set(inbound) if (ROOT / rel).is_file())
         if stage:
             subprocess.run(["git", "add", "--", *stage], cwd=ROOT, check=True, capture_output=True)
     else:

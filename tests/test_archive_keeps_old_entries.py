@@ -42,6 +42,25 @@ def synthetic_wiki(root: Path) -> None:
         "commit", "-qm", "synthetic base")
 
 
+def test_archive_moves_an_event_that_links_to_its_proposal(tmp_path):
+    synthetic_wiki(tmp_path)
+    event = "memories/system/ingestion/events/2026-01-08-almanac.md"
+    write(tmp_path, event, f"---\npage_id: almanac-event\npage_type: ingestion_event\n---\n\n{EVENT_LINE}\n")
+    text = (tmp_path / PROPOSAL).read_text(encoding="utf-8")
+    write(tmp_path, PROPOSAL, text.replace("gate_state: rejected\n", f"gate_state: rejected\nevent_ref: {event}\n"))
+    git(tmp_path, "add", ".")
+    git(tmp_path, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.test", "commit", "-qm", "event")
+    done = run_script(tmp_path, "wiki_archive.py", "--apply")
+    assert done.returncode == 0, done.stderr
+    archived_event = tmp_path / "memories/system/ingestion/archive/events/2026-01-08-almanac.md"
+    assert archived_event.is_file() and not (tmp_path / event).exists()
+    link = archived_event.read_text(encoding="utf-8").split("](")[1].split(")")[0]
+    assert (archived_event.parent / link).resolve() == (tmp_path / ARCHIVED).resolve()
+    # Everything that changed is staged, so a plain commit records what is on disk.
+    assert git(tmp_path, "diff", "--name-only") == ""
+    assert "gate_state: archived" in git(tmp_path, "show", f":{ARCHIVED}")
+
+
 def run_script(wiki: Path, name: str, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / name), *args],
                           capture_output=True, text=True, cwd=wiki,
