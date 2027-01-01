@@ -2203,10 +2203,12 @@ def _first_markdown_heading(path: Path) -> str:
     return ""
 
 
+def _without_accents(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+
+
 def _canonical_entity_name(value: str) -> str:
-    value = ENTITY_TITLE_PREFIX_RE.sub("", value.strip())
-    value = unicodedata.normalize("NFKD", value)
-    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    value = _without_accents(ENTITY_TITLE_PREFIX_RE.sub("", value.strip()))
     value = re.sub(r"[^\w\s-]", " ", value, flags=re.UNICODE)
     value = re.sub(r"[_\s-]+", " ", value).strip().lower()
     return value
@@ -2838,8 +2840,9 @@ def audit_ingestion_absolute_paths(errors: list[str], config: WikiConfig) -> Non
 
 
 # Keywords proving a publication/redaction checklist exists on the page.
-# Superset of Portuguese and English terms: compatibility for localized repos.
-PUBLIC_CHECKLIST_KEYWORDS = ("redacao", "redaction", "publicacao", "publication", "checklist")
+# In the three languages of the kit, and without accents, as the text is compared.
+PUBLIC_CHECKLIST_KEYWORDS = ("redacao", "redaccion", "redaction", "publicacao", "publicacion", "publication", "checklist",
+                             "lista de verificacao", "lista de verificacion", "lista de revisao", "lista de revision")
 
 
 def audit_public_candidates(errors: list[str], config: WikiConfig) -> None:
@@ -2853,7 +2856,7 @@ def audit_public_candidates(errors: list[str], config: WikiConfig) -> None:
         values, _ = parse_frontmatter(path)
         if values.get("visibility") != "public_candidate":
             continue
-        low = _audit_read_text(path, errors="replace").lower()
+        low = _without_accents(_audit_read_text(path, errors="replace").lower())
         if not any(keyword in low for keyword in PUBLIC_CHECKLIST_KEYWORDS):
             errors.append(f"{rel}: public_candidate missing publication/redaction checklist")
         for finding in scan_file(_guard_audit_path(path)):

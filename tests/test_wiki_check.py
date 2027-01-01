@@ -858,6 +858,26 @@ def test_a_comment_after_the_visibility_does_not_hide_a_page_to_publish(wiki, vi
         ("personal_data", "personal_data")}
 
 
+@pytest.mark.parametrize("language, words", [
+    ("en", "## Checklist\n\nNo name, no phone."),
+    ("pt", "## Revisão antes da publicação\n\nDados pessoais retirados."),
+    ("pt", "## Redação conferida"),
+    ("es", "## Revisión antes de la publicación"),
+    ("es", "## Lista de verificación"),
+])
+def test_the_list_of_a_page_to_publish_is_read_in_the_three_languages(wiki, language, words):
+    wiki.add("wiki.config.yaml", f"\nlanguage: {language}\n")
+    wiki.swap("memories/garden/water.md", "visibility: private_self", "visibility: public_candidate")
+
+    def asked() -> list[str]:
+        return [problem["how"] for problem in wiki.check()["errors"] if problem["code"] == "public_checklist"]
+
+    (how,) = asked()
+    assert "`## Checklist`" in how
+    wiki.add("memories/garden/water.md", f"\n{words}\n")
+    assert asked() == []
+
+
 def test_only_the_change_is_judged_and_what_it_breaks_elsewhere_too(wiki):
     wiki.swap("memories/garden/water.md", "title: Water\n", "")
     wiki.commit("An old problem")
