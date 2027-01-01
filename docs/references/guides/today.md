@@ -232,7 +232,8 @@ The line of the owner is never edited. An agent adds its own line below, in a
 proposal, with the proof, and then closes the item or writes its question again.
 When the owner says that it is done and nothing proves it, the question becomes
 what is still to check, and the same answer again closes the item. Neither line
-changes `updated_at`, because `Today` is counted from it. Only the
+changes `updated_at`, because `Today` is counted from it. A day without a year in the
+line of an agent is read from the answer above it. Only the
 [desk](desk.md#recording-answers) writes the line of the owner, when `today.answers`
 is on, and nobody writes it for the owner. The page of an action has no such lines:
 what is only there is answered in the conversation.

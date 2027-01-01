@@ -385,7 +385,8 @@ def read_deadline(
     Returns ``None`` when the text is not about a date, so that a title such as
     ``Kitchen · choose the tiles`` stays a title. ``record`` reads a date that
     already happened (since, checked, closed) instead of a deadline. ``opened``
-    is the day the item was opened, which helps to find a year that is missing.
+    is the day the item was opened, which helps to find a year that is missing. A
+    record with it is of that time on, however old the page is.
     """
     raw = " ".join(text.split())
     notes = [note.strip() for note in re.findall(r"\(([^()]*)\)", raw) if note.strip()]
@@ -471,8 +472,8 @@ def read_deadline(
     first, last = dates[0], dates[-1]
     doubtful = False
     if record:
-        until = page_date + dt.timedelta(days=RECORD_SLACK_DAYS)
-        days = [date.until(until) for date in dates]
+        slack = dt.timedelta(days=RECORD_SLACK_DAYS)
+        days = [date.since(opened - slack) if opened else date.until(page_date + slack) for date in dates]
     elif ranged:
         if first.year:
             end = last.since(first.until(page_date))
