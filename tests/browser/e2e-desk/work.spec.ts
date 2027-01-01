@@ -646,7 +646,8 @@ test("clearing the search of the desk leaves the keyboard in its field", async (
 test("what the wiki closed on the day of the last visit is new, and what it closed on an earlier day is not", async ({ service }) => {
   const garden = (work: Work) => { active(work); work.done_today.forEach((x: any) => { x.project_id = "p1"; }); };
   const page = await service.open(garden, "#/projects/p1", catalogue), changes = page.locator("#map .p-box", { hasText: "What changed" });
-  await expect(changes).toBeVisible();
+  // The visit counts from the reading of the conversations on
+  await expect(changes).toContainText("Open the map on the phone");
   await page.goto(page.url().replace(/#.*/, "#/projects"));
   service.now((work) => {
     garden(work); later(work, "18:30");
