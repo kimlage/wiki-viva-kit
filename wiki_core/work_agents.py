@@ -158,9 +158,17 @@ def visible(text: str, hidden: str) -> str:
 
 
 def _start(markdown: str, hidden: str) -> str:
-    """The first pages of a long message, or the notice. It ends at the end of a line, so that no secret loses the half that shows what it is."""
+    """The first pages of a long message, or the notice. It ends at the end of a line, so that no secret loses the half that shows what it is.
+
+    Dictated text may be one line. It ends at a space, and is searched for secrets a little beyond it.
+    """
     markdown = without_controls(markdown)
-    markdown = markdown if len(markdown) <= READ_LETTERS else markdown[:READ_LETTERS].rpartition("\n")[0]
+    if len(markdown) > READ_LETTERS:
+        start = markdown[:READ_LETTERS]
+        lines = start.rpartition("\n")[0]
+        if not lines.strip() and scan_secrets(markdown[:READ_LETTERS + 1000]):
+            return hidden
+        markdown = lines if lines.strip() else start.rpartition(" ")[0]
     return hidden if scan_secrets(markdown) else markdown
 
 

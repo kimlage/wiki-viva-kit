@@ -114,6 +114,17 @@ def test_no_part_of_a_secret_is_left_by_a_cut() -> None:
         assert SECRET[:8] not in found
 
 
+def test_a_long_message_in_one_paragraph_keeps_its_start() -> None:
+    long = "Change the gate of the garden. Tell me the price of each pot. " + "The pots are blue and heavy. " * 300
+    for cut in (brief, in_plain_words):
+        for text in (long, "\n\n" + long):
+            assert cut(text, "-").startswith("Change the gate of the garden. Tell me the price of each pot.")
+        # A secret that the cut leaves in two is not shown, whichever half it is.
+        for start in range(5900, 6010, 10):
+            found = cut("word " * (start // 5) + SECRET + " word" * 100, "-", 9000)
+            assert SECRET[:8] not in found
+
+
 # --- the payload -------------------------------------------------------------------
 
 

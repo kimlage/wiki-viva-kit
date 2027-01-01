@@ -618,6 +618,15 @@ def test_the_requests_of_the_person_and_what_came_back(t3: T3) -> None:
     ]
 
 
+def test_a_long_request_without_a_line_break_is_not_an_attachment(t3: T3) -> None:
+    run = t3.run("garden", "completed", 100, 80)
+    t3.message("garden", "Change the gate. " + "Tell me the price of each pot. " * 250, 100, role="user", run=run)
+    t3.message("garden", "The gate is new. " + "Each pot costs six. " * 400, 90, run=run)
+    garden = t3.read()["garden"]
+    assert garden.asked[0].text.startswith("Change the gate. Tell me") and garden.asked[0].answer.startswith("The gate is new. Each")
+    assert garden.said.startswith("The gate is new. Each")
+
+
 def test_a_passage_that_the_person_marked_is_what_they_wrote_about_it(t3: T3) -> None:
     link = "t3-citation://v1/env-1/garden/message%3A1?text=a+long+passage&start=1&comment=Too+dark%2C+please&suffix=x"
     t3.message("garden", f"[Assistant quote]({link}) [Assistant quote]({link.replace('Too+dark%2C+please', '')})\nThe rest is good", 5, role="user")
