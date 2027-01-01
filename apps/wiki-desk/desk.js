@@ -451,6 +451,7 @@ function climb(from) {
 }
 function go(view, key = S.key, listed = false) {
   const from = view === "today" && nodeOf(key);
+  if (view !== "today" || S.view !== "today") S.picked = view === "today" && S.view === "all"; // from the list, which is where it goes back
   Object.assign(S, { view, key: S.by.has(key) ? key : nextOpen(), listed, panel: null, notice: null });
   render(); trace(); enter(); climb(from); settle();
 }

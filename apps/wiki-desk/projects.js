@@ -445,13 +445,17 @@ function withProjects() {
       sequence = $$('[data-do^="pItem:"]', map).filter(el => el.offsetParent).map(el => el.dataset.do.slice(6));
       origin = { key, focus:document.activeElement?.dataset.do };
     }
-    agent = row && !row.item ? row : null;
+    agent = row && !row.item ? row : null; S.picked = false;
     Object.assign(S, { key: agent ? null : key, view: agent ? "agent" : "today", panel:null, notice:null });
     render(); trace(); settle();
   }
   function finish(notice) {
-    const focus = origin?.focus;
-    agent = origin = S.read = null; sequence = [];
+    const focus = origin?.focus, { key, picked } = S;
+    agent = origin = S.read = null; sequence = []; S.picked = false;
+    if (picked) {
+      go("all"); const row = $(`#rows [data-do="open:${CSS.escape(key)}"]`);
+      focusOn(row); row?.scrollIntoView({ block: "nearest" }); return;
+    }
     Object.assign(S, { view:"projects", key:null, panel:null, notice });
     render(); trace();
     restore(focus);
@@ -477,7 +481,7 @@ function withProjects() {
   function navigate(projectId = "", band = "", text = "", typing = false) {
     id = projectId; filter = band; query = text; board.dates = !!filter;
     try { lastVisit = id && localStorage.getItem(visit(id)); } catch { lastVisit = ""; }
-    agent = origin = S.read = null;
+    agent = origin = S.read = null; S.picked = false;
     Object.assign(S, { board, view:"projects", key:null, panel:null, notice:null });
     render(); trace(); if (!typing) settle();
   }
@@ -498,7 +502,7 @@ function withProjects() {
       id = page === "projects" ? decode(arg || "") : "";
       try { lastVisit = id && localStorage.getItem(visit(id)); } catch { lastVisit = ""; }
       filter = page === "dates" && ["dueNow", ...BANDS].includes(arg) ? arg : page === "dates" ? "all" : "";
-      board.dates = !!filter; S.view = "projects"; S.key = null;
+      board.dates = !!filter; S.picked = false; S.view = "projects"; S.key = null;
     }
   };
   trace = () => {

@@ -661,3 +661,25 @@ test("what the wiki closed on the day of the last visit is new, and what it clos
   await expect(changes).toContainText("Plot fence repaired");
   await expect(before).not.toContainText("Plot fence repaired");
 });
+test("an item opened from a filtered list goes back to that list", async ({ service }) => {
+  const page = await service.open(active, "#/all", catalogue), rows = page.locator("#rows .row"), filter = page.locator('[data-do="band:undated"]');
+  await filter.click();
+  const count = await rows.count(), row = rows.nth(1), name = await row.locator("b").textContent();
+  await row.click();
+  await expect(page.locator("#p-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#p-dialog")).toBeHidden();
+  await expect(page).toHaveURL(/#\/all$/);
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(count);
+  await expect(rows.filter({ hasText: name! })).toBeFocused();
+  // Whoever came by a link, or by a project, never saw the list
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await page.locator(".p-now [data-do='pItem:kiln-inspection']").click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#\/projects$/);
+  await page.goto(page.url().replace(/#.*/, `#/item/${DAY.undated[0]}`));
+  await expect(page.locator("#p-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#\/projects$/);
+});
