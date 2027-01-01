@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import time
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -216,6 +216,14 @@ def run(
             raise ContextRequestBlocked("root_selection_requires_approval", "Business-root selection requires explicit approved context; no compatibility fallback was used.")
     except (ValueError, OSError) as exc:
         return _blocked_preparation(report_context, config, exc)
+
+    # The address goes into the manifest, so a secret in it stops the run before anything is written.
+    address_secrets: list[dict[str, object]] = [
+        {"kind": finding.kind, "line": finding.line, "excerpt": finding.excerpt}
+        for finding in scan_text(str(source)) if finding.category == "secret"]
+    if address_secrets:
+        stopped = _blocked_preparation(context, config, ValueError("source selection unavailable"))
+        return replace(stopped, secret_findings=address_secrets, blockers=[], context_error_code=None)
 
     try:
         if entry_folder is not None:

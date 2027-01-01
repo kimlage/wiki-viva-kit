@@ -350,6 +350,27 @@ def test_extract_binary_source_warns_and_empty_text(tmp_path):
     assert any(w.startswith("unsupported_binary_source") for w in doc.warnings)
 
 
+@pytest.mark.parametrize("name, source_type", [("ata.txt", "markdown"), ("extrato.csv", "table")])
+@pytest.mark.parametrize("encoding, warnings", [
+    ("utf-8", []), ("utf-8-sig", []), ("utf-16", []), ("cp1252", ["decoded_as:cp1252"])])
+def test_extract_keeps_accented_letters_of_older_encodings(tmp_path, name, source_type, encoding, warnings):
+    path = tmp_path / name
+    path.write_bytes("Descrição\nCompra de Pão\n".encode(encoding))
+    doc = extract_source(str(path), source_type)
+
+    assert doc.text.split() == ["Descrição", "Compra", "de", "Pão"]
+    assert doc.warnings == warnings
+
+
+def test_extract_csv_refuses_utf16_without_a_mark(tmp_path):
+    path = tmp_path / "extrato.csv"
+    path.write_bytes("Data,Valor\n".encode("utf-16-le"))
+    doc = extract_source(str(path), "table")
+
+    assert (doc.text, doc.units) == ("", [])
+    assert doc.warnings == ["unsupported_binary_source:.csv"]
+
+
 # ---------------------------------------------------------------------------
 # context_pass: validate / write+read / build_context_request
 # ---------------------------------------------------------------------------
@@ -683,3 +704,32 @@ def test_persisted_bound_request_cannot_downgrade_or_change_text(tmp_path, chang
         if change == "binding_and_marker":
             del request["context_binding_version"]
     assert read_matching_result(tmp_path / "cache", request, row) is None
+
+
+@pytest.mark.parametrize(("table", "first", "last"), [
+    ("Data;Valor;Nota\n03/01;12,50;feira\n04/01;3,00;\n", "Data | Valor | Nota", "04/01 | 3,00 | "),
+    ("Extrato\nPeriodo;janeiro\nData;Descricao;Valor\n03/01;Feira;12,50\n04/01;Gas;90,00\n", "Extrato", "04/01 | Gas | 90,00"),
+    ("day,value,note\n2026-01-03,12.50,a;b\n2026-01-04,3.00,c;d\n", "day | value | note", "2026-01-04 | 3.00 | c;d"),
+    ("day,value\n2026-01-03,1;2\n", "day | value", "2026-01-03 | 1;2"),
+    ('2026-01-03,"rice; beans; oil"\n2026-01-04,"soap; salt; tea"\n', "2026-01-03 | rice; beans; oil", "2026-01-04 | soap; salt; tea"),
+    ("2026-01-03,rice; beans; oil\n2026-01-04,soap; salt; tea\n", "2026-01-03 | rice; beans; oil", "2026-01-04 | soap; salt; tea"),
+    ('id,name,price\n1,"Monitor 24""",100.50\n2,TV; black,200.00\n3,Cable,3.00\n', "id | name | price", "3 | Cable | 3.00"),
+    ('1;"Monitor 24""";100,50\n2;Cable;3,00\n', '1 | Monitor 24" | 100,50', "2 | Cable | 3,00"),
+    ("Banco\nCliente: Ana, Rua 1\n\nData;Desc;Valor\n03/01;A;1,00\n04/01;B;2,50\n", "Banco", "04/01 | B | 2,50"),
+    ("name,value\nred; blue,1\n4;5,6\n", "name | value", "4;5 | 6"),
+    ("03/01;12,50\n04/01;3,00\n", "03/01 | 12,50", "04/01 | 3,00"),
+    ('id,note\n1,"first; second;"\n' + "2,plain text\n" * 12_000, "id | note", "2 | plain text"),
+])
+def test_a_table_between_semicolons_keeps_its_decimal_commas(tmp_path, table, first, last):
+    path = tmp_path / "statement.csv"
+    path.write_text(table, encoding="utf-8")
+    rows = [unit["text"] for unit in extract_source(str(path), "table").units]
+    assert (rows[0], rows[-1]) == (first, last)
+
+
+def test_a_damaged_byte_does_not_change_the_other_letters_of_a_text(tmp_path):
+    path = tmp_path / "people.csv"
+    path.write_bytes("José,São Paulo\n".encode() * 20 + "Ana,Maceió\n".encode("cp1252"))
+    doc = extract_source(str(path), "table")
+    assert doc.text.splitlines()[0] == "José | São Paulo" and doc.text.splitlines()[-1] == "Ana | Macei\ufffd"
+    assert doc.warnings == ["decoded_as:utf-8:damaged_bytes"]

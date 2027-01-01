@@ -80,7 +80,7 @@ ANSWERS_SCRIPT = "answers.js"
 REPLIES_SCRIPT = "replies.js"
 DELEGATE_SCRIPT = "delegate.js"
 SESSION_HEADER = "X-Desk-Session"
-OPEN_SECONDS = 20  # how long the page with the code stays on the disk, when no browser takes it
+OPEN_SECONDS = 45  # how long the page with the code stays on the disk, when no browser takes it: less than the code lasts
 BODY_LIMIT = 8192
 # A page of another site can point its own name at this computer, but it cannot change the Host it sends.
 HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost)(?::\d{1,5})?", re.IGNORECASE)
@@ -502,26 +502,37 @@ def open_desk(repo_id: str, port: int) -> str:
     try:
         connection.request("GET", ANSWERS)
         reply = connection.getresponse()
-        found = json.loads(reply.read()) if reply.status != 404 else {"read_only": {"message": "answers are off in this wiki"}}
-    except (OSError, ValueError, http.client.HTTPException) as error:
+        body = reply.read()
+        if reply.status != 404:
+            found = json.loads(body)
+        elif other := reply.getheader("X-Desk-Repo"):
+            found = {"repo_id": other, "read_only": {"message": "answers are off in this wiki"}}
+        else:  # an older service, or one with a ready file, only says whose it is in the list
+            connection.request("GET", PAYLOAD)
+            found = {**json.loads(connection.getresponse().read()), "read_only": {"message": "this desk takes no answers"}}
+        there = found["repo_id"]
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
         raise DeskError(f"no desk answers on port {port}: start it with {runs_here('`wiki desk --ref origin/main`')}") from error
     finally:
         connection.close()
     address = f"http://127.0.0.1:{port}/"
-    if found.get("repo_id", repo_id) != repo_id:
-        raise DeskError(f"port {port} has the desk of another wiki, {found['repo_id']}: choose another one with --port")
+    if there != repo_id:
+        raise DeskError(f"port {port} has the desk of another wiki, {there}: choose another one with --port")
     if found.get("read_only"):
         _browser(address, address)
         return f"Opened {address}, read only: {found['read_only']['message']}."
     sessions = Sessions(private_folder(state_folder(repo_id)))
+    code = sessions.new_code()
     with tempfile.TemporaryDirectory(prefix="wiki-desk-") as folder:
         page = Path(folder) / "desk.html"
         write_private(page, '<!doctype html><meta charset="utf-8"><title>Desk</title>\n'
-                            f'<meta http-equiv="refresh" content="0;url={address}#{sessions.new_code()}">\n')
+                            f'<meta http-equiv="refresh" content="0;url={address}#{code}">\n')
+        last = time.monotonic() + OPEN_SECONDS  # the code is already getting old while the browser opens
         _browser(page.as_uri(), address)
-        last = time.monotonic() + OPEN_SECONDS
-        while sessions.waits() and time.monotonic() < last:
+        while (waits := sessions.waits(code)) and time.monotonic() < last:
             time.sleep(0.2)
+    if waits:
+        raise DeskError("no browser signed in: run the command with --open again")
     return f"Opened {address}. This browser can answer for 90 days, or until {runs_here('`wiki desk --forget`')}."
 
 

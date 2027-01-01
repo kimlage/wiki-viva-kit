@@ -114,6 +114,17 @@ def test_no_part_of_a_secret_is_left_by_a_cut() -> None:
         assert SECRET[:8] not in found
 
 
+def test_a_long_message_in_one_paragraph_keeps_its_start() -> None:
+    long = "Change the gate of the garden. Tell me the price of each pot. " + "The pots are blue and heavy. " * 300
+    for cut in (brief, in_plain_words):
+        for text in (long, "\n\n" + long):
+            assert cut(text, "-").startswith("Change the gate of the garden. Tell me the price of each pot.")
+        # A secret that the cut leaves in two is not shown, whichever half it is.
+        for start in range(5900, 6010, 10):
+            found = cut("word " * (start // 5) + SECRET + " word" * 100, "-", 9000)
+            assert SECRET[:8] not in found
+
+
 # --- the payload -------------------------------------------------------------------
 
 
@@ -251,6 +262,15 @@ def test_one_question_takes_the_place_of_one_item_only(desk: Desk) -> None:
     desk.threads = [task("garden", "", questions=[Question("Can I pay rent and water?", "", ago(30), codes=("rent", "water")), Question("Open the gate", "", ago(9))])]
     assert [(row["question"], row["code"]) for row in desk.read()["needs_you"]] == [
         ("Can I pay rent and water?", "rent"), ("Open the gate", "gate"), ("Pay the water?", "water")]
+
+
+def test_a_word_between_backticks_that_is_not_in_the_list_joins_nothing(desk: Desk) -> None:
+    desk.wiki = today(item("rent"))
+    desk.threads = [task("garden", "", questions=[need_of_person("I need you to: approve the release of `main`", "I need you to:", "-", ago(30))]),
+                    task("shop", "", questions=[need_of_person("I need you to: say which colour `main` has", "I need you to:", "-", ago(20))])]
+    payload = desk.read()
+    assert [row["question"] for row in payload["needs_you"]] == ["Approve the release of main", "Say which colour main has", "Pay the rent?"]
+    assert payload["counts"]["total"] == 3 and "Say which colour main has" in render_work(payload)
 
 
 def test_two_things_that_were_resolved_with_the_same_receipt_are_two(desk: Desk) -> None:

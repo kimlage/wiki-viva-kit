@@ -68,6 +68,8 @@ const DESK_STRINGS = {
 "draftTaken":["It went to the draft in T3. It is not in the wiki.","Ya fue al borrador de T3. No está en la wiki.","Já foi para o rascunho do T3. Não está na wiki."],
 "goesAlong":["It goes along with the answer:","Va junto con la respuesta:","Vai junto com a resposta:"],
 "draftHere":["Draft only in this window. Never write a password here.","Borrador solo en esta ventana. Nunca escribas una contraseña aquí.","Rascunho só nesta janela. Nunca escreva senha aqui."],
+"askedAnew":["The question changed after you read it. See it above before you answer.","La pregunta cambió después de que la leíste. Mírala arriba antes de responder.","A pergunta mudou depois que você leu. Veja acima antes de responder."],
+"readIt":["I read it","Ya la leí","Já li"],
 "a_did":["I already did it","Ya lo hice","Já fiz"],
 "a_did_note":["Look for the proof and close it","Busca la prueba y ciérralo","Procure a prova e feche"],
 "a_forMe":["Do it for me","Hazlo por mí","Faça por mim"],

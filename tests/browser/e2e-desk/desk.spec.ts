@@ -867,6 +867,19 @@ test("Escape and the arrows walk in and out of a question and of a list", async 
   await expect(page.locator("#card")).toBeVisible();
 });
 
+test("a menu keeps its own keys, and the card does not move", async ({ desk }) => {
+  const page = await desk(), menu = page.locator("#desk-language"), key = () => page.evaluate("S.key");
+  // In the list the arrow goes from a field to its first line, but not from a menu
+  for (const [view, name] of [..."ArrowDown ArrowUp j o / z".split(" ").map((name) => ["today", name]), ["all", "ArrowDown"]]) {
+    await page.evaluate(`S.view === "${view}" || go("${view}")`);
+    await menu.focus();
+    // The open menu of the system cannot be seen from here: what matters is that the page leaves the key to it
+    expect(await menu.evaluate((el, name) => el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })), name), name).toBe(true);
+    expect(await key(), name).toBe("kiln-inspection");
+    await expect(menu).toBeFocused();
+  }
+});
+
 test("the first stop of the keyboard jumps over the queue", async ({ desk }) => {
   const page = await desk("/#/work");
   await page.locator("#skip").focus();
@@ -975,6 +988,34 @@ for (const [language, nav, readOnly, hint] of [
     await expect(page.locator("#asks")).toContainText(hint);
   });
 }
+
+test("another language of the interface words the dates too, and keeps the note of their author", async ({ desk }) => {
+  const page = await desk("/", (day) => {
+    find(day, "van-insurance").due.label = "tomorrow (Lisbon time)";
+    // Its hour has passed, and a period that is open
+    Object.assign(find(day, "boiler-noise").due, { date: "2026-03-18", time: "09:00", bucket: "overdue", label: "was due today, 09:00" });
+    Object.assign(find(day, "course-choice").due, { opens: "2026-03-16", bucket: "week", label: "until Friday, April 10" });
+  });
+  const due = async (code: string) => { await page.evaluate(`go("today", "${code}")`); return page.locator("#card .meta span").filter({ has: page.locator("svg") }).first(); };
+  await expect(await due("kiln-inspection")).toHaveText("Was due on Monday, March 16");
+  await page.locator("#desk-language").selectOption("pt");
+  for (const [code, words] of [
+    ["kiln-inspection", "Venceu segunda-feira, 16/03"], ["storage-key", "Hoje, 17h40"], ["van-insurance", "Amanhã (Lisbon time)"],
+    ["course-choice", "Vence sexta-feira, 10/04"], ["boiler-noise", "Venceu hoje, 9h"], ["speaker-bio", "Date to be confirmed"]
+  ]) await expect(await due(code), code).toHaveText(words);
+  await page.locator("#desk-language").selectOption("en");
+  await expect(await due("course-choice")).toHaveText("Until Friday, April 10");
+});
+
+test("another language of the interface words a period to come, and no date", async ({ desk }) => {
+  const page = await desk("/");
+  const due = async (code: string) => { await page.evaluate(`go("today", "${code}")`); return page.locator("#card .meta span").filter({ has: page.locator("svg") }).first(); };
+  await page.locator("#desk-language").selectOption("pt");
+  await expect(await due("course-choice")).toHaveText("Abre segunda-feira, 30/03, vence sexta-feira, 10/04");
+  await expect(await due("boiler-noise")).toHaveText("Sem prazo");
+  await page.locator("#desk-language").selectOption("en");
+  await expect(await due("course-choice")).toHaveText("Opens on Monday, March 30, until Friday, April 10");
+});
 
 test("text of the wiki stays text", async ({ desk }) => {
   const attack = '<img src=x onerror="document.title=\'broken\'"><script>document.title="broken"</script>';

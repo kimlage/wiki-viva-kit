@@ -69,7 +69,7 @@ _PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
     (
         "pem_private_key",
         "critico",
-        re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |)PRIVATE KEY-----"),
+        re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |)PRIVATE KEY-----"),
     ),
     (
         "github_token",
@@ -91,7 +91,9 @@ _PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
         "openai_api_key",
         "critico",
         # alphanumeric body (no '-') so we do not match hyphenated slugs; excludes ant-.
-        re.compile(r"\bsk-(?!ant-)(?:proj-)?[0-9A-Za-z]{20,}"),
+        # The newer keys say their kind and may have '-' and '_', and a slug has no capitals with digits.
+        re.compile(r"\bsk-(?:(?!ant-)(?:proj-)?[0-9A-Za-z]{20,}"
+                   r"|(?:proj|svcacct|admin)-(?=[0-9A-Za-z_-]*[0-9])(?=[0-9A-Za-z_-]*[A-Z])[0-9A-Za-z_-]{20,})"),
     ),
     (
         "stripe_secret_key",
@@ -128,10 +130,14 @@ _ASSIGNMENT_RE = re.compile(
     ['"]?(?P<value>[^\s'"]+)               # optional opening quote + value
     """
 )
+# `Secretaria:` and `Secretary:` name an office or a person.
 _CREDENTIAL_KEYWORD_RE = re.compile(
-    r"(?i)(?:api[_-]?key|secret|token|senha|password|passwd|pwd|"
+    r"(?i)(?:api[_-]?key|secret(?!ar(?:y|i[aeo]))|token|senha|password|passwd|pwd|"
     r"client[_-]?secret|refresh[_-]?token|access[_-]?key|private[_-]?key)"
 )
+
+# `token_env: EXAMPLE_ACCESS_TOKEN` names the variable that has the token. Parts with more digits may be a token.
+_VARIABLE_NAME_RE = re.compile(r"[A-Z]+\d{0,2}(?:_(?:[A-Z]+\d{0,2}|\d{1,2}))+")
 
 # Every credential keyword contains one of these, and the rest of the assignment
 # follows it: from there the name, the delimiter and the value read the same.
@@ -350,6 +356,16 @@ _ACCESS_CODE_URL_RE = re.compile(
     )
     """
 )
+# Many public pages have a number in `?code=`. It is one of them only when the address says of what, and has no word of access.
+_PUBLIC_ADDRESS_RE = re.compile(
+    r"(?i)https?://[^\s/?#]+/(?:[^\s?#]*[/_.-])?(?:list|search|busca|consult|lookup|product|produt|item|catalog|artic|artigo|news|notic|law|lei(?=s?[/?_.-])|ley"
+    r"|norma|cit(?:y|ies)|cidad|ciudad|countr|pais|region|regia|state|estado|municip|station|estac|airport|aeropor|aeropuer|course|curso|subject"
+    r"|disciplin|stock|quote|cotac|cotiz|indicator|indicador|series|table|tabela|tabla|dataset|class|postal|zip|cep)")
+_ADDRESS_REST_RE = re.compile(r"[^\s<>\"')\]]*")
+_ACCESS_ADDRESS_RE = re.compile(
+    r"(?i)invit|convi|verif|confirm|activ|ativa|auth|log-?in|sign|entrar|acces|acess|otp|mfa|2fa|pair|join|reset|passw"
+    r"|senha|contrase|token|callback|magic|recover|recuper|regist|cadastr|valid|unlock|desbloq|device|dispositiv|enrol|redeem|resgat|redefin|restablec"
+    r"|connect|conect|onboard|guest|member|account|conta(?![a-z])|cuenta")
 # Where a match of each rule above can start or must pass.
 _ACCESS_CODE_NAME_LITERALS = ("invit", "verif", "confirm", "pairing", "one", "otp", "mfa", "2fa")
 _ACCESS_CODE_PHRASE_WORDS = ("invite", "invitation", "verification", "confirmation", "pairing",
@@ -504,8 +520,13 @@ def _scan_access_codes(text: str, lowered: str | None) -> list[Finding]:
     for match in _ACCESS_CODE_URL_RE.finditer(text):
         group = "path" if match.group("path") else "query"
         value = match.group(group)
+        start, end = match.start(group), _ADDRESS_REST_RE.match(text, match.end()).end()
+        if (value.isdigit() and text[start - 6:start].lower() in {"?code=", "&code="}
+                and _PUBLIC_ADDRESS_RE.match(text, match.start(), end)
+                and not _ACCESS_ADDRESS_RE.search(text, match.start(), end)):
+            continue
         if _code_like(value, link=True) and not (group == "path" and _guide_slug(value)):
-            add("individualized_access_link", "alto", match.start(group), value)
+            add("individualized_access_link", "alto", start, value)
     may_configure_hash = lowered is None or "signer" in lowered or "salt" in lowered
     for match in _HASH_CONFIG_FIELD_RE.finditer(text) if may_configure_hash else ():
         if _hash_config_value(match.group("value")):
@@ -611,6 +632,8 @@ def scan_secrets(text: str) -> list[Finding]:
             continue
         value = match.group("value")
         if not _credential_value(value):
+            continue
+        if name.lower().endswith("_env") and _VARIABLE_NAME_RE.fullmatch(value):
             continue
         findings.append(
             Finding(

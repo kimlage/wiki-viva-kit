@@ -1232,6 +1232,22 @@ def test_an_old_commit_that_git_does_not_like_is_not_a_broken_copy(
         assert answers.status()["problem"] is None and len(added(PAGE, place.page())) == 1
 
 
+def test_an_answer_goes_to_the_address_where_the_person_pushes(place: Place) -> None:
+    """A repository may be read at one address and take commits at another, as `git push` does by hand."""
+    writes = place.base / "writes.git"
+    git(place.base, "clone", "--quiet", "--bare", str(place.remote), str(writes))
+    git(place.root, "remote", "set-url", "--push", "origin", "../writes.git")
+    place.protect()  # the other address does not take commits
+    with place.desk() as answers:
+        ask(answers)
+        answers.attempt(answers.send)
+        assert place.page() == PAGE and len(added(PAGE, git(writes, "show", f"main:{LIST}") + "\n")) == 1
+        assert rows(answers) == {"paid-plan": ("saved", None)}  # it counts only when the approved branch has it
+        git(place.remote, "fetch", "--quiet", str(writes), "main:main")
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+
+
 def test_answers_turned_off_in_the_approved_branch_stay_on_the_disk(place: Place) -> None:
     with place.desk() as answers:
         ask(answers)
@@ -1412,6 +1428,60 @@ def test_a_number_alone_is_a_secret_only_when_a_code_was_asked_for() -> None:
     assert not looks_secret("48291", "Qual é o código do cliente?") and not looks_secret("QB12345", "¿Cuál es el código de la reserva?")
 
 
+@pytest.mark.parametrize(("text", "asked"), [
+    (f"{WORD}, network Home", "What is the wifi password?"), (f"It is {WORD} with a capital G", "What is the wifi password?"),
+    (f"rede Casa, {WORD}", "Qual é a senha do wifi?"), (f"Chegou agora: {NUMBER}", "Qual é o código que chegou?"),
+    (f"{NUMBER} just now", "Which code did you get?"), ("48" + "21 ou 48" + "22", "Qual é o PIN?"),
+    (f"Llegó el 20/03/2026: 482 {NUMBER[3:]}", "¿Cuál es el código?"), (f"R$ 45,00 {NUMBER}", "Qual é o código que chegou?"),
+    (f"{CARD}, it expires soon", "What is the CVC?"), (f"o de trás é {CARD}", "Qual é o código de segurança do cartão?"),
+])
+def test_a_secret_among_other_words_is_refused_when_it_was_asked_for(text: str, asked: str) -> None:
+    assert not looks_secret(text, "How did it go?") and looks_secret(text, asked) and looks_secret(f"Pronto.\n{text}", asked)
+
+
+@pytest.mark.parametrize("text", [
+    "Ainda não chegou, peça outro", "Chega em 20/03/2026, às 17h40", "Liguei no dia 2026-03-18 (14:30) e pedi outro", "Paguei R$ 1200 por ele", "I have 2 of them",
+])
+def test_words_a_date_or_a_price_may_answer_a_question_about_a_code(text: str) -> None:
+    for asked in ("Quando chega o código que pedi?", "When does the password arrive?", "Quando chega o código de segurança do cartão?"):
+        assert not looks_secret(text, asked)
+
+
+@pytest.mark.parametrize(("text", "asked"), [
+    (f"{CARD}1 no teclado", "Código do portão?"), (f"{NUMBER} acabou de aparecer", "Passe o código do SMS"),
+    (f"{NUMBER} just now", "Can you share the SMS code?"), (f"{NUMBER} agora", "Código do SMS Qual é?"),
+    (f"{NUMBER}, toque forte", "Gate code What is it?"), (f"{NUMBER} apareceu agora", "Preciso do código que apareceu no celular"),
+    (f"É #{CARD}1 no teclado", "Qual é o código do portão?"), ("20" + "15, na porta da frente", "Qual é o PIN?"),
+    ("Feito, ficou " + WORD, "Trocar a senha do wifi?"), ("Done, now it is " + WORD, "Change the wifi password?"),
+    ("Listo, quedó " + WORD, "¿Cambiar la contraseña del wifi?"), (f"{WORD}, anotei aqui", "Renovar o token. Qual é o novo?"), (f"{NUMBER} na tela", "Qual é o código do app?"),
+])
+def test_a_secret_among_other_words_is_refused_however_it_was_asked_for(text: str, asked: str) -> None:
+    assert not looks_secret(text, "How did it go?") and looks_secret(text, asked)
+
+
+@pytest.mark.parametrize(("text", "asked"), [
+    ("Veja a PR 1234 antes", "Revisar o código do jogo"), ("Compare with the 1500 lines of the old one", "Review the code of the app"),
+    ("Apague os 1500 arquivos", "Limpar o código antigo"), ("A de 2019, que custou 1200 reais", "Qual chave do carro levar?"),
+    ("Troco em 2027, veja a issue #1234", "Trocar a senha do portal?"), ("Sí, hasta 1200 pesos", "¿Compro la llave nueva?"),
+    ("Sim, até 1º/04", "Renovar o token do GitHub?"), ("Sim, até 20-03-2026", "Renovar o token do GitHub?"),
+    ("Yes, see https://github.com/example/app/pull/12", "Renew the token of the service?"), ("Sim, até 03/2027", "Trocar a senha?"),
+    ("Sim, às 14:30h", "Trocar a senha?"), ("Entre 9h e 18h30min", "Trocar a senha?"), ("Yes, before 5:30pm", "Reset the password?"),
+    ("Yes, March 20th", "Reset the password?"), ("Sí, el 20.03.2026", "¿Cambio la contraseña?"), ("Custa 1200,00", "Trocar a senha do portal?"),
+    ("Até 20000 tokens", "Posso gastar mais tokens nesta tarefa?"), ("Use o GPT-5 para isso", "Os tokens acabaram. Qual modelo uso?"),
+    ("Está no 1Password", "Onde está a senha do portal?"), ("O João, 11 98888-7777", "Quem tem a chave do apartamento?"),
+    ("Entre 10h-12h", "Quando chega a chave nova?"), ("Between 10:00-12:00", "When does the new key arrive?"), ("Foi 1200€", "Quanto custou a chave nova?"),
+    ("Publique a 12.0.1 hoje", "Qual versão do código publicar?"), ("Feito, ficou pronta em 20/03", "Trocar a senha do wifi?"),
+    ("Chega às 14:30h de 20-03-2026, ou em março de 2027", "Quando chega a senha nova?"),
+])
+def test_a_number_that_says_what_it_is_does_not_answer_a_question_about_a_code(text: str, asked: str) -> None:
+    assert not looks_secret(text, asked)
+
+
+def test_what_only_goes_to_a_conversation_is_refused_when_it_is_the_code_itself() -> None:
+    asked = "Which code did you get?"
+    assert looks_secret(NUMBER, asked, kept=False) and not looks_secret(f"See the {NUMBER} lines", asked, kept=False)
+
+
 @pytest.mark.parametrize("asked", ["What is the CVC?", "Qual é o CVC?", "¿Cuál es el CVC?", "Paid plan: CVC", "CVC (3 digits)?", "Qual é o valor do CVC?"])
 def test_a_number_alone_is_the_code_of_the_card_when_a_question_asked_for_it(asked: str) -> None:
     assert all(looks_secret(text, asked) for text in ("12" + "3", CARD + "4", f"{CARD}.", f"é {CARD}", f"it's {CARD}"))
@@ -1429,6 +1499,8 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     with place.desk() as answers:
         with pytest.raises(Refused, match="was not kept"):
             ask(answers, label="", text=NUMBER)
+        with pytest.raises(Refused, match="was not kept"):
+            ask(answers, label="", text=f"{NUMBER}, on the phone")
         assert rows(answers) == {}
 
 

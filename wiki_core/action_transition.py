@@ -21,6 +21,7 @@ state machine.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -257,20 +258,60 @@ class _AuditCompatibleSafeDumper(yaml.SafeDumper):
         return super().increase_indent(flow, indentless=False)
 
 
-def _dump_header(frontmatter: Mapping[str, Any]) -> str:
-    return yaml.dump(
-        dict(frontmatter),
+def _dump_header(frontmatter: Mapping[str, Any], written: yaml.Node | None = None) -> str:
+    dumper = _AuditCompatibleSafeDumper(io.StringIO(), sort_keys=False, default_flow_style=False)
+    node = dumper.represent_data(dict(frontmatter))
+    _keep_spelling(node, written, set())
+    return yaml.serialize(
+        node,
         Dumper=_AuditCompatibleSafeDumper,
-        sort_keys=False,
         allow_unicode=True,
-        default_flow_style=False,
         indent=2,
         width=1_000_000,
     )
 
 
-def _render_document(frontmatter: Mapping[str, Any], body: str) -> str:
-    return f"---\n{_dump_header(frontmatter)}---\n{body}"
+_RESPELLED_TAGS = frozenset(f"tag:yaml.org,2002:{name}" for name in ("int", "float", "bool", "timestamp"))
+
+
+def _scalar_value(node: yaml.Node) -> tuple[str, str]:
+    """What a scalar means, however it is spelled."""
+    return node.tag, repr(yaml.safe_load(node.value)) if node.tag in _RESPELLED_TAGS else str(node.value)
+
+
+def _keep_spelling(node: yaml.Node, written: yaml.Node | None, seen: set[tuple[int, int]]) -> None:
+    """Give a number, a date, a yes or a no that did not change the text it had.
+
+    YAML reads the phone number ``02071234567`` as an octal number and ``12:30``
+    as 750, so writing back what was read would replace them.
+    """
+    if (id(node), id(written)) in seen:
+        return  # YAML aliases can share nodes or form a cycle.
+    seen.add((id(node), id(written)))
+    if isinstance(node, yaml.ScalarNode) and isinstance(written, yaml.ScalarNode):
+        if node.tag in _RESPELLED_TAGS and node.value != written.value and _scalar_value(node) == _scalar_value(written):
+            node.value = written.value
+    elif isinstance(node, yaml.SequenceNode) and isinstance(written, yaml.SequenceNode):
+        for item, old in zip(node.value, written.value):
+            _keep_spelling(item, old, seen)
+    elif isinstance(node, yaml.MappingNode) and isinstance(written, yaml.MappingNode):
+        fields = {_scalar_value(key): (key, value) for key, value in written.value}
+        for key, value in node.value:
+            old_key, old_value = fields.get(_scalar_value(key), (None, None))
+            _keep_spelling(key, old_key, seen)
+            _keep_spelling(value, old_value, seen)
+
+
+def _render_document(frontmatter: Mapping[str, Any], body: str, written: str = "") -> str:
+    """``written`` is the page that the new text replaces."""
+    header = FRONTMATTER_RE.match(written)
+    node = None
+    if header:
+        try:
+            node = yaml.compose(header[1], Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+        except yaml.YAMLError:  # The reference reader accepts more.
+            node = yaml.compose(header[1], Loader=yaml.SafeLoader)
+    return f"---\n{_dump_header(frontmatter, node)}---\n{body}"
 
 
 def _contained_action_path(root: Path, page: Path | str) -> tuple[Path, str]:
@@ -1111,7 +1152,7 @@ def _transition_action_page_locked(
         updated[_HISTORY_FIELD] = history
     if not comment_only:
         updated["updated_at"] = _calendar_date(parsed_at, calendar_offset).isoformat()
-    after_text = _render_document(updated, edited_body)
+    after_text = _render_document(updated, edited_body, before_text)
     _assert_no_secrets(after_text)
     directory_synced = _atomic_write(path, after_text)
     after_sha256 = _sha256_text(after_text)
@@ -1338,7 +1379,7 @@ def integrate_action_body(
         fm[_HISTORY_FIELD] = [*history, entry]
         if consolidations is None:
             fm["updated_at"] = _calendar_date(instant, calendar_offset).isoformat()
-        after = _render_document(fm, body)
+        after = _render_document(fm, body, before)
         _assert_no_secrets(after)
         if action_transition_diagnostics(before, after):
             raise ActionTransitionError("invalid_body_integration_receipt")
@@ -1532,7 +1573,9 @@ def operational_comment_receipt(previous_text: str, current_text: str) -> dict |
         return None
     receipt = additions[0]
     if (receipt["before_sha256"] != _sha256_text(previous_text)
-            or _render_document(current, new_body) != current_text):
+            # Earlier versions did not keep the text of the numbers and dates.
+            or current_text not in (_render_document(current, new_body, previous_text),
+                                    _render_document(current, new_body))):
         return None
     if not _comment_payload_matches(receipt, current):
         return None

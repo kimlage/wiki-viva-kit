@@ -6,6 +6,7 @@ detectors do not block it. They exist to (a) label sensitivity at ingestion and
 shared. Access secrets are a separate concern (see ``secrets.py``), blocked
 everywhere.
 
+An IBAN written in groups of four is reported only when its check digits are right.
 Credit-card candidates are validated with the Luhn checksum so numbers that
 fail the check (most random digit runs) are not reported -- a big reduction in
 false positives over a naive 13-19 digit match.
@@ -24,6 +25,11 @@ _CATEGORY = "pii"
 _CPF_RE = re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b")
 _CNPJ_RE = re.compile(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b")
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
+# As a bank prints it, in groups of four. Words and codes in capitals may look the same
+# and come beside it, so each start is tried, and only the check digits decide.
+_IBAN_PRINTED_RE = re.compile(
+    r"\b(?=([A-Z]{2}\d{2}(?:[ \u00a0][A-Z0-9]{4}){2,7}(?:[ \u00a0][A-Z0-9]{1,3})?)\b)"
+)
 
 # Without punctuation: exactly 11/14 digits. We only report when the check digit
 # matches (drastically reduces false positives on random numbers/phone numbers).
@@ -55,6 +61,21 @@ def _cnpj_valid(digits: str) -> bool:
     w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
     w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
     return dv(digits[:12], w1) == int(digits[12]) and dv(digits[:13], w2) == int(digits[13])
+
+
+def _printed_ibans(text: str) -> Iterator[tuple[int, str]]:
+    end = 0
+    for match in _IBAN_PRINTED_RE.finditer(text):
+        if match.start() < end:
+            continue
+        groups = re.split("[ \u00a0]", match.group(1))
+        for count in range(len(groups), 2, -1):
+            number = "".join(groups[:count])
+            if len(number) >= 15 and int("".join(str(int(c, 36)) for c in number[4:] + number[:4])) % 97 == 1:
+                end = match.start() + len(number) + count - 1
+                yield match.start(), text[match.start():end]
+                break
+
 
 # 13-19 digits, optionally grouped by single spaces or hyphens. Anchored on
 # non-digit boundaries so we do not slice the middle of a longer number.
@@ -143,14 +164,15 @@ def scan_sensitive_terms(text: str) -> list[Finding]:
             )
         )
 
-    for match in _IBAN_RE.finditer(text):
+    ibans = [(match.start(), match.group(0)) for match in _IBAN_RE.finditer(text)]
+    for start, value in [*ibans, *_printed_ibans(text)]:
         findings.append(
             Finding(
                 kind="iban",
                 category=_CATEGORY,
                 severity="medio",
-                line=line_of(text, match.start()),
-                excerpt=redact(match.group(0)),
+                line=line_of(text, start),
+                excerpt=redact(value),
                 detector=_DETECTOR,
             )
         )

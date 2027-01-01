@@ -641,3 +641,47 @@ def test_the_first_push_of_a_repository_says_which_check_found_a_space(tmp_path)
     said = re.search(r'`git (diff --check \w+ \w+)`', result.stderr)
     shown = subprocess.run(['git', *said[1].split()], cwd=root, capture_output=True, text=True, timeout=12)
     assert shown.returncode != 0 and 'trailing whitespace' in shown.stdout
+
+
+def test_a_push_behind_the_server_says_to_fetch_first(tmp_path):
+    root = repo(tmp_path)
+    remote = tmp_path / 'remote.git'
+    subprocess.run(['git', 'init', '--bare', '-q', str(remote)], check=True)
+    git(root, 'remote', 'add', 'origin', str(remote))
+    git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/topic')
+    git(tmp_path, 'clone', '-q', '-b', 'topic', str(remote), 'other')
+    commit(tmp_path / 'other', 'from another clone\n')
+    git(tmp_path / 'other', 'push', '-q', 'origin', 'topic')
+    commit(root, 'from this clone\n')
+    install(root)
+
+    def push():
+        return subprocess.run(['git', 'push', 'origin', 'HEAD:refs/heads/topic'], cwd=root,
+                              capture_output=True, text=True, timeout=15)
+
+    behind = push()
+    assert behind.returncode != 0
+    assert 'check failed' not in behind.stderr and '`git fetch`' in behind.stderr and '`git pull`' in behind.stderr
+    git(root, 'fetch', '-q')
+    git(root, 'merge', '-q', '-s', 'ours', '-m', 'merge', 'origin/topic')
+    updated = push()
+    assert updated.returncode == 0, updated.stderr
+
+
+def test_a_remote_object_that_is_not_a_commit_does_not_say_to_fetch(tmp_path):
+    root = repo(tmp_path)
+    result = hook(root, git(root, 'rev-parse', 'HEAD:page.md'), git(root, 'rev-parse', 'HEAD'))
+    assert result.returncode != 0 and 'git fetch' not in result.stderr
+
+
+@pytest.mark.parametrize('command', [[sys.executable, '-c', 'print("private"); raise SystemExit(3)'], ['not-a-\x1bprogram', '--check']])
+def test_the_block_names_the_quick_command_that_failed(tmp_path, command):
+    root = repo(tmp_path)
+    base = git(root, 'rev-parse', 'HEAD')
+    (root / 'wiki.config.yaml').write_text(json.dumps(
+        {'pre_push': {'quick_commands': [[sys.executable, '-c', 'pass'], command]}}))
+    git(root, 'commit', '-qam', 'configure')
+    result = hook(root, base, git(root, 'rev-parse', 'HEAD'))
+    assert result.returncode != 0
+    assert command[-1] in result.stderr and 'pre_push.quick_commands' in result.stderr
+    assert '\x1b' not in result.stderr and "'pass'" not in result.stderr and '\nprivate' not in result.stderr

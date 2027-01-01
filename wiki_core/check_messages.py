@@ -144,6 +144,7 @@ RULES = _rules(
     ("not_a_perspective", "reference",
      r"(?:required )?(?P<field>perspective|[\w.]+) `(?P<target>.*)` is not a perspective page"
      r"|config root_entity\.perspective_bundle\.(?P<field2>\w+) `(?P<target2>.*)` is not a perspective page"),
+    ("perspective_missing", "perspective", r"unknown perspective id\(s\): (?P<fields>(?P<target>[^,]+).*)"),
     ("orphan", "orphan", r"orphan memory page(?: \(no inbound body/frontmatter link\))?"),
     ("unreachable", "reach", r"unreachable from (?P<other>.+)"),
     ("mention", "mention", r"names known entities without a link: (?P<value>(?P<target>.+?) \(.+)"),
@@ -309,6 +310,7 @@ WHAT: dict[str, dict[str, str]] = {
         "references_waiting": "{value} reference(s) to `{target}` wait until the header of this page can be read",
         "entity_repeated": "the same name is in more than one page: {other}",
         "not_a_perspective": "`{field}` cites `{target}`, which is not a perspective page",
+        "perspective_missing": "it asks for perspectives whose pages do not exist: {fields}",
         "orphan": "no page leads to this one",
         "unreachable": "nobody gets here starting from {other}",
         "mention": "names pages that exist without a link: {value}",
@@ -415,6 +417,7 @@ WHAT: dict[str, dict[str, str]] = {
         "references_waiting": "{value} referencia(s) a `{target}` esperan hasta que se pueda leer el encabezado",
         "entity_repeated": "el mismo nombre está en más de una página: {other}",
         "not_a_perspective": "`{field}` cita `{target}`, que no es una página de perspectiva",
+        "perspective_missing": "pide perspectivas cuyas páginas no existen: {fields}",
         "orphan": "ninguna página lleva a esta",
         "unreachable": "nadie llega aquí empezando por {other}",
         "mention": "nombra páginas que existen sin enlace: {value}",
@@ -521,6 +524,7 @@ WHAT: dict[str, dict[str, str]] = {
         "references_waiting": "{value} referência(s) a `{target}` esperam até dar para ler o cabeçalho desta página",
         "entity_repeated": "o mesmo nome está em mais de uma página: {other}",
         "not_a_perspective": "`{field}` cita `{target}`, que não é uma página de perspectiva",
+        "perspective_missing": "pede perspectivas cujas páginas não existem: {fields}",
         "orphan": "nenhuma página leva a esta",
         "unreachable": "ninguém chega aqui a partir de {other}",
         "mention": "cita páginas que existem sem colocar o link: {value}",
@@ -611,6 +615,8 @@ HOW: dict[str, dict[str, str]] = {
         "old_path": "use the folder that replaced it",
         "config": "correct it in `wiki.config.yaml`",
         "reference": "correct what is cited, or take it out of the field",
+        "perspective": "create each page with `wiki new --type perspective --title <name>`, where the name goes without "
+                       "`perspective-`, or take it out of the list",
         "reference_page": "cite here only pages of the wiki, and put the rest in the text of the page",
         "reference_root": "write the whole path from the root, or the `page_id` of the page",
         "information": "correct the item in the header; `docs/references/guides/information-impact.md` says what each "
@@ -622,7 +628,7 @@ HOW: dict[str, dict[str, str]] = {
         "mention": "link the first time each name appears",
         "secret": "take it out of the file, change it where it is used, and write only where it is kept",
         "personal": "take the data out, or keep the page private",
-        "public_checklist": "write in the page what was checked before publishing",
+        "public_checklist": "write in the page what was checked before publishing, below the heading `## Checklist`",
         "action_field": "fill in the field, or correct the state of the action",
         "action_state": "correct the state on the action board, which changes the fields together",
         "action_restore": "put back what the main branch has and make the change again on the action board",
@@ -703,6 +709,8 @@ HOW: dict[str, dict[str, str]] = {
         "old_path": "use la carpeta que la sustituyó",
         "config": "corríjalo en `wiki.config.yaml`",
         "reference": "corrija lo que se cita, o quítelo del campo",
+        "perspective": "cree cada página con `wiki new --type perspective --title <nombre>`, donde el nombre va sin "
+                       "`perspective-`, o quítela de la lista",
         "reference_page": "cite aquí solo páginas de la wiki, y ponga lo demás en el texto de la página",
         "reference_root": "escriba la ruta completa desde la raíz, o el `page_id` de la página",
         "information": "corrija el elemento en el encabezado; `docs/references/guides/information-impact.md` dice "
@@ -714,7 +722,7 @@ HOW: dict[str, dict[str, str]] = {
         "mention": "ponga el enlace la primera vez que aparece cada nombre",
         "secret": "quítela del archivo, cámbiela donde se usa y escriba solo dónde está guardada",
         "personal": "quite el dato, o deje la página privada",
-        "public_checklist": "escriba en la página lo que se revisó antes de publicar",
+        "public_checklist": "escriba en la página lo que se revisó antes de publicar, debajo del título `## Checklist`",
         "action_field": "complete el campo, o corrija el estado de la acción",
         "action_state": "corrija el estado en el tablero de acciones, que cambia los campos juntos",
         "action_restore": "vuelva a poner lo que tiene la rama principal y rehaga el cambio en el tablero de acciones",
@@ -797,6 +805,8 @@ HOW: dict[str, dict[str, str]] = {
         "old_path": "use a pasta que ficou no lugar dela",
         "config": "corrija em `wiki.config.yaml`",
         "reference": "corrija o que é citado, ou tire do campo",
+        "perspective": "crie cada página com `wiki new --type perspective --title <nome>`, em que o nome vai sem "
+                       "`perspective-`, ou tire-a da lista",
         "reference_page": "cite aqui só páginas da wiki, e ponha o resto no texto da página",
         "reference_root": "escreva o caminho inteiro a partir da raiz, ou o `page_id` da página",
         "information": "corrija o item no cabeçalho; `docs/references/guides/information-impact.md` diz para que "
@@ -808,7 +818,7 @@ HOW: dict[str, dict[str, str]] = {
         "mention": "coloque o link na primeira vez que cada nome aparece",
         "secret": "tire do arquivo, troque onde ela é usada e escreva só onde está guardada",
         "personal": "tire o dado, ou deixe a página privada",
-        "public_checklist": "escreva na página o que foi conferido antes de publicar",
+        "public_checklist": "escreva na página o que foi conferido antes de publicar, abaixo do título `## Checklist`",
         "action_field": "preencha o campo, ou corrija o estado da ação",
         "action_state": "corrija o estado no quadro de ações, que muda os campos juntos",
         "action_restore": "ponha de volta o que está na branch principal e refaça a mudança no quadro de ações",

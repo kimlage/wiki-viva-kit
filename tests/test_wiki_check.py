@@ -850,6 +850,34 @@ def test_before_publishing_personal_data_is_a_problem_in_any_page(wiki):
 
 # Only what changed -----------------------------------------------------------
 
+@pytest.mark.parametrize("visibility", ["public_candidate # approved by Ana", '"public" # approved by Ana'])
+def test_a_comment_after_the_visibility_does_not_hide_a_page_to_publish(wiki, visibility):
+    wiki.swap("memories/garden/water.md", "visibility: private_self", f"visibility: {visibility}")
+    wiki.add("memories/garden/water.md", f"\n## Checklist\n\nOf Ana, {SYNTHETIC_CPF}.\n")
+    assert {(problem["check"], problem["code"]) for problem in wiki.check()["errors"]} >= {
+        ("personal_data", "personal_data")}
+
+
+@pytest.mark.parametrize("language, words", [
+    ("en", "## Checklist\n\nNo name, no phone."),
+    ("pt", "## Revisão antes da publicação\n\nDados pessoais retirados."),
+    ("pt", "## Redação conferida"),
+    ("es", "## Revisión antes de la publicación"),
+    ("es", "## Lista de verificación"),
+])
+def test_the_list_of_a_page_to_publish_is_read_in_the_three_languages(wiki, language, words):
+    wiki.add("wiki.config.yaml", f"\nlanguage: {language}\n")
+    wiki.swap("memories/garden/water.md", "visibility: private_self", "visibility: public_candidate")
+
+    def asked() -> list[str]:
+        return [problem["how"] for problem in wiki.check()["errors"] if problem["code"] == "public_checklist"]
+
+    (how,) = asked()
+    assert "`## Checklist`" in how
+    wiki.add("memories/garden/water.md", f"\n{words}\n")
+    assert asked() == []
+
+
 def test_only_the_change_is_judged_and_what_it_breaks_elsewhere_too(wiki):
     wiki.swap("memories/garden/water.md", "title: Water\n", "")
     wiki.commit("An old problem")
@@ -1295,6 +1323,23 @@ def test_an_action_that_is_already_wrong_on_the_main_branch_does_not_break_the_a
     git(wiki.path, "update-ref", "refs/remotes/origin/main", "HEAD")
     found = {problem["code"]: problem["what"] for problem in wiki.check()["errors"]}
     assert WHAT["en"]["page_id_invalid"] in found["action_base"] and capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("language, missing", [
+    ("en", "do not exist"), ("es", "no existen"), ("pt", "não existem")])
+def test_a_perspective_without_a_page_says_how_to_create_it(wiki, capsys, language, missing):
+    wiki.add("wiki.config.yaml", f"\nlanguage: {language}\n")
+    wiki.swap("memories/garden/index.md", "title: Garden\n",
+              "title: Garden\nperspective_bundle_required:\n  - perspective-identity-intent\n")
+    wiki.swap("memories/garden/index.md", "perspective_bundle_required:",
+              "perspective_bundle_optional:\n  - perspective-artifacts-evidence\nperspective_bundle_required:")
+    report = wiki.check()
+    assert "input_stage" not in _stopped(report) and "Traceback" not in capsys.readouterr().err
+    (problem,) = [found for found in report["errors"] if found["code"] == "perspective_missing"]
+    assert (problem["path"], problem["line"]) == (GARDEN + "index.md", wiki.read(
+        GARDEN + "index.md").splitlines().index("  - perspective-artifacts-evidence") + 1)
+    assert "`perspective-artifacts-evidence`, `perspective-identity-intent`" in problem["what"]
+    assert missing in problem["what"] and " --type perspective --title " in problem["how"]
 
 
 def test_a_generated_page_waits_for_the_actions_that_it_lists(wiki, capsys):

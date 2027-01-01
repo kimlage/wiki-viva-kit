@@ -12,6 +12,7 @@ import pytest
 
 from wiki_core.config import (
     DEFAULT_CONTEXT_DEEP_READ_PROMPT_VERSION,
+    WikiConfig,
     _as_bool,
     _parse_contexts,
     load_config,
@@ -151,6 +152,23 @@ def test_nested_maps_intact(tmp_path):
     assert cfg.root_entity["page"] == "memories/root/example.md"
     assert cfg.root_entity["entity_type"] == "team"
     assert cfg.root_entity["perspective_bundle"]["required"] == ["perspective-identity-intent"]
+
+
+_OPTIONAL_SECTIONS = ("paths", "approval", "llm", "coverage", "freshness", "templates",
+                      "root_entity", "audit", "karma", "codex", "claude")
+
+
+@pytest.mark.parametrize("name", _OPTIONAL_SECTIONS)
+def test_an_optional_section_left_without_keys_keeps_its_defaults(tmp_path, name):
+    cfg = load_config(_write(tmp_path, f"repo_id: r\n{name}:\n  # every key is commented out\n"))
+    assert getattr(cfg, name) == getattr(WikiConfig(), name)
+
+
+@pytest.mark.parametrize("name", _OPTIONAL_SECTIONS)
+@pytest.mark.parametrize("value", ["false", "0", "text", "[1]"])
+def test_an_optional_section_that_is_not_a_mapping_is_named(tmp_path, name, value):
+    with pytest.raises(ValueError, match=f"invalid '{name}' section: .*expected a mapping"):
+        load_config(_write(tmp_path, f"repo_id: r\n{name}: {value}\n"))
 
 
 # ---------------------------------------------------------------------------

@@ -127,7 +127,6 @@ _DATE_OR_PRICE_RE = re.compile(
     re.IGNORECASE,
 )
 
-
 # The code of an order, of a product, of a client or of a flight opens nothing.
 _PUBLIC = (
     r"(?:pedidos?|barras|produtos?|productos?|ite(?:m|ns)|rastre(?:io|o|amento)|seguimiento|posta(?:l|is)|cep|clientes?|voos?|vuelos?"
@@ -186,6 +185,41 @@ _MONTH_AND_YEAR_RE = re.compile(
     rf"|(?<!\w)(?<!\b(?:em|en|in|de)\s)(?<!\b(?:for|pra)\s)(?<!\bpara\s)(?<!\b\d[\s/-])(?<!\b\d\d[\s/-])(?:{'|'.join(sorted(_MONTHS))})"
     r"(?:\.?,?\s+(?:(?:de|del|of)\s+)?20\d\d|\s?/\s?(?:20)?(?:2[4-9]|3\d)|\s+del?\s+(?:2[4-9]|3\d))(?!\w)", re.IGNORECASE,
 )
+# A question may name a code or a password as the work to do, such as "renew the token" or "review the code of the app", and
+# then a number in the answer is about the work. It is not so when the question also asks for the value.
+_WORK_WITH_RE = re.compile(
+    r"(?<!\w)(?:revis|limp|troc|troqu|mud|alter|renov|renew|compr|pag|pay|refat|refact|test|public|publish|apag|apagu|remov|delet|elimin"
+    r"|borr|mov|organi[sz]|document|clean|review|chang|cambi|reset|redefin|rotat|replac|buy|updat|atuali[sz]|actuali[sz]|cancel|fix|corr[ie]"
+    r"|arrum|consert|arregl|repar|merg|deploy|implant|migr|compar)\w*(?:\s+\S+){0,3}?\s+"
+    rf"{_ANY}"
+    r"|(?<!\w)(?:c[óo]digo[\s-]fonte|source\s+code|code\s+(?:review|base)|tokens(?!\s+d[ae]\s+acc?es))(?!\w)"
+    rf"|(?<!\w)(?:c[óo]digos?|codes?)\s+(?:{_OF}\s+(?:(?:the|la|el|my|mi|meu)\s+)?)(?:jogos?|juegos?|games?|apps?|aplicativos?|sites?|sitios?"
+    r"|sistemas?|systems?|programas?|programs?|projetos?|proyectos?|projects?|reposit\w+|m[óo]dulos?|modules?)(?!\w)", re.IGNORECASE,
+)
+_ASKS_VALUE_RE = re.compile(
+    r"(?<!\w)(?:qual\s+(?:é|eh|era|foi)|quais\s+(?:s[ãa]o|eram|foram)|cu[áa]l(?:es)?\s+(?:es|son|era|fue)|what(?:['’]s|\s+(?:is|are|was|were))"
+    r"|(?:pass|mand|envi)[ea]|diga|dime|dame|env[íi][ae]|informe|digite|compartilhe|comparte|share|send|tell|give|enter|type|receb\w+|recib\w+"
+    r"|cheg(?:ou|aram)|llegó|apareceu|apareció|arrived|received|got)(?!\w)", re.IGNORECASE,
+)
+# What says what it is: an address, a day, an hour, a sum of money, and the number of a request in a repository
+_SAYS_WHAT_IT_IS_RE = re.compile(
+    r"https?://[^\s<>]+"
+    r"|(?<![\w/.,-])(?:\d{1,2}(?:\.?[ºo°])?/\d{1,2}(?:/\d{2,4})?|\d{4}-\d{2}-\d{2}|(?:0?[1-9]|[12]\d|3[01])([.-])(?:0?[1-9]|1[0-2])\1(?:20)?\d\d"
+    r"|(?:0?[1-9]|1[0-2])/20\d\d|(?:\d{1,2}\s?h(?:\d{2})?-|\d{1,2}:\d{2}-)?(?:\d{1,2}:\d{2}(?::\d{2})?\s?(?:hs?|[ap]\.?m\.?)?|\d{1,2}\s?h(?:\d{2})?(?:min)?)|\d{1,2}(?:st|nd|rd|th)"
+    r"|\d+\.\d+\.\d+|\(?\d\d\)?\s?9?\d{4}-\d{4}|1Password"
+    r"|\d{1,3}(?:[.,]\d{3})*[.,]\d\d|\d[\d.,]*\s+(?:mil\s+)?(?:reais|euros?|d[óo]lares|dollars|pesos|tokens))(?!\w|[/-]\d)"
+    r"|(?<![\w.,])\d[\d.,]*\s?[€£$](?!\w)"
+    rf"|(?<!\w)(?:{'|'.join(sorted(_MONTHS, key=len, reverse=True))})\.?,?\s+(?:\d{{1,2}},?\s+)?(?:(?:de|del|of)\s+)?20\d\d(?!\w)"
+    r"|(?<!\w)(?:em|en|in|at[ée]|hasta|until|by|since|desde)\s+20[0-4]\d(?!\w|[/-]\d)"
+    r"|(?<!\w)(?:PRs?|pull\s+requests?|issues?)\s+(?:n[º°]\s*)?#?\d+(?!\w)", re.IGNORECASE,
+)
+# The new password, in the answer to a request to change it
+_NOW_IS_RE = re.compile(
+    r"(?<!\w)(?:ficou|fica|agora\s+é|nova\s+é|(?:mudei|troquei)\s+(?:para|pra|por)|qued[óo]|ahora\s+es|cambi[ée]\s+(?:a|por)|now(?:\s+it)?\s+is"
+    r"|now\s+it['’]s|(?:it\s+)?is\s+now|(?:changed|set)\s+(?:it\s+)?to)\s*:?\s+(?=\S*\d)(?=\S*[^\W\d_])\S{4,}", re.IGNORECASE,
+)
+# These may also be the code of a door
+_YEAR_OR_REQUEST_RE = re.compile(r"(?<![\w-])(?:#\d+|20[0-4]\d)(?![\w-])")
 # A question about the code itself, and not about what the agency took
 _ASKS_CVC_RE = re.compile(
     rf"(?<!\w)(?:[on]o?|do|ao|el|del|al|meu|seu|teu|mi|su|tu|my|your)\s+{_CVC}"
@@ -278,22 +312,34 @@ def looks_like_access_code(text: str) -> bool:
     return len(compact) >= 3 and compact.isdecimal()
 
 
-def looks_secret(text: str, asked: str = "") -> bool:
+def looks_secret(text: str, asked: str = "", *, kept: bool = True) -> bool:
     """Whether the words of the owner seem to have a password, a code, a key or the number of a card.
 
-    They go to a repository, so this is stricter than the audit, and only here:
-    a sentence that is refused can be written in another way. A number alone says
-    nothing, unless it answers a question about a code.
+    What is ``kept`` goes to a repository, so this is stricter than the audit, and only here:
+    a sentence that is refused can be written in another way. A number without a
+    word for it says nothing, unless it answers a question about a code.
     """
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
     if scan_secrets(text) or _has_card(text) or _has_card_code(text):
         return True
     text, asked = _meant(text), _meant(asked)
+    # What was asked says what a number is. A date or a price opens nothing.
     alone = re.sub(r"\A(?:(?:it\s+)?is|it['’]s|[ée]|es)\s+|[\s.!]+\Z", "", text, flags=re.IGNORECASE)
-    asks_cvc = _ASKS_CVC_RE.search(asked)
-    for word, number in ((_ANY, _NUMBER), (_CARD, _CARD_NUMBER)):
-        if re.fullmatch(number, alone) and (re.search(word, asked, re.IGNORECASE) or word is _CARD and asks_cvc):
-            return not _DATE_OR_PRICE_RE.fullmatch(alone)
+    asks_card = re.search(_CARD, asked, re.IGNORECASE) or _ASKS_CVC_RE.search(asked)
+    for asks, number in ((re.search(_ANY, asked, re.IGNORECASE), _NUMBER), (asks_card, _CARD_NUMBER)):
+        if asks and re.fullmatch(number, alone) and not _DATE_OR_PRICE_RE.fullmatch(alone):
+            return True
+    if kept:  # Also among other words, which may say that a number is something else
+        others = re.sub(r"\S+", lambda part: "·" if _DATE_OR_PRICE_RE.fullmatch(part[0]) else part[0], _SAYS_WHAT_IT_IS_RE.sub("·", text))
+        if asks_card and re.search(_CARD_NUMBER, others, re.IGNORECASE):
+            return True
+        if re.search(_STRONG, asked, re.IGNORECASE) and _NOW_IS_RE.search(others):
+            return True
+        value = asked if _ASKS_VALUE_RE.search(asked) else _WORK_WITH_RE.sub("·", asked)
+        if not (re.search(_STRONG, value, re.IGNORECASE) or _OPENS_RE.search(value)):
+            others = _YEAR_OR_REQUEST_RE.sub("·", others)
+        if re.search(_ANY, value, re.IGNORECASE) and re.search(_NUMBER, others):
+            return True
     return any(not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text))
 
 

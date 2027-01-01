@@ -137,8 +137,9 @@ class Clone:
             return _ask(root, *args)
 
         self.url, self.branch = remote_of(root)
-        if (root / self.url).exists():  # a path is about the folder of the wiki
-            self.url = str((root / self.url).resolve())
+        self.push_url = ask("remote", "get-url", "--push", "origin") or self.url
+        # A path is about the folder of the wiki
+        self.url, self.push_url = (str((root / url).resolve()) if (root / url).exists() else url for url in (self.url, self.push_url))
         if shown is None and not ask("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{self.branch}^{{commit}}"):
             raise GitProblem("not_fetched", "fetch the default branch from origin and reopen the desk")
         if shown is None or shown.removeprefix("refs/remotes/") != f"origin/{self.branch}":
@@ -163,9 +164,10 @@ class Clone:
     # -- the remote ------------------------------------------------------------
 
     def _remote(self, *args: str, seconds: float = SECONDS) -> tuple[int, str, str]:
-        # The address may have a password, so it is neither written on the disk nor in the list of processes.
+        # An address may have a password, so it is neither written on the disk nor in the list of processes.
         environment = {
-            **_environment(), "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "remote.origin.url", "GIT_CONFIG_VALUE_0": self.url,
+            **_environment(), "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "remote.origin.url", "GIT_CONFIG_VALUE_0": self.url,
+            "GIT_CONFIG_KEY_1": "remote.origin.pushurl", "GIT_CONFIG_VALUE_1": self.push_url,
             "GIT_SSH_COMMAND": f"{self._ssh} -o BatchMode=yes -o ConnectTimeout=20",
         }
         slow = ("-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30")

@@ -182,5 +182,6 @@ def test_new_ingest_page_id_prefix_follows_localized_config(
     )
     assert "page_id: ingestao-2026-06-09-sistema-source" in proposal
     assert "rebase_key: sistema-source" in proposal
-    assert "event_ref: memorias/sistema/ingestao/eventos/2026-06-09-sistema-source.md" in proposal
+    key = NEW_INGEST.proposal_key("https://example.com/", "sistema")
+    assert f"event_ref: memorias/sistema/ingestao/eventos/2026-06-09-{key}.md" in proposal
     assert "[eventos/](eventos/README.md)" in proposal

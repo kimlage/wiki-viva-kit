@@ -3,8 +3,6 @@ Object.assign(DESK_STRINGS, {
 "record":["Answer","Responder","Responder"],
 "record_hint":["a tap records it in the wiki, with what you write","un toque lo registra en la wiki, con lo que escribas","um toque já registra na wiki, com o que você escrever"],
 "oneWay":["Answer records it in the wiki. You can undo it. It does not pay or send anything.","Responder lo registra en la wiki. Puedes deshacerlo. No paga ni envía nada.","Responder registra na wiki. Dá para desfazer. Não paga nem envia nada."],
-"askedAnew":["The question changed after you read it. See it above before you answer.","La pregunta cambió después de que la leíste. Mírala arriba antes de responder.","A pergunta mudou depois que você leu. Veja acima antes de responder."],
-"readIt":["I read it","Ya la leí","Já li"],
 "youAnswered":["You answered","Respondiste","Você respondeu"],
 "record_here":["Here: tap an answer.","Aquí mismo: toca una respuesta.","Aqui mesmo: toque numa resposta."],
 "a_did_note":["In their next round, the agents look for the proof and close it","En la próxima ronda, los agentes buscan la prueba y lo cierran","Na próxima rodada, os agentes conferem e fecham"],
@@ -74,8 +72,8 @@ function withAnswers() {
   const kept = () => rows().filter(a => a.state === "saved");
   const keepStuck = test => { A.stuck = A.stuck.filter(test); };
   const waits = a => /saved|undoing/.test(a.state), line = a => `${a.title}: ${words(a)}`;
-  // "Leave until" asks nothing of an agent
-  const asks = a => a.label !== t("a_later");
+  // "Leave until" asks nothing of an agent, in whatever language it was given
+  const asks = a => !DESK_STRINGS.a_later.includes(a.label);
   const words = a => a.day || a.time ? said(a).replace(`${a.label}. `, `${a.label}${asks(a) ? ", " : " "}`) : said(a);
   const here = () => t(/Mac/.test(navigator.userAgent) ? "thisMac" : "thisComputer");
 
@@ -177,8 +175,8 @@ function withAnswers() {
     return a ? banner("pen", `<b>${h("record_answered")}:</b> ${esc(words(r))}<br><span class="muted" id="a-${a.key}"></span>`, undoes(a, "sec")) : was.record(r);
   };
   const same = (r, a) => ["at", "label", "text", "day", "time"].every(k => r[k] === a[k]), row = (r, code = S.key) => rows().find(a => a.code === code && same(r, a));
-  // One answer at a time: while it can be undone, the item does not take another one, unless its day came
-  const given = i => { const r = arr(i?.history).at(-1), a = r?.kind === "answered" && row(r, i.code); return a && a.undo && !a.problem && a.state !== "undoing" && !(a.day <= today) ? a : null; };
+  // One answer at a time: while it can be undone, the item does not take another one, unless its day came and brought it back
+  const given = i => { const r = arr(i?.history).at(-1), a = r?.kind === "answered" && row(r, i.code); return a && a.undo && !a.problem && a.state !== "undoing" && !(a.day <= today && i.aside !== "answered") ? a : null; };
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";
@@ -225,7 +223,7 @@ function withAnswers() {
     paint("#request", text && act("request", icon(done ? "check" : "copy") + h(done ? "copied" : "copyRequest"), "sec"));
   };
   function request() {
-    const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`);
+    const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`).sort(); // the next list may bring them in another order
     return lines.length ? [t("request", { how: `git fetch && ${A.how}` }), ...lines].join("\n") : "";
   }
 
@@ -233,9 +231,10 @@ function withAnswers() {
     if (S.wrong) return;
     const mode = verb(S.by.get(S.key));
     if (mode === "login") return app.signIn();
-    if (mode === "copy" || label === t("a_forMe")) return was.answer(label, kind, value);
+    if (mode === "copy") return was.answer(label, kind, value);
     // What is written goes with the answer that is tapped
     const text = kind === "text" ? "" : drafts.along(S.key);
+    if (label === t("a_forMe")) return text && !kind ? was.answer(label, "text", text) : was.answer(label, kind, value);
     give({ label, ...text && { text }, [kind === "date" ? "day" : kind]: value }, undefined, S.panel?.item);
   };
   // The mark is of the item the person read

@@ -36,11 +36,16 @@ def read(text: str, language: str, page_date: dt.date = WEDNESDAY, **extra):
         ("pt", "Sexta, 20 de março, às 9h", ["2026-03-20T09:00"]),
         ("pt", "até sexta-feira, 20/03/2026", ["2026-03-20"]),
         ("pt", "1º de abril, 14:30", ["2026-04-01T14:30"]),
+        ("pt", "1º/04", ["2026-04-01"]), ("pt", "Quarta-feira, 1º/04/2026, 9h", ["2026-04-01T09:00"]),
+        ("es", "1.º de abril", ["2026-04-01"]), ("es", "1er de abril", ["2026-04-01"]), ("es", "1ro de abril", ["2026-04-01"]),
         # ISO days and full names are read in any page.
         ("pt", "2026-03-20, 8h", ["2026-03-20T08:00"]),
         # The name of the month leaves no doubt, whatever is before it.
         ("pt", "18/mar", ["2026-03-18"]), ("en", "20-Mar-2026, 9:20", ["2026-03-20T09:20"]),
         ("es", "18 de setiembre", ["2026-09-18"]),
+        # In the morning, and not tomorrow
+        ("es", "Hoy, 9:00 de la mañana", ["2026-03-18T09:00"]), ("es", "Mañana a las 9:00 de la mañana", ["2026-03-19T09:00"]),
+        ("es", "Hoy por la mañana", ["2026-03-18"]), ("es", "20 de marzo, 10 h de la mañana", ["2026-03-20T10:00"]),
         ("en", "miércoles, 2026-03-18", ["2026-03-18"]),
     ],
 )
@@ -63,6 +68,8 @@ def test_reads_days_and_hours_as_people_write_them(language: str, text: str, mom
 def test_relative_words_count_from_the_page_and_not_from_the_run(today, tomorrow, week, language) -> None:
     assert read(today, language).moments == (Moment(WEDNESDAY),)
     assert read(f"{tomorrow}, 9:20", language).moments == (Moment(dt.date(2026, 3, 19), dt.time(9, 20)),)
+    both = read(f"{today} {'and' if language == 'en' else 'y' if language == 'es' else 'e'} {tomorrow.lower()}", language)
+    assert [moment.iso() for moment in both.moments] == ["2026-03-18", "2026-03-19"] and both.opens is None
     this_week = read(week, language)
     assert this_week.moments == (Moment(dt.date(2026, 3, 20)),)
     assert this_week.approximate
@@ -276,6 +283,7 @@ def test_a_leap_day_that_is_years_ahead_is_to_be_checked(
         ("es", "Correr por la mañana", False, ""), ("es", "Pagar antes del 02/03", False, "02/03"),
         ("pt", "Hoje à noite", True, "Hoje"), ("pt", "Depois de amanhã", True, "Depois de amanhã"),
         ("pt", "Vence hoje", True, "hoje"), ("pt", "Recibo de 02/03", False, ""), ("pt", "Recibo de 20/04/2025", False, ""), ("pt", "31/11", True, "31/11"),
+        ("pt", "1º/04", True, "1º/04"), ("pt", "Pagar até 1º/03", False, "1º/03"), ("pt", "Recibo de 1º/03", False, ""),
         ("pt", "Reunião de sexta-feira", False, ""), ("pt", "Pagar até sexta-feira", False, "sexta-feira"),
     ],
 )
@@ -317,6 +325,7 @@ def test_a_title_with_a_loose_day_needs_a_word_that_makes_it_a_deadline(language
     [
         ("en", "Serve until 10-12 people", ""), ("en", "Upgrade before 3.12 ships", ""), ("en", "Save by 10-12%", ""),
         ("es", "Invitar hasta 10-12 personas", ""), ("es", "Subir hasta el 3 piso", ""), ("es", "Leer hasta el 15 capítulo", ""),
+        ("es", "Subir hasta el 1.º piso", ""), ("es", "Pagar hasta el 1.º", "el 1.º"), ("pt", "Pagar até dia 1º", "dia 1º"),
         ("pt", "Convidar até 10-12 pessoas", ""), ("pt", "Orçamento até 5-10 mil", ""), ("pt", "Orçamento até 5-10mil", ""),
         ("pt", "Obra até 2.10 metros", ""),
         # At the end, with its year or named as a day, it says when.
@@ -372,6 +381,8 @@ def test_words_that_are_not_a_date_stay_in_the_title(language: str, text: str) -
         ("en", "03/04"),  # March in one country and April in another
         ("en", "Friday"),
         ("en", "18:00"),
+        ("en", "Today and tomorrow, 9:20"),  # of one of them, or of both
+        ("pt", "De hoje a amanhã"),
         ("en", "from March 30"),
         ("en", "February 30"),
         ("en", "2026-13-01"),

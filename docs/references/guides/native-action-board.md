@@ -70,7 +70,8 @@ Git filters and noncooperating concurrent writers are not covered by this
 contract.
 The API accepts a small `page_edit` allowlist, never a frontmatter patch. Other
 frontmatter values, prior history and dialogue are preserved structurally;
-YAML comments and formatting can change during the existing serialization.
+a number, a date, a yes or a no keeps the text it had, such as the phone number
+`02071234567`. YAML comments and formatting can change during the existing serialization.
 Static readers do not offer writes.
 
 ## API and compatibility

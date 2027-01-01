@@ -170,6 +170,18 @@ test("what is left until a day comes back on that day", async ({ page, wiki }) =
   await expect(first(page).or(page.locator('[data-do="general:did"]')).first()).toBeVisible();
 });
 
+test("an answer whose day is today is shown as given, and takes no second one", async ({ page, wiki }) => {
+  await wiki.open();
+  await page.locator("#card .answer").filter({ hasText: "Another day" }).click();
+  await page.locator("#asked").fill((await page.evaluate("today")) as string);
+  await page.locator(".panel form button").click();
+  await expect(note(page)).toHaveText(WAITING);
+  await wiki.show("paid-plan", "Keep the paid plan or go back to the free one?");
+  await expect(given(page)).toContainText("You answeredAnother day, ");
+  await expect(page.locator("#card")).toContainText("Comes back tomorrow");
+  await expect(page.locator("#card .answer")).toHaveCount(0);
+});
+
 test("without a network the text is kept, copied and sent again", async ({ page, wiki }) => {
   await wiki.open();
   await wiki.show("kitchen-colour", "Kitchen colour");
@@ -991,6 +1003,12 @@ test("doing it for me, and an item that is only an action, are copied for the co
   await wiki.show("kitchen-colour", "Kitchen colour");
   await page.locator('[data-do="general:forMe"]').click();
   expect(await copied(page)).toBe("kitchen-colour: Do it for me");
+  // What is written goes with it, as with any other answer
+  await wiki.show("bike-brakes", "Bike brakes");
+  await page.locator("#free").fill("Only the front ones");
+  await page.locator('[data-do="general:forMe"]').click();
+  await expect.poll(() => copied(page)).toBe("bike-brakes: Do it for me: Only the front ones");
+  await expect.poll(() => page.evaluate('drafts.text("bike-brakes")')).toBe("");
   await wiki.show("action-permit", "Ask for the permit");
   await expect(page.locator("#card .label.asks")).toContainText("tap to copy, then paste in the conversation");
   await page.locator('[data-do="general:did"]').click();
@@ -1020,10 +1038,37 @@ test("the answered ones say how many wait for an agent, and copy the request", a
   const text = await copied(page);
   expect(text).toContain("python3 scripts/wiki_today.py --answers --ref origin/main");
   expect(text).toContain("They do not authorize paying, sending, deleting or publishing.");
-  expect(text.split("\n").slice(1)).toEqual(["paid-plan: Cancel.", "kitchen-colour: No longer needed. «painted already»"]);
+  expect(text.split("\n").slice(1)).toEqual(["kitchen-colour: No longer needed. «painted already»", "paid-plan: Cancel."]);
   // What was answered on its own day is not called snoozed
   await expect(page.locator(".left-out")).toHaveText("Answered, but due now: 1");
   await expect(page.locator(".left-out")).not.toHaveClass(/hot/);
+});
+
+test("a request that was copied stays copied when the next list has the same answers in another order", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  const request = page.locator('.tray[data-tab="answered"] [data-do="request"]');
+  await first(page).click();
+  // The list read after the first answer has its item last
+  await expect.poll(() => page.evaluate("S.data.items.at(-1).code")).toBe("paid-plan");
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route("**/today.json", async (route) => { await held; await route.continue(); });
+  await page.locator('[data-do="general:drop"]').click();
+  await page.locator("#asked").fill("painted already");
+  await page.locator(".panel form button").click();
+  await expect(notice(page)).toContainText("Kitchen colour: No longer needed.");
+  await request.click();
+  await expect(request).toHaveText("Copied");
+  const text = await copied(page);
+  expect(text).toContain("paid-plan: Cancel.");
+  const read = page.waitForResponse("**/today.json");
+  go();
+  await read;
+  await expect.poll(() => page.evaluate("S.items.findIndex((i) => i.code === 'paid-plan') < S.items.findIndex((i) => i.code === 'kitchen-colour')")).toBe(true);
+  await expect(request).toHaveText("Copied");
+  await request.click();
+  expect(await copied(page)).toBe(text);
 });
 
 // The command in the request that the page copies
@@ -1086,6 +1131,7 @@ test("answers with the keyboard, and nothing takes the field away while it write
   await expect(field).toHaveValue("the lighter one");
   await expect(field).toHaveAttribute("data-same", "yes");
   await give(page);
+  await expect(page.locator("#card-title")).toHaveText("Bike brakes"); // while a card leaves, nothing takes a key
   await expect(news(page)).toContainText("The wiki did not answer.");
   await wiki.tell("network", true);
   // Tab reaches the way out of the problem, and Enter uses it

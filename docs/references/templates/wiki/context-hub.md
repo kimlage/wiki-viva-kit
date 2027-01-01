@@ -22,6 +22,9 @@ context: {{context}}
 visibility: private_self
 updated_at: {{updated_at}}
 stale_after_days: {{stale_after_days}}
+sources_policy: context_hub_contract
+gate: github_pr
+sensitive_data_policy: private_sensitive_allowed
 moc_parent: memories/index.md
 # Optional override:
 # identity: { landmark: beacon, motif: rings, horizon_label: context }

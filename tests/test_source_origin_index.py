@@ -126,6 +126,22 @@ def test_same_bytes_failed_retry_preserves_complete_capture(tmp_path, monkeypatc
     assert search(paths.indexes / "wiki.sqlite", "sentinel")
 
 
+def test_text_in_another_encoding_replaces_its_damaged_capture(tmp_path):
+    source = tmp_path / "notes.csv"
+    source.write_bytes("Descrição,Valor\nPão,12.00\n".encode("cp1252"))
+    config = WikiConfig()
+    first = run(str(source), "example", tmp_path, config, record_score=False)
+    path = tmp_path / first.chunks_path
+    damaged = json.loads(path.read_text(encoding="utf-8"))
+    damaged["extraction_complete"] = True
+    damaged["chunks"][0]["text"] = "Descri\ufffd\ufffdo | Valor"
+    path.write_text(json.dumps(damaged), encoding="utf-8")
+    again = run(str(source), "example", tmp_path, config, record_score=False)
+    assert again.written and again.warnings == ["decoded_as:cp1252"]
+    assert json.loads(path.read_text(encoding="utf-8"))["chunks"][0]["text"] == "Descrição | Valor\nPão | 12.00"
+    assert search(WikiPaths(tmp_path, config).indexes / "wiki.sqlite", "Pão")
+
+
 @pytest.mark.parametrize("complete", [None, "false", False])
 def test_incomplete_observation_does_not_replace_indexed_capture(tmp_path, complete):
     source = tmp_path / "notes.md"

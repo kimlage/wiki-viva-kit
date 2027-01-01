@@ -59,7 +59,7 @@ from wiki_core.frontmatter import (
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, min_outbound_violations, orphan_pages, unreachable_pages
-from wiki_core.graph.page_graph import is_context_instruction
+from wiki_core.graph.page_graph import MARKDOWN_LINK_RE, is_context_instruction
 from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
@@ -317,11 +317,9 @@ def build_local_path_regexes(config: WikiConfig) -> None:
 # non-default layout must call build_local_path_regexes with their config.
 build_local_path_regexes(WikiConfig())
 
-MARKDOWN_LINK_RE = re.compile(
-    r"\[[^\]]+\]\((<[^<>\n]*>|[^)\n]+?)(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\)"
-)
 MARKDOWN_LINK_LABEL_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+FENCE_MARK_RE = re.compile(r"\s*(`{3,}|~{3,})")
 # Fixed: stops at the first space/boundary (the old version swallowed the
 # following prose with the space inside the character class, making the check inert).
 ABSOLUTE_USER_PATH_RE = re.compile(r"/Users/[A-Za-z0-9._-]+/[^\s)\]]+")
@@ -1305,13 +1303,14 @@ def body_lines_without_frontmatter(text: str) -> list[tuple[int, str]]:
         except ValueError:
             start = 0
     body = []
-    in_fence = False
+    fence = ""  # An example of a fence inside a longer one does not close it.
     for offset, line in enumerate(lines[start:], start + 1):
-        stripped = line.lstrip()
-        if stripped.startswith(("```", "~~~")):
-            in_fence = not in_fence
-            continue
-        if not in_fence:
+        mark = FENCE_MARK_RE.match(line)
+        if mark and not fence:
+            fence = mark[1]
+        elif mark and mark[1].startswith(fence):
+            fence = ""
+        elif not fence:
             body.append((offset, line))
     return body
 
@@ -1898,6 +1897,7 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
 # year folder `docs/2026/`) declares `audit.legacy_docs_prefixes` explicitly.
 LEGACY_DOCS_PREFIXES = ("docs/2026/", "docs/memorias/", "docs/memories/")
 LEGACY_DOCS_MARKERS = tuple(prefix.rstrip("/") for prefix in LEGACY_DOCS_PREFIXES)
+WEB_ADDRESS_RE = re.compile(r"https?://[^\s<>\"'`)\]]+", re.IGNORECASE)
 _LEGACY_PREFIX_KEY = "audit.legacy_docs_prefixes"
 
 
@@ -1946,7 +1946,8 @@ def audit_old_paths(errors: list[str], config: WikiConfig) -> None:
         path = ROOT / rel
         if is_in_nested_git(path, wiki_root=ROOT):
             continue
-        text = _without_answers(_audit_read_text(path, errors="replace"))
+        # The folders in an address of another place are not the ones of this wiki.
+        text = WEB_ADDRESS_RE.sub("", _without_answers(_audit_read_text(path, errors="replace")))
         if any(marker in text for marker in markers) and rel not in allowed:
             errors.append(f"{rel}: old docs path reference outside migration history")
 
@@ -2025,13 +2026,15 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
             for match in MARKDOWN_LINK_RE.finditer(line):
                 href = match.group(1)
                 if not local_link_target_exists(rel, href):
-                    errors.append(f"{rel}:{lineno}: markdown link target does not exist: `{href}`")
+                    # A link in a code or in a comment is written to be read, and leads nowhere.
+                    if not (in_an_example(line, match.start()) or lineno in example_lines(text)):
+                        errors.append(f"{rel}:{lineno}: markdown link target does not exist: `{href}`")
                 elif "#" in href:
                     if as_written is None:
                         as_written = _keeps_its_links_as_written(path, config)
                     lacks, closest = (False, None) if as_written else _missing_section(rel, href, sections)
                     if lacks and (in_an_example(line, match.start()) or lineno in example_lines(text)):
-                        continue  # A link in a code or in a comment is written to be read, and leads nowhere.
+                        continue
                     if closest:
                         errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`; the closest is `#{closest}`")
                     elif lacks:
@@ -2206,10 +2209,12 @@ def _first_markdown_heading(path: Path) -> str:
     return ""
 
 
+def _without_accents(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+
+
 def _canonical_entity_name(value: str) -> str:
-    value = ENTITY_TITLE_PREFIX_RE.sub("", value.strip())
-    value = unicodedata.normalize("NFKD", value)
-    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    value = _without_accents(ENTITY_TITLE_PREFIX_RE.sub("", value.strip()))
     value = re.sub(r"[^\w\s-]", " ", value, flags=re.UNICODE)
     value = re.sub(r"[_\s-]+", " ", value).strip().lower()
     return value
@@ -2841,8 +2846,9 @@ def audit_ingestion_absolute_paths(errors: list[str], config: WikiConfig) -> Non
 
 
 # Keywords proving a publication/redaction checklist exists on the page.
-# Superset of Portuguese and English terms: compatibility for localized repos.
-PUBLIC_CHECKLIST_KEYWORDS = ("redacao", "redaction", "publicacao", "publication", "checklist")
+# In the three languages of the kit, and without accents, as the text is compared.
+PUBLIC_CHECKLIST_KEYWORDS = ("redacao", "redaccion", "redaction", "publicacao", "publicacion", "publication", "checklist",
+                             "lista de verificacao", "lista de verificacion", "lista de revisao", "lista de revision")
 
 
 def audit_public_candidates(errors: list[str], config: WikiConfig) -> None:
@@ -2856,7 +2862,7 @@ def audit_public_candidates(errors: list[str], config: WikiConfig) -> None:
         values, _ = parse_frontmatter(path)
         if values.get("visibility") != "public_candidate":
             continue
-        low = _audit_read_text(path, errors="replace").lower()
+        low = _without_accents(_audit_read_text(path, errors="replace").lower())
         if not any(keyword in low for keyword in PUBLIC_CHECKLIST_KEYWORDS):
             errors.append(f"{rel}: public_candidate missing publication/redaction checklist")
         for finding in scan_file(_guard_audit_path(path)):

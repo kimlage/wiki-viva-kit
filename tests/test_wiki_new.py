@@ -205,3 +205,18 @@ def test_wiki_new_initiative_refuses_an_invalid_relation_parent(
     report = capsys.readouterr()
     assert "moc_parent" in report.err
     assert not (initiative_repo / "memories/initiatives").exists()
+
+
+def test_wiki_new_writes_a_hub_with_every_key_that_the_audit_asks_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.wiki_audit import REQUIRED_KEYS
+
+    root = _authoring_repo(tmp_path, "context-hub")
+    monkeypatch.setattr(wiki_new, "ROOT", root)
+    monkeypatch.setattr(sys, "argv", ["wiki_new.py", "--type", "context_hub", "--title", "House", "--context", "system",
+                                      "--output", "memories/house/index.md"])
+    assert wiki_new.main() == 0
+    values, errors = parse_frontmatter_flat_with_errors(root / "memories/house/index.md", required_keys=REQUIRED_KEYS)
+    assert errors == []
+    assert all(values[key] for key in REQUIRED_KEYS)

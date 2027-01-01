@@ -25,7 +25,9 @@ A card has two ways out. **Answer** records your choice in the wiki, and you can
 [**Delegate**](#delegate) opens a conversation with the task and your words, for you to send.
 Until you use one of them, what you write is a draft: this browser keeps it for 30 days, and the card
 says that it is not in the wiki. When reading without a session, sign in to answer if the wiki allows it.
-For an agent request, a wiki can also enable [direct replies](#reply-to-a-conversation).
+For an agent request, a wiki can also enable [direct replies](#reply-to-a-conversation). What you write for
+one stays only in the window until you close or reload it, and the card says so. If the agent asks something
+else meanwhile, its new card shows those words.
 
 ```bash
 wiki desk --ref origin/main    # the approved pages
@@ -182,6 +184,8 @@ On Linux, or without the compiler, use the service and `wiki desk --open` below.
 
 For unattended updates, run `wiki desk --install` without `--shortcut` and keep the same
 app name and location. The existing shortcut still works without reading the Desktop folder.
+Finder can keep drawing the old icon on it after you change `desk_app.icon`. The command says when
+the icon is new. Run it again with `--shortcut`, which makes the shortcut again in the same place.
 Adding a shortcut, renaming or moving the app, and uninstalling it can require Desktop access.
 Run these commands interactively. macOS may wait for your response to a permission dialog.
 If you deny the read, the installer stops before replacing or removing the app.
@@ -306,7 +310,7 @@ With `today.answers: true` in the approved branch the page also
 |---|---|
 | `←` `→` or `J` `K` | Previous and next item |
 | `1` to `9` | Go to that answer, and `Enter` records it. Where answers are only copied, choose it |
-| `⌘` or `Ctrl` with `Enter` | Record what you wrote |
+| `⌘` or `Ctrl` with `Enter` | Record what you wrote, also in the words that an answer asks for |
 | `O` | Open the main link, or copy an address that a browser cannot open |
 | `/` | Search |
 | `Z` | Undo the answer just given, or remove the last mark |
@@ -323,8 +327,9 @@ the last `git fetch` of this computer. With answers on, the service downloads th
 branch into its own copy and reads that.
 
 The visible page asks for the day every 30 seconds, on return and when the
-local date changes. It retries a failed read sooner. A question in progress
-keeps its draft if its item is withdrawn. The rest of the list advances.
+local date changes. It retries a failed read sooner. An open item that
+leaves the list stays on the screen with its draft, says so and records no answer, until
+you go to another one. The rest of the list advances.
 An outdated draft cannot be silently applied to a different item.
 
 ## What the agents are doing
@@ -406,7 +411,11 @@ The folder, the branch and the index of whoever works in the wiki are never touc
   one of them, unless the same line says that it opens something or has a door, a gate, a
   lock or the wifi in it. In doubt the service refuses, because what goes into the history
   does not come out: another ordinary sentence with one of these words and a number may be
-  refused, and can be written in another way.
+  refused, and can be written in another way. When the question itself asks for one, any
+  word with a digit and four or more letters is refused, unless it is a date, an hour, a price,
+  an address or the number of a pull request or an issue. A question about the work, such as
+  "Renew the token?", does not ask for it. A password made only of ordinary words may look like
+  any other answer, so never write one there.
 - An answer can be taken back until an agent handles it, with one more commit. When it
   is too late, the page says so. That commit takes the line out of the page, but the
   text stays in the history of the repository, so never write there what nobody may see.
@@ -427,8 +436,8 @@ The folder, the branch and the index of whoever works in the wiki are never touc
 
 The top of the page counts the answers that are not in the wiki yet. **Answered**
 says how many wait for an agent, and **Copy request** copies them to paste in a
-conversation. «Do it for me» and an item that is only the page of an action are
-copied too, because an agent takes them from the conversation.
+conversation. «Do it for me», with what you wrote, and an item that is only the page of an
+action are copied too, because an agent takes them from the conversation.
 
 An app or browser session lasts 90 days. A plain browser visit without a session only
 reads and copies. On macOS, `--open` respects `BROWSER` first. Otherwise, with a single
@@ -442,7 +451,9 @@ the right process, it gives the plain address for reading and withholds the sign
 
 The service needs macOS or Linux, a remote called `origin`, the `user.name` and
 `user.email` of Git, a way into the remote that asks nothing, and `--ref` with the
-approved branch. Without one of them the page only reads, and says why.
+approved branch. Without one of them the page only reads, and says why. When `origin` has
+another address for `git push`, the answers go there. They count as recorded when the
+address of `git fetch` has them.
 
 **Only the owner answers here.** Any program of the same user can pretend to be the
 browser, because it can read the same files. An agent never answers on the desk,
@@ -459,7 +470,8 @@ to `today.answers` or to the kit.
 ### What the page asks for
 
 `--open` leads the browser to `/#CODE`. The code works once, for 60 seconds, and
-becomes the key of a session of 90 days. The page keeps the key in `localStorage`
+becomes the key of a session of 90 days. When no browser takes it in 45 seconds, the
+command says so and ends with an error: run it again. The page keeps the key in `localStorage`
 and sends it in the header `X-Desk-Session`. There is no cookie, because a browser
 sends cookies to every port. Every POST is JSON up to 8 KB, with the `Origin` of the
 page itself.

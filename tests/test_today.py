@@ -335,6 +335,16 @@ def test_due_items_beyond_the_limit_are_never_silent(wiki: Wiki) -> None:
     assert ("snoozed_due", "snoozed-due.md") in problems(payload)
 
 
+def test_who_is_to_be_chased_today_is_in_front_and_not_set_aside(wiki: Wiki) -> None:
+    wiki.action("quote", waiting_on="Lee Moss", due_at="2026-03-18")
+    payload = wiki.today()
+    assert payload["front"] == payload["with_others"] == ["action-quote"]
+    text = render_list(payload)
+    assert "waiting on Lee Moss" in text and "Set aside" not in text
+    wiki.action("others", waiting_on="Lee Moss")
+    assert "Set aside: 1 waiting on someone else." in render_list(wiki.today())
+
+
 # --- time ---------------------------------------------------------------------
 
 
@@ -569,6 +579,8 @@ def test_every_link_becomes_a_full_address(wiki: Wiki) -> None:
         ("https://example.org/form", {"label": "Resolve", "url": "https://example.org/form", "text": None}),
         ('"[Call the shop](tel:+15550100)"', {"label": "Call the shop", "url": "tel:+15550100", "text": None}),
         ('"+1 (555) 010-0123"', {"label": "Resolve", "url": "tel:+15550100123", "text": "+1 (555) 010-0123"}),
+        ("02071234567", {"label": "Resolve", "url": "tel:02071234567", "text": "02071234567"}),
+        ("+442071234567 # reception", {"label": "Resolve", "url": "tel:+442071234567", "text": "+442071234567"}),
         ("chat-thread://example/12", {"label": "Resolve", "url": "chat-thread://example/12", "text": None}),
         ("../index.md", {"label": "Resolve", "url": f"{WEB}/home/index.md", "text": None}),
         ("memories/home/index.md", {"label": "Resolve", "url": f"{WEB}/home/index.md", "text": None}),
@@ -651,6 +663,20 @@ def test_only_a_recorded_reading_counts_as_one(wiki: Wiki) -> None:
     }
     assert sources["mail"]["url"] == f"{WEB}/home/sources/mail.md"
     assert wiki.today(with_sources=False)["sources"] == []
+
+
+def test_a_reading_is_of_the_day_it_was_for_the_owner(wiki: Wiki) -> None:
+    """At 21:30 in Bogota it is already the next day in UTC."""
+    wiki.source("mail", last_ingested_at="2026-03-19T02:10:00Z")
+    wiki.source("photos", source_lifecycle="{last_attempt_state: success, last_sync_success_at: '2026-03-19T02:10:00+00:00'}")
+    wiki.source("bank", last_ingested_at="2026-03-18T02:10:00Z", next_refresh_at="2026-03-19T02:00:00Z")
+    wiki.source("notes", last_ingested_at="2026-03-18T23:10:00")
+    wiki.source("clinic", last_ingested_at="2026-03-19")
+    sources = wiki.today(dt.datetime(2026, 3, 18, 21, 30))["sources"]
+    assert {row["page_id"].removeprefix("source-"): (row["last_read"], row["days"], row["state"]) for row in sources} == {
+        "mail": ("2026-03-18", 0, "read"), "photos": ("2026-03-18", 0, "read"), "bank": ("2026-03-17", 1, "due"),
+        "notes": ("2026-03-18", 0, "read"), "clinic": (None, None, "never"),
+    }
 
 
 def test_sources_come_together_by_group(wiki: Wiki) -> None:

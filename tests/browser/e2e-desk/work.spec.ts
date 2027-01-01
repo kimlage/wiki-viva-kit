@@ -585,3 +585,204 @@ test("a project brings several conversations together and links a task assigned 
   await expect(page.locator("#map h1")).toHaveText("Your desk");
   expect(await wider(page)).toBe(0);
 });
+
+test("words written for an action without Delegate stay after a reload, and a private one stays only in the window", async ({ service }) => {
+  const page = await service.open(active, "#/item/kiln-inspection", catalogue), text = page.locator("#p-text"), note = page.locator("#draft-note");
+  const disk = () => page.evaluate(() => JSON.stringify(localStorage));
+  await text.fill("Call the mill, not the office");
+  await page.reload();
+  await expect(text).toHaveValue("Call the mill, not the office");
+  await expect(note).toHaveText("Draft kept in this browser. It is not in the wiki.");
+  await text.fill("");
+  expect(await disk()).not.toContain("Call the mill");
+  await page.route("**/today.json", (route) => { const day = structuredClone(DAY); catalogue(day); day.items[0].private = true; return route.fulfill({ json: day }); });
+  await page.reload();
+  await text.fill("Ask at the back door");
+  await expect(note).toHaveText("Draft only in this window. Never write a password here.");
+  expect(await disk()).not.toContain("back door");
+  await text.press("Escape");
+  await page.locator(".p-now [data-do='pItem:kiln-inspection']").click();
+  await expect(text).toHaveValue("Ask at the back door");
+});
+for (const copied of [false, true]) test(`without Delegate, words for a question that the agent changed ${copied ? "do not come back once they were copied" : "can be reached from the new one"}`, async ({ service }) => {
+  // The day and the conversations ask the same thing
+  const asks = (question: string) => { const day = structuredClone(DAY); catalogue(day); day.needs_you[0].question = question; return day; };
+  const both = (question: string) => (work: Work) => { active(work); work.needs_you = asks(question).needs_you; };
+  const page = await service.open(both("Pick a path"), "#/dates/all", catalogue), text = page.locator("#p-text"), card = page.locator("#p-dialog .p-agent");
+  const request = page.locator(".p-deadlines [data-do^='pItem:@']");
+  await request.click();
+  await expect(page.locator("#p-note")).toHaveText("");
+  await text.fill("Lavender and sage");
+  await expect(page.locator("#p-note")).toHaveText("Draft only in this window. Never write a password here.");
+  if (copied) { await card.locator("summary").click(); await card.locator('[data-do="copyDraft"]').click(); await expect(page.locator("#live")).toHaveText("Copied"); }
+  await text.press("Escape");
+  await page.route("**/today.json", (route) => route.fulfill({ json: asks("Which plants go first, by name?") }));
+  service.now(both("Which plants go first, by name?"));
+  await page.evaluate("syncNow()");
+  await request.click();
+  await expect(card.locator("h1")).toHaveText("Which plants go first, by name?");
+  await expect(text).toHaveValue("");
+  await expect(card).not.toContainText("Unconfirmed");
+  if (copied) return expect(card).not.toContainText("Lavender");
+  await expect(card).toContainText("The question changed after you read it.");
+  await expect(card).toContainText("«Lavender and sage»");
+  await page.getByRole("button", { name: "I read it" }).click();
+  await expect(text).toHaveValue("Lavender and sage");
+  await expect(card).not.toContainText("«Lavender and sage»");
+});
+test("clearing the search of the desk leaves the keyboard in its field", async ({ service }) => {
+  const page = await service.open(active, "#/projects", catalogue), find = page.locator("#p-find");
+  await find.click();
+  await page.keyboard.type("bowl");
+  for (let n = 0; n < 4; n++) await page.keyboard.press("Backspace");
+  await expect(page.locator("#map h1")).toHaveText("Your desk");
+  await page.keyboard.type("kiln");
+  await expect(find).toHaveValue("kiln");
+  await expect(page.locator("#map h1")).toHaveText("kiln");
+  // Escape leaves the field
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#map h1")).toBeFocused();
+});
+test("what the wiki closed on the day of the last visit is new, and what it closed on an earlier day is not", async ({ service }) => {
+  const garden = (work: Work) => { active(work); work.done_today.forEach((x: any) => { x.project_id = "p1"; }); };
+  const page = await service.open(garden, "#/projects/p1", catalogue), changes = page.locator("#map .p-box", { hasText: "What changed" });
+  // The visit counts from the reading of the conversations on
+  await expect(changes).toContainText("Open the map on the phone");
+  await page.goto(page.url().replace(/#.*/, "#/projects"));
+  service.now((work) => {
+    garden(work); later(work, "18:30");
+    work.done_today.push({ title: "Plot fence repaired", at: "2026-03-18", kind: "wiki", project: null, project_id: "p1" },
+      { title: "Shed roof closed", at: "2026-03-17", kind: "wiki", project: null, project_id: "p1" });
+  });
+  await page.clock.runFor(2_600);
+  await expect.poll(service.reads).toBeGreaterThan(1);
+  await page.goto(page.url().replace(/#.*/, "#/projects/p1"));
+  const before = changes.locator("details", { hasText: "Before your visit" });
+  await expect(before).toContainText("Shed roof closed");
+  await expect(changes).toContainText("Plot fence repaired");
+  await expect(before).not.toContainText("Plot fence repaired");
+});
+test("an item opened from a filtered list goes back to that list", async ({ service }) => {
+  const page = await service.open(active, "#/all", catalogue), rows = page.locator("#rows .row"), filter = page.locator('[data-do="band:undated"]');
+  await filter.click();
+  const count = await rows.count(), row = rows.nth(1), name = await row.locator("b").textContent();
+  await row.click();
+  await expect(page.locator("#p-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#p-dialog")).toBeHidden();
+  await expect(page).toHaveURL(/#\/all$/);
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(count);
+  await expect(rows.filter({ hasText: name! })).toBeFocused();
+  // Whoever came by a link, or by a project, never saw the list
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await page.locator(".p-now [data-do='pItem:kiln-inspection']").click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#\/projects$/);
+  await page.goto(page.url().replace(/#.*/, `#/item/${DAY.undated[0]}`));
+  await expect(page.locator("#p-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#\/projects$/);
+});
+test("closing an item that left the list goes back to the whole list without a notice", async ({ service }) => {
+  const page = await service.open(active, "#/all", catalogue);
+  await page.locator("#rows .row").nth(1).click();
+  await expect(page.locator("#p-dialog")).toBeVisible();
+  await page.evaluate(() => { const item = eval("S").by.get(eval("S").key); item.withdrawn = true; eval("render")(); });
+  await expect(page.locator("#p-dialog")).toContainText("no longer on the list");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/#\/all$/);
+  await expect(page.locator("#top")).not.toContainText("no longer on the list");
+});
+test("the arrow keys go past the requests of the agents, as the buttons do", async ({ service }) => {
+  const page = await service.open(active, "#/dates/all", (day) => { catalogue(day); day.needs_you.push({ ...day.needs_you[0], question: "Pick a gate" }); });
+  const items = page.locator(".p-deadlines [data-do^='pItem:']"), total = await items.count(), bar = page.locator(".p-bar");
+  const first = await items.evaluateAll((all) => all.findIndex((each) => (each as HTMLElement).dataset.do!.startsWith("pItem:@")));
+  expect(first).toBeGreaterThan(0);
+  await items.nth(first - 1).click();
+  for (const n of [first + 1, first + 2]) { await page.keyboard.press("ArrowRight"); await expect(bar).toContainText(`${n} of ${total}`); }
+  await page.keyboard.press("k");
+  await expect(bar).toContainText(`${first + 1} of ${total}`);
+  await page.keyboard.press("ArrowLeft");
+  await expect(bar).toContainText(`${first} of ${total}`);
+});
+test("a new reading keeps the keyboard on its link and the open lists of a project open", async ({ service }) => {
+  const sign = (time: string, more = 0) => (work: Work) => {
+    active(work);
+    const main = project(work);
+    main.tasks.forEach((x: any) => { x.project_id = "p1"; x.last_sign_at = `2026-03-18T${time}:00-03:00`; });
+    for (let n = 0; n < 6 + more; n++) main.tasks.push({ ...main.tasks[0], id: `extra-${n}`, title: `Bed ${n}` });
+    work.done_today.forEach((x: any) => { x.project_id = "p1"; });
+    work.proposals = Array.from({ length: 7 }, (_, n) => ({ title: `Path ${n}`, link: `https://example.org/garden/${n}`, at: "2026-03-18T12:00:00-03:00", state: "open", project_id: "p1" }));
+  };
+  const page = await service.open(sign("17:30"), "#/projects/p1", catalogue), box = page.locator("#map .p-box", { hasText: "In progress" });
+  const link = page.locator("#map .p-box", { hasText: "What changed" }).locator("a").first(), href = await link.getAttribute("href");
+  const next = async (how: Change) => { const reads = service.reads(); service.now(how); await page.clock.runFor(2_600); await expect.poll(service.reads).toBeGreaterThan(reads); };
+  await link.focus();
+  await next(sign("17:31"));
+  await expect(box).toContainText("17:31");
+  await expect(link).toBeFocused();
+  expect(await page.evaluate(() => document.activeElement!.getAttribute("href"))).toBe(href);
+  const list = box.locator("details"), summary = list.locator("summary");
+  await summary.click();
+  await next(sign("17:32"));
+  await expect(box).toContainText("17:32");
+  await expect(list).toHaveAttribute("open", "");
+  await expect(summary).toBeFocused();
+  const before = await summary.textContent();
+  await next(sign("17:33", 1));
+  await expect(summary).not.toHaveText(before!);
+  await expect(list).toHaveAttribute("open", "");
+  await expect(summary).toBeFocused();
+  await expect(page.locator("#map .p-box", { hasText: "Proposals" }).locator("details")).not.toHaveAttribute("open", "");
+  // What is gone leaves the keyboard on the title
+  await link.focus();
+  await next((work) => { sign("17:34")(work); work.done_today = []; });
+  await expect(page.locator("#map h1")).toBeFocused();
+});
+test("a link that a new reading moves into a closed list leaves the keyboard on that list", async ({ service }) => {
+  const paths = (count: number) => (work: Work) => {
+    active(work); work.readers[0].read_at = work.read_at;
+    work.proposals = Array.from({ length: count }, (_, n) => count - n).map((n) => ({ title: `Path ${n}`, link: `https://example.org/garden/${n}`, at: `2026-03-18T12:0${n}:00-03:00`, state: "open", project_id: "p1" }));
+  };
+  const page = await service.open(paths(7), "#/projects/p1", catalogue), box = page.locator("#map .p-box", { hasText: "Proposals" });
+  await box.locator("a", { hasText: "Path 4" }).focus();
+  const reads = service.reads();
+  service.now(paths(9));
+  await page.clock.runFor(2_600);
+  await expect.poll(service.reads).toBeGreaterThan(reads);
+  await expect(box.locator("summary")).toContainText("5");
+  await expect(box.locator("summary")).toBeFocused();
+});
+test("the language menu keeps its keys on a project and in Work", async ({ service }) => {
+  const page = await service.open(active, "#/projects/p1", catalogue), menu = page.locator("#desk-language");
+  for (const view of ["#/projects/p1", "#/work"]) {
+    await page.goto(page.url().replace(/#.*/, view));
+    for (const name of ["/", "Escape", "1", "ArrowDown"]) {
+      await menu.focus();
+      expect(await menu.evaluate((el, name) => el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })), name), name).toBe(true);
+      await expect(menu).toBeFocused();
+      expect(page.url()).toContain(view);
+    }
+  }
+});
+test("a service that stops after a first partial reading says at what time it was made", async ({ service }) => {
+  const page = await service.open((work) => { work.readers[0].state = "partial"; work.readers[0].reason = "the tasks were read"; });
+  service.now((route: Route) => route.abort(), true);
+  await page.clock.runFor(2_600);
+  await expect(page.locator("#w-mid .notice")).toContainText("Below is what I saw at 17:40.");
+  await expect(isle(page).locator(".w-sum")).toHaveText("At 17:40: 3 at work");
+  // A reading that fails whole still shows that first one, and its own hour is not the one of what is shown
+  service.now((work) => { blind(work); work.readers[0].read_at = "2026-03-18T17:55:00-03:00"; });
+  await page.clock.runFor(5_100);
+  await expect(page.locator("#w-mid .notice")).toContainText("I do not know how to read this version");
+  await expect(page.locator("#w-mid .notice")).toContainText("Below is what I saw at 17:40.");
+});
+test("the address of a project that no longer exists says so, above the home page", async ({ service }) => {
+  const page = await service.open(active, "#/projects/gone", catalogue), notice = page.locator("#map .notice");
+  await expect(page.locator("#map h1")).toHaveText("Your desk");
+  await expect(notice).toHaveText("This project is not here any more");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await expect(notice).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/projects$/);
+});

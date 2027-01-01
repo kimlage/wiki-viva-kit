@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import csv
 import datetime as dt
 import decimal
@@ -9,12 +10,18 @@ import itertools
 import json
 import math
 import os
+import re
 import selectors
 import subprocess
 import time
 import zipfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+
+# Starts the warning of a text that is whole, but was not written in UTF-8.
+DECODED_AS = "decoded_as:"
+_UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 
 @dataclass(frozen=True)
@@ -38,12 +45,26 @@ def _looks_binary(data: bytes) -> bool:
     return (nontext / len(sample)) > 0.30
 
 
+def _decode_text(raw: bytes, suffix: str) -> tuple[str, list[str]]:
+    """Read UTF-8, UTF-16 with its mark, or the encoding of older Windows programs."""
+    try:
+        text, warnings = raw.decode("utf-16" if raw.startswith(_UTF16_MARKS) else "utf-8-sig"), []
+    except UnicodeDecodeError:
+        text, warnings = raw.decode("utf-8-sig", errors="replace"), [f"{DECODED_AS}utf-8:damaged_bytes"]
+        lost = text.count("\ufffd")
+        if sum(char > "\x7f" for char in text) <= 2 * lost:  # Few letters of it are UTF-8, so it was never that.
+            text, warnings = raw.decode("cp1252", errors="replace"), [f"{DECODED_AS}cp1252"]
+    if "\x00" in text:
+        return "", [f"unsupported_binary_source:{suffix or 'no-ext'}"]
+    return text, warnings
+
+
 def _read_text(path: Path) -> tuple[str, list[str]]:
     """Read text, but refuse to return the raw bytes of a binary file."""
     raw = path.read_bytes()
-    if _looks_binary(raw):
+    if not raw.startswith(_UTF16_MARKS) and _looks_binary(raw):
         return "", [f"unsupported_binary_source:{path.suffix or 'no-ext'}"]
-    return raw.decode("utf-8", errors="replace"), []
+    return _decode_text(raw, path.suffix)
 
 
 def _extract_pdf(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
@@ -63,9 +84,34 @@ def _extract_pdf(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
     return output, units, warnings
 
 
+def _has_semicolons(text: str) -> bool:
+    """Whether the columns are between semicolons, as where a comma is the one of 12,50."""
+    def table(delimiter: str) -> tuple[int, int]:
+        """How many of the first rows have the usual number of columns, and that number."""
+        try:
+            rows = list(itertools.islice(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter), 100))
+        except csv.Error:  # A quote that ends in another place with this delimiter takes the rest of the file.
+            return 0, 0
+        if any(cell.count('"') % 2 for row in rows for cell in row):
+            return 0, 0  # It cuts a cell between quotes.
+        widths = Counter(len(row) for row in rows if len(row) > 1)
+        return max(((rows, width) for width, rows in widths.items()), default=(0, 0))
+
+    if ";" not in text:
+        return False
+    text = text.replace('""', "")  # a mark of inches, as in "24""", and not the end of a cell
+    (semicolons, _), (commas, _) = table(";"), table(",")
+    # When the rows are as even in the two ways, a comma that is not inside a number is between columns.
+    # The title over a statement, as in "Client: Ana, Main Street", has no semicolon and says nothing of them.
+    rows = "\n".join(line for line in text.splitlines()[:100] if ";" in line)
+    return semicolons > commas or semicolons == commas > 0 and not re.search(r"(?<!\d),|,(?!\d)", rows)
+
+
 def _extract_csv(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:
-    with path.open(newline="", encoding="utf-8", errors="replace") as handle:
-        return _extract_csv_stream(handle, path.suffix)
+    text, warnings = _decode_text(path.read_bytes(), path.suffix)
+    delimiter = ";" if path.suffix.lower() != ".tsv" and _has_semicolons(text) else None
+    text, units, _ = _extract_csv_stream(io.StringIO(text, newline=""), path.suffix, delimiter=delimiter)
+    return text, units, warnings
 
 
 def _tabular_json_line(value):

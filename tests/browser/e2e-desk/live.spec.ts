@@ -140,6 +140,8 @@ test("healthy rereads keep Reply stable for two minutes, then one persistent war
   await expect(intent).toHaveText("Reply");
   const top = () => page.locator("#map h1").evaluate(e => e.getBoundingClientRect().top);
   const replyTop = () => intent.evaluate(e => e.getBoundingClientRect().top);
+  // The view comes in with a short movement, and its place counts from the end of it
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => null))));
   const before = await top();
   const replyBefore = await replyTop();
   for (let n = 0; n < 40; n++) {

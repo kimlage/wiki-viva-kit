@@ -248,6 +248,7 @@ def _generated(page: str, command: str, problem: Callable[[Run, str], object]) -
     """
     def part(run: Run) -> None:
         from wiki_core.action_queue import read_queue
+        from wiki_core.input_stage import UnknownPerspective
         target = getattr(run.paths, page)
         if (text := short_text(target)) is not None:
             if wrong := short_text_problem(run.paths.rel(target), text, command):
@@ -255,6 +256,9 @@ def _generated(page: str, command: str, problem: Callable[[Run, str], object]) -
             return
         try:
             different = problem(run, dt.date.today().isoformat())
+        except UnknownPerspective as exc:
+            run.say(str(exc))
+            return
         except ValueError:
             wrong_actions = read_queue(run.root, config=run.config)[1]
             if not wrong_actions:

@@ -57,8 +57,21 @@ the copy inside the wiki, and the sync brings only some of the templates: this w
 still keeps `wiki.page-types.yaml`, `wiki.templates.yaml` and the template of each
 type that it creates.
 
+The `requirements.txt` of the consumer has the libraries that the commands of the kit need,
+besides the ones of its own scripts. Most commands, also the check, do not start without the
+first two:
+
+```text
+PyYAML>=6.0
+markdown-it-py>=2.2,<5
+jsonschema>=4.21
+openpyxl>=3.1
+python-docx>=1.1
+pypdf>=6
+```
+
 ```sh
-pip install -r requirements.txt   # PyYAML is the only runtime dependency
+pip install -r requirements.txt
 ```
 
 ### Minimum consumer-owned tests
@@ -114,6 +127,20 @@ root_entity:
       - perspective-artifacts-evidence
       - perspective-roles-relationships
       - perspective-systems-processes
+```
+
+Each perspective needs its own page before the input stage can be written: the ones of
+the configuration, and the ones of the `perspective_bundle_required` and
+`perspective_bundle_optional` of the root page, which `wiki new` fills. Take out of the
+two lists the ones that this wiki does not use, and create the others. The title is the
+id without `perspective-`:
+
+```sh
+wiki new --type perspective --title identity-intent
+wiki new --type perspective --title artifacts-evidence
+wiki new --type perspective --title roles-relationships
+wiki new --type perspective --title systems-processes
+wiki new --type perspective --title privacy-publication
 ```
 
 Then create input-channel pages for the systems or document streams that feed

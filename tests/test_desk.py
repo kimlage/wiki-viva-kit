@@ -433,8 +433,8 @@ def test_the_page_is_small_and_loads_only_its_own_files() -> None:
     # Limit optional features separately. Exported files need neither the live service nor the drafts.
     live = ("live.js", "live.css")
     delegate = (desk.DELEGATE_SCRIPT, "delegate.css")
-    assert sum((desk.APP / name).stat().st_size for name in projects) < 48_500
-    assert sum((desk.APP / name).stat().st_size for name in names) < 111_500
+    assert sum((desk.APP / name).stat().st_size for name in projects) < 50_500
+    assert sum((desk.APP / name).stat().st_size for name in names) < 113_000
     assert sum((desk.APP / name).stat().st_size for name in live) < 10_000
     assert sum((desk.APP / name).stat().st_size for name in delegate) < 14_500
     index = (desk.APP / "index.html").read_text(encoding="utf-8")

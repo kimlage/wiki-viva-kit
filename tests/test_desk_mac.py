@@ -383,6 +383,49 @@ def test_reinstall_in_place_never_accesses_desktop(sandbox, packages, monkeypatc
         assert not stage.exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("asked", [True, False])
+def test_a_new_icon_reaches_the_shortcut_or_says_how(sandbox, packages, monkeypatch, capsys, asked):
+    """Finder kept drawing the icon of 10.0.0 on the shortcut after the app got another one (issue 620)."""
+    drawn = [b"old"]
+    plain = desk_mac.build
+
+    def build(path, settings, icon):
+        plain(path, settings, icon)
+        (path / "Contents/Resources").mkdir()
+        (path / "Contents/Resources/Desk.icns").write_bytes(drawn[-1])
+
+    monkeypatch.setattr(desk_mac, "build", build)
+    shortcut = sandbox / "Desktop" / packages.name
+    gone = []
+    monkeypatch.setattr(desk_mac.time, "sleep", lambda seconds: gone.append(not shortcut.is_symlink()))
+    setup_app(sandbox)
+    assert not gone  # the first shortcut has nothing to renew
+    capsys.readouterr()
+    desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+    assert "The icon is new" not in capsys.readouterr().out  # the same one
+    drawn.append(b"new")
+    desk_mac.install(sandbox.parent, 41230, shortcut=asked, remove=False)
+    assert ("install again with --shortcut" in capsys.readouterr().out) is not asked
+    assert gone == [True] * asked and shortcut.readlink() == packages
+    if not asked:  # the advice works, although by now the icon is the same
+        setup_app(sandbox)
+        assert gone == [True] and shortcut.readlink() == packages
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+def test_an_interruption_while_the_shortcut_is_renewed_leaves_it_there(sandbox, packages, monkeypatch):
+    setup_app(sandbox)
+
+    def stop(seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(desk_mac.time, "sleep", stop)
+    with pytest.raises(KeyboardInterrupt):
+        setup_app(sandbox)
+    assert packages.exists() and (sandbox / "Desktop" / packages.name).readlink() == packages
+
+
 def stage_linked_app(previous, new):
     """Reproduce an interrupted install using the marker written by 9.6.0."""
     label = "org.wikiviva.desk.sample"
@@ -742,6 +785,77 @@ def test_own_desk_with_another_default_and_without_origin(trial):
         report = json.loads(subprocess.check_output([binary, "--check"], timeout=65))
         assert report["page_shown"] and report["title"] and not report["errors"]
         assert report["can_answer"] is remote
+
+
+def only_case(home, name):
+    """Ask for the same name with other upper and lower case, on a disk where both are the same file."""
+    (home.parent / "wiki.config.yaml").write_text(f"repo_id: sample\ndesk_app: {{name: {name}}}\n", encoding="utf-8")
+    if not (home.parent / "WIKI.CONFIG.YAML").exists():
+        pytest.skip("this disk tells upper and lower case apart")
+
+
+def names(folder):
+    return [path.name for path in folder.iterdir()]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("shortcut", [True, False])
+def test_a_new_name_may_change_only_upper_and_lower_case(sandbox, packages, shortcut):
+    desk_mac.install(sandbox.parent, 41230, shortcut=shortcut, remove=False)
+    desktop = sandbox / "Desktop"
+    for name in ("WIKI Viva", "wiki viva", "Casa", "casa"):
+        only_case(sandbox, name)
+        desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+        app = packages.with_name(f"{name}.app")
+        assert names(app.parent) == [app.name]
+        assert plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleName"] == name
+        if shortcut:
+            assert names(desktop) == [app.name] and (desktop / app.name).readlink() == app
+        else:
+            assert not desktop.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+def test_other_upper_and_lower_case_never_takes_what_belongs_to_another(sandbox, packages):
+    setup_app(sandbox)
+    other = packages.with_name("Casa.app")
+    other.mkdir()
+    only_case(sandbox, "casa")
+    with pytest.raises(ValueError, match="another app already uses"):
+        setup_app(sandbox)
+    other.rmdir()
+    link = sandbox / "Desktop/Casa.app"
+    link.symlink_to(sandbox)
+    with pytest.raises(ValueError, match="would replace"):
+        setup_app(sandbox)
+    assert link.readlink() == sandbox and names(packages.parent) == [packages.name]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("step", ["rename 1", "rename 2", "unlink 1", "symlink_to 1", "rename 3"])
+def test_resume_when_only_upper_and_lower_case_change(sandbox, packages, monkeypatch, step):
+    setup_app(sandbox)
+    only_case(sandbox, "WIKI Viva")
+    method, left = step.split()
+    left, real, recover = int(left), getattr(Path, method), desk_mac.recover
+
+    def interrupt(path, *args, **kwargs):
+        nonlocal left
+        real(path, *args, **kwargs)
+        left -= path.suffix == ".app"
+        if left == 0:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:  # as at a hard stop, without the recovery of the same process
+        patch.setattr(Path, method, interrupt)
+        patch.setattr(desk_mac, "recover", lambda *args: recover(*args) if left else None)
+        with pytest.raises(KeyboardInterrupt):
+            setup_app(sandbox)
+    assert left == 0
+    desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+    app = packages.with_name("WIKI Viva.app")
+    assert names(app.parent) == [app.name]
+    assert names(sandbox / "Desktop") == [app.name] and (sandbox / "Desktop" / app.name).readlink() == app
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Mac installation folders")

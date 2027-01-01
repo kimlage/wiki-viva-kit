@@ -388,7 +388,7 @@ class _Work:
             codes = set(question.codes)
             if self._protected and self._protected.intersection(subject_refs(question.text, codes=codes)):
                 row["owner_only"] = True
-            if len(codes) == 1:
+            if len(codes) == 1 and question.codes[0] in self.codes:  # any other word, such as a branch, says nothing about what is asked
                 code = question.codes[0]
                 first = by_code.setdefault(code, row)
                 if row.get("owner_only"):

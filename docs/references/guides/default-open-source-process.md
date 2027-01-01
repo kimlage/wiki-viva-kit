@@ -512,6 +512,13 @@ risk and initial visibility. It is derived cache.
 supported local formats. [chunking.py](../../../wiki_core/chunking.py) splits
 that text into stable chunks with configured target size and overlap.
 
+Text and CSV files are read as UTF-8, or as UTF-16 when they start with its mark.
+Any other file is read as Windows-1252, and the result carries the warning
+`decoded_as:cp1252`: check the accented letters before using the text. A file in UTF-8 with a few
+damaged bytes stays in UTF-8 with the warning `decoded_as:utf-8:damaged_bytes`: each of them is a `�`.
+The columns of a CSV file may be between commas or between semicolons, as where a comma is
+the one of 12,50. `wiki ingest` stops with exit code 2 when the source is not there or is a folder.
+
 ### 5. Index
 
 `wiki build-index` and

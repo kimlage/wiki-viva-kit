@@ -551,10 +551,13 @@ class _Writer:
         """What is not above, how old the content is and how to answer."""
         strings, payload, counts = self.strings, self.payload, self.payload["counts"]
         said = [self.left_out()] if short else []
+        # On the day to chase somebody, the item is above and still waits on them.
+        above = {item["code"] for item in self.waiting}
+        others = sum(code not in above for code in payload["with_others"])
         aside = [
-            _counted(strings, key, counts[name])
-            for key, name in (("others", "waiting_on_others"), ("snoozed", "snoozed"), ("answered", "answered"))
-            if counts[name]
+            _counted(strings, key, count)
+            for key, count in (("others", others), ("snoozed", counts["snoozed"]), ("answered", counts["answered"]))
+            if count
         ]
         if short and aside:
             said.append(strings["aside"].format(parts=", ".join(aside)))

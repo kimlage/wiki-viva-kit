@@ -657,6 +657,8 @@ class _Today:
     def _resolve_ref(self, action: _Action) -> dict[str, Any] | None:
         """``resolve_ref`` is a link, a phone number, a page or a short text."""
         text, label = action.text("resolve_ref"), self.strings["resolve"]
+        if isinstance(action.values.get("resolve_ref"), (int, float)):
+            text = self.pages.value(action.path, "resolve_ref")  # YAML reads a phone number as a number
         if not text:
             return None
         links = _links_in(text)
@@ -907,6 +909,14 @@ class _Today:
             ordered.extend({**row, "group": group["label"]} for row in members)
         return ordered + list(rows.values())
 
+    def _day(self, value: object) -> dt.date | None:
+        """The day of the owner in a field that may have an instant, which is another one in UTC in part of the day."""
+        try:
+            moment = read_field(value, self.zone)
+        except UnreadableDate:
+            return parse_updated_date(value)
+        return moment.date if moment else None
+
     def _reading(self, values: dict[str, Any]) -> tuple[dt.date | None, str, str | None]:
         """Last recorded reading of a source, its situation and what it needs.
 
@@ -919,9 +929,9 @@ class _Today:
         lifecycle = resolve_source_lifecycle(values).values
         attempt = str(lifecycle.get("last_attempt_state") or "")
         failed = attempt in SOURCE_FAILURE_ATTEMPT_STATES
-        success = parse_updated_date(lifecycle.get("last_sync_success_at"))
-        attempted = parse_updated_date(lifecycle.get("last_attempt_at"))
-        ingested = {parse_updated_date(fields.get("last_ingested_at")) for fields in (values, lifecycle)}
+        success = self._day(lifecycle.get("last_sync_success_at"))
+        attempted = self._day(lifecycle.get("last_attempt_at"))
+        ingested = {self._day(fields.get("last_ingested_at")) for fields in (values, lifecycle)}
         if failed:
             ingested = {day for day in ingested if day and attempted and day < attempted}
         last_read = max((day for day in (*ingested, success) if day and day <= self.today), default=None)
@@ -932,7 +942,7 @@ class _Today:
             return last_read, "blocked", reason or needs.get(attempt, needs["failed" if failed else "blocked"])
         if last_read is None:
             return None, "never", needs["never"]
-        due = parse_updated_date(values.get("next_refresh_at"))
+        due = self._day(values.get("next_refresh_at"))
         cadence = str(values.get("refresh_cadence_days") or "")
         if due is None and values.get("refresh_policy") == "recurring" and cadence.isdigit() and int(cadence):
             due = last_read + dt.timedelta(days=int(cadence))

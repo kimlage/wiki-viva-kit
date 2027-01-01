@@ -474,7 +474,7 @@ UNREAD = {
         "Pay the gas by Friday": ("Friday", "Pay the gas by Friday"),
         "2026-03-20 pay": ("2026-03-20", "2026-03-20 pay"), "This Wednesday, 6 pm · pay": ("This Wednesday, 6 pm", "pay"),
         "Next Friday: pay": ("Next Friday", "pay"), "Pay · Friday": ("Friday", "Pay"), "3-18-2026 · pay": ("3-18-2026", "pay"),
-        "Yesterday · pay": ("Yesterday", "pay"),
+        "Yesterday · pay": ("Yesterday", "pay"), "2026-3-20 · pay": ("2026-3-20", "pay"), "2026-03-1 · pay": ("2026-03-1", "pay"),
     },
     "es": {
         "Hoy: pagar": ("Hoy", "pagar"), "Pasado mañana · pagar": ("Pasado mañana", "pagar"),
@@ -490,6 +490,7 @@ UNREAD = {
         "Depois de amanhã · pagar": ("Depois de amanhã", "pagar"), "Pagar até 20/03": ("20/03", "Pagar até 20/03"),
         "Nesta sexta-feira · pagar": ("Nesta sexta-feira", "pagar"), "Próxima sexta · pagar": ("Próxima sexta", "pagar"),
         "18-03-2026 · pagar": ("18-03-2026", "pagar"), "Ontem · pagar": ("Ontem", "pagar"), "Dia 18 · pagar": ("Dia 18", "pagar"),
+        "Dia 1º · pagar": ("Dia 1º", "pagar"),
     },
 }
 
@@ -641,6 +642,8 @@ def test_first_sentences_never_cut_a_sentence() -> None:
         ("[[pages/x|the page]] and [[other]]", "the page and other"),
         ("snake_case_name and 2 * 3 * 4", "snake_case_name and 2 * 3 * 4"),
         (r"a \*literal\* star", "a *literal* star"),
+        ("Order 3*12 boxes of 5**2 tiles", "Order 3*12 boxes of 5**2 tiles"),
+        ("**Order 3*12.** It is *2*, **3** or 4*", "Order 3*12. It is 2, 3 or 4"),
     ],
 )
 def test_plain_text(markdown: str, expected: str) -> None:

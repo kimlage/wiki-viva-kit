@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
+
+import pytest
 
 from wiki_core.config import WikiConfig
 from wiki_core.graph import (
@@ -95,6 +98,48 @@ def test_orphan_reachability(tmp_path: Path) -> None:
     assert orphan_pages(graph) == ("memories/claims/orphan.md",)
     assert unreachable_pages(graph, "memories/index.md") == ("memories/claims/orphan.md",)
 
+
+@pytest.mark.parametrize("name, link", [
+    ("Minha página.md", "[x](<Minha página.md>)"),
+    ("Minha página.md", "[x](<Minha%20página.md#parte> 'Título')"),
+    ("seeds.md", '[x](seeds.md "Seeds (2026)")'),
+    ("seeds.md", "[x](seeds.md (Seeds))"),
+    ("seeds.md", "[x][s]\n\n[s]: seeds.md"),
+    ("seeds.md", "[s][]\n\n[s]: <seeds.md> 'Seeds'"),
+    ("Plano (2026).md", "[x](Plano%20(2026).md)"),
+    ("Plano (2026).md", "[x](Plano (2026).md)"),
+    ("Plano (2026).md", "(see [x](Plano%20(2026).md#a) and [y](https://a.example/b_(c)))"),
+    ("Plano (2026.md", "[x](Plano%20(2026.md)"),
+])
+def test_every_form_of_a_link_leads_to_its_page(tmp_path: Path, name: str, link: str) -> None:
+    _write(tmp_path / "memories/index.md", _page("root", "root_index", "Root", link))
+    _write(tmp_path / "memories" / name, _page("linked", "concept", "Linked", "[Root](index.md)"))
+
+    graph = build_page_graph(tmp_path, WikiConfig())
+
+    assert orphan_pages(graph) == ()
+    assert graph.nodes["memories/index.md"].outbound_body_links == (f"memories/{name}",)
+    assert graph.wanted_pages == {}
+
+
+@pytest.mark.parametrize("between", [" and ", "\n", " (a) "])
+def test_an_open_parenthesis_does_not_hide_the_next_link(tmp_path: Path, between: str) -> None:
+    _write(tmp_path / "memories/index.md", _page("root", "root_index", "Root", f"[x](lost(1.md){between}[y](seeds.md))"))
+    _write(tmp_path / "memories/seeds.md", _page("seeds", "concept", "Seeds", "[Root](index.md)"))
+
+    graph = build_page_graph(tmp_path, WikiConfig())
+
+    assert orphan_pages(graph) == ()
+    assert list(graph.wanted_pages) == ["memories/lost(1.md"]
+
+
+def test_a_definition_that_only_an_example_uses_is_not_a_link(tmp_path: Path) -> None:
+    _write(tmp_path / "memories/index.md", _page("root", "root_index", "Root", "`[x][s]`\n\n[s]: seeds.md"))
+    _write(tmp_path / "memories/seeds.md", _page("seeds", "concept", "Seeds", "[Root](index.md)"))
+
+    assert orphan_pages(build_page_graph(tmp_path, WikiConfig())) == ("memories/seeds.md",)
+
+
 def test_assignments_frontmatter_field_becomes_an_edge(tmp_path: Path) -> None:
     _write(
         tmp_path / "memories/index.md",
@@ -121,3 +166,13 @@ def test_assignments_frontmatter_field_becomes_an_edge(tmp_path: Path) -> None:
     assert "memories/papeis/steward.md" in graph.nodes[
         "memories/atribuicoes/kim-steward.md"
     ].inbound_links
+
+
+def test_the_accents_of_a_name_may_be_written_in_the_two_ways(tmp_path: Path) -> None:
+    def name(form: str) -> str:
+        return unicodedata.normalize(form, "Reunião.md")
+
+    _write(tmp_path / "memories/index.md", _page("index", "root_index", "Index", f"[a]({name('NFC')})"))
+    _write(tmp_path / "memories" / name("NFD"), _page("meeting", "note", "Meeting", "[index](index.md)"))
+    graph = build_page_graph(tmp_path, WikiConfig())
+    assert not orphan_pages(graph) and graph.wanted_pages == {}

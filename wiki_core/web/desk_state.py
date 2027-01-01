@@ -65,9 +65,9 @@ class Sessions:
                 old.unlink(missing_ok=True)
         return _new(self._codes, CODE_SECONDS)
 
-    def waits(self) -> bool:
-        """Whether some code was not used yet."""
-        return any(map(_lasts, self._codes.glob("*")))
+    def waits(self, code: str) -> bool:
+        """Whether nobody used this code, also when it is already old."""
+        return _file(self._codes, code).exists()
 
     def enter(self, code: str) -> str | None:
         """The key of a new session, or ``None`` when the code is wrong, old or used."""

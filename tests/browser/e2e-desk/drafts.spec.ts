@@ -58,7 +58,7 @@ async function mount(page: Page, w: W, at = `/#/item/${code}`) {
     }
     return route.continue();
   });
-  await page.goto(at); await expect(page.locator("#p-dialog[open], #map h1").first()).toBeVisible();
+  await page.goto(at); await expect(page.locator("#p-dialog[open], #map h1, #card").first()).toBeVisible();
 }
 const draftOf = (p: Page) => p.evaluate("drafts.all") as Promise<any>;
 const note = (p: Page) => p.locator("#draft-note"), free = (p: Page) => p.locator("#free"), done = (p: Page) => p.locator("#done"), told = (p: Page) => p.locator("#dg-told");
@@ -156,6 +156,31 @@ for (const hidden of [false, true]) test(`writing in another window keeps the ca
   await expect(page.locator("#p-dialog[open]")).toBeVisible(); await expect(free(page)).toHaveValue("long words of mine");
 });
 
+for (const areas of [true, false]) test(`a card that is only being read does not become another item when its own leaves the list${areas ? "" : ", in the day view"}`, async ({ page }) => {
+  const w = world({ change: l => { if (!areas) { delete l.areas; delete l.project_catalog; } } }); await mount(page, w);
+  const title = page.locator("#card-title"), read = await title.innerText();
+  w.list.items = w.list.items.slice(1); w.list.front = w.list.front.filter((c: string) => c !== code); await again(page);
+  await expect(page.locator("#top")).toContainText("no longer on the list"); await expect(title).toHaveText(read);
+  // A tap that was aimed at this question answers no other one
+  await page.locator('#card [data-do^="answer:"]').first().click(); await again(page);
+  expect(w.posts).toEqual([]); await expect(title).toHaveText(read);
+});
+
+test("the next button goes past an item that left the list, and the count leaves it out", async ({ page }) => {
+  const w = world(); await mount(page, w, "/#/dates/all"); const shown = () => page.evaluate("S.key");
+  const buttons = page.locator('#map [data-do^="pItem:"]:visible'), keys = await buttons.evaluateAll(l => l.map(b => (b as HTMLElement).dataset.do!.slice(6)));
+  const of = (n: number, total: number) => expect(page.locator(".p-bar")).toContainText(`${n} of ${total}`);
+  await buttons.first().click();
+  await of(1, keys.length);
+  w.list.items = w.list.items.filter((i: any) => i.code !== keys[1]); await again(page);
+  await of(1, keys.length - 1); await page.locator('.p-bar [data-do="step:1"]').click();
+  expect(await shown()).toBe(keys[2]); await of(2, keys.length - 1);
+  // The one that is open keeps its place when it leaves too, and is left behind by going on
+  w.list.items = w.list.items.filter((i: any) => i.code !== keys[2]); await again(page);
+  await of(2, keys.length - 1); await page.locator('.p-bar [data-do="step:1"]').click();
+  expect(await shown()).toBe(keys[3]); await again(page); await of(2, keys.length - 2);
+});
+
 test("a password refused in one window does not take the words of another", async ({ page, context }) => {
   const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
   w.refuse = "secret"; await free(page).fill("password: hunter2hunter2"); await free(page).press("Control+Enter");
@@ -236,6 +261,50 @@ test("two windows with the cursor in the same field show, record and clear the s
   await tile(page).click(); await expect(done(page)).toBeVisible();
   expect(w.posts.at(-1).text).toBe("Ask Ana for the invoice of March");
   await expect(free(b)).toHaveValue(""); expect((await draftOf(b))[code]).toBeUndefined();
+});
+
+for (const empty of [true, false]) test(`an open reason shows the words of the other window ${empty ? "from empty" : "over its own"}`, async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
+  await page.locator('[data-do="general:drop"]').click(); const asked = page.locator("#asked"); await asked.click();
+  if (!empty) { await page.keyboard.type("Too late"); await expect(free(b)).toHaveValue("Too late"); }
+  await free(b).fill("Ana has the whole story of this invoice");
+  await expect(asked).toHaveValue("Ana has the whole story of this invoice");
+  await page.bringToFront(); await asked.press("End"); await page.keyboard.type(".");
+  await expect(free(b)).toHaveValue("Ana has the whole story of this invoice.");
+  await page.locator(".panel form button").click(); await expect(done(page)).toBeVisible();
+  expect(w.posts.at(-1).text).toBe("Ana has the whole story of this invoice.");
+});
+
+test("an open day is not touched by the words of the other window", async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
+  await page.locator('[data-do="general:later"]').click(); await page.locator("#asked").fill("2026-04-02");
+  await free(b).fill("Ask Ana"); await expect.poll(() => page.evaluate("drafts.text(S.key)")).toBe("Ask Ana");
+  await expect(page.locator("#asked")).toHaveValue("2026-04-02");
+  await page.evaluate("DO.close()"); await expect(free(page)).toHaveValue("Ask Ana");
+});
+
+for (const [from, to, label, asks] of [["en", "pt", "Leave until", "agentes"], ["pt", "en", "Deixar para", "agents"]]) test(`an item left until a day asks nothing of the agents in another language: ${from} to ${to}`, async ({ page }) => {
+  const w = world({ language: from }); await mount(page, w);
+  await page.locator('[data-do="general:later"]').click(); await page.locator(".days button").first().click();
+  await expect(done(page)).toContainText(`${label} `);
+  await page.locator("#desk-language").evaluate((el, to) => { (el as HTMLSelectElement).value = to; el.dispatchEvent(new Event("change", { bubbles: true })); }, to);
+  await expect(page.locator("html")).toHaveAttribute("lang", new RegExp(`^${to}`));
+  await expect(done(page)).toContainText(`${label} `); await expect(done(page)).not.toContainText(asks);
+});
+
+for (const key of ["Control+Enter", "Meta+Enter"]) test(`${key} records the words of an open question, as the ones of the free field`, async ({ page }) => {
+  const w = world({ change: l => { l.items[0].answers.push({ label: "Another one", asks: "text" }); } }); await mount(page, w);
+  const asked = page.locator("#asked");
+  // An answer that asks for words does not go without them, and Enter alone only makes a line
+  await page.locator('[data-do="answer:2"]').click(); await asked.press(key);
+  await asked.fill("The small one"); await asked.press("Enter"); await asked.press("Backspace"); await again(page);
+  expect(w.posts).toEqual([]);
+  await asked.press(key); await expect(done(page)).toBeVisible();
+  expect(w.posts[0]).toMatchObject({ label: "Another one", text: "The small one" });
+  await undo(page); await free(page).fill("");
+  // A reason may be left out
+  await page.locator('[data-do="general:drop"]').click(); await asked.press(key); await expect(done(page)).toBeVisible();
+  expect(w.posts.length).toBe(2); expect(w.posts[1]).toMatchObject({ label: "No longer needed" });
 });
 
 test("confirming an old answer does not delete the new words", async ({ page }) => {

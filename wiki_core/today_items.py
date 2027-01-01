@@ -268,6 +268,7 @@ def plain_text(markdown: str) -> str:
     text = _INLINE_RE.sub(visible, markdown)
     text = re.sub(r"\[\[(?:[^\[\]|]*\|)?([^\[\]|]+)\]\]", r"\1", text)
     text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|<>~])", lambda match: keep(match.group(1)), text)
+    text = re.sub(r"(?<=\d)\*+(?=\d)", lambda match: keep(match.group()), text)  # "3*12" is a size
     text = re.sub(r"(?<=\S)\*+|\*+(?=\S)|~~", "", text)
     text = re.sub(r"(?<!\w)_+(\S(?:.*?\S)?)_+(?!\w)", r"\1", text)
     text = re.sub("\x00(\\d+)\x00", lambda match: kept[int(match.group(1))], text)
@@ -374,7 +375,7 @@ def _markdown(nodes: list[_Node], depth: int = 0) -> str:
     )
 
 
-def _checked(text: str, reader: "_Reader") -> Checked:
+def _checked(text: str, reader: "_Reader", opened: dt.date | None = None) -> Checked:
     """``What was seen. (day, hour, [where](link))``; other notes stay in the text."""
     masked = Masked(text)
     links = tuple(masked.links(masked.text))
@@ -384,7 +385,7 @@ def _checked(text: str, reader: "_Reader") -> Checked:
     pieces = [piece.strip() for piece in match["proof"].split(",") if piece.strip()]
     numbers = [piece for piece in pieces if re.search(r"\d", piece)]
     notes = [piece for piece in pieces if piece not in numbers and not re.fullmatch(_TOKEN, piece)]
-    moment = reader.seen(", ".join(numbers)) if numbers else None
+    moment = reader.seen(", ".join(numbers), opened) if numbers else None
     if (numbers and moment is None) or not (numbers or links):
         return Checked(plain_text(text), None, links)
     kept = match["text"] + (f" ({', '.join(notes)})" if notes else "")
@@ -552,17 +553,19 @@ class _Reader:
     def problem(self, code: str, line: int, text: str = "") -> None:
         self.result.problems.append(Problem(code, line, plain_text(text)))
 
-    def record(self, text: str) -> Moment | None:
+    def record(self, text: str, opened: dt.date | None = None) -> Moment | None:
         """A date that already happened, or ``None`` when it cannot be read."""
         try:
-            read = read_deadline(text, language=self.language, page_date=self.page_date, zone=self.zone, record=True)
+            read = read_deadline(
+                text, language=self.language, page_date=self.page_date, zone=self.zone, record=True, opened=opened
+            )
         except UnreadableDate:
             return None
         return read.moments[0] if read and read.moments else None
 
-    def seen(self, text: str) -> Moment | None:
+    def seen(self, text: str, opened: dt.date | None = None) -> Moment | None:
         """Like :meth:`record`, and an hour alone belongs to the day of the page."""
-        return self.record(text) or self.record(f"{self.page_date.isoformat()}, {text}")
+        return self.record(text, opened) or self.record(f"{self.page_date.isoformat()}, {text}")
 
     def looks_like_item(self, text: str, place: str) -> bool:
         """Signs of a request in a line that does not follow the format.
@@ -647,13 +650,15 @@ class _Reader:
         """What was answered and handled, in the order it came, and the bullets that are something else."""
         history: list[Record] = []
         other: list[_Node] = []
+        given: dt.date | None = None
         for node in nodes:
             label, rest = _field(node)
             if label in _ANSWERED and (answered := read_answer(node.text)):
                 history.append(Record(node.line, node.text, answered=answered))
+                given = answered.at.date()
             elif label in _HANDLED and rest:
                 rest = " ".join([rest, *(child.text for child in node.children)])
-                history.append(Record(node.line, node.text, handled=_checked(rest, self)))
+                history.append(Record(node.line, node.text, handled=_checked(rest, self, given)))
             else:
                 if label in _ANSWERED | _HANDLED:
                     self.problem("unparsed_answer", node.line, node.text)

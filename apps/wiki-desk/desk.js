@@ -55,8 +55,11 @@ const drafts = {
     }
     if (JSON.stringify(disk) !== was) this.keep(disk);
     for (const k in disk) if (disk[k].hid) { if (this.all[k]) this.all[k].here ||= "hidden"; } else if (!this.all[k]?.here) this.all[k] = disk[k];
-    // The field always shows what would be sent
-    const el = S.key && $("#free"); if (el && el.value !== this.text(S.key)) el.value = this.text(S.key);
+    // Each field with this text always shows what would be sent
+    if (!S.key) return;
+    const text = this.text(S.key), reason = S.panel?.asks === "text";
+    if (reason) S.panel.draft = text;
+    for (const el of $$(reason ? "#free,#asked" : "#free,#p-text")) if (el.value !== text) el.value = text;
   },
   // Another window changed them. What is only in this one stays
   reload() {
@@ -97,11 +100,12 @@ function band(i) {
 const place = i => i.mine ? band(i) : i.aside, urgent = i => i.late || ["overdue", "today"].includes(band(i));
 const ahead = k => S.front.includes(k), nextOpen = () => S.front.find(k => !S.marks[k]) || null;
 function when(i, short) {
-  const d = i.due, start = starts(i), date = start && (short ? brief : near)(start);
-  if (!start) return short ? t("undated") : cap(plain(d.label) || t("undated"));
-  if (!short && d.label && S.fresh) return cap(plain(d.label));
-  if (start === d.opens) return t("opens", { date });
-  return gap(start) < 0 ? t("wasDue", { date }) : cap(gap(start) < 2 ? near(start) : date) + (d.time ? `, ${hour(d.time)}` : "");
+  const d = i.due, start = starts(i), date = start && (short ? brief : near)(start), words = short ? "" : plain(d.label), own = S.data.language?.startsWith(lang);
+  if (!start) return words && (own || d.raw) ? cap(words) : t("undated");
+  if (words && S.fresh && own) return cap(words);
+  // In another language or on another day it is worded here, with its note
+  return (start === d.opens ? t("opens", { date }) + (words && d.date > start ? `, ${low(t("due", { date: near(d.date) }))}` : "")
+    : (band(i) === "overdue" ? t("wasDue", { date }) : d.opens ? t("due", { date }) : cap(gap(start) < 2 ? near(start) : date)) + (d.time ? `, ${hour(d.time)}` : "")) + (/ \([^()]*\)$/.exec(words) || "");
 }
 // Until its hour, lead with the title.
 const lead = i => i.due.time && `${i.due.date}T${i.due.time}` > now() ? i.name : i.ask;
@@ -377,7 +381,7 @@ function side() {
 /* Keep keyboard focus when repainting. */
 function center() {
   const i = S.by.get(S.key), [shell, part] = (VIEWS[S.view] || (() => [i ? card(i) : receipt()]))();
-  const offline = i?.withdrawn ? box({ bad: true, title: t("gone") }) : S.offline ? box({ bad: true, title: t(S.wrong ? "otherWiki" : "errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
+  const offline = i?.withdrawn && S.view === "today" ? box({ bad: true, title: t("gone") }) : S.offline ? box({ bad: true, title: t(S.wrong ? "otherWiki" : "errorService"), note: readAt() }, act("refresh", h("tryAgain"), "quiet")) : "";
   const asked = $("#asked"), written = asked?.value || asked?.validity.badInput;
   paint("#center", `<div id="top"></div>${shell}`); paint("#top", offline + (S.notice ? notice() : i && !part ? bar() : ""));
   // Keep the field, cursor and partial dates.
@@ -394,22 +398,28 @@ function draftNote() {
   const words = !text ? buttons : drafts.all[S.key].taken ? "draftTaken" : drafts.hides(S.key) || drafts.all[S.key].here ? "draftHere" : "draftKept";
   box.textContent = words && t(words);
 }
+// The words of a list that opens may count what is in it, so the lists of a project also have a name
+const nameOf = d => d.dataset.name || $("summary", d)?.textContent;
 function render() {
   if (S.view === "today" && S.key && S.read?.key !== S.key) S.read = { key: S.key, mark: S.by.get(S.key)?.mark };
   const el = document.activeElement;
   const selection = el?.selectionStart != null ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
-  const open = $$("details[open]").map(d => [d, d.querySelector("summary")?.textContent]);
+  const open = $$("details[open]").map(d => [d, nameOf(d)]);
   header();
   if (S.board) S.board.show(); else { queue(); center(); side(); layGround(); }
-  for (const [node, title] of open) if (!node.isConnected && title) {
-    const same = $$("details > summary").filter(e => e.textContent === title);
-    if (same.length === 1) same[0].parentElement.open = true;
+  for (const [node, name] of open) if (!node.isConnected && name) {
+    const same = $$("details").filter(d => nameOf(d) === name);
+    if (same.length === 1) same[0].open = true;
   }
   globalThis.wikiVivaDesk?.update();
   if (!el || el === document.activeElement || S.board?.recover?.(el)) return;
   const by = ["do", "places", "delegate"].find(k => el.dataset[k]);
-  const again = el.id ? $(`#${el.id}`) : by && $$(`[data-${by}="${CSS.escape(el.dataset[by])}"]`).find(x => x.offsetParent);
-  focusOn(again || $("#center h1"));
+  const alike = by ? $$(`[data-${by}="${CSS.escape(el.dataset[by])}"]`) : el.matches("summary") ? $$("summary").filter(x => nameOf(x.parentElement) === nameOf(el.parentElement))
+    : el.matches("a[href]") ? $$("a").filter(x => x.href === el.href) : [];
+  // What went into a closed list waits behind the name of that list
+  const shut = x => !x?.matches("summary") && x?.closest("details:not([open])"), seen = alike.filter(x => x.offsetParent && !shut(x));
+  const again = el.id ? $(`#${el.id}`) : seen.find(x => x.textContent === el.textContent) || seen[0];
+  focusOn(again || shut(alike[0])?.querySelector("summary") || $("#center h1") || $("#map h1"));
   if (again && selection && again.value === el.value && again.selectionStart != null) again.setSelectionRange(...selection);
 }
 let laid = 0;
@@ -447,6 +457,7 @@ function climb(from) {
 }
 function go(view, key = S.key, listed = false) {
   const from = view === "today" && nodeOf(key);
+  if (view !== "today" || S.view !== "today") S.picked = view === "today" && S.view === "all"; // from the list, which is where it goes back
   Object.assign(S, { view, key: S.by.has(key) ? key : nextOpen(), listed, panel: null, notice: null });
   render(); trace(); enter(); climb(from); settle();
 }
@@ -555,11 +566,11 @@ function readings(state, load) {
   start.again = async () => { await state.busy; return start(); };
   return start;
 }
-// Keep only the editor's item when it disappears. All other requests and clocks advance.
+// The open item stays when it leaves the list: the next one would take its answer. All the rest advances.
 function renew(data) {
-  const was = S.key, item = S.by.get(was), writing = item && S.view === "today" && (S.panel || drafts.text(was) || $("#p-text")?.value);
+  const was = S.key, item = S.view === "today" && S.by.get(was);
   apply(data);
-  if (writing && !S.by.has(was)) { S.key = was; S.by.set(was, { ...item, withdrawn: true }); return true; }
+  if (item && !S.by.has(was)) { S.key = was; S.by.set(was, { ...item, withdrawn: true }); return true; }
 }
 const refresh = readings(S, async () => {
   S.readAt = Date.now();
@@ -631,11 +642,12 @@ on("input", ({ target: { id, value } }) => {
   if (S.view === "all") center(); else { Object.assign(S, { view: "all", band: "all", area: "", notice: null, panel: null, listed: false }); render(); trace(); }
 });
 on("keydown", e => {
-  const at = document.activeElement, field = at.matches("input,textarea"), hold = () => e.preventDefault();
+  const at = document.activeElement, field = at.matches("input,textarea"), hold = () => e.preventDefault(), mod = e.metaKey || e.ctrlKey;
   // Where the text would be recorded, Enter only makes a new line
-  if (at.id === "free" && e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.metaKey || e.ctrlKey || S.data && verb(S.by.get(S.key)) !== "record") && $("#card .free .cta")) { hold(); return at.form.requestSubmit(); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing
+    && (at.id === "free" ? (mod || S.data && verb(S.by.get(S.key)) !== "record") && $("#card .free .cta") : mod && at.matches("textarea#asked"))) { hold(); return at.form.requestSubmit(); }
   if (e.repeat && field && !at.value && !e.key[1]) hold(); // held since it opened the field, it types nothing there
-  if (!S.data || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
+  if (!S.data || at.matches("select") || held() || mod || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
   const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
   if (field) {
     if (k === "Escape") { if (S.view === "all") DO.view("today"); else at.blur(); } else if (k === "ArrowDown" && rows.length) { hold(); rows[0].focus(); }
@@ -644,7 +656,7 @@ on("keydown", e => {
   else if (k === "z") DO.unmark(); else if (k === "o") $("#card [data-main]")?.click();
   else if (/^[1-9]$/.test(k)) { hold(); const el = $(`#card [data-n="${k}"]`); if (el) verb(S.by.get(S.key)) === "record" ? el.focus() : el.click(); } // it would be recorded
   else if (!/^(Arrow\w+|[jk])$/.test(k)) return;
-  else if (S.view === "today") { hold(); step(down ? 1 : -1); }
+  else if (S.view === "today" || S.view === "agent") { hold(); step(down ? 1 : -1); }
   else if (rows.length && !/Left|Right/.test(k)) { hold(); rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(at) + (down ? 1 : -1)))].focus(); }
 });
 let width = innerWidth;

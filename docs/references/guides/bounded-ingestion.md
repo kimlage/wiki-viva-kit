@@ -1,7 +1,9 @@
 # Bounded ingestion requests
 
 Use authorized local sources. Do not persist credentials or individualized
-links prohibited by the source policy, including in local caches. If a safe
+links prohibited by the source policy, including in local caches. `wiki ingest` and
+`wiki new-ingest` stop with exit code 2 when the source or its address has an access
+secret. They cannot recognize every individualized link. If a safe
 capture cannot preserve the required evidence, stop and report the gap.
 ## Working-tree folder entry
 
@@ -28,7 +30,10 @@ access-bearing URLs are refused. Folder ingestion does not
 update the global search index or score event. Filesystem checks do not prevent
 concurrent replacement. Multiple folders may retain distinct requests for the
 same source. A complete, matching source capture is reused; a partial or
-different capture blocks and is preserved. Re-emitting an identical request
+different capture blocks with `source_capture_differs` and is preserved: to take the new reading,
+move the files of that source id out of the derived manifests, text and chunks. When the source cannot be
+read whole this time, the earlier capture stays: a complete one with the warning `source_capture_incomplete`, and
+one that was not whole either with the blocker `source_reading_incomplete`. Re-emitting an identical request
 preserves its original bytes. Local requests have a 2,000,000-byte retention
 limit even when a larger request budget is supplied; an oversized request is
 blocked before capture or request files are written, without truncation.

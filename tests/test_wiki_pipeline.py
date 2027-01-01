@@ -106,6 +106,16 @@ def test_pipeline_blocks_secret_in_source(tmp_path: Path) -> None:
     assert not sqlite.exists() or AWS_KEY.encode() not in sqlite.read_bytes()
 
 
+def test_pipeline_blocks_secret_in_the_address_of_the_source(tmp_path: Path) -> None:
+    source = f"https://files.example.com/d/report?key={AWS_KEY}"
+    for write in (True, False):
+        result = run(source, "system", tmp_path, WikiConfig(), write=write)
+        assert result.blocked is True and result.written is False
+        assert [finding["kind"] for finding in result.secret_findings] == ["aws_access_key"]
+        assert AWS_KEY not in json.dumps(result.to_dict())
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
 def test_pipeline_reingest_prunes_stale_version_from_index(tmp_path: Path) -> None:
     config = WikiConfig()
     src = tmp_path / "source.md"

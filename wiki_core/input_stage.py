@@ -300,6 +300,10 @@ def _resolved_perspectives(
     return {"required": required, "optional": optional, "skipped": sorted(skipped)}
 
 
+class UnknownPerspective(ValueError):
+    """A page, or the configuration, asks for perspectives that have no page in this wiki."""
+
+
 def _target_bundle(root_entity, targets, pages, anchor_types):
     """Merge anchor additions along each declared destination's parent chain."""
     root_bundle = (root_entity or {}).get("perspective_bundle") or {}
@@ -320,7 +324,7 @@ def _target_bundle(root_entity, targets, pages, anchor_types):
             raise ValueError(f"{page['path']}: perspective bundle requires a block anchor")
         unknown = sorted(set(declared) - known)
         if unknown:
-            raise ValueError(f"{page['path']}: unknown perspective id(s): {', '.join(unknown)}")
+            raise UnknownPerspective(f"{page['path']}: unknown perspective id(s): {', '.join(unknown)}")
     for target in targets:
         current = by_key.get(target)
         chain = []
@@ -414,7 +418,7 @@ def compile_input_stage(
     cfg_required, cfg_optional = _bundle_from_config(config)
     unknown = sorted(set(cfg_required + cfg_optional) - known_perspectives)
     if unknown:
-        raise ValueError(f"root entity: unknown perspective id(s): {', '.join(unknown)}")
+        raise UnknownPerspective(f"wiki.config.yaml: unknown perspective id(s): {', '.join(unknown)}")
     _target_bundle(root_entity, [], pages, anchor_types)  # validate even without sources
     source_rows: list[dict[str, Any]] = []
 

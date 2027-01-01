@@ -105,3 +105,11 @@ def test_allowed_reference_exemption_still_does_not_exempt_tracked_file(tmp_path
         "audit:\n  allowed_old_path_references: [notes/cycle.md]\n", SOURCE_FILES,
     )
     assert _run(root) == ["docs/2026/README.md: old docs path is still tracked"]
+
+
+def test_an_address_of_another_place_is_not_a_folder_of_this_wiki(tmp_path, monkeypatch):
+    root = _consumer(tmp_path, monkeypatch, "audit: {}\n", {
+        "notes/outside.md": "See [the report](https://example.com/docs/2026/report.html) and <https://example.com/docs/memories/>.\n",
+        "notes/both.md": "See https://example.com/docs/2026/a.html and docs/2026/b.md\n",
+    })
+    assert _run(root) == ["notes/both.md: old docs path reference outside migration history"]
