@@ -100,13 +100,12 @@ function band(i) {
 const place = i => i.mine ? band(i) : i.aside, urgent = i => i.late || ["overdue", "today"].includes(band(i));
 const ahead = k => S.front.includes(k), nextOpen = () => S.front.find(k => !S.marks[k]) || null;
 function when(i, short) {
-  const d = i.due, start = starts(i), date = start && (short ? brief : near)(start), words = !short && plain(d.label), own = S.data.language?.startsWith(lang);
+  const d = i.due, start = starts(i), date = start && (short ? brief : near)(start), words = short ? "" : plain(d.label), own = S.data.language?.startsWith(lang);
   if (!start) return words && (own || d.raw) ? cap(words) : t("undated");
   if (words && S.fresh && own) return cap(words);
-  // Worded here when the label is in another language or of another day. What its author added in parentheses stays
-  const note = / \([^()]*\)$/.exec(words || "")?.[0] || "", until = !short && d.date > start ? `, ${low(t("due", { date: near(d.date) }))}` : "";
-  if (start === d.opens) return t("opens", { date }) + until + note;
-  return (gap(start) < 0 ? t("wasDue", { date }) : cap(gap(start) < 2 ? near(start) : date) + (d.time ? `, ${hour(d.time)}` : "")) + note;
+  // In another language or on another day it is worded here, with its note
+  return (start === d.opens ? t("opens", { date }) + (words && d.date > start ? `, ${low(t("due", { date: near(d.date) }))}` : "")
+    : gap(start) < 0 ? t("wasDue", { date }) : cap(gap(start) < 2 ? near(start) : date) + (d.time ? `, ${hour(d.time)}` : "")) + (/ \([^()]*\)$/.exec(words) || "");
 }
 // Until its hour, lead with the title.
 const lead = i => i.due.time && `${i.due.date}T${i.due.time}` > now() ? i.name : i.ask;
@@ -560,7 +559,7 @@ function readings(state, load) {
   start.again = async () => { await state.busy; return start(); };
   return start;
 }
-// The open item stays when it leaves the list: another question under the finger would take its answer. All the rest advances.
+// The open item stays when it leaves the list: the next one would take its answer. All the rest advances.
 function renew(data) {
   const was = S.key, item = S.view === "today" && S.by.get(was);
   apply(data);
@@ -636,13 +635,12 @@ on("input", ({ target: { id, value } }) => {
   if (S.view === "all") center(); else { Object.assign(S, { view: "all", band: "all", area: "", notice: null, panel: null, listed: false }); render(); trace(); }
 });
 on("keydown", e => {
-  const at = document.activeElement, field = at.matches("input,textarea"), hold = () => e.preventDefault();
-  // Where the text would be recorded, and in the words of an answer, Enter only makes a new line
-  const sends = e.metaKey || e.ctrlKey, free = at.id === "free" && $("#card .free .cta") && (sends || S.data && verb(S.by.get(S.key)) !== "record");
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (free || sends && at.matches("textarea#asked"))) { hold(); return at.form.requestSubmit(); }
+  const at = document.activeElement, field = at.matches("input,textarea"), hold = () => e.preventDefault(), mod = e.metaKey || e.ctrlKey;
+  // Where the text would be recorded, Enter only makes a new line
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing
+    && (at.id === "free" ? (mod || S.data && verb(S.by.get(S.key)) !== "record") && $("#card .free .cta") : mod && at.matches("textarea#asked"))) { hold(); return at.form.requestSubmit(); }
   if (e.repeat && field && !at.value && !e.key[1]) hold(); // held since it opened the field, it types nothing there
-  // A menu keeps its own keys
-  if (!S.data || at.matches("select") || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
+  if (!S.data || at.matches("select") || held() || mod || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
   const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
   if (field) {
     if (k === "Escape") { if (S.view === "all") DO.view("today"); else at.blur(); } else if (k === "ArrowDown" && rows.length) { hold(); rows[0].focus(); }
