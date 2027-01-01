@@ -15,8 +15,9 @@ the wiki, or [delegate the task](docs/references/guides/desk.md#delegate) to an 
 that already has its context. The [local reader](docs/references/guides/work.md#limit-the-local-reader)
 can be limited to selected host projects.
 
-Release and migration notes: [Wiki Viva v12.0.0](docs/references/releases/wiki-viva-v12.0.0.md).
-Previous releases include [v11.3.2](docs/references/releases/wiki-viva-v11.3.2.md),
+Release and migration notes: [Wiki Viva v12.0.1](docs/references/releases/wiki-viva-v12.0.1.md).
+Previous releases include [v12.0.0](docs/references/releases/wiki-viva-v12.0.0.md),
+[v11.3.2](docs/references/releases/wiki-viva-v11.3.2.md),
 [v11.3.1](docs/references/releases/wiki-viva-v11.3.1.md),
 [v11.3.0](docs/references/releases/wiki-viva-v11.3.0.md),
 [v11.2.0](docs/references/releases/wiki-viva-v11.2.0.md),
@@ -28,7 +29,7 @@ Previous releases include [v11.3.2](docs/references/releases/wiki-viva-v11.3.2.m
 [v9.4.0](docs/references/releases/wiki-viva-v9.4.0.md),
 [v9.3.0](docs/references/releases/wiki-viva-v9.3.0.md) and
 [v9.2.4](docs/references/releases/wiki-viva-v9.2.4.md). For new adoption, use the
-reviewed v12.0.0 tag after publication and follow its migration notes. The
+reviewed v12.0.1 tag after publication and follow its migration notes. The
 preserved v9.0.0 tag predates the reader/catalog secret-output correction.
 
 ```mermaid
@@ -76,12 +77,12 @@ needs. It also needs Git, and `pdftotext` of poppler to read a PDF:
 
 ```sh
 uv tool install --managed-python --compile-bytecode \
-  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v12.0.0.tar.gz"
+  "wiki-viva @ https://github.com/kimlage/wiki-viva-kit/archive/refs/tags/v12.0.1.tar.gz"
 ```
 
 The command is the same since v9.3.0, the first version that has it, so nobody has to install
 it again. If the [published versions](https://github.com/kimlage/wiki-viva-kit/tags) do not
-have v12.0.0 yet, put v11.3.2 in its place. Always write the whole address: the kit is not in
+have v12.0.1 yet, put v12.0.0 in its place. Always write the whole address: the kit is not in
 PyPI, where anybody can take the name `wiki-viva`.
 
 ```sh

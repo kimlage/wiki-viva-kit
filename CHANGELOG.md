@@ -1,5 +1,13 @@
 # Changelog
 
+## 12.0.1
+
+- Correct about fifty defects that a review of the whole kit found, in the Desk, the Mac app, the
+  list of the day, the check, the sources and the actions.
+- The shortcut of the Mac app is renewed with the app, so it shows the current icon.
+- `wiki check` may report a few things that it missed before. See
+  [Upgrading](docs/references/releases/wiki-viva-v12.0.1.md#upgrading).
+
 ## 12.0.0
 
 - **Delegate** opens any task as a draft in T3 Code, in the right project, with its context
