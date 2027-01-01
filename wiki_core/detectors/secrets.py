@@ -69,7 +69,7 @@ _PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
     (
         "pem_private_key",
         "critico",
-        re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |)PRIVATE KEY-----"),
+        re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |)PRIVATE KEY-----"),
     ),
     (
         "github_token",
@@ -91,7 +91,9 @@ _PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
         "openai_api_key",
         "critico",
         # alphanumeric body (no '-') so we do not match hyphenated slugs; excludes ant-.
-        re.compile(r"\bsk-(?!ant-)(?:proj-)?[0-9A-Za-z]{20,}"),
+        # The newer keys say their kind and may have '-' and '_', and a slug has no capitals with digits.
+        re.compile(r"\bsk-(?:(?!ant-)(?:proj-)?[0-9A-Za-z]{20,}"
+                   r"|(?:proj|svcacct|admin)-(?=[0-9A-Za-z_-]*[0-9])(?=[0-9A-Za-z_-]*[A-Z])[0-9A-Za-z_-]{20,})"),
     ),
     (
         "stripe_secret_key",
