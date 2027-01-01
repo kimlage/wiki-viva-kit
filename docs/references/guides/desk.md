@@ -408,7 +408,9 @@ The folder, the branch and the index of whoever works in the wiki are never touc
   one of them, unless the same line says that it opens something or has a door, a gate, a
   lock or the wifi in it. In doubt the service refuses, because what goes into the history
   does not come out: another ordinary sentence with one of these words and a number may be
-  refused, and can be written in another way.
+  refused, and can be written in another way. When the question itself asks for one, any
+  word with a digit and four or more letters is refused, unless it is a date or a price. A password
+  made only of ordinary words may look like any other answer, so never write one there.
 - An answer can be taken back until an agent handles it, with one more commit. When it
   is too late, the page says so. That commit takes the line out of the page, but the
   text stays in the history of the repository, so never write there what nobody may see.

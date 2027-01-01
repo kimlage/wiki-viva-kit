@@ -282,18 +282,20 @@ def looks_secret(text: str, asked: str = "") -> bool:
     """Whether the words of the owner seem to have a password, a code, a key or the number of a card.
 
     They go to a repository, so this is stricter than the audit, and only here:
-    a sentence that is refused can be written in another way. A number alone says
-    nothing, unless it answers a question about a code.
+    a sentence that is refused can be written in another way. A number without a
+    word for it says nothing, unless it answers a question about a code.
     """
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")  # signs that nobody sees
     if scan_secrets(text) or _has_card(text) or _has_card_code(text):
         return True
     text, asked = _meant(text), _meant(asked)
-    alone = re.sub(r"\A(?:(?:it\s+)?is|it['’]s|[ée]|es)\s+|[\s.!]+\Z", "", text, flags=re.IGNORECASE)
-    asks_cvc = _ASKS_CVC_RE.search(asked)
-    for word, number in ((_ANY, _NUMBER), (_CARD, _CARD_NUMBER)):
-        if re.fullmatch(number, alone) and (re.search(word, asked, re.IGNORECASE) or word is _CARD and asks_cvc):
-            return not _DATE_OR_PRICE_RE.fullmatch(alone)
+    # What was asked says what a number is, also among other words. A date or a price opens nothing.
+    numbers = re.sub(r"\S+", lambda part: "·" if _DATE_OR_PRICE_RE.fullmatch(part[0]) else part[0], text)
+    asks_card = re.search(_CARD, asked, re.IGNORECASE) or _ASKS_CVC_RE.search(asked)
+    if asks_card and re.search(_CARD_NUMBER, numbers, re.IGNORECASE):
+        return True
+    if re.search(_ANY, asked, re.IGNORECASE) and re.search(_NUMBER, numbers):
+        return True
     return any(not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text))
 
 

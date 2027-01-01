@@ -1412,6 +1412,25 @@ def test_a_number_alone_is_a_secret_only_when_a_code_was_asked_for() -> None:
     assert not looks_secret("48291", "Qual é o código do cliente?") and not looks_secret("QB12345", "¿Cuál es el código de la reserva?")
 
 
+@pytest.mark.parametrize(("text", "asked"), [
+    (f"{WORD}, network Home", "What is the wifi password?"), (f"It is {WORD} with a capital G", "What is the wifi password?"),
+    (f"rede Casa, {WORD}", "Qual é a senha do wifi?"), (f"Chegou agora: {NUMBER}", "Qual é o código que chegou?"),
+    (f"{NUMBER} just now", "Which code did you get?"), ("48" + "21 ou 48" + "22", "Qual é o PIN?"),
+    (f"Llegó el 20/03/2026: 482 {NUMBER[3:]}", "¿Cuál es el código?"), (f"R$ 45,00 {NUMBER}", "Qual é o código que chegou?"),
+    (f"{CARD}, it expires soon", "What is the CVC?"), (f"o de trás é {CARD}", "Qual é o código de segurança do cartão?"),
+])
+def test_a_secret_among_other_words_is_refused_when_it_was_asked_for(text: str, asked: str) -> None:
+    assert not looks_secret(text, "How did it go?") and looks_secret(text, asked) and looks_secret(f"Pronto.\n{text}", asked)
+
+
+@pytest.mark.parametrize("text", [
+    "Ainda não chegou, peça outro", "Chega em 20/03/2026, às 17h40", "Liguei no dia 2026-03-18 (14:30) e pedi outro", "Paguei R$ 1200 por ele", "I have 2 of them",
+])
+def test_words_a_date_or_a_price_may_answer_a_question_about_a_code(text: str) -> None:
+    for asked in ("Quando chega o código que pedi?", "When does the password arrive?", "Quando chega o código de segurança do cartão?"):
+        assert not looks_secret(text, asked)
+
+
 @pytest.mark.parametrize("asked", ["What is the CVC?", "Qual é o CVC?", "¿Cuál es el CVC?", "Paid plan: CVC", "CVC (3 digits)?", "Qual é o valor do CVC?"])
 def test_a_number_alone_is_the_code_of_the_card_when_a_question_asked_for_it(asked: str) -> None:
     assert all(looks_secret(text, asked) for text in ("12" + "3", CARD + "4", f"{CARD}.", f"é {CARD}", f"it's {CARD}"))
@@ -1429,6 +1448,8 @@ def test_a_number_that_answers_a_question_about_a_code_is_not_kept(place: Place)
     with place.desk() as answers:
         with pytest.raises(Refused, match="was not kept"):
             ask(answers, label="", text=NUMBER)
+        with pytest.raises(Refused, match="was not kept"):
+            ask(answers, label="", text=f"{NUMBER}, on the phone")
         assert rows(answers) == {}
 
 
