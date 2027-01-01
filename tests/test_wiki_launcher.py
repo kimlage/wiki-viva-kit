@@ -503,6 +503,10 @@ def test_the_package_has_both_names_and_the_libraries_of_the_kit():
     assert {re.split("[<>=]", library)[0] for library in libraries} == {
         "PyYAML", "markdown-it-py", "jsonschema", "openpyxl", "python-docx", "pypdf"}
     assert set(libraries) <= asked
+    # A wiki with a copy of the kit writes its own `requirements.txt` from the list of the setup guide.
+    guide = (ROOT / ".skills/wiki-viva/reference/setup.md").read_text(encoding="utf-8")
+    listed = re.search(r"```text\n(PyYAML.+?)\n```", guide, re.DOTALL)
+    assert listed and listed[1].splitlines() == libraries
 
 
 def test_no_command_of_the_kit_has_a_name_that_the_launcher_answers():

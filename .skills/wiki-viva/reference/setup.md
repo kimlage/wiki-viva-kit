@@ -57,8 +57,21 @@ the copy inside the wiki, and the sync brings only some of the templates: this w
 still keeps `wiki.page-types.yaml`, `wiki.templates.yaml` and the template of each
 type that it creates.
 
+The `requirements.txt` of the consumer has the libraries that the commands of the kit need,
+besides the ones of its own scripts. Most commands, also the check, do not start without the
+first two:
+
+```text
+PyYAML>=6.0
+markdown-it-py>=2.2,<5
+jsonschema>=4.21
+openpyxl>=3.1
+python-docx>=1.1
+pypdf>=6
+```
+
 ```sh
-pip install -r requirements.txt   # PyYAML is the only runtime dependency
+pip install -r requirements.txt
 ```
 
 ### Minimum consumer-owned tests
