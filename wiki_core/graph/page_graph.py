@@ -10,13 +10,19 @@ from urllib.parse import unquote, urlparse
 
 from wiki_core.traversal import nested_git_boundary_cache, repository_relative, wiki_markdown_files
 from wiki_core.config import WikiConfig
+from wiki_core.frontmatter import FRONTMATTER_RE
 from wiki_core.frontmatter import list_values as _fm_list_values
 from wiki_core.frontmatter import parse_frontmatter_flat
+from wiki_core.markdown_link_roles import parse_role_markdown
 from wiki_core.page_reads import read_page_text
 
 PAGE_GRAPH_SCHEMA_VERSION = "wiki_page_graph.v1"
 
-MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+# The address may be between `<` and `>`, may have parentheses in pairs, and may have a title after it.
+# One that opens a parenthesis and does not close it ends at the first `)`, and takes no other link with it.
+MARKDOWN_LINK_RE = re.compile(
+    r"\[[^\]]+\]\((<[^<>\n]*>|(?:\([^()\n\]]*\)|[^()\n\]])+?|[^)]+?)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?\)"
+)
 FRONTMATTER_REF_FIELDS = (
     "source_refs",
     "collection_refs",
@@ -140,6 +146,9 @@ def _list_values(value: Any) -> tuple[str, ...]:
 
 
 def _path_from_link(root: Path, source_rel: str, href: str) -> str | None:
+    href = href.strip()
+    if href.startswith("<") and href.endswith(">"):
+        href = href[1:-1]
     href = unquote(href.split("#", 1)[0]).strip()
     if not href or _is_external(href):
         return None
@@ -151,9 +160,15 @@ def _path_from_link(root: Path, source_rel: str, href: str) -> str | None:
 
 
 def _markdown_body_links(root: Path, source_rel: str, text: str) -> tuple[str, ...]:
+    addresses = [match.group(1) for match in MARKDOWN_LINK_RE.finditer(text)]
+    if "]:" in text:  # The address of `[label][name]` is in a definition elsewhere on the page.
+        tokens, _roles = parse_role_markdown(FRONTMATTER_RE.sub("", text, count=1),
+                                             choose=lambda blocks, definitions: blocks if definitions else ())
+        addresses += [str(child.attrGet("href")) for token in tokens for child in token.children or ()
+                      if child.type == "link_open"]
     out: set[str] = set()
-    for match in MARKDOWN_LINK_RE.finditer(text):
-        rel = _path_from_link(root, source_rel, match.group(1))
+    for address in addresses:
+        rel = _path_from_link(root, source_rel, address)
         if rel:
             out.add(rel)
     return tuple(sorted(out))

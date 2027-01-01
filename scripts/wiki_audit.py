@@ -59,7 +59,7 @@ from wiki_core.frontmatter import (
 from wiki_core.frontmatter import parse_frontmatter as canonical_parse_frontmatter
 from wiki_core.gate import STATES as GATE_STATES
 from wiki_core.graph import PageGraph, build_page_graph, min_outbound_violations, orphan_pages, unreachable_pages
-from wiki_core.graph.page_graph import is_context_instruction
+from wiki_core.graph.page_graph import MARKDOWN_LINK_RE, is_context_instruction
 from wiki_core.git_env import PartialCloneError, is_partial_clone
 from wiki_core.git_safety import GitSafetyError
 from wiki_core.information_relations import SECRET_REFERENCE, body_link_cache, missing_reference_messages
@@ -317,9 +317,6 @@ def build_local_path_regexes(config: WikiConfig) -> None:
 # non-default layout must call build_local_path_regexes with their config.
 build_local_path_regexes(WikiConfig())
 
-MARKDOWN_LINK_RE = re.compile(
-    r"\[[^\]]+\]\((<[^<>\n]*>|[^)\n]+?)(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?\)"
-)
 MARKDOWN_LINK_LABEL_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 # Fixed: stops at the first space/boundary (the old version swallowed the

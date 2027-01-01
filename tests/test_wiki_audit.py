@@ -596,6 +596,20 @@ def test_angle_destinations_are_classified_and_local_targets_still_checked(tmp_p
     assert not audit.local_link_target_exists("memories/note.md", "<t3-thread://v2/example/123")
 
 
+def test_an_address_may_have_parentheses(tmp_path, audit, monkeypatch):
+    monkeypatch.setattr(audit, "ROOT", tmp_path)
+    (tmp_path / "memories").mkdir()
+    (tmp_path / "memories/photo (1).png").write_bytes(b"synthetic")
+    (tmp_path / "memories/note.md").write_text(
+        "---\npage_id: note\n---\n![a](photo%20(1).png) ![b](photo (1).png 'One (1)') (see [c](photo%20(1).png))\n"
+        "![d](photo%20(2).png)\n![e](photo%20(1.png)\n", encoding="utf-8")
+    monkeypatch.setattr(audit, "link_audit_files", lambda _config: ["memories/note.md"])
+    errors: list[str] = []
+    audit.audit_clickable_local_links(errors, WikiConfig())
+    assert errors == ["memories/note.md:5: markdown link target does not exist: `photo%20(2).png`",
+                      "memories/note.md:6: markdown link target does not exist: `photo%20(1.png`"]
+
+
 def test_clickable_link_audit_reports_missing_angle_local_not_external(tmp_path, audit, monkeypatch):
     monkeypatch.setattr(audit, "ROOT", tmp_path)
     monkeypatch.setattr(audit, "link_audit_files", lambda config: ["note.md"])
