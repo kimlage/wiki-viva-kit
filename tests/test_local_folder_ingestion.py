@@ -237,6 +237,19 @@ def test_a_reading_that_is_not_whole_keeps_the_capture_and_does_not_ask_to_move_
     assert 'move the files' not in json.dumps(second.blockers) and [path.read_bytes() for path in kept] == before
 
 
+def test_an_address_prepared_again_does_not_say_that_it_was_read(approved):
+    root, _, _, _ = approved
+    (root / 'area').mkdir(exist_ok=True)
+    (root / 'area' / 'AGENTS.md').write_text('Local guidance')
+    (root / 'area' / 'index.md').write_text('Index')
+    config = load_config(root)
+    ingest = lambda: run('https://example.org/page', 'system', root, config, entry_folder='area', record_score=False)
+    first, second = ingest(), ingest()
+    assert second.blocked and second.context_error_code == 'source_capture_differs'
+    (root / first.manifest_path).unlink()
+    assert ingest().context_error_code == first.context_error_code
+
+
 def test_changed_instruction_blocks_before_any_artifact_write(approved, monkeypatch):
     from wiki_core.ingest import pipeline
     root, source, _, _ = approved

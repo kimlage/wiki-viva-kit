@@ -16,7 +16,7 @@ be learned or configured.
   pages with a comment in the header are checked, and the publication list can be in Portuguese or Spanish.
   A skipped job of GitHub no longer holds an integration.
 - **Sources.** Text and CSV files of older Windows programs keep their accented letters, and a CSV file between
-  semicolons keeps its decimal commas. Two sources with the same name keep a proposal each.
+  semicolons keeps its decimal commas, except under some title lines that have commas too. Two sources with the same name keep a proposal each.
 - **Actions.** Changing an action keeps its phone numbers, hours and dates as they were written.
 
 ## Upgrading
