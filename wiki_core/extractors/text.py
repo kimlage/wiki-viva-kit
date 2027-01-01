@@ -10,6 +10,7 @@ import itertools
 import json
 import math
 import os
+import re
 import selectors
 import subprocess
 import time
@@ -49,7 +50,10 @@ def _decode_text(raw: bytes, suffix: str) -> tuple[str, list[str]]:
     try:
         text, warnings = raw.decode("utf-16" if raw.startswith(_UTF16_MARKS) else "utf-8-sig"), []
     except UnicodeDecodeError:
-        text, warnings = raw.decode("cp1252", errors="replace"), [f"{DECODED_AS}cp1252"]
+        text, warnings = raw.decode("utf-8-sig", errors="replace"), ["damaged_utf8"]
+        lost = text.count("\ufffd")
+        if sum(char > "\x7f" for char in text) <= 2 * lost:  # Few letters of it are UTF-8, so it was never that.
+            text, warnings = raw.decode("cp1252", errors="replace"), [f"{DECODED_AS}cp1252"]
     if "\x00" in text:
         return "", [f"unsupported_binary_source:{suffix or 'no-ext'}"]
     return text, warnings
@@ -84,11 +88,20 @@ def _has_semicolons(text: str) -> bool:
     """Whether the columns are between semicolons, as where a comma is the one of 12,50."""
     def table(delimiter: str) -> tuple[int, int]:
         """How many of the first rows have the usual number of columns, and that number."""
-        rows = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
-        widths = Counter(len(row) for row in itertools.islice(rows, 100) if len(row) > 1)
+        try:
+            rows = list(itertools.islice(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter), 100))
+        except csv.Error:  # A quote that ends in another place with this delimiter takes the rest of the file.
+            return 0, 0
+        if any(cell.count('"') % 2 for row in rows for cell in row):
+            return 0, 0  # It cuts a cell between quotes.
+        widths = Counter(len(row) for row in rows if len(row) > 1)
         return max(((rows, width) for width, rows in widths.items()), default=(0, 0))
 
-    return ";" in text and table(";") > table(",")
+    if ";" not in text:
+        return False
+    (semicolons, _), (commas, _) = table(";"), table(",")
+    # When the rows are as even in the two ways, a comma that is not inside a number is between columns.
+    return semicolons > commas or semicolons == commas > 0 and not re.search(r"(?<!\d),|,(?!\d)", "\n".join(text.splitlines()[:100]))
 
 
 def _extract_csv(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:

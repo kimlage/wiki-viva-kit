@@ -27,6 +27,6 @@ icon, install it once with `wiki desk --install --shortcut`.
 
 - `wiki check` may report a few things that it missed before: a public page with a comment after its `visibility`,
   an IBAN in groups of four, an encrypted private key, and the newer keys of OpenAI.
-- The file of a new ingestion proposal ends with eight letters or digits of its source address. A pending proposal
-  with the former name is not replaced by a new one of the same source: reject or approve it by hand.
+- The file of a new ingestion proposal ends with eight letters or digits of its source address. A new
+  one also takes the place of a pending proposal of the same source that has the former name.
 - `wiki ingest` stops with exit code 2 when the source is not there, is a folder, or has an access secret in its address.

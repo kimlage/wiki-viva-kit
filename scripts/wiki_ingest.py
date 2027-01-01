@@ -75,7 +75,8 @@ def main() -> int:
     if not Path(source).is_absolute() and not urlsplit(source).scheme:
         source = str(root / source)
     if "://" not in source and not Path(source).expanduser().is_file():
-        print(f"BLOCKED: {args.source} is {'a folder' if Path(source).expanduser().is_dir() else 'not there'}; "
+        # The address is not written here: it may have a secret, and it may be private.
+        print(f"BLOCKED: the source is {'a folder' if Path(source).expanduser().is_dir() else 'not there'}; "
               "--source takes one file or one address.", file=sys.stderr)
         return 2
     result = run(

@@ -90,6 +90,17 @@ def test_proposals_of_different_sources_do_not_replace_each_other(tmp_path):
     # A later proposal of the same source still takes the place of the one that waits.
     _, said = propose("https://video.example.com/watch?v=AAA", "2026-01-11")
     assert said == f"superseded: {first.name}\n"
+    # Also of one from before the hash, and not of another source with the same name.
+    for path in (second, home):
+        former = path.read_text(encoding="utf-8")
+        for line in former.splitlines():
+            if line.startswith("rebase_key: "):
+                former = former.replace(line, line[:-9])
+        path.write_text(former, encoding="utf-8")
+    _, said = propose("https://video.example.com/watch?v=BBB", "2026-01-12")
+    assert said == f"superseded: {second.name}\n"
+    assert "gate_state: superseded" in second.read_text(encoding="utf-8")
+    assert "gate_state: created" in home.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("extra", [[], ["--dry-run"]])

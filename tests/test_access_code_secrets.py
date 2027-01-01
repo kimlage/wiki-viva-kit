@@ -240,6 +240,9 @@ def test_an_ordinary_line_is_not_a_secret(text):
     ("https://example.test/entrar?id=2&code=", CODE), ("https://example.test/?code=", "48" + "x913"),
     ("https://example.test/?otp=", CODE), ("https://example.test/?verification_code=", CODE),
     ("https://example.test/?invite=", CODE),
+    *[(f"https://example.test/{page}?code=", CODE) for page in (
+        "recover", "recuperar", "register", "registro", "cadastro", "validate", "validar", "unlock", "device", "enroll", "redeem",
+        "redefinir", "restablecer", "s", "list/recover", "account/list")],
 ])
 def test_a_secret_beside_an_ordinary_line_stays_detected(prefix, value):
     assert scan_secrets(prefix + value), prefix

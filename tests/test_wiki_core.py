@@ -711,9 +711,21 @@ def test_persisted_bound_request_cannot_downgrade_or_change_text(tmp_path, chang
     ("Extrato\nPeriodo;janeiro\nData;Descricao;Valor\n03/01;Feira;12,50\n04/01;Gas;90,00\n", "Extrato", "04/01 | Gas | 90,00"),
     ("day,value,note\n2026-01-03,12.50,a;b\n2026-01-04,3.00,c;d\n", "day | value | note", "2026-01-04 | 3.00 | c;d"),
     ("day,value\n2026-01-03,1;2\n", "day | value", "2026-01-03 | 1;2"),
+    ('2026-01-03,"rice; beans; oil"\n2026-01-04,"soap; salt; tea"\n', "2026-01-03 | rice; beans; oil", "2026-01-04 | soap; salt; tea"),
+    ("2026-01-03,rice; beans; oil\n2026-01-04,soap; salt; tea\n", "2026-01-03 | rice; beans; oil", "2026-01-04 | soap; salt; tea"),
+    ("03/01;12,50\n04/01;3,00\n", "03/01 | 12,50", "04/01 | 3,00"),
+    ('id,note\n1,"first; second;"\n' + "2,plain text\n" * 12_000, "id | note", "2 | plain text"),
 ])
 def test_a_table_between_semicolons_keeps_its_decimal_commas(tmp_path, table, first, last):
     path = tmp_path / "statement.csv"
     path.write_text(table, encoding="utf-8")
     rows = [unit["text"] for unit in extract_source(str(path), "table").units]
     assert (rows[0], rows[-1]) == (first, last)
+
+
+def test_a_damaged_byte_does_not_change_the_other_letters_of_a_text(tmp_path):
+    path = tmp_path / "people.csv"
+    path.write_bytes("José,São Paulo\n".encode() * 20 + "Ana,Maceió\n".encode("cp1252"))
+    doc = extract_source(str(path), "table")
+    assert doc.text.splitlines()[0] == "José | São Paulo" and doc.text.splitlines()[-1] == "Ana | Macei\ufffd"
+    assert doc.warnings == ["damaged_utf8"]

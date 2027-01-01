@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from wiki_core.config import freshness_for, load_config
 from wiki_core.detectors import scan_file, scan_text
-from wiki_core.gate import rebase_pending
+from wiki_core.gate import read_proposal, rebase_pending, write_state
+from wiki_core.gate.state_machine import PENDING_STATES
 from wiki_core.paths import WikiPaths
 from wiki_core.source_manifest import build_manifest, resolve_source_manifest, source_origin
 
@@ -251,6 +252,18 @@ def proposal_key(source: str, context: str) -> str:
     """Name a source for a person, then by its whole address: many share the last part of it."""
     name = Path(urlparse(source).path).name or DEFAULT_SOURCE_NAME
     return f"{slugify(context)}-{slugify(name)}-{source_origin(source, ROOT)['id'][:8]}"
+
+
+def supersede_former(source: str, context: str, path: Path) -> list[Path]:
+    """Close what waits for this same source with the name that proposals had up to v12.0.0, without its hash."""
+    name = Path(urlparse(source).path).name or DEFAULT_SOURCE_NAME
+    former, origin = f"rebase_key: {slugify(context)}-{slugify(name)}", source_origin(source, ROOT)["id"]
+    found = []
+    for other in sorted(path.parent.glob("*.md")):
+        text = other.read_text(encoding="utf-8", errors="replace")
+        if former in text.splitlines() and f"/source-v2-{origin}-" in text and read_proposal(other).gate_state in PENDING_STATES:
+            found.append(write_state(other, "superseded", reason=f"superseded by {path.name}", _force=True).path)
+    return found
 
 
 def classify_source(source: str, s: dict[str, str]) -> tuple[str, list[str]]:
@@ -495,7 +508,7 @@ def main() -> int:
     print(path)
     # Rebase: supersede earlier pending proposals for the same logical target.
     result = rebase_pending(ingest_dir, rebase_key=key)
-    for superseded in result.get("superseded", []):
+    for superseded in [*result.get("superseded", []), *supersede_former(args.source, args.context, path)]:
         print(f"superseded: {Path(superseded).name}")
     return 0
 

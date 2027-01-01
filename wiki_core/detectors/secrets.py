@@ -356,11 +356,16 @@ _ACCESS_CODE_URL_RE = re.compile(
     )
     """
 )
-# Many public pages have a number in `?code=`. Only in an address with one of these words is it a code of access.
+# Many public pages have a number in `?code=`. It is one of them only when the address says of what, and has no word of access.
+_PUBLIC_ADDRESS_RE = re.compile(
+    r"(?i)https?://[^\s/?#]+/(?:[^\s?#]*[/_.-])?(?:list|search|busca|consult|lookup|product|produt|item|catalog|artic|artigo|news|notic|law|lei(?=s?[/?_.-])|ley"
+    r"|norma|cit(?:y|ies)|cidad|ciudad|countr|pais|region|regia|state|estado|municip|station|estac|airport|aeropor|aeropuer|course|curso|subject"
+    r"|disciplin|stock|quote|cotac|cotiz|indicator|indicador|series|table|tabela|tabla|dataset|class|postal|zip|cep)")
 _ADDRESS_REST_RE = re.compile(r"[^\s<>\"')\]]*")
 _ACCESS_ADDRESS_RE = re.compile(
     r"(?i)invit|convi|verif|confirm|activ|ativa|auth|log-?in|sign|entrar|acces|acess|otp|mfa|2fa|pair|join|reset|passw"
-    r"|senha|token|callback|magic")
+    r"|senha|contrase|token|callback|magic|recover|recuper|regist|cadastr|valid|unlock|desbloq|device|dispositiv|enrol|redeem|resgat|redefin|restablec"
+    r"|connect|conect|onboard|guest|member|account|conta(?![a-z])|cuenta")
 # Where a match of each rule above can start or must pass.
 _ACCESS_CODE_NAME_LITERALS = ("invit", "verif", "confirm", "pairing", "one", "otp", "mfa", "2fa")
 _ACCESS_CODE_PHRASE_WORDS = ("invite", "invitation", "verification", "confirmation", "pairing",
@@ -517,6 +522,7 @@ def _scan_access_codes(text: str, lowered: str | None) -> list[Finding]:
         value = match.group(group)
         start, end = match.start(group), _ADDRESS_REST_RE.match(text, match.end()).end()
         if (value.isdigit() and text[start - 6:start].lower() in {"?code=", "&code="}
+                and _PUBLIC_ADDRESS_RE.match(text, match.start(), end)
                 and not _ACCESS_ADDRESS_RE.search(text, match.start(), end)):
             continue
         if _code_like(value, link=True) and not (group == "path" and _guide_slug(value)):
