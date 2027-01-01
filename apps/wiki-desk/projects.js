@@ -9,6 +9,7 @@ Object.assign(DESK_STRINGS, {
 "projects":["Projects","Proyectos","Projetos"],
 "dates":["Deadlines","Plazos","Prazos"],
 "yourDesk":["Your desk","Tu mesa","Central"],
+"projectGone":["This project is not here any more","Este proyecto ya no está aquí","Este projeto não está mais aqui"],
 "quickFind":["Search","Buscar","Buscar"],
 "deskSearch":["Search the desk","Buscar en la mesa","Buscar na Central"],
 "unassigned":["Unassigned","Por clasificar","A classificar"],
@@ -391,7 +392,7 @@ function withProjects() {
     if (active && !panel.open) { panel.append(page); panel.showModal(); if ($("#dg-told")) panel.append($("#dg-told")); }
     else if (!active && panel.open) { panel.close(); map.before(page); }
     if (!active && inCard()) S.view = "projects";
-    board.home = S.view === "projects" && !id && !filter && !query;
+    board.home = S.view === "projects" && !model.all.has(id) && !filter && !query;
     const rfNode = $("#rf");
     if (rfNode && map.contains(rfNode)) page.prepend(rfNode);
     center();
@@ -399,6 +400,7 @@ function withProjects() {
     if (!active && S.view === "projects") {
       const w = S.activity, data = activity(), p = model.all.get(id), agents = S.data.agents;
       const issue = w?.off || arr(data?.readers || [agents]).find(x => /unread|partial/.test(x?.state))?.reason;
+      const gone = id && !p ? box({ title:t("projectGone"), bad:true }) : "";
       const warnings = issue && S.embedded ? box({ title:t("partialDesk"), note:issue, bad:true }) : "";
       const success = w?.success.agents || lastRead(agents);
       const info = success ? t("workRead", { time: stamp(success) }) : w ? t(data ? "syncWait" : "readingWork") : "";
@@ -406,7 +408,7 @@ function withProjects() {
       const notes = S.broken ? act("all:all", icon("alert")+h("warnings",{n:S.broken})+" "+esc(S.tables), "sec hot") : "";
       const body = query ? search() : filter ? dates() : p ? project(p) : home();
       const rf = $("#rf");
-      paint("#map", notes + warnings + body + footer);
+      paint("#map", notes + gone + warnings + body + footer);
       if (rf && $("#p-refresh")) $("#p-refresh").append(rf);
       else if (rf && !page.contains(rf)) page.prepend(rf);
       for (const node of $$("[data-scene]", map)) if (!node.src) node.src = scenes.get(node.dataset.scene);

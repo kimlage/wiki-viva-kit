@@ -741,3 +741,11 @@ test("a service that stops after a first partial reading says at what time it wa
   await expect(page.locator("#w-mid .notice")).toContainText("I do not know how to read this version");
   await expect(page.locator("#w-mid .notice")).toContainText("Below is what I saw at 17:40.");
 });
+test("the address of a project that no longer exists says so, above the home page", async ({ service }) => {
+  const page = await service.open(active, "#/projects/gone", catalogue), notice = page.locator("#map .notice");
+  await expect(page.locator("#map h1")).toHaveText("Your desk");
+  await expect(notice).toHaveText("This project is not here any more");
+  await page.locator('#nav [data-do="board:projects"]').click();
+  await expect(notice).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/projects$/);
+});
