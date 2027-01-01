@@ -130,7 +130,7 @@ function withWork() {
   let timer;
   W.success = {};
   W.clear = () => {
-    W.data = W.good = null; W.success = {}; W.projects = []; W.blocked = true;
+    W.data = W.good = null; W.success = {}; W.glimpse = ""; W.projects = []; W.blocked = true;
   };
   const watched = () => !document.hidden && (S.data || /^#\/work\b/.test(location.hash));
   const plan = () => {
@@ -168,6 +168,7 @@ function withWork() {
     const blind = agents?.state === "unread", partial = blind || agents?.state === "partial";
     if (W.data && W.data.agent_scope !== data.agent_scope) W.clear();
     for (const r of data.readers) if (lastRead(r)) W.success[r.id] = lastRead(r);
+    if (agents?.state === "partial") W.glimpse = agents.read_at;
     // A changing assembly time alone should neither redraw the map nor touch local storage.
     const signature = JSON.stringify({ ...data, read_at: undefined, readers: data.readers.map(r => ({
       ...r, refreshing:undefined, read_at: wall(r.read_at), attempt_at: wall(r.attempt_at), success_at: wall(r.success_at)
@@ -221,7 +222,9 @@ function withWork() {
   const waits = () => { if (S.board) return S.board.total(); const codes = new Set(blocking().map(n => n.code)); return Math.max(arr(W.data.needs_you).length, codes.size && blocking().length + S.mine.filter(i => !codes.has(i.code)).length); };
   const keyOf = n => n.code || String(hash(`${n.project} ${n.question} ${n.event || ""}`));
   // What is shown is old: of another reading, or of a service that went silent
-  const old = () => W.blind || W.off, seen = () => wall(W.success.agents);
+  const old = () => W.blind || W.off, whole = () => wall(W.success.agents);
+  // When no reading was whole yet, what is shown came from the last partial one
+  const seen = () => whole() || wall(W.glimpse);
 
   /* Moments and durations */
   const inHour = iso => { const time = hour(wall(iso)); return t(/^1(?:h|:|$)/.test(time) ? "atOneHour" : "atHour", { time }); };
@@ -483,7 +486,7 @@ function withWork() {
       put("#w-jump", [["need", waits()], ["now", old() ? "?" : total("working")], ["asked", ""], ["ready", arr(W.data.done_today).length], ["next", ""]].map(([k, n]) => act(`jump:${k}`, h(`to_${k}`) + (n === "" ? "" : `<b>${n}</b>`))).join(""));
       dress(); fit();
     }
-    const read = seen();
+    const read = whole();
     // With answers on, who may answer here and what is still on its way are told in every page
     const lock = $("#date .lock");
     paint("#w-read", (read ? `<span class="${old() || reader("agents").state === "partial" ? "old" : ""}">${h("readHour", { at: inHour(read) })}</span>` : "") + (lock?.told === undefined ? "" : `<span class="lock">${lock.told}</span>`)); layRoads();

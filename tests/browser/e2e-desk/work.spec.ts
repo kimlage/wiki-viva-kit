@@ -729,3 +729,15 @@ test("a new reading keeps the keyboard on its link and the open lists of a proje
   await next((work) => { sign("17:34")(work); work.done_today = []; });
   await expect(page.locator("#map h1")).toBeFocused();
 });
+test("a service that stops after a first partial reading says at what time it was made", async ({ service }) => {
+  const page = await service.open((work) => { work.readers[0].state = "partial"; work.readers[0].reason = "the tasks were read"; });
+  service.now((route: Route) => route.abort(), true);
+  await page.clock.runFor(2_600);
+  await expect(page.locator("#w-mid .notice")).toContainText("Below is what I saw at 17:40.");
+  await expect(isle(page).locator(".w-sum")).toHaveText("At 17:40: 3 at work");
+  // A reading that fails whole still shows that first one, and its own hour is not the one of what is shown
+  service.now((work) => { blind(work); work.readers[0].read_at = "2026-03-18T17:55:00-03:00"; });
+  await page.clock.runFor(5_100);
+  await expect(page.locator("#w-mid .notice")).toContainText("I do not know how to read this version");
+  await expect(page.locator("#w-mid .notice")).toContainText("Below is what I saw at 17:40.");
+});
