@@ -867,6 +867,19 @@ test("Escape and the arrows walk in and out of a question and of a list", async 
   await expect(page.locator("#card")).toBeVisible();
 });
 
+test("a menu keeps its own keys, and the card does not move", async ({ desk }) => {
+  const page = await desk(), menu = page.locator("#desk-language"), key = () => page.evaluate("S.key");
+  // In the list the arrow goes from a field to its first line, but not from a menu
+  for (const [view, name] of [..."ArrowDown ArrowUp j o / z".split(" ").map((name) => ["today", name]), ["all", "ArrowDown"]]) {
+    await page.evaluate(`S.view === "${view}" || go("${view}")`);
+    await menu.focus();
+    // The open menu of the system cannot be seen from here: what matters is that the page leaves the key to it
+    expect(await menu.evaluate((el, name) => el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })), name), name).toBe(true);
+    expect(await key(), name).toBe("kiln-inspection");
+    await expect(menu).toBeFocused();
+  }
+});
+
 test("the first stop of the keyboard jumps over the queue", async ({ desk }) => {
   const page = await desk("/#/work");
   await page.locator("#skip").focus();

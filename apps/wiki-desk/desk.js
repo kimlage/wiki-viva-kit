@@ -638,7 +638,8 @@ on("keydown", e => {
   // Where the text would be recorded, Enter only makes a new line
   if (at.id === "free" && e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.metaKey || e.ctrlKey || S.data && verb(S.by.get(S.key)) !== "record") && $("#card .free .cta")) { hold(); return at.form.requestSubmit(); }
   if (e.repeat && field && !at.value && !e.key[1]) hold(); // held since it opened the field, it types nothing there
-  if (!S.data || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
+  // A menu keeps its own keys
+  if (!S.data || at.matches("select") || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;
   const k = e.key.length > 1 ? e.key : e.key.toLowerCase(), rows = $$("#rows .row"), down = /Down|Right|j/.test(k);
   if (field) {
     if (k === "Escape") { if (S.view === "all") DO.view("today"); else at.blur(); } else if (k === "ArrowDown" && rows.length) { hold(); rows[0].focus(); }
