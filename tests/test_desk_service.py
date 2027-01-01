@@ -25,7 +25,7 @@ from test_desk_answers import (  # noqa: F401 - the fixtures are used by name
     NUMBER, PAGE, SECRETS, WORD, Place, added, ask, first_place, git, mark, place, until,
 )
 from wiki_core.revision_folder import RevisionFolder
-from wiki_core.web import desk
+from wiki_core.web import desk, desk_state
 from wiki_core.web.desk_answers import Answers, Refused
 from wiki_core.web.desk_clone import Clone, GitProblem
 from wiki_core.web.desk_state import Sessions
@@ -179,13 +179,15 @@ def test_a_session_outlives_the_desk_and_forget_ends_it(place: Place) -> None:
         code = answers.sessions.new_code()
         key = answers.sessions.enter(code)
         other = answers.sessions.enter(answers.sessions.new_code())
-        assert key and other and answers.sessions.new_code()
+        assert key and other
+        unused = answers.sessions.new_code()
+        assert answers.sessions.waits(unused) and not answers.sessions.waits(code)
     names = b"".join(str(path).encode() + path.read_bytes() for path in (place.base / "state").rglob("*") if path.is_file())
     assert key.encode() not in names and code.encode() not in names  # only their digests
     with place.desk() as answers:
         assert answers.sessions.valid(key) and answers.sessions.valid(other)
         Sessions(place.base / "state").forget()  # another process
-        assert not answers.sessions.valid(key) and not answers.sessions.valid(other) and not answers.sessions.waits()
+        assert not answers.sessions.valid(key) and not answers.sessions.valid(other) and not answers.sessions.waits(unused)
         Sessions(place.base / "state").forget()
 
 
@@ -376,6 +378,28 @@ def test_open_asks_the_list_when_the_address_of_the_answers_does_not_exist(
         else:
             assert "read only: this desk takes no answers." in desk.open_desk("example", server.server_port)
     assert len(opened) == (said is None)
+
+
+def test_open_says_when_no_browser_took_the_code(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desk, "OPEN_SECONDS", 1)
+    pages: list[str] = []
+    with place.desk() as answers, serving(answers) as server:
+        monkeypatch.setattr(desk, "Sessions", lambda _: answers.sessions)
+        monkeypatch.setattr(desk, "_browser", lambda url, _: pages.append(url))
+        with pytest.raises(desk.DeskError, match="no browser signed in.*--open again"):
+            desk.open_desk("example", server.server_port)
+        assert len(pages) == 1 and not Path(pages[0].removeprefix("file://")).exists()
+
+        def take(url: str, _: str) -> None:
+            code = Path(url.removeprefix("file://")).read_text(encoding="utf-8").partition("#")[2].partition('"')[0]
+            assert answers.sessions.enter(code)
+
+        with monkeypatch.context() as slow:  # the code got old while the system opened the browser
+            slow.setattr(desk_state, "CODE_SECONDS", -1)
+            with pytest.raises(desk.DeskError, match="no browser signed in"):
+                desk.open_desk("example", server.server_port)
+        monkeypatch.setattr(desk, "_browser", take)  # the code of the first time still waits, and says nothing about this one
+        assert "This browser can answer for 90 days" in desk.open_desk("example", server.server_port)
 
 
 def test_ctrl_c_stops_the_service_quietly(place: Place) -> None:

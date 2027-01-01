@@ -463,7 +463,8 @@ to `today.answers` or to the kit.
 ### What the page asks for
 
 `--open` leads the browser to `/#CODE`. The code works once, for 60 seconds, and
-becomes the key of a session of 90 days. The page keeps the key in `localStorage`
+becomes the key of a session of 90 days. When no browser takes it in 45 seconds, the
+command says so and ends with an error: run it again. The page keeps the key in `localStorage`
 and sends it in the header `X-Desk-Session`. There is no cookie, because a browser
 sends cookies to every port. Every POST is JSON up to 8 KB, with the `Origin` of the
 page itself.
