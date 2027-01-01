@@ -55,8 +55,11 @@ const drafts = {
     }
     if (JSON.stringify(disk) !== was) this.keep(disk);
     for (const k in disk) if (disk[k].hid) { if (this.all[k]) this.all[k].here ||= "hidden"; } else if (!this.all[k]?.here) this.all[k] = disk[k];
-    // The field always shows what would be sent
-    const el = S.key && $("#free"); if (el && el.value !== this.text(S.key)) el.value = this.text(S.key);
+    // Each field with this text always shows what would be sent
+    if (!S.key) return;
+    const text = this.text(S.key), reason = S.panel?.asks === "text";
+    if (reason) S.panel.draft = text;
+    for (const el of $$(reason ? "#free,#asked" : "#free")) if (el.value !== text) el.value = text;
   },
   // Another window changed them. What is only in this one stays
   reload() {

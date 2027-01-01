@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
@@ -223,6 +224,22 @@ def move_link(desktop: Path, previous: Path | None, app: Path | None) -> None:
             link.unlink()
 
 
+def renew_link(desktop: Path, app: Path) -> None:
+    """Make the shortcut again. Finder keeps the icon that it first drew for it, also after the app gets another one."""
+    check_link_target(desktop, app)
+    link = desktop / app.name
+    link.unlink()
+    try:
+        time.sleep(2)  # Finder takes a shortcut that is back at once for the same one
+    finally:
+        link.symlink_to(app)
+
+
+def icon_of(app: Path) -> bytes:
+    icon = app / "Contents/Resources/Desk.icns"
+    return icon.read_bytes() if icon.is_file() else b""
+
+
 def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     if sys.platform != "darwin":
         raise ValueError("the app requires macOS; use wiki desk --open with a running desk")
@@ -254,6 +271,7 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
     if shortcut or (previous and previous != app):
         linked = check_shortcuts(desktop, previous, app, shortcut)
     move_shortcut = linked and previous != app
+    updated, icon = app is not None and app == previous, icon_of(previous) if previous else b""
     stage = folder / f".{label}.install"
     stage.mkdir(mode=0o700, parents=True)
     (stage / ".owner").write_text(f"{label}\n{previous.name if previous else ''}\n{app.name if app else ''}\n", encoding="utf-8")
@@ -286,6 +304,10 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
         raise
     cleanup(stage, label)
     print(f"Installed {app}. Quit and reopen it to use this version." if app else f"Removed {previous}. Answers and sessions were kept.")
+    if updated and linked:
+        renew_link(desktop, app)
+    elif updated and not shortcut and icon != icon_of(app):  # the Desktop folder was not read
+        print("The icon is new. If the shortcut on the desktop shows the old one, install again with --shortcut.")
 
 
 def prepare(app: Path, config, root: Path, port: int, label: str) -> None:

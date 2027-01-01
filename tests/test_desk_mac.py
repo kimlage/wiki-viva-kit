@@ -383,6 +383,49 @@ def test_reinstall_in_place_never_accesses_desktop(sandbox, packages, monkeypatc
         assert not stage.exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("asked", [True, False])
+def test_a_new_icon_reaches_the_shortcut_or_says_how(sandbox, packages, monkeypatch, capsys, asked):
+    """Finder kept drawing the icon of 10.0.0 on the shortcut after the app got another one (issue 620)."""
+    drawn = [b"old"]
+    plain = desk_mac.build
+
+    def build(path, settings, icon):
+        plain(path, settings, icon)
+        (path / "Contents/Resources").mkdir()
+        (path / "Contents/Resources/Desk.icns").write_bytes(drawn[-1])
+
+    monkeypatch.setattr(desk_mac, "build", build)
+    shortcut = sandbox / "Desktop" / packages.name
+    gone = []
+    monkeypatch.setattr(desk_mac.time, "sleep", lambda seconds: gone.append(not shortcut.is_symlink()))
+    setup_app(sandbox)
+    assert not gone  # the first shortcut has nothing to renew
+    capsys.readouterr()
+    desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+    assert "The icon is new" not in capsys.readouterr().out  # the same one
+    drawn.append(b"new")
+    desk_mac.install(sandbox.parent, 41230, shortcut=asked, remove=False)
+    assert ("install again with --shortcut" in capsys.readouterr().out) is not asked
+    assert gone == [True] * asked and shortcut.readlink() == packages
+    if not asked:  # the advice works, although by now the icon is the same
+        setup_app(sandbox)
+        assert gone == [True] and shortcut.readlink() == packages
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+def test_an_interruption_while_the_shortcut_is_renewed_leaves_it_there(sandbox, packages, monkeypatch):
+    setup_app(sandbox)
+
+    def stop(seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(desk_mac.time, "sleep", stop)
+    with pytest.raises(KeyboardInterrupt):
+        setup_app(sandbox)
+    assert packages.exists() and (sandbox / "Desktop" / packages.name).readlink() == packages
+
+
 def stage_linked_app(previous, new):
     """Reproduce an interrupted install using the marker written by 9.6.0."""
     label = "org.wikiviva.desk.sample"

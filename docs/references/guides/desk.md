@@ -182,6 +182,8 @@ On Linux, or without the compiler, use the service and `wiki desk --open` below.
 
 For unattended updates, run `wiki desk --install` without `--shortcut` and keep the same
 app name and location. The existing shortcut still works without reading the Desktop folder.
+Finder can keep drawing the old icon on it after you change `desk_app.icon`. The command says when
+the icon is new. Run it again with `--shortcut`, which makes the shortcut again in the same place.
 Adding a shortcut, renaming or moving the app, and uninstalling it can require Desktop access.
 Run these commands interactively. macOS may wait for your response to a permission dialog.
 If you deny the read, the installer stops before replacing or removing the app.

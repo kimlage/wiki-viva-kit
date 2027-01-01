@@ -238,6 +238,26 @@ test("two windows with the cursor in the same field show, record and clear the s
   await expect(free(b)).toHaveValue(""); expect((await draftOf(b))[code]).toBeUndefined();
 });
 
+for (const empty of [true, false]) test(`an open reason shows the words of the other window ${empty ? "from empty" : "over its own"}`, async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
+  await page.locator('[data-do="general:drop"]').click(); const asked = page.locator("#asked"); await asked.click();
+  if (!empty) { await page.keyboard.type("Too late"); await expect(free(b)).toHaveValue("Too late"); }
+  await free(b).fill("Ana has the whole story of this invoice");
+  await expect(asked).toHaveValue("Ana has the whole story of this invoice");
+  await page.bringToFront(); await asked.press("End"); await page.keyboard.type(".");
+  await expect(free(b)).toHaveValue("Ana has the whole story of this invoice.");
+  await page.locator(".panel form button").click(); await expect(done(page)).toBeVisible();
+  expect(w.posts.at(-1).text).toBe("Ana has the whole story of this invoice.");
+});
+
+test("an open day is not touched by the words of the other window", async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
+  await page.locator('[data-do="general:later"]').click(); await page.locator("#asked").fill("2026-04-02");
+  await free(b).fill("Ask Ana"); await expect.poll(() => page.evaluate("drafts.text(S.key)")).toBe("Ask Ana");
+  await expect(page.locator("#asked")).toHaveValue("2026-04-02");
+  await page.evaluate("DO.close()"); await expect(free(page)).toHaveValue("Ask Ana");
+});
+
 test("confirming an old answer does not delete the new words", async ({ page }) => {
   const w = world(); await mount(page, w); w.refuse = "changed"; Object.assign(w.list.items[0], { mark: "two", question: "Other question?" });
   await free(page).fill("old words"); await free(page).press("Control+Enter");
