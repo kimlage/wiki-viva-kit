@@ -628,6 +628,7 @@ def test_build_page_karma_empty_when_no_events(compile_mod, config, minimal_repo
 
 def test_build_page_language_en(compile_mod, minimal_repo):
     # language=en generates the cockpit in English from the same memory tree.
+    _write(minimal_repo / "memories/system/methodology-coverage-v5.md", "# Methodology coverage\n")
     en = compile_mod.WikiConfig(repo_id="acme-wiki", owner_label="Owner", language="en")
     page = compile_mod.build_page(minimal_repo, en)
     assert "# Operations - acme-wiki" in page
@@ -648,6 +649,13 @@ def test_build_page_language_en(compile_mod, minimal_repo):
     assert "## Decisoes pendentes" not in page
     assert "Atualizado em:" not in page
     assert "memorias/" not in page
+
+
+def test_the_coverage_of_the_methodology_is_linked_only_when_the_wiki_has_it(compile_mod, minimal_repo):
+    # No check asks for this page, and nobody may take the link out of a generated page by hand.
+    en = compile_mod.WikiConfig(repo_id="acme-wiki", owner_label="Owner", language="en")
+    page = compile_mod.build_page(minimal_repo, en)
+    assert "methodology-coverage-v5.md" not in page and "- Coverage: [memories/system/wiki-coverage.md]" in page
 
 
 def test_stable_view_language_robust(compile_mod, minimal_repo):
@@ -751,6 +759,7 @@ def test_build_page_with_pt_pinned_layout(compile_mod, tmp_path):
         "sources_policy: x\ngate: github_pr\nsensitive_data_policy: private_sensitive_allowed\n---\n\n"
         "# Acoes pendentes\n\n- `acao-primeira`\n",
     )
+    _write(mem / "sistema" / "cobertura-metodologia-v5.md", "# Cobertura da metodologia\n")
     page = compile_mod.build_page(tmp_path, config)
     head = page.split("---", 2)[1]
     assert "page_id: operacao-acme-wiki" in head
