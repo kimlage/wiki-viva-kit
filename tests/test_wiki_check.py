@@ -1325,6 +1325,23 @@ def test_an_action_that_is_already_wrong_on_the_main_branch_does_not_break_the_a
     assert WHAT["en"]["page_id_invalid"] in found["action_base"] and capsys.readouterr().err == ""
 
 
+@pytest.mark.parametrize("language, missing", [
+    ("en", "do not exist"), ("es", "no existen"), ("pt", "não existem")])
+def test_a_perspective_without_a_page_says_how_to_create_it(wiki, capsys, language, missing):
+    wiki.add("wiki.config.yaml", f"\nlanguage: {language}\n")
+    wiki.swap("memories/garden/index.md", "title: Garden\n",
+              "title: Garden\nperspective_bundle_required:\n  - perspective-identity-intent\n")
+    wiki.swap("memories/garden/index.md", "perspective_bundle_required:",
+              "perspective_bundle_optional:\n  - perspective-artifacts-evidence\nperspective_bundle_required:")
+    report = wiki.check()
+    assert "input_stage" not in _stopped(report) and "Traceback" not in capsys.readouterr().err
+    (problem,) = [found for found in report["errors"] if found["code"] == "perspective_missing"]
+    assert (problem["path"], problem["line"]) == (GARDEN + "index.md", wiki.read(
+        GARDEN + "index.md").splitlines().index("  - perspective-artifacts-evidence") + 1)
+    assert "`perspective-artifacts-evidence`, `perspective-identity-intent`" in problem["what"]
+    assert missing in problem["what"] and " --type perspective --title " in problem["how"]
+
+
 def test_a_generated_page_waits_for_the_actions_that_it_lists(wiki, capsys):
     MISTAKES["an action closed by hand"].plant(wiki)
     wiki.swap("wiki.config.yaml", "run: [wiki, kit]", "run: [operation_page]")

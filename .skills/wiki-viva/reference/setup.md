@@ -116,6 +116,20 @@ root_entity:
       - perspective-systems-processes
 ```
 
+Each perspective needs its own page before the input stage can be written: the ones of
+the configuration, and the ones of the `perspective_bundle_required` and
+`perspective_bundle_optional` of the root page, which `wiki new` fills. Take out of the
+two lists the ones that this wiki does not use, and create the others. The title is the
+id without `perspective-`:
+
+```sh
+wiki new --type perspective --title identity-intent
+wiki new --type perspective --title artifacts-evidence
+wiki new --type perspective --title roles-relationships
+wiki new --type perspective --title systems-processes
+wiki new --type perspective --title privacy-publication
+```
+
 Then create input-channel pages for the systems or document streams that feed
 the root entity, and run:
 

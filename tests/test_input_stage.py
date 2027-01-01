@@ -1057,6 +1057,22 @@ def test_anchor_bundles_follow_destination_chain_and_reject_unknown_ids(tmp_path
         compile_input_stage(tmp_path, cfg)
 
 
+@pytest.mark.parametrize("option", ["--write", "--check", "--ready"])
+def test_cli_names_a_perspective_without_a_page_and_how_to_create_it(tmp_path, monkeypatch, capsys, option):
+    from scripts import wiki_input_stage as cli
+
+    cfg = _fixture_repo(tmp_path)
+    (tmp_path / "memories/example/area.md").write_text(
+        "---\npage_id: area\npage_type: context_hub\nperspective_bundle_required: [perspective-missing]\n---\n# Area\n")
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(cli, "load_config", lambda root: cfg)
+    monkeypatch.setattr(sys, "argv", ["wiki_input_stage.py", option])
+    assert cli.main() == 1
+    said = capsys.readouterr().err
+    assert said.startswith("ERROR: memories/example/area.md: unknown perspective id(s): perspective-missing")
+    assert " --type perspective --title " in said
+
+
 def test_root_aqal_perspectives_cannot_be_skipped(tmp_path: Path) -> None:
     from wiki_core.source_config import merge_perspectives
 

@@ -14,8 +14,11 @@ try:
 except ModuleNotFoundError:
     from _common import ROOT  # direct run
 
+from wiki_core.check_messages import HOW
+from wiki_core.command_names import runs_here
 from wiki_core.config import load_config
 from wiki_core.input_stage import (
+    UnknownPerspective,
     compile_input_stage,
     existing_generated_at,
     matching_input_stage_catalog,
@@ -55,6 +58,14 @@ def _check_input_stage(root, config):
 
 
 def main() -> int:
+    try:
+        return _main()
+    except UnknownPerspective as error:
+        print(f'ERROR: {error}; {runs_here(HOW["en"]["perspective"])}', file=sys.stderr)
+        return 1
+
+
+def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="write the input-stage page and catalog")
     parser.add_argument("--if-changed", action="store_true",
