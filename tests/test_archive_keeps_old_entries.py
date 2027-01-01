@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 PROPOSAL = "memories/system/ingestion/2026-01-08-almanac.md"
 ARCHIVED = "memories/system/ingestion/archive/2026-01-08-almanac.md"
@@ -69,6 +71,18 @@ def test_proposals_of_different_sources_do_not_replace_each_other(tmp_path):
     # A later proposal of the same source still takes the place of the one that waits.
     _, said = propose("https://video.example.com/watch?v=AAA", "2026-01-11")
     assert said == f"superseded: {first.name}\n"
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_source_address_with_a_secret_never_becomes_a_proposal(tmp_path, extra):
+    synthetic_wiki(tmp_path)
+    token = "ghp_" + "Zk7Qw2Lm9Xr4Tb6Vn8Cy1Hd3Jf5Pg0Ns2RaT"
+    done = run_script(tmp_path, "wiki_new_ingest.py", "--source",
+                      f"https://files.example.com/d/report?access_token={token}", *extra)
+    assert done.returncode == 2
+    assert done.stderr.startswith("BLOCKED: 1 secret(s)")
+    assert token not in done.stdout + done.stderr
+    assert git(tmp_path, "status", "--short") == ""
 
 
 def test_archive_keeps_log_entries_and_events_and_updates_the_rest(tmp_path):

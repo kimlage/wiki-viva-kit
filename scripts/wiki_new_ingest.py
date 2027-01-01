@@ -16,7 +16,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from wiki_core.config import freshness_for, load_config
-from wiki_core.detectors import scan_file
+from wiki_core.detectors import scan_file, scan_text
 from wiki_core.gate import rebase_pending
 from wiki_core.paths import WikiPaths
 from wiki_core.source_manifest import build_manifest, resolve_source_manifest, source_origin
@@ -451,6 +451,14 @@ def main() -> int:
     parser.add_argument("--status", default="draft")
     parser.add_argument("--date", default=dt.date.today().isoformat())
     args = parser.parse_args()
+
+    secrets = [f for f in scan_text(args.source) if f.category == "secret"]
+    if secrets:
+        print(
+            f"BLOCKED: {len(secrets)} secret(s) in the address of the source; remove before proposing.",
+            file=sys.stderr,
+        )
+        return 2
 
     date = dt.date.fromisoformat(args.date)
     proposal = build_proposal(args.source, args.context, date, args.status, CONFIG.language)

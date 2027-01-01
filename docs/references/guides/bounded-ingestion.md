@@ -1,7 +1,9 @@
 # Bounded ingestion requests
 
 Use authorized local sources. Do not persist credentials or individualized
-links prohibited by the source policy, including in local caches. If a safe
+links prohibited by the source policy, including in local caches. `wiki ingest` and
+`wiki new-ingest` stop with exit code 2 when the source or its address has an access
+secret. They cannot recognize every individualized link. If a safe
 capture cannot preserve the required evidence, stop and report the gap.
 ## Working-tree folder entry
 
