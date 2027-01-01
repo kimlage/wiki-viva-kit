@@ -93,8 +93,8 @@ _SOON_RE = re.compile(
 _DOTTED_RE = re.compile(r"\b(?:0?[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?:\.(?:\d{4}|\d{2}))?\b(?!\.?\d)")
 # Before a title these say when too, though not which day. In a note they may be about the past or a number of pages.
 _LOOSE_DAY_RE = re.compile(
-    r"(?<![\d-])(?:\d{1,2}-\d{1,2}-(?:\d{4}|\d{2})|\d{1,2}-(?:0[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])-(?:[12]\d|3[01]))(?![\d-])"
-    r"|\b(?:dia|el) \d{1,2}\b|\b(?:the )?\d{1,2}(?:st|nd|rd|th)\b(?! \w)|\b(?:yesterday|(?:ante)?ayer|(?:ante)?ontem)\b"
+    r"(?<![\d-])(?:\d{4}-(?:\d-\d{1,2}|\d{2}-\d)|\d{1,2}-\d{1,2}-(?:\d{4}|\d{2})|\d{1,2}-(?:0[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])-(?:[12]\d|3[01]))(?![\d-])"
+    r"|\b(?:dia|el) \d{1,2}(?:\.?o|°)?(?!\w)|\b(?:the )?\d{1,2}(?:st|nd|rd|th)\b(?! \w)|\b(?:yesterday|(?:ante)?ayer|(?:ante)?ontem)\b"
     r"|\b(?:end of (?:the )?|fin de |fim d[eo] )(?:week|month|semana|mes)\b|\bweekend\b"
 )
 # With these before it, even a day that has passed is a deadline.
@@ -103,7 +103,7 @@ _DUE_RE = re.compile(
     r"|hasta|prazo|plazo)\s*:?\s*(?:(?:o|a|el|la|dia|on|the)\s+)*$"
 )
 # These may be a number of something: "until 10-12 people", "before 3.12 ships", "hasta el 3 piso".
-_BARE_NUMBER_RE = re.compile(r"(?:el )?\d{1,2}(?:[-.]\d{1,2})?")
+_BARE_NUMBER_RE = re.compile(r"(?:el )?\d{1,2}(?:[-.]\d{1,2}|\.?o|°)?")
 # What may go with a date in a text that is only about when.
 _WHEN_WORDS = set(
     "due deadline expires tonight night evening morning afternoon noon midday midnight day days after week month next this end of "
@@ -223,7 +223,7 @@ def _vocabulary(language: str) -> re.Pattern[str]:
         return "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True))
 
     month = f"(?:{any_of(months)})"
-    day = r"\d{1,2}(?:st|nd|rd|th|o)?"
+    day = r"\d{1,2}(?:st|nd|rd|th|\.?(?:o|er|ro)|°)?"
     year = r"\d{4}"
     named = (
         rf"(?P<day1>{day})(?:\s+(?:de\s+|of\s+)?|[/-])(?P<month1>{month})\b\.?"
@@ -239,7 +239,7 @@ def _vocabulary(language: str) -> re.Pattern[str]:
     )
     return re.compile(
         rf"(?P<iso>\d{{4}}-\d{{2}}-\d{{2}}(?:[t ]\d{{2}}:\d{{2}}(?::\d{{2}}(?:\.\d+)?)?(?:z|[+-]\d{{2}}:\d{{2}})?)?)(?!\d)"
-        rf"|(?P<slash>\d{{1,2}}/\d{{1,2}}(?:/(?:\d{{4}}|\d{{2}}))?)(?![\d/])"
+        rf"|(?P<slash>\d{{1,2}}(?:\.?o|°)?/\d{{1,2}}(?:/(?:\d{{4}}|\d{{2}}))?)(?![\d/])"
         rf"|(?P<named>{named})"
         rf"|(?P<hour>{hour})"
         rf"|(?P<confirm>\b{_TO_CONFIRM}\b)"
@@ -349,6 +349,10 @@ def _named(match: re.Match[str], language: str) -> tuple[int, int, int | None]:
     return int(re.sub(r"\D", "", match["day1"] or match["day2"])), month, int(year) if year else None
 
 
+def _slashed(text: str) -> list[int]:
+    return [int(re.sub(r"\D", "", part)) for part in text.split("/")]  # the first of the month is also "1º/03"
+
+
 def _hour(match: re.Match[str]) -> dt.time:
     hour = int(match["h1"] or match["h2"] or match["h3"])
     minute = int(match["m1"] or match["m2"] or 0)
@@ -414,7 +418,7 @@ def read_deadline(
             if language == "en":
                 # 03/04 is March in one country and April in another.
                 raise UnreadableDate(raw)
-            parts = [int(part) for part in value.split("/")]
+            parts = _slashed(value)
             add(parts[0], parts[1], parts[2] if len(parts) > 2 else None)
         elif kind == "named":
             add(*_named(match, language))
@@ -507,7 +511,7 @@ def _day_sign(match: re.Match[str], language: str, page_date: dt.date) -> str:
     elif kind == "named":
         written = _Written(*_named(match, language))
     elif kind == "slash" and len(match["slash"].split("/")[1]) == 2:  # "3/4 of a cup" and "24/7" are not days
-        first, second, *year = (int(part) for part in match["slash"].split("/"))
+        first, second, *year = _slashed(match["slash"])
         if language == "en" and first <= 12:
             first, second = second, first
         written = _Written(first, second, *(value if value >= 100 else 2000 + value for value in year))

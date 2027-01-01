@@ -181,7 +181,8 @@ last seven days are listed as resolved.
 
 `Today` is the day in `updated_at` of the page, not the day of the run, so keep
 that field true. `This week` is its Friday, marked as approximate. An English
-page writes the month by name or in ISO, because `03/04` is ambiguous. The day is
+page writes the month by name or in ISO, because `03/04` is ambiguous. The first
+of the month may also be `1º/04`, `1º de abril` or `1er de abril`. The day is
 always in figures: one in words, as in `March eighteenth`, is only part of the
 title, and the check does not report it. Any other note in parentheses, such as
 `(Lisbon time)`, stays beside the date.
