@@ -344,10 +344,38 @@ def test_open_without_answers_and_with_the_desk_of_another_wiki(place: Place, mo
         with serving(answers) as server:
             address = f"http://127.0.0.1:{server.server_port}/"
             assert desk.open_desk("example", server.server_port) == f"Opened {address}, read only: {said}." and opened.pop() == address
-            if answers:
-                with pytest.raises(desk.DeskError, match="the desk of another wiki, example"):
-                    desk.open_desk("other", server.server_port)
+            with pytest.raises(desk.DeskError, match="the desk of another wiki, example"):
+                desk.open_desk("other", server.server_port)
     assert opened == [] and not (place.base.parent / "home/.local").exists()
+
+
+@pytest.mark.parametrize(("today", "said"), [
+    ({"repo_id": "example"}, None),  # an older service, or one with a ready file
+    ({"repo_id": "other"}, "the desk of another wiki, other"),
+    ({"schema_version": "garden.v1"}, "no desk answers on port"), ([], "no desk answers on port"), (None, "no desk answers on port"),
+])
+def test_open_asks_the_list_when_the_address_of_the_answers_does_not_exist(
+    place: Place, monkeypatch: pytest.MonkeyPatch, today: Any, said: str | None
+) -> None:
+    """Any other service of this computer also says that it has no such address."""
+    def refuse(handler: desk.Handler, status: Any, message: str, **headers: str) -> None:
+        handler.reply(status, b"no such page", "text/plain")
+
+    def read() -> Any:
+        if today is None:
+            raise ValueError("no list")
+        return {"schema_version": "wiki_today.v1", **today} if today else today
+
+    opened: list[str] = []
+    monkeypatch.setattr(desk, "_browser", lambda url, _: opened.append(url))
+    monkeypatch.setattr(desk.Handler, "refuse", refuse)
+    with serving(None, read) as server:
+        if said:
+            with pytest.raises(desk.DeskError, match=said):
+                desk.open_desk("example", server.server_port)
+        else:
+            assert "read only: this desk takes no answers." in desk.open_desk("example", server.server_port)
+    assert len(opened) == (said is None)
 
 
 def test_ctrl_c_stops_the_service_quietly(place: Place) -> None:

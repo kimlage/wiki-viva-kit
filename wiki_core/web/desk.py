@@ -502,14 +502,22 @@ def open_desk(repo_id: str, port: int) -> str:
     try:
         connection.request("GET", ANSWERS)
         reply = connection.getresponse()
-        found = json.loads(reply.read()) if reply.status != 404 else {"read_only": {"message": "answers are off in this wiki"}}
-    except (OSError, ValueError, http.client.HTTPException) as error:
+        body = reply.read()
+        if reply.status != 404:
+            found = json.loads(body)
+        elif other := reply.getheader("X-Desk-Repo"):
+            found = {"repo_id": other, "read_only": {"message": "answers are off in this wiki"}}
+        else:  # an older service, or one with a ready file, only says whose it is in the list
+            connection.request("GET", PAYLOAD)
+            found = {**json.loads(connection.getresponse().read()), "read_only": {"message": "this desk takes no answers"}}
+        there = found["repo_id"]
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
         raise DeskError(f"no desk answers on port {port}: start it with {runs_here('`wiki desk --ref origin/main`')}") from error
     finally:
         connection.close()
     address = f"http://127.0.0.1:{port}/"
-    if found.get("repo_id", repo_id) != repo_id:
-        raise DeskError(f"port {port} has the desk of another wiki, {found['repo_id']}: choose another one with --port")
+    if there != repo_id:
+        raise DeskError(f"port {port} has the desk of another wiki, {there}: choose another one with --port")
     if found.get("read_only"):
         _browser(address, address)
         return f"Opened {address}, read only: {found['read_only']['message']}."
