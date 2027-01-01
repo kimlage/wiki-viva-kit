@@ -446,7 +446,9 @@ the right process, it gives the plain address for reading and withholds the sign
 
 The service needs macOS or Linux, a remote called `origin`, the `user.name` and
 `user.email` of Git, a way into the remote that asks nothing, and `--ref` with the
-approved branch. Without one of them the page only reads, and says why.
+approved branch. Without one of them the page only reads, and says why. When `origin` has
+another address for `git push`, the answers go there. They count as recorded when the
+address of `git fetch` has them.
 
 **Only the owner answers here.** Any program of the same user can pretend to be the
 browser, because it can read the same files. An agent never answers on the desk,

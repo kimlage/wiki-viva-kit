@@ -1232,6 +1232,22 @@ def test_an_old_commit_that_git_does_not_like_is_not_a_broken_copy(
         assert answers.status()["problem"] is None and len(added(PAGE, place.page())) == 1
 
 
+def test_an_answer_goes_to_the_address_where_the_person_pushes(place: Place) -> None:
+    """A repository may be read at one address and take commits at another, as `git push` does by hand."""
+    writes = place.base / "writes.git"
+    git(place.base, "clone", "--quiet", "--bare", str(place.remote), str(writes))
+    git(place.root, "remote", "set-url", "--push", "origin", "../writes.git")
+    place.protect()  # the other address does not take commits
+    with place.desk() as answers:
+        ask(answers)
+        answers.attempt(answers.send)
+        assert place.page() == PAGE and len(added(PAGE, git(writes, "show", f"main:{LIST}") + "\n")) == 1
+        assert rows(answers) == {"paid-plan": ("saved", None)}  # it counts only when the approved branch has it
+        git(place.remote, "fetch", "--quiet", str(writes), "main:main")
+        answers.attempt(answers.send)
+        assert answers.status()["problem"] is None and rows(answers) == {"paid-plan": ("in_wiki", None)}
+
+
 def test_answers_turned_off_in_the_approved_branch_stay_on_the_disk(place: Place) -> None:
     with place.desk() as answers:
         ask(answers)
