@@ -1038,10 +1038,37 @@ test("the answered ones say how many wait for an agent, and copy the request", a
   const text = await copied(page);
   expect(text).toContain("python3 scripts/wiki_today.py --answers --ref origin/main");
   expect(text).toContain("They do not authorize paying, sending, deleting or publishing.");
-  expect(text.split("\n").slice(1)).toEqual(["paid-plan: Cancel.", "kitchen-colour: No longer needed. «painted already»"]);
+  expect(text.split("\n").slice(1)).toEqual(["kitchen-colour: No longer needed. «painted already»", "paid-plan: Cancel."]);
   // What was answered on its own day is not called snoozed
   await expect(page.locator(".left-out")).toHaveText("Answered, but due now: 1");
   await expect(page.locator(".left-out")).not.toHaveClass(/hot/);
+});
+
+test("a request that was copied stays copied when the next list has the same answers in another order", async ({ page, wiki }) => {
+  await wiki.tell("quiet", 60);
+  await wiki.open();
+  const request = page.locator('.tray[data-tab="answered"] [data-do="request"]');
+  await first(page).click();
+  // The list read after the first answer has its item last
+  await expect.poll(() => page.evaluate("S.data.items.at(-1).code")).toBe("paid-plan");
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route("**/today.json", async (route) => { await held; await route.continue(); });
+  await page.locator('[data-do="general:drop"]').click();
+  await page.locator("#asked").fill("painted already");
+  await page.locator(".panel form button").click();
+  await expect(notice(page)).toContainText("Kitchen colour: No longer needed.");
+  await request.click();
+  await expect(request).toHaveText("Copied");
+  const text = await copied(page);
+  expect(text).toContain("paid-plan: Cancel.");
+  const read = page.waitForResponse("**/today.json");
+  go();
+  await read;
+  await expect.poll(() => page.evaluate("S.items.findIndex((i) => i.code === 'paid-plan') < S.items.findIndex((i) => i.code === 'kitchen-colour')")).toBe(true);
+  await expect(request).toHaveText("Copied");
+  await request.click();
+  expect(await copied(page)).toBe(text);
 });
 
 // The command in the request that the page copies

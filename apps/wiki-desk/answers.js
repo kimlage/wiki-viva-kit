@@ -223,7 +223,7 @@ function withAnswers() {
     paint("#request", text && act("request", icon(done ? "check" : "copy") + h(done ? "copied" : "copyRequest"), "sec"));
   };
   function request() {
-    const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`);
+    const lines = S.items.filter(i => i.pending).map(i => `${i.code}: ${arr(i.history).filter(r => r.pending).map(words).join(" ")}`).sort(); // the next list may bring them in another order
     return lines.length ? [t("request", { how: `git fetch && ${A.how}` }), ...lines].join("\n") : "";
   }
 
