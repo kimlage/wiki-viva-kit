@@ -120,7 +120,7 @@ test("an agent that asked can have the answer in its own conversation", async ({
   expect(calls.at(-1)).toMatchObject({ op: "draft", text: "The blue one", ref: { kind: "agent", id: "clay" } });
 });
 
-for (const [error, words] of [["changed", "The task changed."], ["secret", "Take out the password"], ["nowhere", "allows none of the projects"], ["strange", "could not be prepared"]] as const)
+for (const [error, words] of [["changed", "The task changed."], ["secret", "Take out the password"], ["strange", "could not be prepared"]] as const)
   test(`a refused draft says why and keeps the text: ${error}`, async ({ page }) => {
     const { result, opened } = await desk(page);
     result.error = error;

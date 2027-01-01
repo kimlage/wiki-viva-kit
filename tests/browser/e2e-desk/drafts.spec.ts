@@ -174,9 +174,12 @@ test("correcting a refused password does not take the words of the other window"
   w.refuse = "secret"; await free(page).fill("password: hunter2hunter2"); await free(page).press("Control+Enter");
   await expect(page.locator("#why")).toContainText("password");
   await free(b).fill("words of the second window"); const kept = async () => (await page.evaluate("drafts.saved()") as any)[code]?.text;
-  await free(page).fill("password: hunter"); await free(page).fill("");
-  await free(b).press("End"); expect(await kept()).toBe("words of the second window");
-  await expect(free(b)).toHaveValue("words of the second window");
+  await free(page).fill("password: hunter"); await free(page).fill(""); await again(page);
+  await expect(free(page)).toHaveValue("");
+  await free(page).fill("ok"); await tile(page).click(); await expect(done(page)).toBeVisible();
+  expect(w.posts.at(-1).text).toBe("ok");
+  await undo(page); await expect(free(page)).toHaveValue("ok");
+  await expect(free(b)).toHaveValue("words of the second window"); expect(await kept()).toBe("words of the second window");
 });
 
 test("an item that becomes private keeps what is being written, and only in the window", async ({ page, context }) => {
@@ -186,6 +189,27 @@ test("an item that becomes private keeps what is being written, and only in the 
   await expect.poll(async () => (await draftOf(page))[code]?.here).toBe("hidden");
   await expect(free(page)).toHaveValue("long words of mine"); await expect(note(page)).toContainText("only in this window");
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("long words");
+});
+
+test("the window that first sees that an item became private keeps its words too", async ({ page, context }) => {
+  const w = world(); await mount(page, w); await free(page).fill("long words of mine");
+  w.list.items[0].private = true; await again(page);
+  await expect(note(page)).toContainText("only in this window");
+  const b = await context.newPage(); await mount(b, w); await free(b).fill("x"); await free(b).fill("");
+  await page.waitForTimeout(200); await expect(free(page)).toHaveValue("long words of mine"); await b.close();
+  const disk = () => page.evaluate(() => JSON.stringify(localStorage));
+  expect(await disk()).not.toContain("long words");
+  // Public again: the next letter is kept in the browser, as any other draft
+  w.list.items[0].private = false; await again(page); await expect(free(page)).toHaveValue("long words of mine");
+  await free(page).fill("long words of mine, and more"); expect(await disk()).toContain("long words of mine, and more");
+  await expect(note(page)).toHaveText("Draft kept in this browser. It is not in the wiki.");
+});
+
+test("a window that did not read the list again does not write a private text", async ({ page, context }) => {
+  const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w, `/#/item/${day.items[1].code}`);
+  await free(page).fill("first"); w.list.items[0].private = true; await again(b);
+  await expect.poll(async () => (await draftOf(page))[code]?.here).toBe("hidden"); await b.close();
+  await free(page).fill("first and second"); expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("second");
 });
 
 test("a text that the browser did not keep stays in its window", async ({ page, context }) => {

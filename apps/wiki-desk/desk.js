@@ -11,7 +11,7 @@ function apply(data) {
   if (!/^wiki_today\.v1\b/.test(version || "")) throw Object.assign(new Error("format"), { version });
   speak(globalThis.interfaceLanguage?.(data.repo_id) || data.language); clock(data.now);
   if (S.activity?.data && S.activity.data.agent_scope !== data.agent_scope) S.activity.clear();
-  const by = new Map(), used = new Set(), here = l => arr(l).filter(k => by.has(k));
+  const fresh = data !== S.data, by = new Map(), used = new Set(), here = l => arr(l).filter(k => by.has(k));
   for (const i of arr(data.items)) if (i?.code) {
     const on = k => arr(data[k]).includes(i.code), others = on("with_others"), late = on("left_out_due"), aside = ["answered", "snoozed"].find(on) || others && "withOthers";
     by.set(i.code, {
@@ -34,7 +34,7 @@ function apply(data) {
   // A new deadline or history reopens the item.
   S.marks = Object.fromEntries(Object.entries(remember()).filter(([k, m]) => by.has(k) && m.due === deadline(by.get(k))));
   if (!by.has(S.key)) S.key = null;
-  drafts.load();
+  drafts.load(fresh);
 }
 const store = () => `wiki-desk:${S.data.repo_id || ""}:copied`;
 const remember = () => { try { return JSON.parse(localStorage.getItem(store())) || {}; } catch { return {}; } };
@@ -46,38 +46,42 @@ const drafts = {
   store: () => `wiki-desk:${S.data.repo_id || ""}:drafts`,
   saved() { try { return JSON.parse(localStorage.getItem(this.store())) || {}; } catch { return {}; } },
   keep(l) { try { if (Object.keys(l).length) localStorage.setItem(this.store(), JSON.stringify(l)); else localStorage.removeItem(this.store()); return true; } catch { return false; } },
-  load() {
+  load(fresh) {
     const old = Date.now() - this.days * 864e5, disk = this.saved(), was = JSON.stringify(disk);
     for (const k in disk) {
       if (!(disk[k]?.at > old) || typeof disk[k].text !== "string" && !disk[k].hid) delete disk[k];
-      else if (this.secret(k)) disk[k] = { at: disk[k].at, hid: true }; // the item became private. A window that still has the text keeps it
+      else if (this.secret(k)) disk[k] = { at: disk[k].at, hid: true }; // it became private: each window keeps its own text
+      else if (fresh && disk[k].hid && S.by.has(k)) delete disk[k];
     }
     if (JSON.stringify(disk) !== was) this.keep(disk);
-    for (const k in disk) if (!this.all[k]?.here && !disk[k].hid) this.all[k] = disk[k];
+    for (const k in disk) if (disk[k].hid) { if (this.all[k]) this.all[k].here ||= "hidden"; } else if (!this.all[k]?.here) this.all[k] = disk[k];
+    // The field always shows what would be sent
+    const el = S.key && $("#free"); if (el && el.value !== this.text(S.key)) el.value = this.text(S.key);
   },
-  // Another window changed them. What is only in this one stays, and the field always shows what would be sent
+  // Another window changed them. What is only in this one stays
   reload() {
-    for (const [k, d] of Object.entries(this.saved())) if (d?.hid && this.all[k]) this.all[k].here ||= "hidden";
-    for (const k in this.all) if (!this.all[k].here) delete this.all[k];
+    const disk = this.saved();
+    for (const k in this.all) if (!this.all[k].here && !disk[k]) delete this.all[k];
     this.load();
-    const el = $("#free"); if (el && el.value !== this.text(S.key)) el.value = this.text(S.key);
   },
   text(k) { return this.all[k]?.text || ""; },
   // Where a password may be asked for, the text only stays in this window
   secret(k) { const i = S.by.get(k); return !!(i?.private || i?.owner_only); },
   hides(k) { return this.unsafe.has(k) || this.secret(k); },
   set(k, text, mark = S.by.get(k)?.mark) {
-    const was = this.all[k], here = was?.here;
-    if (text) this.all[k] = { text, mark: was?.mark ?? mark, at: Date.now(), here }; else { delete this.all[k]; this.unsafe.delete(k); }
-    this.save(k, here);
+    const was = this.all[k];
+    this.all[k] = { text, mark: was?.text ? was.mark ?? mark : mark, at: Date.now(), here: was?.here };
+    if (!text) this.unsafe.delete(k);
+    this.save(k);
   },
-  // "here" is why the text is only in this window: it is "hidden", or the browser did not keep it ("lost")
-  save(k, was = this.all[k]?.here) {
-    const l = this.saved(), d = this.all[k], hidden = d && this.hides(k);
-    if (d) d.here = hidden ? "hidden" : undefined;
-    if (d && !hidden) l[k] = d; else if (was === "hidden") return; // what is there now is of another window
-    else delete l[k];
-    if (!this.keep(l) && d && !hidden) d.here = "lost";
+  // "here" says why a text is only in this window: it is "hidden", or the browser did not keep it ("lost").
+  // While it is hidden, what the disk has is of another window, and stays there
+  save(k) {
+    const l = this.saved(), d = this.all[k], other = l[k]?.hid || d.here === "hidden" && l[k];
+    d.here = other || this.hides(k) ? "hidden" : undefined;
+    if (!d.here && d.text) l[k] = d; else if (!other) delete l[k];
+    if (!d.text && !l[k]) delete this.all[k];
+    if (!this.keep(l) && d.text && !d.here) d.here = "lost";
   },
   // It went to a conversation. It is not a part of the next answer, unless the person changes it or sends it as one
   take(k) { if (this.all[k]) { this.all[k].taken = true; this.save(k); } },
