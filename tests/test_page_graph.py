@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -165,3 +166,13 @@ def test_assignments_frontmatter_field_becomes_an_edge(tmp_path: Path) -> None:
     assert "memories/papeis/steward.md" in graph.nodes[
         "memories/atribuicoes/kim-steward.md"
     ].inbound_links
+
+
+def test_the_accents_of_a_name_may_be_written_in_the_two_ways(tmp_path: Path) -> None:
+    def name(form: str) -> str:
+        return unicodedata.normalize(form, "Reunião.md")
+
+    _write(tmp_path / "memories/index.md", _page("index", "root_index", "Index", f"[a]({name('NFC')})"))
+    _write(tmp_path / "memories" / name("NFD"), _page("meeting", "note", "Meeting", "[index](index.md)"))
+    graph = build_page_graph(tmp_path, WikiConfig())
+    assert not orphan_pages(graph) and graph.wanted_pages == {}

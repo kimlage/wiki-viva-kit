@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -238,10 +239,13 @@ def build_page_graph(root: Path, config: WikiConfig) -> PageGraph:
     outbound_refs: dict[str, tuple[str, ...]] = {}
     wanted: dict[str, set[str]] = {}
     known_rels = set(frontmatter_by_rel)
+    # A name may come from a Mac with each accent apart from its letter, and the link to it have them together.
+    spelled = {unicodedata.normalize("NFC", rel): rel for rel in sorted(known_rels)}
     for path in files:
         rel = path.relative_to(root).as_posix()
         text = read_page_text(path, errors="replace")
-        body_links = _markdown_body_links(root, rel, text)
+        body_links = tuple(link if link in known_rels else spelled.get(unicodedata.normalize("NFC", link), link)
+                           for link in _markdown_body_links(root, rel, text))
         fm_refs = _frontmatter_refs(frontmatter_by_rel[rel], page_id_to_rel)
         outbound_body[rel] = tuple(link for link in body_links if link in known_rels)
         outbound_refs[rel] = tuple(ref for ref in fm_refs if ref in known_rels)

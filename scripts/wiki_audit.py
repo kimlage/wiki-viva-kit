@@ -319,6 +319,7 @@ build_local_path_regexes(WikiConfig())
 
 MARKDOWN_LINK_LABEL_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+FENCE_MARK_RE = re.compile(r"\s*(`{3,}|~{3,})")
 # Fixed: stops at the first space/boundary (the old version swallowed the
 # following prose with the space inside the character class, making the check inert).
 ABSOLUTE_USER_PATH_RE = re.compile(r"/Users/[A-Za-z0-9._-]+/[^\s)\]]+")
@@ -1302,13 +1303,14 @@ def body_lines_without_frontmatter(text: str) -> list[tuple[int, str]]:
         except ValueError:
             start = 0
     body = []
-    in_fence = False
+    fence = ""  # An example of a fence inside a longer one does not close it.
     for offset, line in enumerate(lines[start:], start + 1):
-        stripped = line.lstrip()
-        if stripped.startswith(("```", "~~~")):
-            in_fence = not in_fence
-            continue
-        if not in_fence:
+        mark = FENCE_MARK_RE.match(line)
+        if mark and not fence:
+            fence = mark[1]
+        elif mark and mark[1].startswith(fence):
+            fence = ""
+        elif not fence:
             body.append((offset, line))
     return body
 
@@ -1895,6 +1897,7 @@ def audit_relations(errors: list[str], config: WikiConfig) -> None:
 # year folder `docs/2026/`) declares `audit.legacy_docs_prefixes` explicitly.
 LEGACY_DOCS_PREFIXES = ("docs/2026/", "docs/memorias/", "docs/memories/")
 LEGACY_DOCS_MARKERS = tuple(prefix.rstrip("/") for prefix in LEGACY_DOCS_PREFIXES)
+WEB_ADDRESS_RE = re.compile(r"https?://[^\s<>\"'`)\]]+", re.IGNORECASE)
 _LEGACY_PREFIX_KEY = "audit.legacy_docs_prefixes"
 
 
@@ -1943,7 +1946,8 @@ def audit_old_paths(errors: list[str], config: WikiConfig) -> None:
         path = ROOT / rel
         if is_in_nested_git(path, wiki_root=ROOT):
             continue
-        text = _without_answers(_audit_read_text(path, errors="replace"))
+        # The folders in an address of another place are not the ones of this wiki.
+        text = WEB_ADDRESS_RE.sub("", _without_answers(_audit_read_text(path, errors="replace")))
         if any(marker in text for marker in markers) and rel not in allowed:
             errors.append(f"{rel}: old docs path reference outside migration history")
 
@@ -2022,13 +2026,15 @@ def audit_clickable_local_links(errors: list[str], config: WikiConfig) -> None:
             for match in MARKDOWN_LINK_RE.finditer(line):
                 href = match.group(1)
                 if not local_link_target_exists(rel, href):
-                    errors.append(f"{rel}:{lineno}: markdown link target does not exist: `{href}`")
+                    # A link in a code or in a comment is written to be read, and leads nowhere.
+                    if not (in_an_example(line, match.start()) or lineno in example_lines(text)):
+                        errors.append(f"{rel}:{lineno}: markdown link target does not exist: `{href}`")
                 elif "#" in href:
                     if as_written is None:
                         as_written = _keeps_its_links_as_written(path, config)
                     lacks, closest = (False, None) if as_written else _missing_section(rel, href, sections)
                     if lacks and (in_an_example(line, match.start()) or lineno in example_lines(text)):
-                        continue  # A link in a code or in a comment is written to be read, and leads nowhere.
+                        continue
                     if closest:
                         errors.append(f"{rel}:{lineno}: markdown link section does not exist: `{href}`; the closest is `#{closest}`")
                     elif lacks:

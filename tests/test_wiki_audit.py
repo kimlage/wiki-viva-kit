@@ -3095,3 +3095,20 @@ def test_logical_comment_rejects_invalid_yaml_dates_without_raising(invalid_date
     from wiki_core.action_transition import operational_comment_receipt
     text = f'---\npage_type: action\nobserved_at: {invalid_date}\n---\nSynthetic body\n'
     assert operational_comment_receipt(text, text) is None
+
+
+def test_a_link_written_as_an_example_does_not_need_its_page(tmp_path, audit, monkeypatch):
+    monkeypatch.setattr(audit, "ROOT", tmp_path)
+    (tmp_path / "memories").mkdir()
+    (tmp_path / "memories/note.md").write_text(
+        "---\npage_id: note\n---\nWrite `[a](none1.md)` <!-- [b](none2.md) -->\n<!--\n[c](none3.md)\n-->\n"
+        "````markdown\n```\n[d](none4.md)\n```\n````\n[e](none5.md) and `code`\n", encoding="utf-8")
+    monkeypatch.setattr(audit, "link_audit_files", lambda _config: ["memories/note.md"])
+    errors: list[str] = []
+    audit.audit_clickable_local_links(errors, WikiConfig())
+    assert errors == ["memories/note.md:13: markdown link target does not exist: `none5.md`"]
+
+
+def test_a_longer_fence_keeps_the_lines_of_the_fence_inside_it(audit):
+    text = "before\n````\n```sh\ninside\n````\nafter\n~~~\n```\n~~~\nend\n"
+    assert audit.body_lines_without_frontmatter(text) == [(1, "before"), (6, "after"), (10, "end")]
