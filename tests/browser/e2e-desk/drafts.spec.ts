@@ -166,6 +166,21 @@ for (const areas of [true, false]) test(`a card that is only being read does not
   expect(w.posts).toEqual([]); await expect(title).toHaveText(read);
 });
 
+test("the next button goes past an item that left the list, and the count leaves it out", async ({ page }) => {
+  const w = world(); await mount(page, w, "/#/dates/all"); const shown = () => page.evaluate("S.key");
+  const buttons = page.locator('#map [data-do^="pItem:"]:visible'), keys = await buttons.evaluateAll(l => l.map(b => (b as HTMLElement).dataset.do!.slice(6)));
+  const of = (n: number, total: number) => expect(page.locator(".p-bar")).toContainText(`${n} of ${total}`);
+  await buttons.first().click();
+  await of(1, keys.length);
+  w.list.items = w.list.items.filter((i: any) => i.code !== keys[1]); await again(page);
+  await of(1, keys.length - 1); await page.locator('.p-bar [data-do="step:1"]').click();
+  expect(await shown()).toBe(keys[2]); await of(2, keys.length - 1);
+  // The one that is open keeps its place when it leaves too, and is left behind by going on
+  w.list.items = w.list.items.filter((i: any) => i.code !== keys[2]); await again(page);
+  await of(2, keys.length - 1); await page.locator('.p-bar [data-do="step:1"]').click();
+  expect(await shown()).toBe(keys[3]); await again(page); await of(2, keys.length - 2);
+});
+
 test("a password refused in one window does not take the words of another", async ({ page, context }) => {
   const w = world(); await mount(page, w); const b = await context.newPage(); await mount(b, w);
   w.refuse = "secret"; await free(page).fill("password: hunter2hunter2"); await free(page).press("Control+Enter");

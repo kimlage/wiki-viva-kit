@@ -361,11 +361,14 @@ function withProjects() {
       ${arr(i.answers).map(x => `<button class="answer" disabled>${two(plain(x.label), plain(x.effect))}</button>`).join("")}</div>`;
     return prompt + was.answers(i) + talks(i);
   }
+  const rowOf = key => [...model.rows,...model.held,...model.sent].find(r => r.key === key);
+  // What left the list since the card was opened is skipped. The open one keeps its place
+  const path = () => sequence.filter(k => k === current()?.key || S.by.has(k) || rowOf(k));
   function barFor(r) {
-    const p = r?.p || model.all.get(r?.project_id) || model.all.get(unplaced), at = sequence.indexOf(r?.key);
-    const step = (n, k, ic) => act(`step:${n}`, icon(ic), "ico", `aria-label="${h(k)}" ${sequence[at+n] ? "" : "disabled"}`);
+    const p = r?.p || model.all.get(r?.project_id) || model.all.get(unplaced), keys = path(), at = keys.indexOf(r?.key);
+    const step = (n, k, ic) => act(`step:${n}`, icon(ic), "ico", `aria-label="${h(k)}" ${keys[at+n] ? "" : "disabled"}`);
     return `<div class="p-bar">${act(`pj:${p.id}`, tag(p) + chevron)}
-      ${at >= 0 ? step(-1, "previous", "left") + h("of", {n:at+1,total:sequence.length}) + step(1, "next", "right") : ""}
+      ${at >= 0 ? step(-1, "previous", "left") + h("of", {n:at+1,total:keys.length}) + step(1, "next", "right") : ""}
       ${act("dismiss", icon("cross"), "ico", `aria-label="${h("closeItem")}"`)}</div>`;
   }
   function show() {
@@ -426,7 +429,7 @@ function withProjects() {
     paint("#p-destination", chat(to) ? open(to, h("openChat"), "sec") : "");
   }
   function display(key, keep = false) {
-    const row = [...model.rows,...model.held,...model.sent].find(r => r.key === key);
+    const row = rowOf(key);
     if (!row && !S.by.has(key)) return;
     if (!keep) {
       sequence = $$('[data-do^="pItem:"]', map).filter(el => el.offsetParent).map(el => el.dataset.do.slice(6));
@@ -500,7 +503,7 @@ function withProjects() {
   };
   step = by => {
     if (!S.board) return was.step(by);
-    const key = sequence[sequence.indexOf(current()?.key) + by]; if (key) display(key, true);
+    const keys = path(), key = keys[keys.indexOf(current()?.key) + by]; if (key) display(key, true);
   };
   bar = () => S.board ? barFor(current()) : was.bar();
   answers = i => S.board ? itemAnswers(i) : was.answers(i);
