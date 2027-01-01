@@ -211,6 +211,32 @@ def test_a_capture_that_was_read_in_another_way_says_how_to_take_the_new_one(app
     assert not ingest().blocked
 
 
+@pytest.mark.parametrize('before_too', [False, True])
+def test_a_reading_that_is_not_whole_keeps_the_capture_and_does_not_ask_to_move_it(approved, monkeypatch, before_too):
+    from wiki_core.ingest import pipeline
+    root, source, _, _ = approved
+    (root / 'area').mkdir(exist_ok=True)
+    (root / 'area' / 'AGENTS.md').write_text('Local guidance')
+    (root / 'area' / 'index.md').write_text('Index')
+    config = load_config(root)
+    ingest = lambda: run(str(source), 'system', root, config, entry_folder='area', record_score=False)
+    whole = pipeline.extract_source
+    def poor(*args, **kwargs):
+        found = whole(*args, **kwargs)
+        found.warnings.append('empty_text_extraction')
+        return found
+    if before_too:
+        monkeypatch.setattr(pipeline, 'extract_source', poor)
+    first = ingest()
+    kept = [root / path for path in (first.manifest_path, first.text_path, first.chunks_path)]
+    before = [path.read_bytes() for path in kept]
+    monkeypatch.setattr(pipeline, 'extract_source', poor)
+    second = ingest()
+    assert second.blocked and (second.context_error_code == 'source_reading_incomplete' if before_too else
+                               any('complete capture retained' in warning for warning in second.warnings))
+    assert 'move the files' not in json.dumps(second.blockers) and [path.read_bytes() for path in kept] == before
+
+
 def test_changed_instruction_blocks_before_any_artifact_write(approved, monkeypatch):
     from wiki_core.ingest import pipeline
     root, source, _, _ = approved

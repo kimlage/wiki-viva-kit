@@ -102,7 +102,9 @@ def _has_semicolons(text: str) -> bool:
     text = text.replace('""', "")  # a mark of inches, as in "24""", and not the end of a cell
     (semicolons, _), (commas, _) = table(";"), table(",")
     # When the rows are as even in the two ways, a comma that is not inside a number is between columns.
-    return semicolons > commas or semicolons == commas > 0 and not re.search(r"(?<!\d),|,(?!\d)", "\n".join(text.splitlines()[:100]))
+    # The title over a statement, as in "Client: Ana, Main Street", has no semicolon and says nothing of them.
+    rows = "\n".join(line for line in text.splitlines()[:100] if ";" in line)
+    return semicolons > commas or semicolons == commas > 0 and not re.search(r"(?<!\d),|,(?!\d)", rows)
 
 
 def _extract_csv(path: Path) -> tuple[str, list[dict[str, object]], list[str]]:

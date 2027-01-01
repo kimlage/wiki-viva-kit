@@ -715,6 +715,8 @@ def test_persisted_bound_request_cannot_downgrade_or_change_text(tmp_path, chang
     ("2026-01-03,rice; beans; oil\n2026-01-04,soap; salt; tea\n", "2026-01-03 | rice; beans; oil", "2026-01-04 | soap; salt; tea"),
     ('id,name,price\n1,"Monitor 24""",100.50\n2,TV; black,200.00\n3,Cable,3.00\n', "id | name | price", "3 | Cable | 3.00"),
     ('1;"Monitor 24""";100,50\n2;Cable;3,00\n', '1 | Monitor 24" | 100,50', "2 | Cable | 3,00"),
+    ("Banco\nCliente: Ana, Rua 1\n\nData;Desc;Valor\n03/01;A;1,00\n04/01;B;2,50\n", "Banco", "04/01 | B | 2,50"),
+    ("name,value\nred; blue,1\n4;5,6\n", "name | value", "4;5 | 6"),
     ("03/01;12,50\n04/01;3,00\n", "03/01 | 12,50", "04/01 | 3,00"),
     ('id,note\n1,"first; second;"\n' + "2,plain text\n" * 12_000, "id | note", "2 | plain text"),
 ])

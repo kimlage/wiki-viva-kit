@@ -31,7 +31,8 @@ update the global search index or score event. Filesystem checks do not prevent
 concurrent replacement. Multiple folders may retain distinct requests for the
 same source. A complete, matching source capture is reused; a partial or
 different capture blocks with `source_capture_differs` and is preserved: to take the new reading,
-move the files of that source id out of the derived manifests, text and chunks. Re-emitting an identical request
+move the files of that source id out of the derived manifests, text and chunks. When the source cannot be
+read whole this time, it blocks with `source_reading_incomplete` and the earlier capture stays. Re-emitting an identical request
 preserves its original bytes. Local requests have a 2,000,000-byte retention
 limit even when a larger request budget is supplied; an oversized request is
 blocked before capture or request files are written, without truncation.

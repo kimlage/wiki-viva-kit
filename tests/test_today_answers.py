@@ -227,6 +227,14 @@ def test_what_was_done_about_an_answer_is_dated_from_the_answer(tmp_path: Path) 
         "2026-01-06T09:40", "2027-01-05T09:10", "2027-01-06T09:40", "2027-01-04", "2027-03-03", "2026-12-20", "2026-12-10", "2026-10-10"]
 
 
+def test_what_was_done_long_after_an_answer_is_of_the_day_that_the_page_reached(tmp_path: Path) -> None:
+    wiki = Wiki(tmp_path, "pt")
+    given = said(label="Cancelar", at=dt.datetime(2026, 5, 10, 9, 10), language="pt")
+    wiki.requests("- **Aula.** `aula`, desde 2026-05-01", given, "  - **Tratado:** Feito. (10/12)", updated_at="2026-12-10")
+    [item] = wiki.today(dt.datetime(2026, 12, 11, 9))["items"]
+    assert item["history"][-1]["at"] == "2026-12-10"
+
+
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_every_language_reads_its_own_lines(tmp_path: Path, language: str) -> None:
     wiki = Wiki(tmp_path, language)

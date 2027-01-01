@@ -477,8 +477,11 @@ def read_deadline(
     if record:
         slack = dt.timedelta(days=RECORD_SLACK_DAYS)
         days = [date.since(opened - slack) if opened else date.until(page_date + slack) for date in dates]
-        if opened:  # A proof may be from some months before it, which is more likely than more than half a year after
-            days = [date.until(opened) if day - opened > dt.timedelta(days=183) else day for date, day in zip(dates, days)]
+        if opened:
+            # A proof may be from some months before it, which is more likely than more than half a year
+            # after it on a day that the page has not reached.
+            days = [date.until(opened) if day - opened > dt.timedelta(days=183) and day > page_date + slack else day
+                    for date, day in zip(dates, days)]
     elif ranged:
         if first.year:
             end = last.since(first.until(page_date))

@@ -181,6 +181,9 @@ def preparation_blocker(exc: Exception, source_id: str, owner: str) -> dict:
         required = ("Compare the two readings. To take the new one, move the files of this source id out of the folders of "
                     "manifests, text and chunks of the derived data, and prepare it again."
                     if code == "source_capture_differs" else
+                    "Find out why the source could not be read whole, such as a tool that is not installed or a scan without text, "
+                    "and prepare it again."
+                    if code == "source_reading_incomplete" else
                     "Inspect possible partial local artifacts and resolve them before retrying."
                     if code == "local_persistence_partial" else
                     "Check the selected folder and index; for an auxiliary folder explicitly select its indexed ancestor."

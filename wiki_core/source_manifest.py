@@ -192,7 +192,10 @@ def reusable_capture(paths, manifest: dict, extracted, chunks: list[dict], warni
     present = [path.exists() for path in files]
     if not any(present):
         return False
-    if not all(present) or extracted is None or not extraction_complete(warnings):
+    if extracted is None or not extraction_complete(warnings):
+        raise ContextRequestBlocked('source_reading_incomplete', 'This time the source could not be read whole. '
+                                    'The capture that was there is kept. Nothing was changed.')
+    if not all(present):
         raise differs('existing source capture is incomplete')
     values = []
     for path in files:
