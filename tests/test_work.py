@@ -253,6 +253,15 @@ def test_one_question_takes_the_place_of_one_item_only(desk: Desk) -> None:
         ("Can I pay rent and water?", "rent"), ("Open the gate", "gate"), ("Pay the water?", "water")]
 
 
+def test_a_word_between_backticks_that_is_not_in_the_list_joins_nothing(desk: Desk) -> None:
+    desk.wiki = today(item("rent"))
+    desk.threads = [task("garden", "", questions=[need_of_person("I need you to: approve the release of `main`", "I need you to:", "-", ago(30))]),
+                    task("shop", "", questions=[need_of_person("I need you to: say which colour `main` has", "I need you to:", "-", ago(20))])]
+    payload = desk.read()
+    assert [row["question"] for row in payload["needs_you"]] == ["Approve the release of main", "Say which colour main has", "Pay the rent?"]
+    assert payload["counts"]["total"] == 3 and "Say which colour main has" in render_work(payload)
+
+
 def test_two_things_that_were_resolved_with_the_same_receipt_are_two(desk: Desk) -> None:
     receipt = "https://github.com/o/r/pull/1"
     desk.wiki = today(resolved=[{"title": name, "closed_at": "2026-03-18", "evidence": f"[the receipt]({receipt})"} for name in ("Rent", "Water")])
