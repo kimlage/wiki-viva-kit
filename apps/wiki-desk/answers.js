@@ -177,8 +177,8 @@ function withAnswers() {
     return a ? banner("pen", `<b>${h("record_answered")}:</b> ${esc(words(r))}<br><span class="muted" id="a-${a.key}"></span>`, undoes(a, "sec")) : was.record(r);
   };
   const same = (r, a) => ["at", "label", "text", "day", "time"].every(k => r[k] === a[k]), row = (r, code = S.key) => rows().find(a => a.code === code && same(r, a));
-  // One answer at a time: while it can be undone, the item does not take another one, unless its day came
-  const given = i => { const r = arr(i?.history).at(-1), a = r?.kind === "answered" && row(r, i.code); return a && a.undo && !a.problem && a.state !== "undoing" && !(a.day <= today) ? a : null; };
+  // One answer at a time: while it can be undone, the item does not take another one, unless its day came and brought it back
+  const given = i => { const r = arr(i?.history).at(-1), a = r?.kind === "answered" && row(r, i.code); return a && a.undo && !a.problem && a.state !== "undoing" && !(a.day <= today && i.aside !== "answered") ? a : null; };
   function trouble() {
     const { problem } = A.status || {}, waiting = rows().filter(waits);
     if (!problem || !waiting.length) return "";

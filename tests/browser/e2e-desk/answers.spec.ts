@@ -170,6 +170,18 @@ test("what is left until a day comes back on that day", async ({ page, wiki }) =
   await expect(first(page).or(page.locator('[data-do="general:did"]')).first()).toBeVisible();
 });
 
+test("an answer whose day is today is shown as given, and takes no second one", async ({ page, wiki }) => {
+  await wiki.open();
+  await page.locator("#card .answer").filter({ hasText: "Another day" }).click();
+  await page.locator("#asked").fill((await page.evaluate("today")) as string);
+  await page.locator(".panel form button").click();
+  await expect(note(page)).toHaveText(WAITING);
+  await wiki.show("paid-plan", "Keep the paid plan or go back to the free one?");
+  await expect(given(page)).toContainText("You answeredAnother day, ");
+  await expect(page.locator("#card")).toContainText("Comes back tomorrow");
+  await expect(page.locator("#card .answer")).toHaveCount(0);
+});
+
 test("without a network the text is kept, copied and sent again", async ({ page, wiki }) => {
   await wiki.open();
   await wiki.show("kitchen-colour", "Kitchen colour");
