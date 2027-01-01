@@ -105,7 +105,7 @@ function when(i, short) {
   if (words && S.fresh && own) return cap(words);
   // In another language or on another day it is worded here, with its note
   return (start === d.opens ? t("opens", { date }) + (words && d.date > start ? `, ${low(t("due", { date: near(d.date) }))}` : "")
-    : gap(start) < 0 ? t("wasDue", { date }) : cap(gap(start) < 2 ? near(start) : date) + (d.time ? `, ${hour(d.time)}` : "")) + (/ \([^()]*\)$/.exec(words) || "");
+    : (band(i) === "overdue" ? t("wasDue", { date }) : d.opens ? t("due", { date }) : cap(gap(start) < 2 ? near(start) : date)) + (d.time ? `, ${hour(d.time)}` : "")) + (/ \([^()]*\)$/.exec(words) || "");
 }
 // Until its hour, lead with the title.
 const lead = i => i.due.time && `${i.due.date}T${i.due.time}` > now() ? i.name : i.ask;
@@ -415,9 +415,11 @@ function render() {
   if (!el || el === document.activeElement || S.board?.recover?.(el)) return;
   const by = ["do", "places", "delegate"].find(k => el.dataset[k]);
   const alike = by ? $$(`[data-${by}="${CSS.escape(el.dataset[by])}"]`) : el.matches("summary") ? $$("summary").filter(x => nameOf(x.parentElement) === nameOf(el.parentElement))
-    : el.matches("a[href]") ? $$("a").filter(x => x.href === el.href) : [], seen = alike.filter(x => x.offsetParent);
+    : el.matches("a[href]") ? $$("a").filter(x => x.href === el.href) : [];
+  // What went into a closed list waits behind the name of that list
+  const shut = x => !x?.matches("summary") && x?.closest("details:not([open])"), seen = alike.filter(x => x.offsetParent && !shut(x));
   const again = el.id ? $(`#${el.id}`) : seen.find(x => x.textContent === el.textContent) || seen[0];
-  focusOn(again || $("#center h1") || $("#map h1"));
+  focusOn(again || shut(alike[0])?.querySelector("summary") || $("#center h1") || $("#map h1"));
   if (again && selection && again.value === el.value && again.selectionStart != null) again.setSelectionRange(...selection);
 }
 let laid = 0;

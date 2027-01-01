@@ -990,14 +990,29 @@ for (const [language, nav, readOnly, hint] of [
 }
 
 test("another language of the interface words the dates too, and keeps the note of their author", async ({ desk }) => {
-  const page = await desk("/", (day) => { find(day, "van-insurance").due.label = "tomorrow (Lisbon time)"; });
+  const page = await desk("/", (day) => {
+    find(day, "van-insurance").due.label = "tomorrow (Lisbon time)";
+    // Its hour has passed, and a period that is open
+    Object.assign(find(day, "boiler-noise").due, { date: "2026-03-18", time: "09:00", bucket: "overdue", label: "was due today, 09:00" });
+    Object.assign(find(day, "course-choice").due, { opens: "2026-03-16", bucket: "week", label: "until Friday, April 10" });
+  });
   const due = async (code: string) => { await page.evaluate(`go("today", "${code}")`); return page.locator("#card .meta span").filter({ has: page.locator("svg") }).first(); };
   await expect(await due("kiln-inspection")).toHaveText("Was due on Monday, March 16");
   await page.locator("#desk-language").selectOption("pt");
   for (const [code, words] of [
     ["kiln-inspection", "Venceu segunda-feira, 16/03"], ["storage-key", "Hoje, 17h40"], ["van-insurance", "Amanhã (Lisbon time)"],
-    ["course-choice", "Abre segunda-feira, 30/03, vence sexta-feira, 10/04"], ["boiler-noise", "Sem prazo"], ["speaker-bio", "Date to be confirmed"]
+    ["course-choice", "Vence sexta-feira, 10/04"], ["boiler-noise", "Venceu hoje, 9h"], ["speaker-bio", "Date to be confirmed"]
   ]) await expect(await due(code), code).toHaveText(words);
+  await page.locator("#desk-language").selectOption("en");
+  await expect(await due("course-choice")).toHaveText("Until Friday, April 10");
+});
+
+test("another language of the interface words a period to come, and no date", async ({ desk }) => {
+  const page = await desk("/");
+  const due = async (code: string) => { await page.evaluate(`go("today", "${code}")`); return page.locator("#card .meta span").filter({ has: page.locator("svg") }).first(); };
+  await page.locator("#desk-language").selectOption("pt");
+  await expect(await due("course-choice")).toHaveText("Abre segunda-feira, 30/03, vence sexta-feira, 10/04");
+  await expect(await due("boiler-noise")).toHaveText("Sem prazo");
   await page.locator("#desk-language").selectOption("en");
   await expect(await due("course-choice")).toHaveText("Opens on Monday, March 30, until Friday, April 10");
 });

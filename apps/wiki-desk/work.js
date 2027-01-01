@@ -592,7 +592,7 @@ function withWork() {
   // The keys of the list do nothing here
   on("keydown", e => {
     if (S.view !== "work" || !S.data || e.metaKey || e.ctrlKey || e.altKey) return;
-    const at = document.activeElement, field = at?.matches("input"); e.stopImmediatePropagation();
+    const at = document.activeElement, field = at?.matches("input"); e.stopImmediatePropagation(); if (at?.matches("select")) return;
     if (e.key === "Escape") { if (field) at.blur(); if (W.q || W.view !== "all") goto("all"); }
     else if (!field && e.key === "/") { e.preventDefault(); $("#w-find").focus(); }
     else if (!field && /^[1-9]$/.test(e.key) && W.order?.[e.key - 1]) goto("project", W.order[e.key - 1].id);

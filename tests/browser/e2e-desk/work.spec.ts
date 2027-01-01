@@ -730,6 +730,32 @@ test("a new reading keeps the keyboard on its link and the open lists of a proje
   await next((work) => { sign("17:34")(work); work.done_today = []; });
   await expect(page.locator("#map h1")).toBeFocused();
 });
+test("a link that a new reading moves into a closed list leaves the keyboard on that list", async ({ service }) => {
+  const paths = (count: number) => (work: Work) => {
+    active(work); work.readers[0].read_at = work.read_at;
+    work.proposals = Array.from({ length: count }, (_, n) => count - n).map((n) => ({ title: `Path ${n}`, link: `https://example.org/garden/${n}`, at: `2026-03-18T12:0${n}:00-03:00`, state: "open", project_id: "p1" }));
+  };
+  const page = await service.open(paths(7), "#/projects/p1", catalogue), box = page.locator("#map .p-box", { hasText: "Proposals" });
+  await box.locator("a", { hasText: "Path 4" }).focus();
+  const reads = service.reads();
+  service.now(paths(9));
+  await page.clock.runFor(2_600);
+  await expect.poll(service.reads).toBeGreaterThan(reads);
+  await expect(box.locator("summary")).toContainText("5");
+  await expect(box.locator("summary")).toBeFocused();
+});
+test("the language menu keeps its keys on a project and in Work", async ({ service }) => {
+  const page = await service.open(active, "#/projects/p1", catalogue), menu = page.locator("#desk-language");
+  for (const view of ["#/projects/p1", "#/work"]) {
+    await page.goto(page.url().replace(/#.*/, view));
+    for (const name of ["/", "Escape", "1", "ArrowDown"]) {
+      await menu.focus();
+      expect(await menu.evaluate((el, name) => el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })), name), name).toBe(true);
+      await expect(menu).toBeFocused();
+      expect(page.url()).toContain(view);
+    }
+  }
+});
 test("a service that stops after a first partial reading says at what time it was made", async ({ service }) => {
   const page = await service.open((work) => { work.readers[0].state = "partial"; work.readers[0].reason = "the tasks were read"; });
   service.now((route: Route) => route.abort(), true);

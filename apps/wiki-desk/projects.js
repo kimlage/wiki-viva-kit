@@ -554,7 +554,7 @@ function withProjects() {
     if (e.target.id === "p-find") navigate("", "", e.target.value, true);
   });
   on("keydown", e => {
-    if (!S.board || (S.view === "work" && S.activity) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!S.board || (S.view === "work" && S.activity) || !panel.open && e.target.matches("select") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape" && !panel.open) { e.preventDefault(); e.stopImmediatePropagation(); navigate(); $("#p-find").value = ""; }
     if (e.key === "/" && panel.open && !e.target.matches("input,textarea")) { e.stopImmediatePropagation(); return; }
     if (e.key === "/" && !panel.open && !e.target.matches("input,textarea")) { e.preventDefault(); e.stopImmediatePropagation(); $("#p-find")?.focus(); }
