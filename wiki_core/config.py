@@ -743,6 +743,16 @@ def load_config(root: Path) -> WikiConfig:
         raise ValueError(f"{path.name}:{node.start_mark.line + 1}: {error}") from None
 
 
+def _section(raw: dict[str, Any], name: str) -> dict[str, Any]:
+    """An optional section. YAML gives None to one whose keys are all commented out."""
+    value = raw.get(name)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"config: invalid '{name}' section: {value!r} (expected a mapping)")
+    return value
+
+
 def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
     """Validate configuration already obtained from a selected authority."""
     if not isinstance(raw, dict):
@@ -777,25 +787,25 @@ def config_from_mapping(raw: dict[str, Any]) -> WikiConfig:
         ),
         contexts=contexts,
         default_context=default_context,
-        paths={**WikiConfig().paths, **dict(raw.get("paths", {}))},
+        paths={**WikiConfig().paths, **_section(raw, "paths")},
         action_queue=_validated_action_queue(raw.get("action_queue")),
         desk_app=_desk_app(raw.get("desk_app", {})),
         today=_validated_today(raw.get("today")),
         work=_validated_work(raw.get("work")),
-        approval={**WikiConfig().approval, **dict(raw.get("approval", {}))},
-        llm={**WikiConfig().llm, **dict(raw.get("llm", {}))},
-        coverage={**WikiConfig().coverage, **dict(raw.get("coverage", {}))},
+        approval={**WikiConfig().approval, **_section(raw, "approval")},
+        llm={**WikiConfig().llm, **_section(raw, "llm")},
+        coverage={**WikiConfig().coverage, **_section(raw, "coverage")},
         check=_validated_check(raw.get("check")),
         freshness={
             **WikiConfig().freshness,
-            **{str(k): v for k, v in dict(raw.get("freshness", {})).items()},
+            **{str(k): v for k, v in _section(raw, "freshness").items()},
         },
-        templates={**WikiConfig().templates, **dict(raw.get("templates", {}))},
-        root_entity={**WikiConfig().root_entity, **dict(raw.get("root_entity", {}))},
-        audit={**WikiConfig().audit, **dict(raw.get("audit", {}))},
-        karma={**WikiConfig().karma, **dict(raw.get("karma", {}))},
-        codex={**WikiConfig().codex, **dict(raw.get("codex", {}))},
-        claude={**WikiConfig().claude, **dict(raw.get("claude", {}))},
+        templates={**WikiConfig().templates, **_section(raw, "templates")},
+        root_entity={**WikiConfig().root_entity, **_section(raw, "root_entity")},
+        audit={**WikiConfig().audit, **_section(raw, "audit")},
+        karma={**WikiConfig().karma, **_section(raw, "karma")},
+        codex={**WikiConfig().codex, **_section(raw, "codex")},
+        claude={**WikiConfig().claude, **_section(raw, "claude")},
         admin=_validated_admin(raw.get("admin")),
         features=_validated_features(raw.get("features")),
     )
