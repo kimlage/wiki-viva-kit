@@ -63,6 +63,9 @@ def test_blockers_and_unknown_adapter():
     pr = candidate()
     pr['statusCheckRollup'] = [{'conclusion': 'FAILURE'}]
     assert evaluate(pr)['status'] == 'waiting:github_checks'
+    for others, status in ((['SUCCESS'], 'integrable'), ([], 'waiting:github_checks'), (['SUCCESS', 'CANCELLED'], 'waiting:github_checks')):
+        pr['statusCheckRollup'] = [{'conclusion': end} for end in ('SKIPPED', 'NEUTRAL', *others)]
+        assert evaluate(pr)['status'] == status
     pr['isDraft'] = True
     assert evaluate(pr)['status'] == 'waiting:ready_for_review'
 

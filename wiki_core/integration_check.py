@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from wiki_core.action_contribution import ContributionError, _blob, _gh, _git, _repository
+from wiki_core.action_contribution import ContributionError, _blob, _gh, _git, _repository, checks_passed
 from wiki_core.action_transition import ActionTransitionError, _assert_no_secrets, _receipt_id
 from wiki_core.action_state import NON_TERMINAL_ACTION_STATES, TERMINAL_ACTION_STATES
 from wiki_core.config import config_from_mapping
@@ -188,7 +188,7 @@ def evaluate(pr: dict, approval: dict, *, ancestry: str, human_approved: bool,
         if pr.get("mergeStateStatus") != "CLEAN" or pr.get("reviewDecision") == "REVIEW_REQUIRED":
             pending.append("github_mergeability")
         checks = pr.get("statusCheckRollup") or []
-        if (approval.get("contribution_validation", "github_checks") == "github_checks" and not checks) or any((c.get("conclusion") or c.get("state")) != "SUCCESS" for c in checks):
+        if not checks_passed(checks) and (checks or approval.get("contribution_validation", "github_checks") == "github_checks"):
             pending.append("github_checks")
         if approval.get("require_human_review", False) and not human_approved:
             pending.append("human_review_identity")

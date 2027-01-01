@@ -38,6 +38,12 @@ class ContributionError(ValueError):
         self.details = details or {}
 
 
+def checks_passed(checks: list[dict]) -> bool:
+    """A job that did not have to run holds nothing, as on GitHub, but it proves nothing alone."""
+    ends = [check.get("conclusion") or check.get("state") for check in checks]
+    return "SUCCESS" in ends and set(ends) <= {"SUCCESS", "SKIPPED", "NEUTRAL"}
+
+
 def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":"), allow_nan=False).encode()).hexdigest()
@@ -359,8 +365,7 @@ def _integration_pr_wait(root: Path, config: WikiConfig, pr: dict,
     checks = pr.get("statusCheckRollup") or []
     if not isinstance(checks, list) or any(not isinstance(check, dict) for check in checks):
         raise ContributionError("invalid_remote_check_observation")
-    if (pr.get("state") != "OPEN" or (policy == "github_checks" and not checks)
-            or any((check.get("conclusion") or check.get("state")) != "SUCCESS" for check in checks)):
+    if pr.get("state") != "OPEN" or not checks_passed(checks) and (checks or policy == "github_checks"):
         return {"status": "waiting_ci_or_pr",
                 "remote_check_receipts" if policy == "local_gates" else "gate_receipts": checks}
     # A trusted adapter's independent report is never counted as human.
