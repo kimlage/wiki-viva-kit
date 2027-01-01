@@ -215,3 +215,31 @@ LET_THROUGH_532 = [
 def test_what_the_rules_of_532_let_through(prefix, value, suffix):
     assert [f for f in scan_secrets(prefix + value + suffix)
             if f.kind in {"access_code", "individualized_access_link"}] == []
+
+
+# An ordinary line: the name of an office or of a role, the name of a variable, the number of a public page.
+ORDINARY_LINES = [prefix + value for prefix, value in [
+    ("Secretaria: ", "ana-paula-ferreira"), ("Secretaria: ", "Responsabilidade fiscal"),
+    ("secretario_geral: ", "ana-paula-ferreira"), ("Secretary: ", "ana-paula-ferreira"),
+    ("token_env: ", "GITHUB_PERSONAL_ACCESS_TOKEN"), ('"api_key_env": "', 'EXAMPLE_SERVICE_V2"'),
+    ("https://www.example.gov.br/cidades?code=", "350" + "9502"), ("https://example.test/list?page=2&code=", "350" + "9502)"),
+]]
+
+
+@pytest.mark.parametrize("text", ORDINARY_LINES)
+def test_an_ordinary_line_is_not_a_secret(text):
+    assert scan_secrets(text) == []
+
+
+@pytest.mark.parametrize(("prefix", "value"), [
+    ("Secretaria_token: ", "a8F2kQ9x" + "Zt3LmP0wR7"), ("client_secret: ", "a8F2kQ9x" + "Zt3LmP0wR7"),
+    ("Password: ", "correct-horse" + "-battery-staple"),
+    ("token_env: ", "a8F2kQ9x" + "Zt3LmP0wR7"), ("token_env: ", "A8F2_KQ9X" + "_73LMP0WR7"),
+    ("token: ", "GITHUB_PERSONAL" + "_ACCESS_TOKEN"),
+    ("https://example.test/verify?code=", CODE), ("https://example.test/?code=", CODE + "&type=signup"),
+    ("https://example.test/entrar?id=2&code=", CODE), ("https://example.test/?code=", "48" + "x913"),
+    ("https://example.test/?otp=", CODE), ("https://example.test/?verification_code=", CODE),
+    ("https://example.test/?invite=", CODE),
+])
+def test_a_secret_beside_an_ordinary_line_stays_detected(prefix, value):
+    assert scan_secrets(prefix + value), prefix
