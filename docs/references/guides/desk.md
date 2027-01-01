@@ -25,7 +25,9 @@ A card has two ways out. **Answer** records your choice in the wiki, and you can
 [**Delegate**](#delegate) opens a conversation with the task and your words, for you to send.
 Until you use one of them, what you write is a draft: this browser keeps it for 30 days, and the card
 says that it is not in the wiki. When reading without a session, sign in to answer if the wiki allows it.
-For an agent request, a wiki can also enable [direct replies](#reply-to-a-conversation).
+For an agent request, a wiki can also enable [direct replies](#reply-to-a-conversation). What you write for
+one stays only in the window until you close or reload it, and the card says so. If the agent asks something
+else meanwhile, its new card shows those words.
 
 ```bash
 wiki desk --ref origin/main    # the approved pages

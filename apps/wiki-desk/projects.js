@@ -66,13 +66,15 @@ function withProjects() {
   const was = { route, trace, settle, answer, answers, bar, step, queue, view: DO.view };
   const map = document.createElement("div"), panel = document.createElement("dialog");
   map.id = "map"; panel.id = "p-dialog"; panel.setAttribute("aria-labelledby", "card-title");
-  const board = { show, finish, stay, recover, said, went: (ref, text) => { const k = keyFor(ref); if (k) drafts.went.set(k, text); }, left: ref => forgotten(ref) && [...model.rows, ...model.held].find(r => !r.item && r.project === ref.id && r.question === ref.question)?.key, total: () => requests().filter(r => !checking(r) && !r.sent).length };
-  const expanded = new Set(), hints = new Map(), scenes = new Map(), drafts = new Map();
-  drafts.went = new Map(); // what is already in a conversation
+  const board = { show, finish, stay, recover, said, went: (ref, text) => { const k = keyFor(ref); if (k) agentDrafts.went.set(k, text); }, left: ref => forgotten(ref) && [...model.rows, ...model.held].find(r => !r.item && r.project === ref.id && r.question === ref.question)?.key, total: () => requests().filter(r => !checking(r) && !r.sent).length };
+  const expanded = new Set(), hints = new Map(), scenes = new Map();
+  // What is written for an agent stays in this window. What is written for an item is a draft of the page
+  const agentDrafts = new Map();
+  agentDrafts.went = new Map(); // what is already in a conversation, or was copied for one
   let id = "", filter = "", query = "", origin, agent, sequence = [], model, lastVisit;
   // The short key in a link is not a safe identity for a private draft.
   const draftId = r => r?.item ? r.key : r && JSON.stringify([r.project, r.link, r.question, r.since, r.event]);
-  const replies = globalThis.withReplies?.(() => agent, draftId, drafts);
+  const replies = globalThis.withReplies?.(() => agent, draftId, agentDrafts);
   const available = () => arr(S.data?.project_catalog).length || arr(S.data?.areas).length;
   const inCard = () => S.view === "today" || S.view === "agent";
   const chat = url => /^t3code:\/\/threads\/[\w:.%~-]+\/[\w:.%~-]+$/.test(url || "");
@@ -300,17 +302,22 @@ function withProjects() {
   // to copy it. Never append a reply or a private draft to a URL.
   const current = () => agent || [...model.rows,...model.held].find(r => r.code === S.key) || (S.by.has(S.key) && fromDay(S.by.get(S.key)));
   // What was written for the request of an agent
-  const keyFor = ({ id, since = null, question, event }) => [...drafts.keys()].find(k => {
+  const keyFor = ({ id, since = null, question, event }) => [...agentDrafts.keys()].find(k => {
     const [who, , asked, at, what] = k[0] === "[" ? JSON.parse(k) : [];
     return who === id && asked === question && at === since && (what ?? null) === (event ?? null);
   });
-  function said(ref) { return drafts.get(keyFor(ref)) || ""; }
+  function said(ref) { return agentDrafts.get(keyFor(ref)) || ""; }
   // What was written for another question of the same conversation, which nobody can reach anymore
   function forgotten({ id }) {
     const live = new Set(incoming().concat(arr(S.data.sent_replies)).map(draftId));
-    return !incomplete() && [...drafts].find(([k, text]) => text && text !== drafts.went.get(k) && k[0] === "[" && JSON.parse(k)[0] === id && !live.has(k));
+    return !incomplete() && [...agentDrafts].find(([k, text]) => text && text !== agentDrafts.went.get(k) && k[0] === "[" && JSON.parse(k)[0] === id && !live.has(k));
   }
-  function agentNote() { if ($("#p-note")) $("#p-note").textContent = t($("#p-text")?.value ? "draftHere" : "delegateWay"); }
+  const leftover = old => old ? `<p class="amber">${h("askedAnew")}</p><p>«${esc(old[1])}»</p>${act("pOld", h("readIt"), "sec")}` : "";
+  const noteLine = '<p class="muted" id="p-note"></p>';
+  function agentNote() {
+    const note = $("#p-note"); if (!note) return;
+    note.textContent = $("#p-text")?.value ? t("draftHere") : $(".p-draft .dg") ? t("delegateWay") : "";
+  }
   function draft(r) {
     if (globalThis.wikiDelegate?.ready()) {
       const reply = replies?.body(incomplete() ? { ...r, reply_id:null } : r), id = draftId(r);
@@ -318,8 +325,8 @@ function withProjects() {
         return `<div class="p-draft"><p class="amber">${h("requestGone")}</p><textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
           ${act("copyDraft", icon("copy") + h("copyReply"), "sec")}</div>`;
       const old = forgotten({ id: r.project });
-      return `<div class="p-draft">${incomplete() ? `<p class="amber">${h("syncPartial")}</p>` : ""}${old ? `<p class="amber">${h("askedAnew")}</p><p>«${esc(old[1])}»</p>${act("pOld", h("readIt"), "sec")}` : ""}${reply || ""}${/id="p-text"/.test(reply || "") ? "" : `<textarea id="p-text" rows="3" aria-label="${h("delegateFree")}" placeholder="${h("delegateFree")}"></textarea>`}
-        ${wikiDelegate.asked(r, chat(r.link) && !reply)}<p class="muted" id="p-note"></p></div>`;
+      return `<div class="p-draft">${incomplete() ? `<p class="amber">${h("syncPartial")}</p>` : ""}${leftover(old)}${reply || ""}${/id="p-text"/.test(reply || "") ? "" : `<textarea id="p-text" rows="3" aria-label="${h("delegateFree")}" placeholder="${h("delegateFree")}"></textarea>`}
+        ${wikiDelegate.asked(r, chat(r.link) && !reply)}${noteLine}</div>`;
     }
     const chats = arr(S.activity?.projects).filter(p => chat(p.link));
     const direct = [r.link, r.open, r.item?.resolve?.url].map(url => String(url || "").replace(/^t3-thread:\/\/v2\//, "t3code://threads/")).find(chat);
@@ -328,8 +335,10 @@ function withProjects() {
     // A different object cancels a pending review. Keep the editor under its original private draft key.
     const paused = r === agent && incomplete();
     const reply = r === agent && direct && replies?.body(paused ? { ...r, reply_id:null } : r);
-    return `<div class="p-draft">${paused ? `<p class="amber">${h("syncPartial")}</p>` : ""}${reply || `<h3>${h("prepare")}</h3>${select}<textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
-      <p class="amber">${h("unsent")}</p><p class="muted">${h(direct || chats.length ? "draftHint" : "noChat")}</p>`}
+    // A reply that is on its way takes no more words
+    const closed = r === agent && replies?.state(r).locked, old = r === agent && !closed && forgotten({ id: r.project });
+    return `<div class="p-draft">${paused ? `<p class="amber">${h("syncPartial")}</p>` : ""}${leftover(old && old[0] !== draftId(r) && old)}${reply || `<h3>${h("prepare")}</h3>${select}<textarea id="p-text" rows="3" aria-label="${h("prepare")}"></textarea>
+      <p class="amber">${h("unsent")}</p><p class="muted">${h(direct || chats.length ? "draftHint" : "noChat")}</p>`}${closed ? "" : r.item ? '<p class="muted" id="draft-note"></p>' : noteLine}
       <div id="p-destination">${direct ? open(direct, h("openChat"), "sec") : ""}</div>
       <details><summary>${h("moreOptions")}</summary>${act("copyDraft", icon("copy")+h("copyReply"), "sec")}</details></div>`;
   }
@@ -343,7 +352,7 @@ function withProjects() {
     if ((S.data.agent_scope || activity()?.agent_scope) && !incoming().some(n => draftId(n) === draftId(r))) {
       replies?.body({ ...r, reply_id:null });
       return `<article class="p-agent"><h1 id="card-title" tabindex="-1">${h("syncPartial")}</h1>
-        <div class="p-draft"><textarea id="p-text" rows="4" aria-label="${h("prepare")}"></textarea>
+        <div class="p-draft"><textarea id="p-text" rows="4" aria-label="${h("prepare")}"></textarea>${noteLine}
         <details><summary>${h("moreOptions")}</summary>${act("copyDraft", h("copyReply"), "sec")}</details></div></article>`;
     }
     return `<article class="p-agent"><h1 id="card-title" tabindex="-1">${esc(r.question)}</h1>
@@ -413,7 +422,7 @@ function withProjects() {
     const text = $("#p-text");
     if (text && text.draft !== draftId(current())) {
       text.draft = draftId(current());
-      text.value = drafts.get(text.draft) || "";
+      text.value = (S.key ? drafts.text(S.key) : agentDrafts.get(text.draft)) || "";
       if (dest && $("#p-dest")) { $("#p-dest").value = dest; destination(); }
     }
     const more = $(".p-draft details");
@@ -523,17 +532,17 @@ function withProjects() {
     restore: key => { const r = model.held.find(x => x.key === key); if (r) hints.delete(hintKey(r)); render(); },
     pOld: () => {
       const r = current(), [k, text] = forgotten({ id: r.project }) || [], to = draftId(r); if (!k) return;
-      drafts.delete(k); drafts.set(to, [text, drafts.get(to)].filter(Boolean).join("\n")); $("#p-text").draft = null; render(); focusOn($("#p-text"));
+      agentDrafts.delete(k); agentDrafts.set(to, [text, agentDrafts.get(to)].filter(Boolean).join("\n")); $("#p-text").draft = null; render(); focusOn($("#p-text"));
     },
     copyDraft: async () => {
-      const text = $("#p-text")?.value; if (text && await copy(text)) { say(t("copied")); if ($('[data-do="copyDraft"]')) $('[data-do="copyDraft"]').textContent = t("copied"); }
+      const text = $("#p-text")?.value, key = agent && $("#p-text").draft; if (text && await copy(text)) { if (key) agentDrafts.went.set(key, text); say(t("copied")); if ($('[data-do="copyDraft"]')) $('[data-do="copyDraft"]').textContent = t("copied"); }
     },
     view: v => S.board && v === "today" ? navigate() : was.view(v)
   });
   panel.addEventListener("cancel", e => { e.preventDefault(); if (!held()) finish(null); });
   on("change", e => { if (e.target.id === "p-dest") destination(); });
   on("input", e => {
-    if (e.target.id === "p-text") { drafts.set(e.target.draft, e.target.value); const more = $(".p-draft details"); if (more) more.hidden = !e.target.value; agentNote(); replies?.sync(true); }
+    if (e.target.id === "p-text") { if (S.key) { drafts.set(S.key, e.target.value); draftNote(); } else agentDrafts.set(e.target.draft, e.target.value); const more = $(".p-draft details"); if (more) more.hidden = !e.target.value; agentNote(); replies?.sync(true); }
     if (e.target.id === "p-find") navigate("", "", e.target.value);
   });
   on("keydown", e => {

@@ -59,7 +59,7 @@ const drafts = {
     if (!S.key) return;
     const text = this.text(S.key), reason = S.panel?.asks === "text";
     if (reason) S.panel.draft = text;
-    for (const el of $$(reason ? "#free,#asked" : "#free")) if (el.value !== text) el.value = text;
+    for (const el of $$(reason ? "#free,#asked" : "#free,#p-text")) if (el.value !== text) el.value = text;
   },
   // Another window changed them. What is only in this one stays
   reload() {

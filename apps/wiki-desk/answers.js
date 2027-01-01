@@ -3,8 +3,6 @@ Object.assign(DESK_STRINGS, {
 "record":["Answer","Responder","Responder"],
 "record_hint":["a tap records it in the wiki, with what you write","un toque lo registra en la wiki, con lo que escribas","um toque já registra na wiki, com o que você escrever"],
 "oneWay":["Answer records it in the wiki. You can undo it. It does not pay or send anything.","Responder lo registra en la wiki. Puedes deshacerlo. No paga ni envía nada.","Responder registra na wiki. Dá para desfazer. Não paga nem envia nada."],
-"askedAnew":["The question changed after you read it. See it above before you answer.","La pregunta cambió después de que la leíste. Mírala arriba antes de responder.","A pergunta mudou depois que você leu. Veja acima antes de responder."],
-"readIt":["I read it","Ya la leí","Já li"],
 "youAnswered":["You answered","Respondiste","Você respondeu"],
 "record_here":["Here: tap an answer.","Aquí mismo: toca una respuesta.","Aqui mesmo: toque numa resposta."],
 "a_did_note":["In their next round, the agents look for the proof and close it","En la próxima ronda, los agentes buscan la prueba y lo cierran","Na próxima rodada, os agentes conferem e fecham"],

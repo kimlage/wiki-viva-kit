@@ -585,3 +585,48 @@ test("a project brings several conversations together and links a task assigned 
   await expect(page.locator("#map h1")).toHaveText("Your desk");
   expect(await wider(page)).toBe(0);
 });
+
+test("words written for an action without Delegate stay after a reload, and a private one stays only in the window", async ({ service }) => {
+  const page = await service.open(active, "#/item/kiln-inspection", catalogue), text = page.locator("#p-text"), note = page.locator("#draft-note");
+  const disk = () => page.evaluate(() => JSON.stringify(localStorage));
+  await text.fill("Call the mill, not the office");
+  await page.reload();
+  await expect(text).toHaveValue("Call the mill, not the office");
+  await expect(note).toHaveText("Draft kept in this browser. It is not in the wiki.");
+  await text.fill("");
+  expect(await disk()).not.toContain("Call the mill");
+  await page.route("**/today.json", (route) => { const day = structuredClone(DAY); catalogue(day); day.items[0].private = true; return route.fulfill({ json: day }); });
+  await page.reload();
+  await text.fill("Ask at the back door");
+  await expect(note).toHaveText("Draft only in this window. Never write a password here.");
+  expect(await disk()).not.toContain("back door");
+  await text.press("Escape");
+  await page.locator(".p-now [data-do='pItem:kiln-inspection']").click();
+  await expect(text).toHaveValue("Ask at the back door");
+});
+for (const copied of [false, true]) test(`without Delegate, words for a question that the agent changed ${copied ? "do not come back once they were copied" : "can be reached from the new one"}`, async ({ service }) => {
+  // The day and the conversations ask the same thing
+  const asks = (question: string) => { const day = structuredClone(DAY); catalogue(day); day.needs_you[0].question = question; return day; };
+  const both = (question: string) => (work: Work) => { active(work); work.needs_you = asks(question).needs_you; };
+  const page = await service.open(both("Pick a path"), "#/dates/all", catalogue), text = page.locator("#p-text"), card = page.locator("#p-dialog .p-agent");
+  const request = page.locator(".p-deadlines [data-do^='pItem:@']");
+  await request.click();
+  await expect(page.locator("#p-note")).toHaveText("");
+  await text.fill("Lavender and sage");
+  await expect(page.locator("#p-note")).toHaveText("Draft only in this window. Never write a password here.");
+  if (copied) { await card.locator("summary").click(); await card.locator('[data-do="copyDraft"]').click(); await expect(page.locator("#live")).toHaveText("Copied"); }
+  await text.press("Escape");
+  await page.route("**/today.json", (route) => route.fulfill({ json: asks("Which plants go first, by name?") }));
+  service.now(both("Which plants go first, by name?"));
+  await page.evaluate("syncNow()");
+  await request.click();
+  await expect(card.locator("h1")).toHaveText("Which plants go first, by name?");
+  await expect(text).toHaveValue("");
+  await expect(card).not.toContainText("Unconfirmed");
+  if (copied) return expect(card).not.toContainText("Lavender");
+  await expect(card).toContainText("The question changed after you read it.");
+  await expect(card).toContainText("«Lavender and sage»");
+  await page.getByRole("button", { name: "I read it" }).click();
+  await expect(text).toHaveValue("Lavender and sage");
+  await expect(card).not.toContainText("«Lavender and sage»");
+});
