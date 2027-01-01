@@ -308,7 +308,7 @@ With `today.answers: true` in the approved branch the page also
 |---|---|
 | `←` `→` or `J` `K` | Previous and next item |
 | `1` to `9` | Go to that answer, and `Enter` records it. Where answers are only copied, choose it |
-| `⌘` or `Ctrl` with `Enter` | Record what you wrote |
+| `⌘` or `Ctrl` with `Enter` | Record what you wrote, also in the words that an answer asks for |
 | `O` | Open the main link, or copy an address that a browser cannot open |
 | `/` | Search |
 | `Z` | Undo the answer just given, or remove the last mark |

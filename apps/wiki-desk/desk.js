@@ -635,8 +635,9 @@ on("input", ({ target: { id, value } }) => {
 });
 on("keydown", e => {
   const at = document.activeElement, field = at.matches("input,textarea"), hold = () => e.preventDefault();
-  // Where the text would be recorded, Enter only makes a new line
-  if (at.id === "free" && e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.metaKey || e.ctrlKey || S.data && verb(S.by.get(S.key)) !== "record") && $("#card .free .cta")) { hold(); return at.form.requestSubmit(); }
+  // Where the text would be recorded, and in the words of an answer, Enter only makes a new line
+  const sends = e.metaKey || e.ctrlKey, free = at.id === "free" && $("#card .free .cta") && (sends || S.data && verb(S.by.get(S.key)) !== "record");
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (free || sends && at.matches("textarea#asked"))) { hold(); return at.form.requestSubmit(); }
   if (e.repeat && field && !at.value && !e.key[1]) hold(); // held since it opened the field, it types nothing there
   // A menu keeps its own keys
   if (!S.data || at.matches("select") || held() || e.metaKey || e.ctrlKey || e.altKey || e.repeat && !/^(?:Arrow|[jk]$)/.test(e.key)) return;

@@ -292,6 +292,21 @@ for (const [from, to, label, asks] of [["en", "pt", "Leave until", "agentes"], [
   await expect(done(page)).toContainText(`${label} `); await expect(done(page)).not.toContainText(asks);
 });
 
+for (const key of ["Control+Enter", "Meta+Enter"]) test(`${key} records the words of an open question, as the ones of the free field`, async ({ page }) => {
+  const w = world({ change: l => { l.items[0].answers.push({ label: "Another one", asks: "text" }); } }); await mount(page, w);
+  const asked = page.locator("#asked");
+  // An answer that asks for words does not go without them, and Enter alone only makes a line
+  await page.locator('[data-do="answer:2"]').click(); await asked.press(key);
+  await asked.fill("The small one"); await asked.press("Enter"); await asked.press("Backspace"); await again(page);
+  expect(w.posts).toEqual([]);
+  await asked.press(key); await expect(done(page)).toBeVisible();
+  expect(w.posts[0]).toMatchObject({ label: "Another one", text: "The small one" });
+  await undo(page); await free(page).fill("");
+  // A reason may be left out
+  await page.locator('[data-do="general:drop"]').click(); await asked.press(key); await expect(done(page)).toBeVisible();
+  expect(w.posts.length).toBe(2); expect(w.posts[1]).toMatchObject({ label: "No longer needed" });
+});
+
 test("confirming an old answer does not delete the new words", async ({ page }) => {
   const w = world(); await mount(page, w); w.refuse = "changed"; Object.assign(w.list.items[0], { mark: "two", question: "Other question?" });
   await free(page).fill("old words"); await free(page).press("Control+Enter");
