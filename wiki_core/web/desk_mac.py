@@ -149,13 +149,26 @@ def cleanup(stage: Path, label: str) -> None:
         raise ValueError(f"could not finish cleanup; files remain in {stage}") from error
 
 
-def check_link_target(desktop: Path, app: Path) -> None:
-    """Only a shortcut to this exact path can already be there, also one that an interruption left."""
+def same_entry(one: Path, other: Path) -> bool:
+    """Whether the two names are of one file, as when only upper or lower case changes on the usual Mac disk."""
+    try:
+        return os.path.samestat(one.lstat(), other.lstat())
+    except FileNotFoundError:
+        return False
+
+
+def check_link_target(desktop: Path, app: Path, previous: Path | None = None) -> None:
+    """Only a shortcut to this exact path can already be there, also one that an interruption left.
+
+    When the new name changes only upper or lower case, the one of the previous app is in its place.
+    """
     try:
         link = checked(desktop) / app.name
         mode = link.lstat().st_mode
-        if stat.S_ISLNK(mode) and desktop / link.readlink() == app:
-            return
+        if stat.S_ISLNK(mode):
+            target = desktop / link.readlink()
+            if target == app or previous and target == previous and same_entry(link, desktop / previous.name):
+                return
     except FileNotFoundError:
         return
     except PermissionError:
@@ -178,14 +191,14 @@ def check_shortcuts(desktop: Path, previous: Path | None, app: Path | None, shor
                 except FileNotFoundError:
                     continue
                 if points_here:
-                    if link.name == previous.name:
+                    if same_entry(link, desktop / previous.name):
                         linked = True
                     elif previous != app:
                         print(f"Another shortcut points to {previous}: {link}", file=sys.stderr)
     except PermissionError:
         raise ValueError("macOS denied access to the Desktop folder.") from None
     if app and (linked or shortcut):
-        check_link_target(desktop, app)
+        check_link_target(desktop, app, previous)
     return linked
 
 
@@ -200,7 +213,7 @@ def recover(folder: Path, label: str, repo: str, desktop: Path) -> Path | None:
             previous = folder / old.name
             linked = old_name != new_name and (stage / "linked").exists()
             if linked:
-                check_link_target(desktop, app or previous)
+                check_link_target(desktop, app or previous, previous)
             if not app:
                 if checked(previous).exists():
                     raise ValueError(f"cannot restore {old}; {previous} is occupied")
@@ -216,7 +229,10 @@ def move_link(desktop: Path, previous: Path | None, app: Path | None) -> None:
     if app:
         desktop.mkdir(parents=True, exist_ok=True)
         link = desktop / app.name
-        if not (link.is_symlink() and (desktop / link.readlink()) == app):
+        target = desktop / link.readlink() if link.is_symlink() else None
+        if target != app:
+            if previous and target == previous and same_entry(link, desktop / previous.name):  # only upper or lower case changes
+                link.unlink()
             link.symlink_to(app)
     if previous and previous != app:
         link = desktop / previous.name
@@ -265,7 +281,7 @@ def install(root: Path, port: int, *, shortcut: bool, remove: bool) -> None:
         return
     folder = previous.parent if previous else folders[0]
     app = None if remove else checked(folder / f"{name}.app")
-    if app and app.exists() and app != previous:
+    if app and app.exists() and not (previous and same_entry(app, previous)):
         raise ValueError(f"another app already uses {app}")
     linked = False
     if shortcut or (previous and previous != app):

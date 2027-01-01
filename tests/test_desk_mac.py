@@ -787,6 +787,77 @@ def test_own_desk_with_another_default_and_without_origin(trial):
         assert report["can_answer"] is remote
 
 
+def only_case(home, name):
+    """Ask for the same name with other upper and lower case, on a disk where both are the same file."""
+    (home.parent / "wiki.config.yaml").write_text(f"repo_id: sample\ndesk_app: {{name: {name}}}\n", encoding="utf-8")
+    if not (home.parent / "WIKI.CONFIG.YAML").exists():
+        pytest.skip("this disk tells upper and lower case apart")
+
+
+def names(folder):
+    return [path.name for path in folder.iterdir()]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("shortcut", [True, False])
+def test_a_new_name_may_change_only_upper_and_lower_case(sandbox, packages, shortcut):
+    desk_mac.install(sandbox.parent, 41230, shortcut=shortcut, remove=False)
+    desktop = sandbox / "Desktop"
+    for name in ("WIKI Viva", "wiki viva", "Casa", "casa"):
+        only_case(sandbox, name)
+        desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+        app = packages.with_name(f"{name}.app")
+        assert names(app.parent) == [app.name]
+        assert plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleName"] == name
+        if shortcut:
+            assert names(desktop) == [app.name] and (desktop / app.name).readlink() == app
+        else:
+            assert not desktop.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+def test_other_upper_and_lower_case_never_takes_what_belongs_to_another(sandbox, packages):
+    setup_app(sandbox)
+    other = packages.with_name("Casa.app")
+    other.mkdir()
+    only_case(sandbox, "casa")
+    with pytest.raises(ValueError, match="another app already uses"):
+        setup_app(sandbox)
+    other.rmdir()
+    link = sandbox / "Desktop/Casa.app"
+    link.symlink_to(sandbox)
+    with pytest.raises(ValueError, match="would replace"):
+        setup_app(sandbox)
+    assert link.readlink() == sandbox and names(packages.parent) == [packages.name]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shortcuts")
+@pytest.mark.parametrize("step", ["rename 1", "rename 2", "unlink 1", "symlink_to 1", "rename 3"])
+def test_resume_when_only_upper_and_lower_case_change(sandbox, packages, monkeypatch, step):
+    setup_app(sandbox)
+    only_case(sandbox, "WIKI Viva")
+    method, left = step.split()
+    left, real, recover = int(left), getattr(Path, method), desk_mac.recover
+
+    def interrupt(path, *args, **kwargs):
+        nonlocal left
+        real(path, *args, **kwargs)
+        left -= path.suffix == ".app"
+        if left == 0:
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:  # as at a hard stop, without the recovery of the same process
+        patch.setattr(Path, method, interrupt)
+        patch.setattr(desk_mac, "recover", lambda *args: recover(*args) if left else None)
+        with pytest.raises(KeyboardInterrupt):
+            setup_app(sandbox)
+    assert left == 0
+    desk_mac.install(sandbox.parent, 41230, shortcut=False, remove=False)
+    app = packages.with_name("WIKI Viva.app")
+    assert names(app.parent) == [app.name]
+    assert names(sandbox / "Desktop") == [app.name] and (sandbox / "Desktop" / app.name).readlink() == app
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Mac installation folders")
 @pytest.mark.parametrize("remove", [False, True])
 @pytest.mark.parametrize("stopped_at", ["write_text", "rmdir"])
