@@ -279,9 +279,9 @@ The states `created`, `compiling`, `ready_for_review` and `needs_human_gate` are
 PENDING: while pending, proposals that target the same page/context
 compete for the same target. That is why [wiki_new_ingest.py](../../../scripts/wiki_new_ingest.py)
 calls [rebase_pending](../../../wiki_core/gate/state_machine.py) when creating a new
-proposal: it keeps the most recent one for a `rebase_key` (context + source name)
-and marks the previous ones as `superseded`, with the transition recorded in
-`gate_history`. The `llm_context_status` field in the proposal reflects the
+proposal: it keeps the most recent one for a `rebase_key` (context, source name
+and a short hash of the source address) and marks the previous ones as
+`superseded`, with the transition recorded in `gate_history`. The `llm_context_status` field in the proposal reflects the
 real artifacts: `skipped` (no chunks), `pending` (chunks without a result in the cache) or
 `recorded` (deep read written).
 

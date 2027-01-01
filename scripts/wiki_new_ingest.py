@@ -19,7 +19,7 @@ from wiki_core.config import freshness_for, load_config
 from wiki_core.detectors import scan_file
 from wiki_core.gate import rebase_pending
 from wiki_core.paths import WikiPaths
-from wiki_core.source_manifest import build_manifest, resolve_source_manifest
+from wiki_core.source_manifest import build_manifest, resolve_source_manifest, source_origin
 
 
 from scripts._common import ROOT
@@ -29,8 +29,7 @@ CONFIG = load_config(ROOT)
 PATHS = WikiPaths(ROOT, CONFIG)
 
 # FUNCTIONAL fallback for a source whose URL/path yields no file name. It feeds
-# page_id, rebase_key, event_file and the proposal file name, so build_proposal
-# and main() MUST agree on it (a divergence breaks the rebase/supersede match).
+# proposal_key, and so page_id, rebase_key, event_file and the proposal file name.
 DEFAULT_SOURCE_NAME = "source"
 
 # PROPOSAL string table per language (drives the generated output via config.language).
@@ -242,6 +241,12 @@ def slugify(value: str) -> str:
     return value.strip("-") or DEFAULT_SOURCE_NAME
 
 
+def proposal_key(source: str, context: str) -> str:
+    """Name a source for a person, then by its whole address: many share the last part of it."""
+    name = Path(urlparse(source).path).name or DEFAULT_SOURCE_NAME
+    return f"{slugify(context)}-{slugify(name)}-{source_origin(source, ROOT)['id'][:8]}"
+
+
 def classify_source(source: str, s: dict[str, str]) -> tuple[str, list[str]]:
     parsed = urlparse(source)
     if parsed.scheme in {"http", "https"}:
@@ -314,9 +319,10 @@ def build_proposal(source: str, context: str, date: dt.date, status: str, langua
     s = _ps(language)
     source_type, risks = classify_source(source, s)
     source_name = Path(urlparse(source).path).name or DEFAULT_SOURCE_NAME
+    key = proposal_key(source, context)
     # The page_id prefix follows the configured ingest dirname, so a localized
     # repo (e.g. pt: "ingestao") keeps generating ids in its own vocabulary.
-    page_id = f"{CONFIG.paths['ingest_dirname']}-{date.isoformat()}-{slugify(context)}-{slugify(source_name)}"
+    page_id = f"{CONFIG.paths['ingest_dirname']}-{date.isoformat()}-{key}"
     # Unknown context must not crash proposal generation: fall back to the
     # configured default context's target, then to a synthesized minimal one.
     target = TARGETS.get(context) or TARGETS.get(CONFIG.default_context) or _minimal_target()
@@ -344,7 +350,7 @@ def build_proposal(source: str, context: str, date: dt.date, status: str, langua
         "raw": s["rec_raw"],
         "no_ingest": s["rec_no_ingest"],
     }[source_type]
-    event_file = f"{date.isoformat()}-{slugify(context)}-{slugify(source_name)}.md"
+    event_file = f"{date.isoformat()}-{key}.md"
 
     return "\n".join(
         [
@@ -361,7 +367,7 @@ def build_proposal(source: str, context: str, date: dt.date, status: str, langua
             f"status: {status}",
             "gate_state: created",
             f"created_at: {date.isoformat()}",
-            f"rebase_key: {slugify(context)}-{slugify(source_name)}",
+            f"rebase_key: {key}",
             f"manifest_ref: {PATHS.rel(PATHS.source_manifests / f'{source_id}.json')}",
             f"event_ref: {PATHS.rel(PATHS.ingest_events_dir / event_file)}",
             "llm_context_status: pending",
@@ -460,22 +466,21 @@ def main() -> int:
         )
         return 2
 
-    source_name = Path(urlparse(args.source).path).name or DEFAULT_SOURCE_NAME
+    key = proposal_key(args.source, args.context)
     ingest_dir = PATHS.ingest_dir
     if not ingest_dir.is_dir():
         # Fail loud: a missing configured ingest directory means the layout in
         # wiki.config.yaml does not match the repo — never write blind.
         print(f"ERROR: configured ingest directory does not exist: {ingest_dir}", file=sys.stderr)
         return 1
-    path = ingest_dir / f"{date.isoformat()}-{slugify(args.context)}-{slugify(source_name)}.md"
+    path = ingest_dir / f"{date.isoformat()}-{key}.md"
     if path.exists():
         print(f"Refusing to overwrite existing proposal: {path}", file=sys.stderr)
         return 1
     path.write_text(proposal, encoding="utf-8")
     print(path)
     # Rebase: supersede earlier pending proposals for the same logical target.
-    rebase_key = f"{slugify(args.context)}-{slugify(source_name)}"
-    result = rebase_pending(ingest_dir, rebase_key=rebase_key)
+    result = rebase_pending(ingest_dir, rebase_key=key)
     for superseded in result.get("superseded", []):
         print(f"superseded: {Path(superseded).name}")
     return 0

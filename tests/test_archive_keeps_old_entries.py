@@ -40,15 +40,44 @@ def synthetic_wiki(root: Path) -> None:
         "commit", "-qm", "synthetic base")
 
 
+def run_script(wiki: Path, name: str, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / name), *args],
+                          capture_output=True, text=True, cwd=wiki,
+                          env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(wiki)})
+
+
+def test_proposals_of_different_sources_do_not_replace_each_other(tmp_path):
+    synthetic_wiki(tmp_path)
+
+    def propose(source: str, date: str) -> tuple[Path, str]:
+        done = run_script(tmp_path, "wiki_new_ingest.py", "--source", source, "--date", date)
+        assert done.returncode == 0, done.stderr
+        path, _, rest = done.stdout.partition("\n")
+        return Path(path), rest
+
+    first, _ = propose("https://video.example.com/watch?v=AAA", "2026-01-10")
+    second, said = propose("https://video.example.com/watch?v=BBB", "2026-01-10")
+    home, _ = propose("https://one.example.com/", "2026-01-10")
+    other_home, _ = propose("https://two.example.com/", "2026-01-10")
+    assert said == ""
+    assert len({first, second, home, other_home}) == 4
+    assert first.name.startswith("2026-01-10-system-watch-")
+    for path in (first, second, home, other_home):
+        text = path.read_text(encoding="utf-8")
+        assert "gate_state: created" in text and f"page_id: ingestion-{path.stem}\n" in text
+        assert f"event_ref: memories/system/ingestion/events/{path.name}\n" in text
+    # A later proposal of the same source still takes the place of the one that waits.
+    _, said = propose("https://video.example.com/watch?v=AAA", "2026-01-11")
+    assert said == f"superseded: {first.name}\n"
+
+
 def test_archive_keeps_log_entries_and_events_and_updates_the_rest(tmp_path):
     wiki = tmp_path / "wiki"
     wiki.mkdir()
     synthetic_wiki(wiki)
     event = "memories/system/ingestion/events/2026-01-09-other.md"
     event_before = (wiki / event).read_text()
-    done = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/wiki_archive.py"), "--apply"],
-                          capture_output=True, text=True, cwd=wiki,
-                          env={**os.environ, "WIKI_INSTALLED_CONTENT_ROOT": str(wiki)})
+    done = run_script(wiki, "wiki_archive.py", "--apply")
     assert done.returncode == 0, done.stderr
     assert (wiki / ARCHIVED).is_file() and not (wiki / PROPOSAL).exists()
     log = (wiki / "memories/system/log.md").read_text()
