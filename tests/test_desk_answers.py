@@ -1447,6 +1447,15 @@ def test_words_a_date_or_a_price_may_answer_a_question_about_a_code(text: str) -
         assert not looks_secret(text, asked)
 
 
+@pytest.mark.parametrize(("text", "asked"), [
+    ("Veja a PR 1234 antes", "Revisar o código do jogo"), ("Compare with the 1500 lines of the old one", "Review the code of the app"),
+    ("Apague os 1500 arquivos", "Limpar o código antigo"), ("A de 2019, que custou 1200 reais", "Qual chave do carro levar?"),
+    ("Troco em 2027, veja a issue #1234", "Trocar a senha do portal?"), ("Sí, hasta 1200 pesos", "¿Compro la llave nueva?"),
+])
+def test_a_number_that_says_what_it_is_does_not_answer_a_question_about_a_code(text: str, asked: str) -> None:
+    assert not looks_secret(text, asked)
+
+
 @pytest.mark.parametrize("asked", ["What is the CVC?", "Qual é o CVC?", "¿Cuál es el CVC?", "Paid plan: CVC", "CVC (3 digits)?", "Qual é o valor do CVC?"])
 def test_a_number_alone_is_the_code_of_the_card_when_a_question_asked_for_it(asked: str) -> None:
     assert all(looks_secret(text, asked) for text in ("12" + "3", CARD + "4", f"{CARD}.", f"é {CARD}", f"it's {CARD}"))

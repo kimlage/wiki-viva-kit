@@ -127,6 +127,19 @@ _DATE_OR_PRICE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "Code" and "key" are also words of other work, such as "review the code", so the numbers among the words of an answer
+# are looked at only when the question asks for the code itself.
+_ASKS_WEAK_RE = re.compile(
+    r"(?<!\w)(?:qual|quais|cu[áa]l(?:es)?|what(?:['’]s)?|which|digite|digit[ea]r?|inform[ea]r?|envi[ea]r?|mand[ea]r?|diga|d[íi]ga(?:me|nos)"
+    rf"|escrev[ea]r?|escrib[ea]|send|enter|type|tell|give|write)(?:\s+\S+){{0,4}}?\s+{_WEAK}"
+    rf"|{_WEAK}\s+(?:(?:que|that|which|you|j[áa]|ya|has|te|lhe)\s+){{0,3}}(?:cheg|receb|recib|lleg|arriv|receiv|came|got)", re.IGNORECASE,
+)
+# A year, a sum of money, and the number of a request in a repository say what they are.
+_NAMED_NUMBER_RE = re.compile(
+    r"(?<!\w)(?:#\d+|(?:PRs?|pull\s+requests?|issues?)\s+(?:n[º°]\s*)?#?\d+|20[0-4]\d|\d[\d.,]*\s+(?:mil\s+)?(?:reais|euros?|d[óo]lares|dollars|pesos))(?!\w)",
+    re.IGNORECASE,
+)
+
 
 # The code of an order, of a product, of a client or of a flight opens nothing.
 _PUBLIC = (
@@ -289,12 +302,18 @@ def looks_secret(text: str, asked: str = "") -> bool:
     if scan_secrets(text) or _has_card(text) or _has_card_code(text):
         return True
     text, asked = _meant(text), _meant(asked)
-    # What was asked says what a number is, also among other words. A date or a price opens nothing.
-    numbers = re.sub(r"\S+", lambda part: "·" if _DATE_OR_PRICE_RE.fullmatch(part[0]) else part[0], text)
-    asks_card = re.search(_CARD, asked, re.IGNORECASE) or _ASKS_CVC_RE.search(asked)
-    if asks_card and re.search(_CARD_NUMBER, numbers, re.IGNORECASE):
+    # What was asked says what a number is. A date or a price opens nothing.
+    alone = re.sub(r"\A(?:(?:it\s+)?is|it['’]s|[ée]|es)\s+|[\s.!]+\Z", "", text, flags=re.IGNORECASE)
+    asks_any, asks_card = re.search(_ANY, asked, re.IGNORECASE), re.search(_CARD, asked, re.IGNORECASE) or _ASKS_CVC_RE.search(asked)
+    for asks, number in ((asks_any, _NUMBER), (asks_card, _CARD_NUMBER)):
+        if asks and re.fullmatch(number, alone) and not _DATE_OR_PRICE_RE.fullmatch(alone):
+            return True
+    # Also among other words, which may say that a number is something else
+    others = re.sub(r"\S+", lambda part: "·" if _DATE_OR_PRICE_RE.fullmatch(part[0]) else part[0], text)
+    others = _NAMED_NUMBER_RE.sub("·", others)
+    if asks_card and re.search(_CARD_NUMBER, others, re.IGNORECASE):
         return True
-    if re.search(_ANY, asked, re.IGNORECASE) and re.search(_NUMBER, numbers):
+    if (re.search(_STRONG, asked, re.IGNORECASE) or _ASKS_WEAK_RE.search(asked)) and re.search(_NUMBER, others):
         return True
     return any(not _DATE_OR_PRICE_RE.fullmatch(found["value"]) for pattern in _SECRET_RES for found in pattern.finditer(text))
 
