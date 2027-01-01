@@ -695,3 +695,37 @@ test("the arrow keys go past the requests of the agents, as the buttons do", asy
   await page.keyboard.press("ArrowLeft");
   await expect(bar).toContainText(`${first} of ${total}`);
 });
+test("a new reading keeps the keyboard on its link and the open lists of a project open", async ({ service }) => {
+  const sign = (time: string, more = 0) => (work: Work) => {
+    active(work);
+    const main = project(work);
+    main.tasks.forEach((x: any) => { x.project_id = "p1"; x.last_sign_at = `2026-03-18T${time}:00-03:00`; });
+    for (let n = 0; n < 6 + more; n++) main.tasks.push({ ...main.tasks[0], id: `extra-${n}`, title: `Bed ${n}` });
+    work.done_today.forEach((x: any) => { x.project_id = "p1"; });
+    work.proposals = Array.from({ length: 7 }, (_, n) => ({ title: `Path ${n}`, link: `https://example.org/garden/${n}`, at: "2026-03-18T12:00:00-03:00", state: "open", project_id: "p1" }));
+  };
+  const page = await service.open(sign("17:30"), "#/projects/p1", catalogue), box = page.locator("#map .p-box", { hasText: "In progress" });
+  const link = page.locator("#map .p-box", { hasText: "What changed" }).locator("a").first(), href = await link.getAttribute("href");
+  const next = async (how: Change) => { const reads = service.reads(); service.now(how); await page.clock.runFor(2_600); await expect.poll(service.reads).toBeGreaterThan(reads); };
+  await link.focus();
+  await next(sign("17:31"));
+  await expect(box).toContainText("17:31");
+  await expect(link).toBeFocused();
+  expect(await page.evaluate(() => document.activeElement!.getAttribute("href"))).toBe(href);
+  const list = box.locator("details"), summary = list.locator("summary");
+  await summary.click();
+  await next(sign("17:32"));
+  await expect(box).toContainText("17:32");
+  await expect(list).toHaveAttribute("open", "");
+  await expect(summary).toBeFocused();
+  const before = await summary.textContent();
+  await next(sign("17:33", 1));
+  await expect(summary).not.toHaveText(before!);
+  await expect(list).toHaveAttribute("open", "");
+  await expect(summary).toBeFocused();
+  await expect(page.locator("#map .p-box", { hasText: "Proposals" }).locator("details")).not.toHaveAttribute("open", "");
+  // What is gone leaves the keyboard on the title
+  await link.focus();
+  await next((work) => { sign("17:34")(work); work.done_today = []; });
+  await expect(page.locator("#map h1")).toBeFocused();
+});

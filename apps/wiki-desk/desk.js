@@ -398,22 +398,26 @@ function draftNote() {
   const words = !text ? buttons : drafts.all[S.key].taken ? "draftTaken" : drafts.hides(S.key) || drafts.all[S.key].here ? "draftHere" : "draftKept";
   box.textContent = words && t(words);
 }
+// The words of a list that opens may count what is in it, so the lists of a project also have a name
+const nameOf = d => d.dataset.name || $("summary", d)?.textContent;
 function render() {
   if (S.view === "today" && S.key && S.read?.key !== S.key) S.read = { key: S.key, mark: S.by.get(S.key)?.mark };
   const el = document.activeElement;
   const selection = el?.selectionStart != null ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
-  const open = $$("details[open]").map(d => [d, d.querySelector("summary")?.textContent]);
+  const open = $$("details[open]").map(d => [d, nameOf(d)]);
   header();
   if (S.board) S.board.show(); else { queue(); center(); side(); layGround(); }
-  for (const [node, title] of open) if (!node.isConnected && title) {
-    const same = $$("details > summary").filter(e => e.textContent === title);
-    if (same.length === 1) same[0].parentElement.open = true;
+  for (const [node, name] of open) if (!node.isConnected && name) {
+    const same = $$("details").filter(d => nameOf(d) === name);
+    if (same.length === 1) same[0].open = true;
   }
   globalThis.wikiVivaDesk?.update();
   if (!el || el === document.activeElement || S.board?.recover?.(el)) return;
   const by = ["do", "places", "delegate"].find(k => el.dataset[k]);
-  const again = el.id ? $(`#${el.id}`) : by && $$(`[data-${by}="${CSS.escape(el.dataset[by])}"]`).find(x => x.offsetParent);
-  focusOn(again || $("#center h1"));
+  const alike = by ? $$(`[data-${by}="${CSS.escape(el.dataset[by])}"]`) : el.matches("summary") ? $$("summary").filter(x => nameOf(x.parentElement) === nameOf(el.parentElement))
+    : el.matches("a[href]") ? $$("a").filter(x => x.href === el.href) : [], seen = alike.filter(x => x.offsetParent);
+  const again = el.id ? $(`#${el.id}`) : seen.find(x => x.textContent === el.textContent) || seen[0];
+  focusOn(again || $("#center h1") || $("#map h1"));
   if (again && selection && again.value === el.value && again.selectionStart != null) again.setSelectionRange(...selection);
 }
 let laid = 0;

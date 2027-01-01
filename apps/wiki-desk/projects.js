@@ -212,8 +212,9 @@ function withProjects() {
   const count = () => act("dates:dueNow", line(`${model.due.length} ${low(h("dueNow"))}`, h("overall", { n: model.total }), chevron), "p-count");
   const headingOf = title => `<div class="p-title"><h1 tabindex="-1">${title}</h1>${count()}</div>`;
   const cardBox = (title, body, n = "") => body ? `<section class="p-box"><h2>${title} <span class="amber">${n}</span></h2>${body}</section>` : "";
-  const details = (k, l, row) => l.length ? `<details><summary>${h(k)} · ${l.length}</summary>${l.map(row).join("")}</details>` : "";
-  const more = (l, row) => l.slice(0, 4).map(row).join("") + details("seeAll", l.slice(4), row);
+  // The name stays when the count changes, and tells apart the lists of one page
+  const details = (k, l, row, name = k) => l.length ? `<details data-name="${esc(`${id}:${name}`)}"><summary>${h(k)} · ${l.length}</summary>${l.map(row).join("")}</details>` : "";
+  const more = (l, row, name) => l.slice(0, 4).map(row).join("") + details("seeAll", l.slice(4), row, name);
   function request(r, showProject = true) {
     const note = [showProject && tag(r.p), esc(whenAsked(r)), !r.item && incomplete() && h("syncPartial"), r.maybe_answered && !hints.has(hintKey(r)) && h("maybe"), r.item && globalThis.wikiDelegate?.told("item", r.code)].filter(Boolean).join(" · ");
     const row = act(`pItem:${r.key}`, line(esc(r.item?.name || r.short || r.question), note, chevron), "p-request");
@@ -229,7 +230,7 @@ function withProjects() {
       return act(`pItem:${r.key}`, line(esc(r.question), tag(r.p) + " · " + esc(dots(r.reply_to || r.blocks, stamp(r.delivered_at))),
         `<span class="p-intent">${h(key)}${icon(r.sent ? "check" : "right")}</span>`), "p-request");
     };
-    return `<section class="p-inbox p-box"><h2>${icon("pen")}${h("conversation")}</h2>${more(list,button)}</section>`;
+    return `<section class="p-inbox p-box"><h2>${icon("pen")}${h("conversation")}</h2>${more(list, button, "conversation")}</section>`;
   }
   function home() {
     const { groups, rows, due, total } = model, sources = arr(S.data.sources), tomorrow = rows.filter(r => r.bucket === "tomorrow").length;
@@ -269,12 +270,12 @@ function withProjects() {
       ${cardBox(h("waiting"), waiting.map(r => request(r, false)).join("") || none(empty()), p.rows.length)}
       ${cardBox(h("reviewing"), held.map(recheck).join(""))}
       ${messages(model.sent.filter(r => r.p === p))}
-      ${cardBox(h("nowWork"), more(p.tasks, task) + actions.map(row).join(""), p.tasks.filter(x => x.state === "working").length + actions.length)}
+      ${cardBox(h("nowWork"), more(p.tasks, task, "nowWork") + actions.map(row).join(""), p.tasks.filter(x => x.state === "working").length + actions.length)}
       ${cardBox(h("chats"), chats)}</div><div>
       ${cardBox(h("changes"), changes.filter(x => !earlier(x)).map(row).join("") + details("beforeVisit", changes.filter(earlier), row)
         + details("stepsToday", steps, row) + details("answered", p.aside.filter(r => r.item.aside === "answered"), r => request(r, false)))}
       ${cardBox(h("upNext"), p.actions.filter(a => !actions.includes(a)).map(row).join("") + p.aside.filter(r => r.item.aside !== "answered").map(r => request(r,false)).join(""))}
-      ${cardBox(h("connected"), connections)}${cardBox(h("proposals"), more([...p.proposals.values()], row))}
+      ${cardBox(h("connected"), connections)}${cardBox(h("proposals"), more([...p.proposals.values()], row, "proposals"))}
       ${cardBox(h("sources"), sources)}</div></div>`;
   }
   function recheck(r) {
@@ -348,7 +349,7 @@ function withProjects() {
     if (!clue || hints.has(hintKey(r))) return "";
     return banner("alert", open(clue.link, h("maybe") + " · " + esc(stamp(clue.at))), act("pCheck",h("already"),"sec") + act("pKeep",h("keepOpen"),"sec"), "amber");
   }
-  const earlier = r => details("earlier", arr(r.earlier), x => open(x.link, line(esc(x.question), esc(stamp(x.since))), "p-request"));
+  const earlier = r => details("earlier", arr(r.earlier), x => open(x.link, line(esc(x.question), esc(stamp(x.since))), "p-request"), `earlier:${r.link}`);
   const agentCard = r => {
     if ((S.data.agent_scope || activity()?.agent_scope) && !incoming().some(n => draftId(n) === draftId(r))) {
       replies?.body({ ...r, reply_id:null });
